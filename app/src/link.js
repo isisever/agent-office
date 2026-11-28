@@ -1145,10 +1145,8 @@ class Link extends EventEmitter {
   }
   ctlView() {
     const snap = this.snap || { projects: [], workers: [], delivered: 0 };
-    const sessions = new Map();
-    for (const w of snap.workers || []) if (!w.doneAt) sessions.set(w.project, (sessions.get(w.project) || 0) + 1);
     return W.cleanCtlView({ name: this.name, delivered: snap.delivered || 0, hq: { status: this.ctlHq },
-      projects: (snap.projects || []).map((p) => ({ id: p.id, name: p.name, engine: p.engine, status: p.status, working: p.working, sessions: sessions.get(p.id) || 0, attention: p.attention, ...(p.tool ? { tool: p.tool } : {}) })) });
+      projects: (snap.projects || []).map((p) => ({ id: p.id, name: p.name, engine: p.engine, status: p.status, working: p.working, sessions: p.sessions || 0, attention: p.attention, ...(p.tool ? { tool: p.tool } : {}) })) });
   }
   /** Sends the controller view to every phone whose copy is stale, and one ctl-event per project whose status changed. */
   /** v3.178 the host's open approvals/questions as [{ project, ask }]: each ctl2 phone gets ctl-ask for a new one and ctl-ask-clear for one gone. */
