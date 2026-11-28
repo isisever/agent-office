@@ -509,6 +509,10 @@ struct NeedsYouStrip: View {
     switch i.reason {
     case "approval": return "Waiting for your approval"
     case "failed": return "Failed"
+    case "blocked": return "Blocked"
+    case "expired": return "Expired"
+    case "rejected": return "Rejected"
+    case "awaiting-consent": return "Waiting for consent"
     default: return "Lost"
     }
   }

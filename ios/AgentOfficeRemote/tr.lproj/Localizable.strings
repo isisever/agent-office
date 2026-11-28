@@ -127,3 +127,7 @@
 "Dismiss" = "Kapat";
 "Failed" = "Başarısız";
 "Lost" = "Kayıp";
+"Blocked" = "Engellendi";
+"Expired" = "Süresi doldu";
+"Rejected" = "Reddedildi";
+"Waiting for consent" = "Onay bekliyor";

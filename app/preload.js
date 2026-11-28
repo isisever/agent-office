@@ -269,9 +269,9 @@ contextBridge.exposeInMainWorld('agentOffice', {
     report: (id) => ipcRenderer.invoke('hq:report', id),
     remoteOp: (key, op) => ipcRenderer.invoke('hq:remoteOp', key, op),
     cancel: (id) => ipcRenderer.invoke('hq:cancel', id),
-    resume: (id) => ipcRenderer.invoke('hq:resume', id),
+    resume: (id) => ipcRenderer.invoke('hq:resume', id),   // v3.92 Continue on a blocked stage
     retry: (id) => ipcRenderer.invoke('hq:retry', id),   // v0.22.57 send a lost/failed/expired task again
-    dismiss: (id) => ipcRenderer.invoke('hq:dismiss', id),   // v0.22.57 mark it handled   // v3.92 Continue on a blocked stage
+    dismiss: (id) => ipcRenderer.invoke('hq:dismiss', id),   // v0.22.57 mark it handled
     onBoard: listen('hq:board'),
   },
   // v3.134 order templates: list, save, remove; fromOrder gives an order card's text, type and targets (fills nothing)

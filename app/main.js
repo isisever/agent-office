@@ -2656,13 +2656,13 @@ async function hqFanOut(args) {
 // v3.91 consentGiven: an approved call whose consent is known (a first stage of a consented chain, a held card the
 // person allowed); its row is stamped `consented`
 // v3.99 noDialog: a stage for a paired machine that went without a dialog (the chain's rule decided): the person is told when it is sent
-async function hqDispatch(args, { approved = false, excludeId = '', waitingId = '', sentByInitiative = false, consentGiven = false, noDialog = false, fromQueue = /** @type {any} */ (null) } = {}) {
+async function hqDispatch(args, { approved = false, excludeId = '', waitingId = '', sentByInitiative = false, consentGiven = false, noDialog = false, keepRequest = false, fromQueue = /** @type {any} */ (null) } = {}) {
   if (args?.targets !== undefined) return hqFanOut(args);   // v3.132 never a fan-out past its per-target path
   const capBoard = () => { const b = loadHqBoard(); return excludeId ? { ...b, tasks: b.tasks.filter((t) => t.id !== excludeId) } : b; };
   // only ids the minter issued; else the current one; else the one capped 'adhoc' bucket. An approved held task keeps
   // the request it was held under (v3.47: no re-resolve).
   const ask = state.hq?.askBeforeDispatch === true;   // v3.103 the consent dialog is off unless the person turned this on
-  const request = approved ? String(args.request || HQ.ADHOC) : HQ.resolveRequest(hqMinter, typeof args.request === 'string' ? args.request : '', { ask });
+  const request = approved || keepRequest ? String(args.request || HQ.ADHOC) : HQ.resolveRequest(hqMinter, typeof args.request === 'string' ? args.request : '', { ask });
   const board = capBoard();   // an approved held task does not count against itself
   const cap = HQ.capReason(board, request, hqOrders().queuedIds(), { order: !ask && hqOrderOpen(request) });
   // v3.130 an open order: the excess waits in the order queue (a released item over the caps again stays where it is)
@@ -3227,16 +3227,12 @@ ipcMain.handle('hq:dismiss', (_e, id) => {
 ipcMain.handle('hq:retry', async (_e, id) => {
   if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ...hqView(), refused: 'not-retryable' };
   if (!stateWritable) return { ...hqView(), refused: 'read-only' };
-  let md = ''; try { const f = HQ.taskFile(hqDir(), id, 'brief.md'); md = f ? fs.readFileSync(f, 'utf8') : ''; } catch {}
-  const plan = HQ.retryPlan(loadHqBoard(), id, md, { maxOpen: HQ.MAX_OPEN });
-  if (!plan.ok) return { ...hqView(), refused: plan.error };
-  try {
-    const r = await hqDispatch(plan.args);
-    if (!r || !r.id || r.status === 'rejected') return { ...hqView(), refused: r?.reason || 'failed' };
-    const d = HQ.dismissTask(loadHqBoard(), id);
-    if (d.ok) saveHqBoard(d.board);
-  } catch (e) { console.error('hq retry:', e.message); return { ...hqView(), refused: 'failed' }; }
-  return hqView();
+  const r = await HQ.retryTask({
+    load: loadHqBoard, save: saveHqBoard, maxOpen: HQ.MAX_OPEN,
+    brief: (tid) => { const f = HQ.taskFile(hqDir(), tid, 'brief.md'); return f ? fs.readFileSync(f, 'utf8') : ''; },
+    dispatch: (args) => hqDispatch(args, { keepRequest: true }),
+  }, id);
+  return r.ok ? hqView() : { ...hqView(), refused: r.refused };
 });
 ipcMain.handle('hq:openFolder', () => eShell.openPath(hqDir()));
 ipcMain.handle('hq:report', (_e, id) => { const f = HQ.taskFile(hqDir(), String(id), 'report.md'); try { return f ? fs.readFileSync(f, 'utf8') : ''; } catch { return ''; } });
@@ -7316,14 +7312,15 @@ function boardCardsTick(now = Date.now()) {
   const disp = loadDispatches();
   for (const t of loadHqBoard().tasks) {
     if (t.machine !== 'self' || !t.request || !t.startedAt) continue;
-    const ent = s.orders[t.request]?.usage?.[t.id];
+    const ukey = t.request === HQ.ADHOC ? `adhoc:${t.id}` : t.request;   // an ad-hoc task is its own card (o:adhoc:<id>)
+    const ent = s.orders[ukey]?.usage?.[t.id];
     const final = HQ.TERMINAL.has(t.status);
     if (ent?.f === 1 || (final && !ent && now - (t.finishedAt || 0) > 120000)) continue;
     const pid = disp.get(t.id)?.into;
     const r = pid && terms.has(pid) ? P.resolvePty(state, pid) : null;
     const sid = r ? STU.validSessionId(studioTabInfo(pid)?.sessionId) : '';
     const tok = sid ? BM.tokensFromStatus(readJson(path.join(usageRoot(), A.accountOf(state, r.project).id, `${usageKey(pid)}.json`)), sid) : null;
-    s = BM.sampleUsage(s, t.request, t.id, sid ? { sid, tokens: tok?.tokens || 0, usd: tok?.usd || 0 } : null, { fresh: Boolean(t.staff) && !ent, final });
+    s = BM.sampleUsage(s, ukey, t.id, sid ? { sid, tokens: tok?.tokens || 0, usd: tok?.usd || 0 } : null, { fresh: Boolean(t.staff) && !ent, final });
   }
   s = boardRequestsTick(s, now);
   s = BM.detachGone(s, new Set(terms.keys()), now);   // a card whose tab is gone (closed, app quit) goes to Review
@@ -7356,7 +7353,7 @@ function boardRequestsTick(/** @type {any} */ s, now = Date.now()) {
 }
 const boardView = () => ({ ...BM.boardCards(loadHqBoard(), loadBoardStore()), types: BM.TYPES });
 /** A card id the board shows now (an order of board.json or a stored chat). */
-const boardCardKnown = (id) => (id.startsWith('o:') ? loadHqBoard().requests.some((r) => r.id === id.slice(2)) : loadBoardStore().chats.some((c) => c.id === id));
+const boardCardKnown = (id) => BM.cardKnown(loadHqBoard(), loadBoardStore(), id);
 // board:cards() → { columns: [{ id, cards: [card ids] }], cards: [Card], types } | null
 ipcMain.handle('board:cards', (e) => (fromWin(e) ? boardView() : null));
 // board:setType(id, 'bugfix' | 'hotfix' | 'feature') → { ok: true, ...view } | { ok: false, error: 'invalid' | 'gone' }

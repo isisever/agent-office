@@ -121,7 +121,7 @@ test('actionsFor maps a task state to its buttons', () => {
   assert.deepEqual(actionsFor({ status: 'failed' }), ['retry', 'dismiss', 'readReport']);
   assert.deepEqual(actionsFor({ status: 'rejected', reason: 'dismissed' }), []);
   assert.deepEqual(actionsFor({ status: 'rejected', reason: 'failed' }), ['retry', 'dismiss']);
-  assert.deepEqual(actionsFor({ status: 'blocked', reason: 'after-failed', after: 't1' }), ['continue', 'retry', 'dismiss']);
+  assert.deepEqual(actionsFor({ status: 'blocked', reason: 'after-failed', after: 't1' }), ['continue', 'dismiss']);
   assert.deepEqual(actionsFor({ status: 'reported' }), ['readReport']);
   assert.deepEqual(actionsFor({ status: 'running' }), []);
 });

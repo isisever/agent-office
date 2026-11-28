@@ -102,8 +102,10 @@ function orderCard(request, tasks, meta = {}) {
   const ts = (Array.isArray(request.tasks) ? request.tasks : []).map((id) => tasks.find((t) => t.id === id)).filter(Boolean);
   const cols = ts.map((t) => columnOf(t.status, t.reason));
   const has = (c) => cols.includes(c);
+  // a card the person closed reopens when one of its tasks changes into a state that needs attention or work later
+  const reopened = num(meta.doneAt) && ts.some((t) => ['needs-you', 'working', 'todo'].includes(columnOf(t.status, t.reason)) && Math.max(num(t.statusAt), num(t.at)) > num(meta.doneAt));
   let column;
-  if (num(meta.doneAt)) column = 'done';
+  if (num(meta.doneAt) && !reopened) column = 'done';
   else if (!ts.length) column = 'todo';
   else if (has('needs-you')) column = 'needs-you';
   else if (has('working')) column = 'working';
@@ -111,7 +113,7 @@ function orderCard(request, tasks, meta = {}) {
   else if (has('review') || !request.summary) column = 'review';   // every task ended; HQ has not closed it with a summary
   else column = 'done';
   const ended = ts.map((t) => num(t.finishedAt)).filter(Boolean);
-  const closedAt = column === 'done' ? (num(meta.doneAt) || (ended.length ? Math.max(...ended) : num(request.at))) : 0;
+  const closedAt = column === 'done' ? ((reopened ? 0 : num(meta.doneAt)) || (ended.length ? Math.max(...ended) : num(request.at))) : 0;
   const projects = [...new Set(ts.map((t) => t.project).filter(Boolean))];
   const members = [...new Set(ts.map((t) => t.staff).filter(Boolean))];
   const first = ts[ts.length - 1] || ts[0];
@@ -295,6 +297,14 @@ function setType(store, id, type) {
   return { store: replace(store, { ...c, type: t, typeBy: 'person' }), ok: true };
 }
 
+/** A card id the board shows now: an order or ad-hoc task of the HQ board (o:<request> | o:adhoc:<task>), or a stored chat. */
+function cardKnown(board, store, id) {
+  if (!isStr(id)) return false;
+  if (!id.startsWith('o:')) return (store?.chats || []).some((c) => c.id === id);
+  const k = id.slice(2);
+  if (k.startsWith('adhoc:')) { const tid = k.slice(6); return (board?.tasks || []).some((t) => t.id === tid && t.request === ADHOC_REQUEST); }
+  return (board?.requests || []).some((r) => r.id === k);
+}
 /** Every card (orders from the HQ board, chats from the store), sorted, with the columns. */
 function boardCards(board, store) {
   const tasks = Array.isArray(board?.tasks) ? board.tasks : [];
@@ -363,7 +373,7 @@ function needsYouRows(board, limit = 20, now = Date.now()) {
   const text = (x, n) => Array.from(String(x ?? ''), (ch) => (ch < ' ' || ch === '\x7f' ? ' ' : ch)).join('').replace(/ +/g, ' ').trim().slice(0, n);
   return tasks.filter((t) => t && columnOf(t.status, t.reason) === 'needs-you' && NEEDS_ACTIONS[t.status])
     .map((t) => ({ task: String(t.id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 64), title: text(t.title, 120), project: text(t.project, 60), state: t.status,
-      reason: text(t.reason, 40), actions: [...NEEDS_ACTIONS[t.status]], at: Number.isFinite(t.finishedAt) ? t.finishedAt : Number.isFinite(t.at) ? t.at : now }))
+      reason: text(t.reason, 40), actions: NEEDS_ACTIONS[t.status].filter((a) => a !== 'retry' || !t.after), at: Number.isFinite(t.finishedAt) ? t.finishedAt : Number.isFinite(t.at) ? t.at : now }))
     .filter((r) => r.task)
     .sort((a, b) => b.at - a.at).slice(0, Math.max(0, Math.min(Number(limit) || 20, 20)));
 }
@@ -373,5 +383,5 @@ module.exports = {
   TYPES, TYPE_RANK, COLUMNS, GROUPS, MAX_CLOSED, MAX_OPEN, MAX_TASK_SIDS, REVIEW_CLOSE_MS,
   typeOf, rankOf, classify, orderType, explicitType, agedRank, detachGone, AGE_MS, columnOf, chatColumn, compareCards, sortCards, byPriority,
   orderCard, chatCard, cardOf, emptyStore, loadStore, capStore, touchSession, autoClose, markDone, setType, validCardId, isTaskSession, markTaskSession,
-  RQ, boardCards, report, tokensFromStatus, sampleUsage,
+  RQ, boardCards, cardKnown, report, tokensFromStatus, sampleUsage,
 };

@@ -183,7 +183,16 @@ final class WorkletModel: ObservableObject {
   private var pollTask: Task<Void, Never>?
   private var watched: [String: Int] = [:]                // project id -> last ctl-proj request time (ms)
   @Published var board: [NeedsItem] = []
-  @Published var dismissedNeeds: Set<String> = []
+  /// Rows the person dismissed on this phone, kept across launches (newest 200 ids).
+  @Published var dismissedNeeds: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "dismissedNeeds") ?? [])
+  private var dismissedOrder: [String] = UserDefaults.standard.stringArray(forKey: "dismissedNeeds") ?? []
+  private func rememberDismissed(_ id: String) {
+    dismissedNeeds.insert(id)
+    dismissedOrder.removeAll { $0 == id }
+    dismissedOrder.append(id)
+    if dismissedOrder.count > 200 { dismissedOrder.removeFirst(dismissedOrder.count - 200); dismissedNeeds = Set(dismissedOrder) }
+    UserDefaults.standard.set(dismissedOrder, forKey: "dismissedNeeds")
+  }
   private var isDemo = false
   private var keepTask: Task<Void, Never>?
   private var reportsStamp = 0
@@ -305,10 +314,19 @@ final class WorkletModel: ObservableObject {
   func retryTask(_ item: NeedsItem) {
     guard let task = item.task else { return }
     sendHq("Retry task #\(task): \(item.title)")
-    dismissedNeeds.insert(item.id)
+    rememberDismissed(item.id)
   }
 
-  func dismissNeeds(_ item: NeedsItem) { dismissedNeeds.insert(item.id) }
+  /// The row label key for a wire state (each state has its own label; an unknown one reads as lost).
+  static func needsReason(_ state: String?) -> String {
+    switch state {
+    case "needs-approval": return "approval"
+    case "awaiting-consent", "blocked", "expired", "rejected", "failed", "lost": return state ?? "lost"
+    default: return "lost"
+    }
+  }
+
+  func dismissNeeds(_ item: NeedsItem) { rememberDismissed(item.id) }
 
   func retry(_ id: String) {
     guard let i = outbox.firstIndex(where: { $0.id == id }) else { return }
@@ -594,10 +612,11 @@ final class WorkletModel: ObservableObject {
     case "ctl-board":
       // v3.181 wire `ctl-board` (cap ctl3): one row per HQ task waiting on the user.
       guard let list = msg["items"] as? [[String: Any]] else { return }
+      if msg["limited"] as? Bool == true { return }   // the desktop rate-limited this ask: keep the previous list
       board = list.compactMap { r in
         guard let task = r["task"] as? String else { return nil }
         return NeedsItem(id: "t" + task, title: r["title"] as? String ?? task, project: r["project"] as? String ?? "",
-                         reason: r["state"] as? String == "failed" ? "failed" : "lost", at: r["at"] as? Int ?? 0, task: task,
+                         reason: Self.needsReason(r["state"] as? String), at: r["at"] as? Int ?? 0, task: task,
                          canRetry: (r["actions"] as? [String])?.contains("retry") ?? true)
       }
     case "ctl-reports":

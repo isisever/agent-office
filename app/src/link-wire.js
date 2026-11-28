@@ -213,7 +213,7 @@ function validateCtl(m) {
       if (!isId(m.id)) return null;
       if (m.items == null) return { t: 'ctl-board', id: m.id, limit: isInt(m.limit, CTL_BOARD) && m.limit > 0 ? m.limit : CTL_BOARD };
       if (!Array.isArray(m.items) || m.items.length > CTL_BOARD) return null;
-      return { t: 'ctl-board', id: m.id, items: m.items.map(cleanCtlBoardItem).filter(Boolean) };
+      return /** @type {any} */ ({ t: 'ctl-board', id: m.id, items: m.items.map(cleanCtlBoardItem).filter(Boolean), ...(m.limited === true ? { limited: true } : {}) });
     }
     // --- cap 'ctl2'. The caller must drop these from a peer whose hello lacks 'ctl2'.
     case 'ctl-proj': {      // phone → desktop: request {id, project}; desktop → phone: {id, project, proj} or {id, project, error}

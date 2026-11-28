@@ -215,7 +215,7 @@ export function actionsFor(task) {
   if (st === 'needs-approval') out.push('answer');
   if (st === 'blocked' && task?.after && /^after-/.test(reason) && reason !== 'after-blocked') out.push('continue');
   const handled = st === 'rejected' && HANDLED.has(reason);
-  if (RETRYABLE.has(st) && !handled) out.push('retry', 'dismiss');
+  if (RETRYABLE.has(st) && !handled) out.push(...(task?.after ? ['dismiss'] : ['retry', 'dismiss']));   // a stage that waits on another is not retried alone
   if (['reported', 'partial', 'failed'].includes(st)) out.push('readReport');
   return out;
 }
