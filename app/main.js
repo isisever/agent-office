@@ -26,6 +26,7 @@ const TIO = require('./src/transfer-io.js');
 const CHAT = require('./src/chat.js');
 const GS = require('./src/gui-session.js');   // v3.108 GUI chat: the SDK protocol
 const GP = require('./src/gui-proc.js');
+const LM = require('./src/live-model.js');
 const ML = require('./src/model-list.js');   // v3.120 Studio UX: the models each account can use
 const TW = require('./src/task-watch.js');
 const SC = require('./src/shared-config.js');
@@ -515,6 +516,7 @@ function routineRunsBusy() {
 // Every running tab: is its claude mid-turn? (Claude Code's pid file status, else the office file's isBossBusy.)
 function checkTurns() {
   if (quitting || !state) return;
+  if (pendingModel.size) flushPendingModels();
   let next = marks();
   let working = 0;   // v3.78: tabs mid-turn
   const home = app.getPath('home');
@@ -5217,8 +5219,49 @@ ipcMain.handle('projects:setBossModel', (_e, id, value) => {
   if (next === state) return { restarted: [] };
   commit(next);
   const p = P.findProject(state, id);
-  return { restarted: p ? restartIdle(p) : [] };
+  return p ? applyBossModelLive(p) : { restarted: [], live: [], queued: [] };
 });
+// The boss model of a project reaches its running tabs (v1.0 UX): an idle chat switches with set_model, an idle terminal
+// tab restarts on its session (restartIdle), a busy tab is queued and gets it when its turn ends (flushPendingModels).
+const pendingModel = new Set();   // pty ids waiting for the end of their turn
+function modelPlanOf(pid, p) {
+  const t = terms.get(pid);
+  if (!t || P.engineOf(p) !== 'claude') return null;   // not running: its next start carries --model
+  const gui = Boolean(t.gui && typeof t.setting === 'function');
+  const busy = gui ? Boolean(t.live().busy || t.asks().length) || !idleSession(pid) : !idleSession(pid);
+  const want = LM.chatModelValue(p.bossModel);
+  return { t, gui, plan: LM.liveModelPlan({ gui, busy, listed: !gui || ML.allowedModel(t.models?.(), want) }) };
+}
+function applyModelTo(pid, p, how) {
+  if (how.plan === 'set-model') {
+    Promise.resolve(how.t.setting('model', LM.chatModelValue(p.bossModel))).then((r) => { if (r !== 'ok') console.error('boss model:', r); }).catch(() => {});
+    return 'live';
+  }
+  const sid = idleSession(pid);
+  if (!sid) return 'queued';
+  startPty(pid, { sessionId: sid, resume: true });
+  return 'restarted';
+}
+function applyBossModelLive(p) {
+  const out = { restarted: [], live: [], queued: [] };
+  for (const pid of P.ptyIdsOf(p)) {
+    const how = modelPlanOf(pid, p);
+    if (!how) continue;
+    const r = how.plan === 'queue' ? 'queued' : applyModelTo(pid, p, how);
+    if (r === 'queued') { pendingModel.add(pid); out.queued.push(pid); } else { pendingModel.delete(pid); out[r === 'live' ? 'live' : 'restarted'].push(pid); }
+  }
+  return out;
+}
+function flushPendingModels() {
+  for (const pid of [...pendingModel]) {
+    const r = P.resolvePty(state, pid);
+    const how = r && modelPlanOf(pid, r.project);
+    if (!how) { pendingModel.delete(pid); continue; }
+    if (how.plan === 'queue') continue;
+    pendingModel.delete(pid);
+    applyModelTo(pid, r.project, how);   // like guiSwitchIdle: the tab restarts itself
+  }
+}
 // What Auto really runs on (contract v3.53): ANTHROPIC_MODEL, else the project's or the account's settings.json `model`
 // (`/model` saves it there). Read each time the settings popup asks; Claude engine only. null = Claude Code's default.
 ipcMain.handle('projects:effectiveModel', async (_e, id) => {

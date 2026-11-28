@@ -498,7 +498,7 @@
     "projectManagerOn": "Dağıtır",
     "projectManagerOff": "Kendisi yapar",
     "bossModel": "Müdür modeli",
-    "bossModelTitle": "Bu projenin ana oturumunun (müdürün) modeli, claude --model gibi. Otomatik hiçbir şeyi değiştirmez: Claude'un kendi varsayılanı. Opus en güçlüsüdür ama token başına Sonnet'in yaklaşık 5 katı maliyetlidir; Sonnet dengeli seçimdir; Haiku en ucuzudur. Ajan modelinden bağımsızdır: Müdür Sonnet, Ajan Haiku ise Sonnet inşa eder, Haiku arar. Projenin Claude'u bir sonraki başlayışında geçerli olur (boştaki sekmeler hemen yeniden başlar).",
+    "bossModelTitle": "Bu projenin ana oturumunun (müdürün) modeli, claude --model gibi. Otomatik hiçbir şeyi değiştirmez: Claude'un kendi varsayılanı. Opus en güçlüsüdür ama token başına Sonnet'in yaklaşık 5 katı maliyetlidir; Sonnet dengeli seçimdir; Haiku en ucuzudur. Ajan modelinden bağımsızdır: Müdür Sonnet, Ajan Haiku ise Sonnet inşa eder, Haiku arar. Projenin Claude'u bir sonraki başlayışında geçerli olur (boştaki sekmeler hemen yeniden başlar). Çalışan sohbetler hemen geçer; tur ortasındaki sekme turu bitince geçer.",
     "bossModelAuto": "Otomatik",
     "bossModelSonnet": "Sonnet",
     "bossModelOpus": "Opus",

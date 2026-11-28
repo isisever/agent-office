@@ -499,7 +499,7 @@
     "projectManagerOn": "Delegates",
     "projectManagerOff": "Does it itself",
     "bossModel": "Boss model",
-    "bossModelTitle": "The model of this project's main session (the boss), like claude --model. Auto changes nothing: Claude's own default. Opus is the strongest but costs about 5x Sonnet per token; Sonnet is the balanced choice; Haiku is the cheapest. Independent of Agent model: Boss Sonnet with Agent Haiku means Sonnet builds, Haiku searches. Applies when the project's Claude starts next (idle tabs restart now).",
+    "bossModelTitle": "The model of this project's main session (the boss), like claude --model. Auto changes nothing: Claude's own default. Opus is the strongest but costs about 5x Sonnet per token; Sonnet is the balanced choice; Haiku is the cheapest. Independent of Agent model: Boss Sonnet with Agent Haiku means Sonnet builds, Haiku searches. Applies when the project's Claude starts next (idle terminal tabs restart now). Running chats switch at once; a tab mid-turn switches when its turn ends.",
     "bossModelAuto": "Auto",
     "bossModelSonnet": "Sonnet",
     "bossModelOpus": "Opus",
