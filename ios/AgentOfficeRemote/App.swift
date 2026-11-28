@@ -14,7 +14,7 @@ struct AgentOfficeRemoteApp: App {
     .onChange(of: scenePhase) { phase in
       switch phase {
       case .background: link.suspend()
-      case .active: link.resume()
+      case .active: link.resume(); link.refreshOffice()
       default: break
       }
     }

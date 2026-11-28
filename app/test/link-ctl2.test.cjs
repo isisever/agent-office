@@ -163,3 +163,24 @@ test('ctl-ask is pushed when an ask appears and ctl-ask-clear when it goes; only
   assert.deepEqual([clear[0].project, clear[0].askId], ['p1', 'k1']);
   assert.ok(clear[0].seq > asks[0].seq);
 });
+
+test('a repeat hello re-sends the ctl-view (phone Office refresh), paced at 2 s', () => {
+  const { l, dev, conn, sent } = fakeLink(['ctl', 'sess', 'ctl2']);
+  let t = 1000;
+  l.now = () => t;
+  l.ctlView = () => ({ name: 'Desk', projects: [{ id: 'p1', name: 'Alpha', engine: 'claude', status: 'working', working: 1, sessions: 1, attention: null }], hq: { status: 'idle' }, delivered: 0 });
+  l.flushCtlAsks = () => {};
+  l.ctlConns.set(dev.pub, { conn, sentJson: '', statuses: new Map() });
+  l.flushCtl();
+  const views = () => sent.filter((m) => m.t === 'ctl-view').length;
+  assert.equal(views(), 1);
+  l.flushCtl();
+  assert.equal(views(), 1);   // unchanged: no push
+  l.handleCtl(conn, dev, { t: 'hello', v: 2, caps: ['ctl', 'sess', 'ctl2'] });
+  assert.equal(views(), 2);   // repeat hello: the same view again
+  l.handleCtl(conn, dev, { t: 'hello', v: 2, caps: ['ctl', 'sess', 'ctl2'] });
+  assert.equal(views(), 2);   // within 2 s: paced
+  t += 2500;
+  l.handleCtl(conn, dev, { t: 'hello', v: 2, caps: ['ctl', 'sess', 'ctl2'] });
+  assert.equal(views(), 3);
+});

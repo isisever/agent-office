@@ -189,8 +189,8 @@ assert.equal(typeof readThemes(), 'object')
   assert.equal(all.workers.length, 5)
   assert.deepEqual(all.workers.map(w => w.project).sort(), ['alpha', 'alpha', 'alpha', 'beta', 'beta'])
   assert.deepEqual(Object.keys(byName(all)).sort(), ['alpha', 'beta'], 'dünkü/bayat projeler listede olmamalı')
-  assert.deepEqual(byName(all).alpha, { name: 'alpha', working: 1, delivered: 4, isBossBusy: true, waiting: null })
-  assert.deepEqual(byName(all).beta, { name: 'beta', working: 1, delivered: 1, isBossBusy: false, waiting: { tool: 'Bash', since: NOW - 5000 } })
+  assert.deepEqual(byName(all).alpha, { name: 'alpha', working: 1, sessions: 1, delivered: 4, isBossBusy: true, waiting: null })
+  assert.deepEqual(byName(all).beta, { name: 'beta', working: 1, sessions: 1, delivered: 1, isBossBusy: false, waiting: { tool: 'Bash', since: NOW - 5000 } })
   assert.equal(all.isBossAsking, true, 'izin bekleyen bir oturum var')
   assert.equal(readOffice(['alpha'], NOW, root).isBossAsking, false)
   assert.equal(all.project, 'alpha')
@@ -213,8 +213,8 @@ assert.equal(typeof readThemes(), 'object')
   assert.deepEqual(two.workers.map(w => w.id).sort(), ['w1', 'w3'])
   assert.ok(two.workers.every(w => w.project === 'beta'))
   assert.deepEqual(two.projects, [
-    { name: 'beta', working: 1, delivered: 1, isBossBusy: false, waiting: { tool: 'Bash', since: NOW - 5000 } },
-    { name: 'zeta', working: 0, delivered: 0, isBossBusy: false, waiting: null },
+    { name: 'beta', working: 1, sessions: 1, delivered: 1, isBossBusy: false, waiting: { tool: 'Bash', since: NOW - 5000 } },
+    { name: 'zeta', working: 0, sessions: 0, delivered: 0, isBossBusy: false, waiting: null },
   ])
   assert.deepEqual(two.shells.map(sh => sh.id), ['b1', 'b2'], 'süzgeç kabuklara da uygulanır')
   assert.deepEqual(readOffice(['alpha'], NOW, root).shells.map(sh => sh.id), ['a2', 'a1'])

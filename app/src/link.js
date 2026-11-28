@@ -1064,7 +1064,11 @@ class Link extends EventEmitter {
     if (raw?.t === 'ping') return;
     if (raw?.t === 'hello') {   // only the caps a phone may have count: 'ctl' and 'sess' (it then gets sess-end)
       const caps = Array.isArray(raw.caps) ? raw.caps.filter((c) => W.CTL_CAPS.includes(c)) : [];
+      const again = this.peers.has(d.pub);
       this.peers.set(d.pub, { v: Number(raw.v) || 0, app: '', caps });
+      // v3.180: a repeat hello on the same connection is the phone's Office refresh: send the current view again (own 2 s pace, not queryLimiter)
+      const cc = this.ctlConns.get(d.pub);
+      if (again && cc && (cc.refreshAt === undefined || this.now() - cc.refreshAt >= 2000)) { cc.refreshAt = this.now(); cc.sentJson = ''; this.flushCtl(); return; }
       this.flushCtlAsks();   // a ctl2 phone that has just said hello gets the asks that are open now
       return;
     }

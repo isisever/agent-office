@@ -289,6 +289,12 @@ final class WorkletModel: ObservableObject {
 
   func discard(_ id: String) { outbox.removeAll { $0.id == id } }
 
+  /// Asks the desktop to send its current project list again (it only pushes on change, so a missed push leaves it stale).
+  func refreshOffice() {
+    guard isOnline, !isDemo else { return }
+    send(["t": "refresh"])
+  }
+
   func requestReports() {
     let id = "r" + String(Int(Date().timeIntervalSince1970 * 1000), radix: 36)
     send(["t": "send", "msg": ["t": "ctl-reports", "id": id, "limit": 20]])
