@@ -81,10 +81,10 @@ test('backward compatible: an old phone plain decision / option / text still val
 
 test('HQ, personal workspace and desk-tab asks are listed (labeled) and answerable; sends stay limited', () => {
   const list = MAIN.slice(MAIN.indexOf('function ctlAskList('), MAIN.indexOf('let ctlAsksSink'));
-  assert.match(list, /if \(!t\.gui\) continue/);
+  assert.match(list, /if \(!t\.gui\) \{/);   // terminal tabs are handled in their own branch (term-asks.test.cjs)
   assert.doesNotMatch(list, /\.hq|staffOwner|HQ_ID|p\.tab \|\|/);
-  assert.match(list, /memberById\(p\.tab\.staffId\)\?\.name/);
-  assert.match(list, /\[p\.project\.name, desk\]/);
+  assert.match(list, /ctlWhere\(p\)/);
+  assert.match(MAIN, /memberById\(p\.tab\.staffId\)\?\.name[^\n]*\[p\.project\.name|\[p\.project\.name, p\.tab \? \(memberById\(p\.tab\.staffId\)\?\.name/);
   const op = MAIN.slice(MAIN.indexOf('function ctlOp('), MAIN.indexOf('/** One immediate attempt'));
   assert.match(op, /op !== 'answer' && \(r\.tab \|\| r\.project\.hq \|\| r\.project\.staffOwner/);
   assert.match(LINK, /m\.project\.includes\(':'\) && m\.t !== 'ctl-answer'/);

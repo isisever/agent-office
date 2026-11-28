@@ -184,6 +184,8 @@ struct AskCard: View {
         Button { submit() } label: { Text("Send").frame(maxWidth: .infinity) }
           .buttonStyle(AskButton(filled: true, tint: Theme.accent))
           .disabled(!ask.questions.allSatisfy(answered))
+      } else if ask.terminal && ask.kind != "permission" {
+        Text(String(localized: "Answer on the Mac")).font(.subheadline).foregroundColor(Theme.muted)
       } else if !ask.options.isEmpty {
         VStack(spacing: Space.s) {
           ForEach(ask.options, id: \.key) { o in

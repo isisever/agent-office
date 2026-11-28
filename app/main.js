@@ -20,6 +20,7 @@ const L = require('./src/locales.js');
 const UP = require('./src/updates.js');
 const M = require('./src/memory.js');
 const Z = require('./src/sleep.js');
+const TA = require('./src/term-asks.js');
 const PO = require('./src/project-op.js');
 const TR = require('./src/transfer.js');
 const TIO = require('./src/transfer-io.js');
@@ -6561,15 +6562,35 @@ function liveSids() {
   for (const how of asleep.values()) { const s = validSid(how?.sessionId); if (s) out.add(s); }   // v3.118 a sleeping tab resumes its session on wake
   return out;
 }
+const ctlWhere = (p) => [p.project.name, p.tab ? (memberById(p.tab.staffId)?.name || p.tab.name || `Tab ${p.tab.n}`) : ''].filter(Boolean).join(' · ');
+/** A terminal tab's prompt state, read fresh: { sid, status } from Claude's pid file, waiting from the plugin's session record. */
+function termLive(p, t) {
+  const claude = readJson(Z.claudePidFile(A.accountOf(state, p.project).configDir, app.getPath('home'), t.pid));
+  const sid = validSid(claude?.sessionId);
+  return { sid, status: claude?.status, waiting: sid ? office()?.readSession(sid)?.stats?.waiting : null };
+}
+/** A phone's answer to a terminal tab's permission prompt: the key goes into the pty only while the same prompt is still open. */
+function ctlTermAnswer(id, askId, answer, r, t) {
+  const plan = TA.planTermAnswer(askId, answer, P.engineOf(r.project) === 'claude' ? termLive(r, t) : null);
+  if (!plan.ok) return plan.reason;
+  for (const k of plan.keys) { t.write(k); noteInput(id, k); }
+  setTimeout(() => { try { if (lastOffice) updateAttention(); pushCtlAsks(); } catch {} }, 1200);   // the hook clears the prompt a moment later
+  return 'ok';
+}
 /** v3.178 a phone's open approvals as [{ project, ask }] for the link (ctl-ask / ctl-ask-clear): every question of an AskUserQuestion goes along (LW.buildCtlAsk); HQ, personal workspaces and desk tabs included. */
 function ctlAskList() {
   const out = [];
   for (const [id, t] of terms) {
-    if (!t.gui) continue;
     const p = P.resolvePty(state, id);
-    if (!p) continue;   // v3.190 HQ, personal workspaces and desk tabs are listed too, labeled with where they run
-    const desk = p.tab ? (memberById(p.tab.staffId)?.name || p.tab.name || `Tab ${p.tab.n}`) : '';
-    const where = [p.project.name, desk].filter(Boolean).join(' · ');
+    if (!p) continue;
+    if (!t.gui) {   // a terminal tab at a permission prompt (hook + pid file): listed, marked terminal
+      const a = P.engineOf(p.project) === 'claude' ? TA.termAskOf(termLive(p, t)) : null;
+      const ask = a && LW.buildCtlAsk(a, ctlWhere(p), HQ.redact);
+      if (ask) out.push({ project: id, ask });
+      continue;
+    }
+    // v3.190 HQ, personal workspaces and desk tabs are listed too, labeled with where they run
+    const where = ctlWhere(p);
     for (const a of t.asks()) {
       const ask = LW.buildCtlAsk(a, where, HQ.redact);
       if (ask) out.push({ project: id, ask });
@@ -6638,6 +6659,7 @@ function ctlHqNow(text) {
   return r === 'queued' ? 'ok' : r === 'busy' ? 'wait' : r;
 }
 function ctlOpNow(op, id, { askId, answer }, r, t) {
+  if (t && !t.gui && op === 'answer') return ctlTermAnswer(id, askId, answer, r, t);
   if (!t?.gui) return 'not-running';
   if (op === 'stop') return t.interrupt() ? 'ok' : 'not-running';
   if (handoffLocked(id)) return 'locked';
