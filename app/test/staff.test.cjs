@@ -691,3 +691,16 @@ test('deskRestartNeeded: a changed model or fallback model restarts the desk', (
   assert.equal(ST.deskRestartNeeded(m, { ...m, fallbackModel: 'sonnet' }), true);
   assert.equal(ST.deskRestartNeeded(m, { ...m }), false);
 });
+
+test('isOverloadText: real multi-line terminal text still hits after FB.plainText turned its line breaks into spaces', () => {
+  const FB = require('../src/fallback.js');
+  const hit = [
+    'working...\r\n\x1b[31m  ⎿ API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}\x1b[0m\r\n> ',
+    'done\r\n⏺ API Error (429) rate_limit_error\r\n',
+    'thinking\r\n● API Error: Repeated 529 Overloaded errors · retrying\r\n',
+    'last line\nAPI Error: Repeated 529 Overloaded errors\n',
+  ];
+  for (const raw of hit) assert.equal(ST.isOverloadText(FB.plainText(raw)), true, JSON.stringify(raw));
+  const miss = ['+  // API Error: 429 handling\n+  retry();\n', 'throw new Error("API Error: 529")\n', '-API Error: 529 old\n', "x = 'API Error: 529'\n", 'the Repeated 529 Overloaded errors page\n'];
+  for (const raw of miss) assert.equal(ST.isOverloadText(FB.plainText(raw)), false, JSON.stringify(raw));
+});

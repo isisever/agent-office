@@ -171,24 +171,25 @@ const CTL_ASK_DETAIL = 600;
 const CTL_ASK_WHERE = 120;
 const CTL_ANSWER_TEXT = 2000;
 
-function cleanCtlQuestion(q) {
+/** `i`: the question's or option's index in the raw ask (survives dropped empty entries); falls back to its position. */
+function cleanCtlQuestion(q, pos = 0) {
   if (!q || typeof q !== 'object') return null;
   const text = cleanLine(q.q, CTL_ASK_QUESTION_TEXT);
-  const options = (Array.isArray(q.options) ? q.options : []).slice(0, CTL_ASK_OPTIONS).map((o) => {
+  const options = (Array.isArray(q.options) ? q.options : []).slice(0, CTL_ASK_OPTIONS).map((o, oi) => {
     if (!o || !isId(o.key)) return null;
     const label = cleanLine(o.label, CTL_ASK_OPTION_LABEL);
     const desc = cleanLine(o.desc, CTL_ASK_OPTION_DESC);
-    return label ? { key: o.key, label, ...(desc ? { desc } : {}) } : null;
+    return label ? { key: o.key, i: isInt(o.i, CTL_ASK_OPTIONS - 1) ? o.i : oi, label, ...(desc ? { desc } : {}) } : null;
   }).filter(Boolean);
   if (!text || !options.length) return null;
-  return { q: text, header: cleanLine(q.header, 60), multi: q.multi === true, options };
+  return { i: isInt(q.i, CTL_ASK_QUESTIONS - 1) ? q.i : pos, q: text, header: cleanLine(q.header, 60), multi: q.multi === true, options };
 }
 
 function cleanCtlAsk(a) {
   if (!a || typeof a !== 'object' || !isId(a.askId) || !CTL_ASK_KINDS.includes(a.kind) || !isInt(a.at)) return null;
   const options = Array.isArray(a.options)
     ? a.options.slice(0, CTL_ASK_OPTIONS).map((o) => (o && isId(o.key) ? { key: o.key, label: cleanLine(o.label, 40) } : null)).filter(Boolean) : [];
-  const questions = Array.isArray(a.questions) ? a.questions.slice(0, CTL_ASK_QUESTIONS).map(cleanCtlQuestion).filter(Boolean) : [];
+  const questions = Array.isArray(a.questions) ? a.questions.slice(0, CTL_ASK_QUESTIONS).map((q, qi) => cleanCtlQuestion(q, qi)).filter(Boolean) : [];
   return { askId: a.askId, kind: a.kind, at: a.at,
     ...(isStr(a.tool, 200) && a.tool ? { tool: cleanLine(a.tool, 60) } : {}),
     ...(isStr(a.detail, 4000) && a.detail ? { detail: cleanLine(a.detail, CTL_ASK_DETAIL) } : {}),
@@ -205,8 +206,8 @@ function cleanCtlAsk(a) {
  */
 function buildCtlAsk(a, where = '', redact = (x) => x) {
   const qs = Array.isArray(a.questions) ? a.questions : [];
-  const questions = a.kind === 'question' ? qs.slice(0, CTL_ASK_QUESTIONS).map((q) => ({ q: q.question, header: q.header, multi: q.multiSelect === true,
-    options: (q.options || []).slice(0, CTL_ASK_OPTIONS).map((o, i) => ({ key: String(i), label: o?.label, desc: o?.description })) })) : [];
+  const questions = a.kind === 'question' ? qs.slice(0, CTL_ASK_QUESTIONS).map((q, i) => ({ i, q: q.question, header: q.header, multi: q.multiSelect === true,
+    options: (q.options || []).slice(0, CTL_ASK_OPTIONS).map((o, i) => ({ key: String(i), i, label: o?.label, desc: o?.description })) })) : [];
   const options = questions.length ? questions[0].options.map((o) => ({ key: o.key, label: o.label })) : [];
   return cleanCtlAsk({ askId: a.id, kind: a.kind, at: Number(a.since) || 0, tool: a.name || a.tool || '',
     detail: redact(String(a.detail || '')), where, options, questions, terminal: a.terminal === true });
@@ -218,6 +219,7 @@ function ctlAnswersOf(ask, selection) {
   if (!qs.length || !Array.isArray(selection)) return null;
   const answers = {};
   for (let i = 0; i < qs.length; i++) {
+    if (!String(qs[i]?.question || '').trim() || !(qs[i].options || []).some((o) => o?.label)) continue;   // the phone never saw this one (cleanCtlQuestion dropped it)
     const s = selection.find((x) => x.q === i);
     if (!s) return null;
     const typed = String(s.other || '').trim();

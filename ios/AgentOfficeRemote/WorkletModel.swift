@@ -721,9 +721,9 @@ final class WorkletModel: ObservableObject {
       guard let text = q["q"] as? String else { return nil }
       let choices = (q["options"] as? [[String: Any]] ?? []).enumerated().compactMap { (oi, o) -> AskChoice? in
         guard let label = o["label"] as? String else { return nil }
-        return AskChoice(index: oi, label: label, detail: o["desc"] as? String ?? "")
+        return AskChoice(index: o["i"] as? Int ?? oi, label: label, detail: o["desc"] as? String ?? "")
       }
-      return AskQuestion(index: qi, text: text, header: q["header"] as? String ?? "", multi: q["multi"] as? Bool ?? false, choices: choices)
+      return AskQuestion(index: q["i"] as? Int ?? qi, text: text, header: q["header"] as? String ?? "", multi: q["multi"] as? Bool ?? false, choices: choices)
     }
     return Ask(id: id, project: project, kind: d["kind"] as? String ?? "permission", tool: d["tool"] as? String, detail: d["detail"] as? String, options: opts, at: d["at"] as? Int ?? 0, place: d["where"] as? String, questions: questions, terminal: d["terminal"] as? Bool ?? false)
   }
