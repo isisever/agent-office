@@ -63,6 +63,7 @@ struct NeedsItem: Identifiable, Equatable {
   var reason: String      // lost | failed | approval
   var at: Int             // epoch ms, 0 = unknown
   var task: String?       // HQ task id; nil for approvals (answered in the Office tab)
+  var canRetry = true     // the Mac listed 'retry' among the row's allowed actions
 }
 
 struct HQItem: Identifiable, Equatable {
@@ -329,11 +330,19 @@ final class WorkletModel: ObservableObject {
     send(["t": "send", "msg": ["t": "ctl-reports", "id": id, "limit": 20]])
   }
 
+  /// v3.181 asks the Mac for the HQ tasks waiting on the user (wire `ctl-board`, cap ctl3; an older Mac is never sent it).
+  func requestBoard() {
+    guard isOnline, !isDemo else { return }
+    let id = "b" + String(Int(Date().timeIntervalSince1970 * 1000), radix: 36)
+    send(["t": "send", "msg": ["t": "ctl-board", "id": id, "limit": 20]])
+  }
+
   /// Pull-to-refresh for the reports: asks again and waits (up to 4 s) for the answer.
   func refreshReports() async {
     guard isOnline else { return }
     let before = reportsStamp
     requestReports()
+    requestBoard()
     for _ in 0..<40 { if reportsStamp != before { break }; try? await Task.sleep(nanoseconds: 100_000_000) }
   }
 
@@ -401,6 +410,7 @@ final class WorkletModel: ObservableObject {
     for key in wanted.keys { attempts[key] = 0; open(key) }
     watch("hq")
     requestReports()
+    requestBoard()
     for p in watched.keys { requestProject(p) }
   }
 
@@ -582,12 +592,13 @@ final class WorkletModel: ObservableObject {
       default: outbox[i].status = .rejected; outbox[i].reason = msg["reason"] as? String ?? "failed"
       }
     case "ctl-board":
-      // Not sent by any released Mac yet (needs a CONTRACT entry); parsed so the strip lights up once it is.
+      // v3.181 wire `ctl-board` (cap ctl3): one row per HQ task waiting on the user.
       guard let list = msg["items"] as? [[String: Any]] else { return }
       board = list.compactMap { r in
         guard let task = r["task"] as? String else { return nil }
         return NeedsItem(id: "t" + task, title: r["title"] as? String ?? task, project: r["project"] as? String ?? "",
-                         reason: r["reason"] as? String ?? "lost", at: r["at"] as? Int ?? 0, task: task)
+                         reason: r["state"] as? String == "failed" ? "failed" : "lost", at: r["at"] as? Int ?? 0, task: task,
+                         canRetry: (r["actions"] as? [String])?.contains("retry") ?? true)
       }
     case "ctl-reports":
       guard let list = msg["reports"] as? [[String: Any]] else { return }

@@ -47,7 +47,7 @@ const REVIVE_SEEN_MS = 3500;               // a gap longer than ~2 pump ticks be
  *   loginOf?: (projectId: string) => 'in' | 'out' | 'unknown', reportsDir?: string,
  *   answersPrompts?: (projectId: string) => boolean, confirmPair?: (device: string) => Promise<boolean>,   // v3.101 the pairing dialog on this machine
  *   hqSessionOf?: () => { file?: string, reason?: string },   // v3.121 the HQ transcript a controller reads
- *   ctlHq?: (text: string, o: { device: string, id: string }) => boolean | string | void | Promise<boolean | string | void>, ctlReports?: (limit: number) => any[] | Promise<any[]>,   // v3.121 phone controller
+ *   ctlHq?: (text: string, o: { device: string, id: string }) => boolean | string | void | Promise<boolean | string | void>, ctlReports?: (limit: number) => any[] | Promise<any[]>, ctlBoard?: (limit: number) => any[] | Promise<any[]>,   // v3.121 phone controller
  *   onReport?: (r: { id: string, machine: string, pub: string, report: any }) => void,
  *   asleep?: (projectId: string) => boolean, attentionOf?: (projectId: string) => string,   // v3.48 why a device's task waits / needs approval
  *   stoppedHere?: (projectId: string) => number,   // v3.99 when the person at this machine last stopped that project themselves (0: never)
@@ -215,6 +215,7 @@ function setupLink(d) {
       if (d.ctlOp) link.on('ctl-op', ({ op, project, text, askId, answer, late, reply }) => { Promise.resolve().then(() => d.ctlOp(op, project, { text, askId, answer, late })).then((r) => reply(r), () => reply('failed')); });
       if (d.ctlAsks) d.ctlAsks((list) => link.setCtlAsks(list));   // the app calls this with its open asks whenever they change
       if (d.ctlProj) link.on('ctl-proj', ({ project, reply }) => { Promise.resolve().then(() => d.ctlProj(project)).then((r) => reply(r?.sessions, r?.pending), () => reply([])); });
+      if (d.ctlBoard) link.on('ctl-board', ({ limit, reply }) => { Promise.resolve().then(() => d.ctlBoard?.(limit)).then(reply, () => reply([])); });   // v3.181
       if (d.ctlReports) link.on('ctl-reports', ({ limit, reply }) => { Promise.resolve().then(() => d.ctlReports?.(limit)).then(reply, () => reply([])); });
       link.on('report', ({ device, id, report }) => d.onReport?.({ id, machine: device.name, pub: device.pub, report }));
       link.on('handoff-offer', onHandoffOffer);

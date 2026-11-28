@@ -199,6 +199,12 @@ struct HQView: View {
     NavigationStack {
       VStack(spacing: 0) {
       NeedsYouStrip(link: link)
+        .task {   // v3.181: ask the Mac for the board rows while the HQ tab is visible (it does not push them)
+          while !Task.isCancelled {
+            link.requestBoard()
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+          }
+        }
       ScrollViewReader { proxy in
         ScrollView {
           LazyVStack(spacing: 6) {
@@ -540,7 +546,7 @@ struct NeedsYouStrip: View {
               }
               Spacer(minLength: Space.s)
               if item.task != nil {
-                Button("Retry") { link.retryTask(item) }.buttonStyle(.borderedProminent).controlSize(.small).disabled(!link.isOnline)
+                if item.canRetry { Button("Retry") { link.retryTask(item) }.buttonStyle(.borderedProminent).controlSize(.small).disabled(!link.isOnline) }
                 Button("Dismiss") { link.dismissNeeds(item) }.buttonStyle(.bordered).controlSize(.small)
               } else {
                 Text("Answer in Office").font(.caption).foregroundColor(Theme.accent)
