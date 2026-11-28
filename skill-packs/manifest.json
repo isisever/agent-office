@@ -22,7 +22,7 @@
       "license": "MIT (ui-styling: Apache-2.0; fonts: SIL OFL 1.1)", "defaultOn": true,
       "plugin": { "name": "ui-ux-pro-max", "version": "2.15.0", "description": "UI/UX design intelligence: styles, palettes, font pairings, charts and stack guidelines from a local database. Use when designing, building, or reviewing UI.", "author": { "name": "nextlevelbuilder" }, "license": "MIT" },
       "take": [[".claude/skills", "skills"], ["LICENSE", "LICENSE"]],
-      "drop": ["**/tests", "**/__pycache__", "**/.mcp.json", "**/.DS_Store", "skills/ui-styling/canvas-fonts"],
+      "drop": ["**/tests", "**/__pycache__", "**/.mcp.json", "**/.DS_Store", "skills/ui-styling/canvas-fonts", "skills/banner-design", "skills/brand", "skills/slides"],
       "patches": [
         { "file": "skills/design/SKILL.md", "why": "decisive: offer the HTML preview in one line instead of stopping on AskUserQuestion",
           "find": "After generation, **ALWAYS** ask user about HTML preview via `AskUserQuestion`. If yes,",
@@ -37,7 +37,7 @@
       "license": "MIT", "defaultOn": true, "managerOff": true,
       "plugin": { "name": "superpowers", "version": "7.0.1", "description": "Core skills library for Claude Code: TDD, debugging, collaboration patterns, and proven techniques (skills only; the upstream SessionStart hook is not shipped)", "author": { "name": "Jesse Vincent" }, "homepage": "https://github.com/obra/superpowers", "license": "MIT" },
       "take": [["skills", "skills"], ["LICENSE", "LICENSE"]],
-      "drop": ["**/.mcp.json", "**/.DS_Store", "skills/using-superpowers"],
+      "drop": ["**/.mcp.json", "**/.DS_Store", "skills/using-superpowers", "skills/writing-skills"],
       "patches": [
         { "file": "skills/brainstorming/SKILL.md", "why": "no always-on bootstrap: brainstorm when the user asks to design or plan, not before every task (clashes with manager mode)",
           "find": "description: \"You MUST use this before any creative work - creating features,",
@@ -72,11 +72,10 @@
     {
       "id": "anthropic-skills", "repo": "anthropics/skills", "sha": "dbd4588f9e1033efb41dad4bef2f7947c8993d44",
       "license": "Apache-2.0 (fonts: SIL OFL 1.1)", "defaultOn": true,
-      "plugin": { "name": "example-skills", "description": "Apache-2.0 example skills from anthropics/skills: art, canvas design, Claude API, frontend design, internal comms, MCP builder, Slack GIFs, themes, web artifacts, webapp testing.", "author": { "name": "Anthropic" }, "license": "Apache-2.0" },
+      "plugin": { "name": "example-skills", "description": "Apache-2.0 example skills from anthropics/skills: art, canvas design, internal comms, MCP builder, Slack GIFs, themes, web artifacts, webapp testing.", "author": { "name": "Anthropic" }, "license": "Apache-2.0" },
       "take": [
         ["skills/algorithmic-art", "skills/algorithmic-art"], ["skills/brand-guidelines", "skills/brand-guidelines"],
-        ["skills/canvas-design", "skills/canvas-design"], ["skills/claude-api", "skills/claude-api"],
-        ["skills/frontend-design", "skills/frontend-design"], ["skills/internal-comms", "skills/internal-comms"],
+        ["skills/canvas-design", "skills/canvas-design"], ["skills/internal-comms", "skills/internal-comms"],
         ["skills/mcp-builder", "skills/mcp-builder"], ["skills/slack-gif-creator", "skills/slack-gif-creator"],
         ["skills/theme-factory", "skills/theme-factory"], ["skills/web-artifacts-builder", "skills/web-artifacts-builder"],
         ["skills/webapp-testing", "skills/webapp-testing"],
