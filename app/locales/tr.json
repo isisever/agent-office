@@ -27,7 +27,6 @@
     "project": "Proje",
     "running": "Çalışan",
     "recent": "Son",
-    "none": "Henüz bir şey yok",
     "noProjectsTitle": "Henüz proje yok",
     "noProjectsHint": "Ajanlarla çalışmaya başlamak için bir proje klasörü ekleyin.",
     "noProjectsAdd": "Proje ekle",
@@ -2126,7 +2125,6 @@
     "typeByPerson": "senin seçimin",
     "done": "Bitti",
     "doneTip": "Bu kartı kapat",
-    "empty": "Burada bir şey yok",
     "emptyCol": {
       "todo": "Sırada bir şey yok",
       "working": "Şu an kimse çalışmıyor",

@@ -27,7 +27,6 @@
     "project": "Project",
     "running": "Running",
     "recent": "Recent",
-    "none": "Nothing here yet",
     "noProjectsTitle": "No projects yet",
     "noProjectsHint": "Add a project folder to start working with agents.",
     "noProjectsAdd": "Add a project",
@@ -2154,7 +2153,6 @@
     "typeByPerson": "set by you",
     "done": "Done",
     "doneTip": "Close this card",
-    "empty": "Nothing here",
     "emptyCol": {
       "todo": "Nothing queued",
       "working": "Nobody is working right now",
