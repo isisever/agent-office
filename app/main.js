@@ -3213,6 +3213,31 @@ ipcMain.handle('hq:resume', (_e, id) => {
   hqReleaseStage({ id, after: r.after, resumed: true }).catch((e) => console.error('hq stage:', e.message));   // 'queued' before it returns: no sweep sees it waiting
   return hqView();
 });
+// v0.22.57 Dismiss on a card that needs the person (lost / failed / expired / rejected / blocked): handled, kept in history.
+ipcMain.handle('hq:dismiss', (_e, id) => {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ...hqView(), refused: 'not-retryable' };
+  if (!stateWritable) return { ...hqView(), refused: 'read-only' };
+  const r = HQ.dismissTask(loadHqBoard(), id);
+  if (!r.ok) return { ...hqView(), refused: r.error };
+  saveHqBoard(r.board);
+  return hqView();
+});
+// v0.22.57 Retry: sends the same job again as a new task under the same request, then dismisses the old row. A refusal
+// (not retryable, read-only, full board, nothing to send, or the dispatch's own refusal) is told to the Board (`refused`).
+ipcMain.handle('hq:retry', async (_e, id) => {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ...hqView(), refused: 'not-retryable' };
+  if (!stateWritable) return { ...hqView(), refused: 'read-only' };
+  let md = ''; try { const f = HQ.taskFile(hqDir(), id, 'brief.md'); md = f ? fs.readFileSync(f, 'utf8') : ''; } catch {}
+  const plan = HQ.retryPlan(loadHqBoard(), id, md, { maxOpen: HQ.MAX_OPEN });
+  if (!plan.ok) return { ...hqView(), refused: plan.error };
+  try {
+    const r = await hqDispatch(plan.args);
+    if (!r || !r.id || r.status === 'rejected') return { ...hqView(), refused: r?.reason || 'failed' };
+    const d = HQ.dismissTask(loadHqBoard(), id);
+    if (d.ok) saveHqBoard(d.board);
+  } catch (e) { console.error('hq retry:', e.message); return { ...hqView(), refused: 'failed' }; }
+  return hqView();
+});
 ipcMain.handle('hq:openFolder', () => eShell.openPath(hqDir()));
 ipcMain.handle('hq:report', (_e, id) => { const f = HQ.taskFile(hqDir(), String(id), 'report.md'); try { return f ? fs.readFileSync(f, 'utf8') : ''; } catch { return ''; } });
 // --- v3.47 Routines (src/routines.js): recurring tasks for HQ and local Claude Code project bosses. Definitions in

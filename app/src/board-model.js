@@ -14,6 +14,7 @@ const MAX_ORDER_META = 1000;                  // per-order choices kept
 const MAX_TASK_SIDS = 1000;                   // sessions that carried a dispatched or remote task (newest kept)
 const REVIEW_CLOSE_MS = 24 * 60 * 60 * 1000;  // a chat card idle in Review this long closes by itself
 const TITLE_MAX = 80;
+const ADHOC_REQUEST = 'adhoc';                // src/hq.js ADHOC (not required here: hq.js requires this file)
 const TITLE_INPUT_MAX = 4000;                 // a chat title's raw text is cut to this before it is redacted
 const AGE_MS = 10 * 60 * 1000;                // release order: a waiting item is promoted one rank per this much waiting
 
@@ -63,7 +64,7 @@ function columnOf(status, reason = '') {
     case 'needs-approval': case 'awaiting-consent': case 'blocked': case 'failed': case 'expired': case 'lost': return 'needs-you';
     case 'partial': return 'review';
     case 'reported': return 'done';
-    case 'rejected': return reason === 'cancelled' || reason === 'declined' ? 'done' : 'needs-you';
+    case 'rejected': return reason === 'cancelled' || reason === 'declined' || reason === 'dismissed' ? 'done' : 'needs-you';
     default: return 'todo';
   }
 }
@@ -126,6 +127,7 @@ function orderCard(request, tasks, meta = {}) {
     progress: { done: cols.filter((c) => c === 'done' || c === 'review').length, total: ts.length },
     tasks: ts.map((t) => ({ id: t.id, title: t.title || '', project: t.project || '', machine: t.machine || 'self', status: t.status, column: columnOf(t.status, t.reason), ...(t.staff ? { member: t.staff } : {}) })),
     ...(request.routine ? { routine: true } : {}),
+    ...(request.adhoc ? { adhoc: true } : {}),
   };
 }
 /** The card of a stored chat record. */
@@ -151,7 +153,7 @@ function cardOf(x, ctx = {}) {
 
 // ---------- the store (board-cards.json) ----------
 const SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ORDER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const ORDER_ID_RE = /^(?:adhoc:)?[A-Za-z0-9_-]{1,64}$/;   // `adhoc:<task id>` = one card per ad-hoc task
 const emptyStore = () => ({ v: 1, chats: [], orders: {}, taskSids: [], reqs: [] });
 /** A stored record, cleaned (anything unknown or broken is dropped). */
 function cleanChat(c) {
@@ -296,7 +298,11 @@ function setType(store, id, type) {
 /** Every card (orders from the HQ board, chats from the store), sorted, with the columns. */
 function boardCards(board, store) {
   const tasks = Array.isArray(board?.tasks) ? board.tasks : [];
-  const orders = (Array.isArray(board?.requests) ? board.requests : []).map((r) => orderCard(r, tasks, store.orders[r.id] || {}));
+  const orders = (Array.isArray(board?.requests) ? board.requests : []).flatMap((r) => (r.id === ADHOC_REQUEST
+    // an ad-hoc dispatch has no order of its own: each of its tasks is a card (o:adhoc:<task id>)
+    ? (Array.isArray(r.tasks) ? r.tasks : []).map((tid) => tasks.find((t) => t.id === tid)).filter(Boolean)
+      .map((t) => orderCard({ id: `adhoc:${t.id}`, at: t.at, prompt: t.title, tasks: [t.id], type: t.type, adhoc: true }, tasks, store.orders[`adhoc:${t.id}`] || {}))
+    : [orderCard(r, tasks, store.orders[r.id] || {})]));
   const reqs = Array.isArray(store.reqs) ? store.reqs : [];
   const typedSids = new Set(reqs.map((r) => r.sessionId).filter(Boolean));   // a session with request cards has no card of its own
   const cards = sortCards([...orders, ...store.chats.filter((c) => !typedSids.has(c.sessionId)).map(chatCard), ...reqs.map(RQ.card)]);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TYPES, matches, filterCards, filterOptions, columnsOf, fmtDuration, fmtCost, fmtTokens, rangeOf, typeCounts, reportRows } from '../src/board-view.mjs';
+import { whyOf, stateCounts, actionsFor, orderTag, projectsOf, TYPES, matches, filterCards, filterOptions, columnsOf, fmtDuration, fmtCost, fmtTokens, rangeOf, typeCounts, reportRows } from '../src/board-view.mjs';
 
 const order = { id: 'o:r1', kind: 'order', request: 'r1', title: 'Ship the login page', type: 'feature', column: 'working', project: '2 projects', projects: ['web', 'api'], member: 'Ada', members: ['Ada'], tasks: [{ id: 't1', title: 'Wire OAuth' }] };
 const chat = { id: 'c:1', kind: 'chat', title: 'Crash on save', type: 'bugfix', column: 'review', project: 'web', projects: ['web'], member: '', members: [] };
@@ -99,4 +99,35 @@ test('orderTag names the order of an order card, not a chat card', async () => {
   assert.equal(orderTag(null), '');
   assert.equal(isAllOrders({ request: '' }), true);
   assert.equal(isAllOrders({ request: 'r1' }), false);
+});
+
+test('whyOf names why a card waits on the person', () => {
+  const c = (status) => ({ kind: 'order', column: 'needs-you', tasks: [{ column: 'working', status: 'running' }, { column: 'needs-you', status }] });
+  assert.equal(whyOf(c('lost')), 'lost');
+  assert.equal(whyOf(c('awaiting-consent')), 'consent');
+  assert.equal(whyOf({ ...c('lost'), column: 'working' }), '');
+  assert.equal(whyOf({ kind: 'chat', column: 'needs-you' }), 'chat');
+});
+
+test('stateCounts counts tasks per state, zero states left out', () => {
+  const tasks = [{ column: 'done' }, { column: 'done' }, { column: 'needs-you' }, { column: 'todo' }];
+  assert.deepEqual(stateCounts({ tasks }), [{ key: 'needs-you', n: 1 }, { key: 'todo', n: 1 }, { key: 'done', n: 2 }]);
+  assert.deepEqual(stateCounts({}), []);
+});
+
+test('actionsFor maps a task state to its buttons', () => {
+  assert.deepEqual(actionsFor({ status: 'awaiting-consent' }), ['allow', 'decline']);
+  assert.deepEqual(actionsFor({ status: 'lost' }), ['retry', 'dismiss']);
+  assert.deepEqual(actionsFor({ status: 'failed' }), ['retry', 'dismiss', 'readReport']);
+  assert.deepEqual(actionsFor({ status: 'rejected', reason: 'dismissed' }), []);
+  assert.deepEqual(actionsFor({ status: 'rejected', reason: 'failed' }), ['retry', 'dismiss']);
+  assert.deepEqual(actionsFor({ status: 'blocked', reason: 'after-failed', after: 't1' }), ['continue', 'retry', 'dismiss']);
+  assert.deepEqual(actionsFor({ status: 'reported' }), ['readReport']);
+  assert.deepEqual(actionsFor({ status: 'running' }), []);
+});
+
+test('tags are deduplicated and an ad-hoc card has no order tag', () => {
+  assert.deepEqual(projectsOf({ projects: ['web', 'web', 'api'] }), ['web', 'api']);
+  assert.equal(orderTag({ kind: 'order', request: 'r-abc123', adhoc: true }), '');
+  assert.equal(orderTag({ kind: 'order', request: 'r-abc123' }), '#abc123');
 });

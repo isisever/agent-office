@@ -794,6 +794,30 @@ function removeTask(board, id) {
     .filter((r) => r.id !== ADHOC || r.id !== t.request || tasks.some((x) => x.request === ADHOC));
   return { ...board, tasks, requests };
 }
+/** The task states Retry / Dismiss apply to: the ones that need the person and ended without a report. */
+const RETRYABLE = new Set(['lost', 'failed', 'expired', 'rejected', 'blocked']);
+/** v0.22.57 Dismiss: the person has handled a task that needs them -> `rejected: dismissed` (the board counts it as done). */
+function dismissTask(board, id) {
+  const t = board.tasks.find((x) => x.id === id);
+  if (!t || !RETRYABLE.has(t.status) || (t.status === 'rejected' && (t.reason === 'cancelled' || t.reason === 'declined' || t.reason === 'dismissed'))) return { ok: false, error: 'not-retryable', board };
+  return { ok: true, board: { ...board, tasks: board.tasks.map((x) => (x.id === id ? { ...x, status: 'rejected', reason: 'dismissed', read: true, finishedAt: Date.now() } : x)) } };
+}
+/** The task text out of a stored brief.md ("# title", "Project: ...", [After], blank line, text). */
+const briefText = (md) => String(md || '').replace(/^# [^\n]*\n+/, '').replace(/^Project: [^\n]*\n+/, '').replace(/^After: [^\n]*\n+/, '').trim();
+/**
+ * v0.22.57 Retry: the dispatch arguments for a fresh task that repeats a lost / failed / expired / rejected / blocked one
+ * under the same request (the old row is dismissed once the new one is sent). A refusal names why. -> { ok, args } | { ok: false, error }
+ */
+function retryPlan(board, id, md = '', { maxOpen = MAX_OPEN } = {}) {
+  const t = board.tasks.find((x) => x.id === id);
+  if (!t || !RETRYABLE.has(t.status) || (t.status === 'rejected' && (t.reason === 'cancelled' || t.reason === 'declined' || t.reason === 'dismissed'))) return { ok: false, error: 'not-retryable' };
+  if (openTasks(board).length >= maxOpen) return { ok: false, error: 'open-cap' };
+  const task = briefText(md) || t.title;
+  if (!task) return { ok: false, error: 'no-brief' };
+  const remote = t.machine && t.machine !== 'self';
+  const project = remote && t.projectId ? `${t.machine}:${t.projectId}` : t.project;
+  return { ok: true, args: { project, ...(t.staff ? { staff: t.staff } : {}), title: t.title, task, ...(t.type ? { type: t.type } : {}), ...(t.request ? { request: t.request } : {}) } };
+}
 /** A task's title changed (one line, as long as any title). */
 const retitleTask = (board, id, title) => ({ ...board, tasks: board.tasks.map((t) => (t.id === id && line(title, TITLE_MAX) ? { ...t, title: line(title, TITLE_MAX) } : t)) });
 
@@ -802,7 +826,7 @@ module.exports = {
   TASK_OPS, taskOpPlan, removeTask, retitleTask, closeByHq, removedOf,
   hqBossModel, boardOfRemote, remoteOpen,
   waitState, waitEntry, WAIT_STATES, WAIT_BLOCKS, waitFields, preStartTarget,
-  HQ_ID, MAX_PER_REQUEST, MAX_OPEN, MAX_INITIATIVE, INITIATIVE_MS, HQ_TTL_MS, RETAIN_TASKS, RETAIN_MS, STATUSES, TERMINAL, HQ_TOOLS, HQ_DISALLOWED, HQ_READ_TOOLS, HQ_OFFICE_TOOLS, ADHOC,
+  HQ_ID, MAX_PER_REQUEST, MAX_OPEN, MAX_INITIATIVE, INITIATIVE_MS, HQ_TTL_MS, RETAIN_TASKS, RETAIN_MS, STATUSES, TERMINAL, HQ_TOOLS, HQ_DISALLOWED, HQ_READ_TOOLS, HQ_OFFICE_TOOLS, ADHOC, RETRYABLE, dismissTask, retryPlan, briefText,
   ROUTINE_MINT_MS, HELD_MS, takeHeld, expireHeld,
   createRestarter, renameTask, resolveRequest, writeMcpFile, REMOTE_ACTIONS, MANAGE_ACTIONS, HQ_CLAUDE_MD, HQ_CLAUDE_MD_PREVIOUS,
   redact, normalizeHq, hqProject, launchArgs, createMinter, consentFor, followRefusal, initiativeFor, remoteSkips, takeInitiative, initiativeSent, holdsOffId, submitsTyped,

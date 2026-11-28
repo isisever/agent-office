@@ -33,7 +33,7 @@ import { remoteOpenArgs, OPEN_REMOTE_EVENT } from '../src/studio-remote-chat.mjs
 import { micButton } from './voice.js';
 import { templatesManager } from './templates-ui.js';
 import { mountBoardView } from './board-view.js';
-import { progressLine } from '../src/board-view.mjs';
+import { progressLine, actionsFor } from '../src/board-view.mjs';
 
 const ENGINE_NAMES = { claude: 'Claude Code', agy: 'Antigravity', commandcode: 'Command Code', opencode: 'OpenCode' };
 
@@ -245,6 +245,26 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
     return true;
   }
   const refresh = () => api.routines?.get().then((v) => { if (v) { rv = v; render(); } }).catch(() => {});
+  /** v0.22.57 the buttons of one task by its state (actionsFor in src/board-view.mjs); Continue stays in stageLine. */
+  function taskActions(x) {
+    const run = (fn) => async (e) => {
+      e.stopPropagation();
+      const v = await fn();
+      if (v && v.refused) resumeNote = { id: x.id, reason: v.refused }; else if (v) { view = v; resumeNote = null; }
+      refresh(); render();
+    };
+    const acts = {
+      allow: () => api.routines && el('button', { onclick: run(() => api.routines.approve(x.id, true)) }, t('routines.allow')),
+      decline: () => api.routines && el('button', { onclick: run(() => api.routines.approve(x.id, false)) }, t('routines.decline')),
+      answer: () => el('button', { onclick: (e) => { e.stopPropagation(); showReport(x); } }, t('hq.answer')),
+      retry: () => api.hq.retry && el('button', { title: t('hq.retryTip'), onclick: run(() => api.hq.retry(x.id)) }, t('hq.retry')),
+      dismiss: () => api.hq.dismiss && el('button', { title: t('hq.dismissTip'), onclick: run(() => api.hq.dismiss(x.id)) }, t('hq.dismiss')),
+      readReport: () => el('button', { onclick: (e) => { e.stopPropagation(); showReport(x); } }, t('hq.readReport')),
+    };
+    const btns = actionsFor(x).map((a) => acts[a]?.()).filter(Boolean);
+    const why = resumeNote && resumeNote.id === x.id && x.status !== 'blocked' ? resumeNote.reason : '';
+    return btns.length || why ? el('div', { class: 'rt-actions' }, ...btns, why ? el('span', { class: 'hq-stage-refused' }, t(`hq.stage.refused.${REFUSED[why] || 'notResumable'}`)) : null) : null;
+  }
   /** One board task with its detail and actions (wait line, stage line with Continue / Cancel, Allow / Decline, report). */
   function taskEl(x) {
     return el('div', { class: `hq-task${x.read ? '' : ' unread'}`, onclick: () => showReport(x) },
@@ -252,9 +272,7 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
       el('div', { class: 'hq-task-meta' }, `${x.staff ? `${x.staff} @ ` : ''}${x.project} · ${x.machine === 'self' ? t('hq.here') : x.machineName || x.machine} · ${x.orderQueued ? t('hq.orderQueued', { n: x.ahead || 0 }) : `${x.status}${x.reason ? ` (${t(`hq.reason.${x.reason}`) === `hq.reason.${x.reason}` ? x.reason : t(`hq.reason.${x.reason}`)})` : ''}`}${x.autoContinued ? ` · ${t('hq.autoContinued')}` : ''}${x.byInitiative ? ` · ${t('hq.byInitiative')}` : ''}${x.personPrompted ? ` · ${t('hq.personPrompted')}` : ''}`),
       waitLine(x),
       stageLine(x),
-      x.status === 'awaiting-consent' && api.routines ? el('div', { class: 'rt-actions' },
-        el('button', { onclick: async (e) => { e.stopPropagation(); await api.routines.approve(x.id, true); refresh(); } }, t('routines.allow')),
-        el('button', { onclick: async (e) => { e.stopPropagation(); await api.routines.approve(x.id, false); refresh(); } }, t('routines.decline'))) : null,
+      taskActions(x),
       openReport === x.id ? el('pre', { class: 'hq-report' }, x.text || t('hq.noReport')) : null);
   }
   // v3.131 the board of orders and conversations (renderer/board-view.js): an order card opens its tasks drawn by taskEl
