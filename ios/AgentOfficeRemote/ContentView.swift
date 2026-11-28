@@ -11,6 +11,7 @@ struct ContentView: View {
           OfficeView(link: link).tabItem { Label("Office", systemImage: "building.2.fill") }.tag(0)
             .badge(link.projects.filter { $0.status == "approval" }.count)
           HQView(link: link).tabItem { Label("HQ", systemImage: "bubble.left.and.bubble.right.fill") }.tag(1)
+            .badge(link.needsYou.count)
           ReportsView(link: link).tabItem { Label("Reports", systemImage: "doc.text.fill") }.tag(2)
           SettingsView(link: link).tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(3)
         }
@@ -196,6 +197,8 @@ struct HQView: View {
 
   var body: some View {
     NavigationStack {
+      VStack(spacing: 0) {
+      NeedsYouStrip(link: link)
       ScrollViewReader { proxy in
         ScrollView {
           LazyVStack(spacing: 6) {
@@ -216,6 +219,7 @@ struct HQView: View {
         .onChange(of: link.hqItems.count) { _ in withAnimation { proxy.scrollTo("end") } }
         .onChange(of: link.outbox.count) { _ in withAnimation { proxy.scrollTo("end") } }
         .onAppear { proxy.scrollTo("end") }
+      }
       }
       .background(Theme.background)
       .navigationTitle("HQ")
@@ -485,5 +489,70 @@ struct DiagnosticsView: View {
     .background(Theme.background)
     .navigationTitle("Diagnostics")
     .navigationBarTitleDisplayMode(.inline)
+  }
+}
+
+
+// MARK: - Needs you strip (HQ tab)
+
+struct NeedsYouStrip: View {
+  @ObservedObject var link: WorkletModel
+  @State private var open = true
+
+  private func reasonText(_ i: NeedsItem) -> LocalizedStringKey {
+    switch i.reason {
+    case "approval": return "Waiting for your approval"
+    case "failed": return "Failed"
+    default: return "Lost"
+    }
+  }
+
+  private func age(_ at: Int) -> String {
+    guard at > 0 else { return "" }
+    let m = max(0, Int(Date().timeIntervalSince1970 * 1000) - at) / 60_000
+    return m < 60 ? "\(m)m" : m < 1440 ? "\(m / 60)h" : "\(m / 1440)d"
+  }
+
+  var body: some View {
+    let items = link.needsYou
+    if !items.isEmpty {
+      VStack(alignment: .leading, spacing: Space.s) {
+        Button { withAnimation { open.toggle() } } label: {
+          HStack {
+            Text("Needs you").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundColor(.secondary)
+            Text("\(items.count)").font(.caption.weight(.semibold)).foregroundColor(.white)
+              .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(Color.red))
+            Spacer()
+            Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption).foregroundColor(.secondary)
+          }
+        }.buttonStyle(.plain)
+        if open {
+          ForEach(items.prefix(4)) { item in
+            HStack(alignment: .top, spacing: Space.s) {
+              Circle().fill(Color.red).frame(width: 8, height: 8).padding(.top, 6)
+              VStack(alignment: .leading, spacing: 2) {
+                Text(item.title.isEmpty ? item.project : item.title).font(.subheadline).lineLimit(2)
+                HStack(spacing: 4) {
+                  Text(item.project)
+                  Text("·"); Text(reasonText(item))
+                  if item.at > 0 { Text("·"); Text(age(item.at)) }
+                }.font(.caption).foregroundColor(.secondary)
+              }
+              Spacer(minLength: Space.s)
+              if item.task != nil {
+                Button("Retry") { link.retryTask(item) }.buttonStyle(.borderedProminent).controlSize(.small).disabled(!link.isOnline)
+                Button("Dismiss") { link.dismissNeeds(item) }.buttonStyle(.bordered).controlSize(.small)
+              } else {
+                Text("Answer in Office").font(.caption).foregroundColor(Theme.accent)
+              }
+            }
+          }
+          if items.count > 4 { Text("+\(items.count - 4)").font(.caption).foregroundColor(.secondary) }
+        }
+      }
+      .padding(Space.m)
+      .background(RoundedRectangle(cornerRadius: Radius.card).fill(Theme.card))
+      .padding(.horizontal, Space.l).padding(.top, Space.s)
+    }
   }
 }
