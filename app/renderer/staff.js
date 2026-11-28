@@ -3,24 +3,31 @@
 // keeps and checks the list (staff:list / staff:save / staff:remove, src/staff.js).
 import { roleOf, byDepartment, deptLabel, groupRoles, DEPARTMENTS, staffModelChoices } from '../src/staff-view.mjs';
 import { bossModelChoices } from '../src/engine-caps.mjs';
+import { sidebarTeam } from '../src/team-view.mjs';
 
 const hueOf = (s) => { let x = 7; for (const c of String(s)) x = (Math.imul(x, 31) + c.charCodeAt(0)) >>> 0; return x % 360; };
 
 /**
- * The TEAM list: department headers (none when no member has one), a card per member.
+ * The TEAM list: department headers (none when no member has one), a card per member. With c.scopeProject (a project
+ * id or '') the list shows only that project's members (none without a project), their cards leave out the project
+ * names (the project is implied) and an "All (N)" link (c.onAll) opens the Team page with everyone.
  * @param {{ h: Function, t: Function, lang: string, staff: any[], presets: any[], projects: any[], accounts: any[], labelOf: Function, onEdit: (m: any) => void,
- *   desks?: any[], onDesk?: (projectId: string, staffId: string) => void, onPersonal?: (staffId: string) => void }} c  desks: main's desk states (v3.83)
+ *   scopeProject?: string, onAll?: () => void, desks?: any[], onDesk?: (projectId: string, staffId: string) => void, onPersonal?: (staffId: string) => void }} c  desks: main's desk states (v3.83)
  * @returns {HTMLElement[]}
  */
 export function teamRows(c) {
   const { h, t } = c;
   if (!c.staff.length) return [h('li', { class: 'sb-staff-empty' }, t('staff.empty'))];
-  const groups = byDepartment(c.staff);
+  const scoped = typeof c.scopeProject === 'string';
+  const { members, total } = scoped ? sidebarTeam(c.staff, c.projects, c.scopeProject) : { members: c.staff, total: c.staff.length };
+  const all = scoped ? [h('li', { class: 'sb-staff-all' }, h('button', { class: 'sb-add', onclick: () => c.onAll?.() }, t('staff.showAll', { n: total })))] : [];
+  const groups = byDepartment(members);
   const named = groups.some((g) => g.head);
-  return groups.flatMap((g) => [
+  if (scoped && !members.length) return [...(c.scopeProject ? [h('li', { class: 'sb-staff-empty' }, t('studio.teamPage.noneHere'))] : []), ...all];
+  return [...groups.flatMap((g) => [
     ...(named ? [h('li', { class: 'sb-role-head' }, g.head || t('staff.noDepartment'))] : []),
     ...g.members.map((m) => card(c, m)),
-  ]);
+  ]), ...all];
 }
 
 /** v3.90: the desk most recently opened from a card, per member (renderer memory only). */
@@ -47,7 +54,9 @@ function card(c, m) {
   const acc = m.accountId ? c.accounts.find((a) => a.id === m.accountId) : null;
   // v3.83 desks: one chip per project the member may work on (● at work, ○ open, ◌ asleep, + no desk yet); a click opens it
   // v3.83 amendment: members' personal workspaces are no project chips (each member's own is the "personal" chip)
-  const allowed = (m.projects === 'all' ? c.projects.filter((p) => !p.hq) : c.projects.filter((p) => m.projects.includes(p.id))).filter((p) => !p.staffOwner);
+  const scoped = typeof c.scopeProject === 'string';
+  const allowed = (m.projects === 'all' ? c.projects.filter((p) => !p.hq) : c.projects.filter((p) => m.projects.includes(p.id))).filter((p) => !p.staffOwner)
+    .filter((p) => !scoped || p.id === c.scopeProject);
   const own = c.projects.find((p) => p.staffOwner === m.id);
   const deskOf = (pid) => (c.desks || []).find((d) => d.staffId === m.id && d.projectId === pid);
   const mark = { busy: '●', idle: '○', asleep: '◌', off: '○' };
@@ -56,7 +65,7 @@ function card(c, m) {
     return h('button', {
       class: `sb-desk ${d ? d.state : 'none'}`, title: t(`staff.desk.${d ? d.state : 'none'}`, { project: p.name }),
       onclick: (e) => { e.stopPropagation(); lastDesk.set(m.id, p.id); c.onDesk?.(p.id, m.id); },
-    }, `${d ? mark[d.state] : '+'} ${p.name}`);
+    }, `${d ? mark[d.state] : '+'} ${scoped ? t('staff.deskHere') : p.name}`);
   });
   if (c.onPersonal) {
     const d = own ? deskOf(own.id) : null;
@@ -75,7 +84,7 @@ function card(c, m) {
       },
     }, t('staff.talk')));
   }
-  const atWork = (c.desks || []).filter((d) => d.staffId === m.id && d.state === 'busy')
+  const atWork = (c.desks || []).filter((d) => d.staffId === m.id && d.state === 'busy' && (!scoped || d.projectId === c.scopeProject))
     .map((d) => c.projects.find((p) => p.id === d.projectId)?.name).filter(Boolean);
   return h('li', {
     class: 'sb-proj sb-staff sb-member-card', 'data-staff': m.id, style: `--staff-h: ${hueOf(m.name)}`,
@@ -85,8 +94,8 @@ function card(c, m) {
   h('span', { class: 'sb-dot sb-avatar' }, h('span', { class: 'sb-eyes' })),
   h('span', { class: 'sb-name' }, m.name),
   h('span', { class: 'sb-icons' }, h('button', { class: 'sb-x sb-gear', title: t('staff.edit'), onclick: (e) => { e.stopPropagation(); c.onEdit(m); } }, '⚙')),
-  h('div', { class: `sb-staff-state${atWork.length ? ' working' : ''}` }, atWork.length ? t('staff.working', { role: role.name, projects: atWork.join(', ') }) : role.name),
-  chips.length ? h('div', { class: 'sb-desks' }, ...chips) : h('div', { class: 'sb-staff-where', title: projects }, t('staff.where', { projects })),
+  h('div', { class: `sb-staff-state${atWork.length ? ' working' : ''}` }, atWork.length && !scoped ? t('staff.working', { role: role.name, projects: atWork.join(', ') }) : role.name),
+  chips.length ? h('div', { class: 'sb-desks' }, ...chips) : scoped ? null : h('div', { class: 'sb-staff-where', title: projects }, t('staff.where', { projects })),
   acc ? h('div', { class: 'sb-staff-where' }, c.labelOf(acc)) : null);
 }
 

@@ -150,6 +150,7 @@ export function mountSidebar(el, on) {
   // v3.83 team: the TEAM panel (staff kept in Agent Office, renderer/staff.js); off = no panel
   let team = { teamMode: false, staff: [], presets: [] };
   let desks = [];   // v3.83 main's desk states
+  let showAllTeam = false;   // the Office (no Team page): the "All (N)" link lists everyone in the sidebar
   const teamLabel = h('span', {});
   const teamBox = h('input', { type: 'checkbox', class: 'sb-check', onchange: (e) => on.team?.setMode(e.target.checked) });
   const teamRow = h('label', { class: 'sb-botcolor sb-langrow' }, teamLabel, teamBox);
@@ -1089,7 +1090,7 @@ export function mountSidebar(el, on) {
     if (panelEl) panelEl.hidden = !team.teamMode;
     teamBox.checked = team.teamMode;
     if (!team.teamMode) return;
-    teamList.replaceChildren(...teamRows({ h, t, lang: locale(), staff: team.staff, presets: team.presets, projects, accounts, labelOf, onEdit: (m) => editMember(m), desks, onDesk: (pid, sid) => on.team?.openDesk(pid, sid), onPersonal: (sid) => on.team?.openPersonal?.(sid) }));
+    teamList.replaceChildren(...teamRows({ h, t, lang: locale(), staff: team.staff, presets: team.presets, projects, accounts, labelOf, onEdit: (m) => editMember(m), scopeProject: showAllTeam ? undefined : activeId || '', onAll: () => { if (!on.team?.openAll?.()) { showAllTeam = true; renderTeam(); } }, desks, onDesk: (pid, sid) => on.team?.openDesk(pid, sid), onPersonal: (sid) => on.team?.openPersonal?.(sid) }));
   }
   const listPacks = () => Promise.resolve(on.skillPacks?.list(null)).then((r) => r?.packs || []);
   /**
