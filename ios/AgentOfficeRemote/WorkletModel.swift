@@ -125,6 +125,7 @@ struct Ask: Identifiable, Equatable {
   var place: String? = nil             // "Project · Desk" the ask comes from
   var questions: [AskQuestion] = []    // every question of an AskUserQuestion (empty for an older desktop)
   var terminal: Bool = false           // a terminal tab's prompt: only a permission can be answered from here
+  var allow: Bool = true               // false: deny-only (several dialogs open, a protected path, a mail guard or an unknown command): approve on the Mac
 }
 
 /// One option of a question, with the agent's explanation.
@@ -725,7 +726,7 @@ final class WorkletModel: ObservableObject {
       }
       return AskQuestion(index: qi, text: text, header: q["header"] as? String ?? "", multi: q["multi"] as? Bool ?? false, choices: choices)
     }
-    return Ask(id: id, project: project, kind: d["kind"] as? String ?? "permission", tool: d["tool"] as? String, detail: d["detail"] as? String, options: opts, at: d["at"] as? Int ?? 0, place: d["where"] as? String, questions: questions, terminal: d["terminal"] as? Bool ?? false)
+    return Ask(id: id, project: project, kind: d["kind"] as? String ?? "permission", tool: d["tool"] as? String, detail: d["detail"] as? String, options: opts, at: d["at"] as? Int ?? 0, place: d["where"] as? String, questions: questions, terminal: d["terminal"] as? Bool ?? false, allow: d["allow"] as? Bool ?? true)
   }
 
   private static func project(_ p: [String: Any]) -> Project? {

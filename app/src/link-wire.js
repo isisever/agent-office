@@ -195,7 +195,8 @@ function cleanCtlAsk(a) {
     ...(isStr(a.where, 400) && a.where ? { where: cleanLine(a.where, CTL_ASK_WHERE) } : {}),
     ...(options.length ? { options } : {}),
     ...(questions.length ? { questions } : {}),
-    ...(a.terminal === true ? { terminal: true } : {}) };   // a terminal (pty) tab's prompt: only a permission can be answered from the phone
+    ...(a.terminal === true ? { terminal: true } : {}),   // a terminal (pty) tab's prompt: only a permission can be answered from the phone
+    ...(a.allow === false ? { allow: false } : {}) };   // deny-only: the phone shows no Approve (an older phone ignores the flag; the host refuses its allow)
 }
 
 /**
@@ -209,7 +210,7 @@ function buildCtlAsk(a, where = '', redact = (x) => x) {
     options: (q.options || []).slice(0, CTL_ASK_OPTIONS).map((o, i) => ({ key: String(i), label: o?.label, desc: o?.description })) })) : [];
   const options = questions.length ? questions[0].options.map((o) => ({ key: o.key, label: o.label })) : [];
   return cleanCtlAsk({ askId: a.id, kind: a.kind, at: Number(a.since) || 0, tool: a.name || a.tool || '',
-    detail: redact(String(a.detail || '')), where, options, questions, terminal: a.terminal === true });
+    detail: redact(String(a.detail || '')), where, options, questions, terminal: a.terminal === true, allow: a.allow });
 }
 
 /** v3.190 a phone's per-question selection → the `answers` map the desktop passes to t.answer ({ question text: typed Other || chosen labels joined by ", " }); null unless every question has an answer. */

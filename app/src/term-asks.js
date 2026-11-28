@@ -21,12 +21,18 @@ function termAskKind(tool) {
   return 'permission';
 }
 
-/** live: { sid, status, waiting } as read from the pid file and the office session. → the open prompt { tool, since } or null. */
+/** live: { sid, status, waiting } as read from the pid file and the office session. → the open prompt { tool, since, detail, guard, open, allow } or null. */
 function openPrompt(live) {
   const w = live?.waiting;
   if (!live || live.status !== 'waiting' || !live.sid) return null;
   if (!w || w.kind !== 'permission' || !Number.isFinite(w.since)) return null;
-  return { tool: typeof w.tool === 'string' ? w.tool : '', since: w.since };
+  const open = Array.isArray(w.open) ? w.open.length : 1;   // a record from an older plugin has no list: one request, nothing known about it
+  const detail = typeof w.detail === 'string' ? w.detail.slice(0, 200) : '';
+  const guard = w.guard === 'path' || w.guard === 'mail' ? w.guard : '';
+  // Approve needs ONE open request whose content is known and which is neither a protected path nor a mail-guard ask;
+  // with several dialogs open the key "1" could land on another one, and an unseen one must not be approved blind
+  const allow = Boolean(w.open !== undefined && open === 1 && detail && !guard);
+  return { tool: typeof w.tool === 'string' ? w.tool : '', since: w.since, detail, guard, open, allow };
 }
 
 /** The ask id of a tab's open prompt: stable while it is open, new for the next one. */
@@ -38,7 +44,7 @@ function termAskId(sid, since) {
 function termAskOf(live) {
   const p = openPrompt(live);
   if (!p) return null;
-  return { id: termAskId(live.sid, p.since), kind: termAskKind(p.tool), name: p.tool, tool: p.tool, detail: '', since: p.since, questions: [], terminal: true };
+  return { id: termAskId(live.sid, p.since), kind: termAskKind(p.tool), name: p.tool, tool: p.tool, detail: p.detail, since: p.since, questions: [], terminal: true, ...(p.allow ? {} : { allow: false }) };
 }
 
 /**
@@ -50,7 +56,7 @@ function planTermAnswer(askId, answer, live) {
   if (!p || termAskId(live.sid, p.since) !== askId) return { ok: false, reason: 'stale' };
   if (termAskKind(p.tool) !== 'permission') return { ok: false, reason: 'not-allowed' };   // questions and plans: on the Mac
   const d = answer && answer.decision;
-  if (d === 'allow') return { ok: true, keys: [KEY_ALLOW] };
+  if (d === 'allow') return p.allow ? { ok: true, keys: [KEY_ALLOW] } : { ok: false, reason: 'not-allowed' };   // deny-only: an old phone's allow is refused
   if (d === 'deny') return { ok: true, keys: [KEY_DENY] };
   return { ok: false, reason: 'not-allowed' };   // typed text or choices have no safe key sequence
 }
