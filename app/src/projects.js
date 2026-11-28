@@ -103,6 +103,17 @@ function reorderProjects(state, ids) {
   let i = 0;
   return { ...state, projects: state.projects.map((p) => (rank.has(p.id) ? named[i++] : p)) };   // the others (HQ) keep their place
 }
+/** v3.200 a project's display name: one trimmed line, 1 to 80 characters ('' when the input is not usable). Never the folder. */
+const NAME_MAX = 80;
+// eslint-disable-next-line no-control-regex
+const cleanName = (n) => (typeof n === 'string' ? n.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() : '');
+/** Renames the project's label only (dir and id stay); an empty, too long or unknown name returns the same state. */
+function renameProject(state, id, name) {
+  const n = cleanName(name);
+  if (!n || n.length > NAME_MAX || !state.projects.some((p) => p.id === id)) return state;
+  return { ...state, projects: state.projects.map((p) => (p.id === id ? { ...p, name: n } : p)) };
+}
+
 /** v3.142 every project in group `from` (case and Turkish letters ignored) moves to group `to` ('' = no group: ungroup). */
 function renameGroup(state, from, to) {
   const key = (g) => cleanGroup(g).toLocaleLowerCase('tr');
@@ -764,7 +775,7 @@ module.exports = {
   historyDir,
   MAIN_TAB, normalizeTabs, tabsOf, tabPtyId, parsePtyId, ptyIdsOf, allPtyIdsOf, tabDir, resolvePty, followsProjectAccount,
   nextTabNumber, worktreeRoot, worktreeBranch, worktreeDir, addTab, removeTab, sessionAliases, projectPlaces,
-  setParallel, desksOf, deskOf, setDeskSession, setGroup, reorderProjects, renameGroup,
+  setParallel, desksOf, deskOf, setDeskSession, setGroup, reorderProjects, renameGroup, renameProject, cleanName, NAME_MAX,
   newId, projectName, findProject, setHqDir, hqProject, isHqId,
   /** state.hq (v3.46) normalized next to the rest */
   normalizeState: (raw, o) => ({ ...normalizeState(raw, o), hq: HQ.normalizeHq(raw?.hq), routines: ROUT.normalizeRoutines(raw?.routines), routinesCfg: ROUT.normalizeCfg(raw?.routinesCfg) }), findByDir,

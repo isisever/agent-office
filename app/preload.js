@@ -43,6 +43,8 @@ contextBridge.exposeInMainWorld('agentOffice', {
     openFolder: (id) => ipcRenderer.invoke('projects:openFolder', id),   // opens the project's folder in the file manager → boolean
     menu: (id) => ipcRenderer.invoke('projects:menu', id),   // right click: native menu (move the session to another computer, v3.4)
     onChange: listen('projects:changed'),
+    rename: (id, name) => ipcRenderer.invoke('projects:rename', id, name),   // v3.200 the display name only (1-80 chars)
+    onRenameStart: listen('projects:renameStart'),   // the classic sidebar's native menu → inline name box
   },
   skillPacks: {   // contract v3.45: bundled skill packs (Claude Code only)
     list: (projectId) => ipcRenderer.invoke('skillPacks:list', projectId),   // { packs: [{ id, name, license, skills, defaultOn, paidApi, managerOff, repo, sha, on, project, active, owned, ownedSkills }] }

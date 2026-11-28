@@ -5888,6 +5888,14 @@ ipcMain.handle('projects:move', (_e, id, order, group) => {
   broadcast();
   return { ok: true };
 });
+// v3.200 rename a project's display name (the label only; the folder is never touched)
+ipcMain.handle('projects:rename', (_e, id, name) => {
+  const next = P.renameProject(state, String(id), name);
+  if (next === state) return { ok: false };
+  commit(next);
+  broadcast();
+  return { ok: true };
+});
 ipcMain.handle('projects:renameGroup', (_e, from, to) => {
   commit(P.renameGroup(state, String(from || ''), to));
   broadcast();
@@ -5899,6 +5907,8 @@ ipcMain.handle('projects:menu', (_e, id) => {
   const groups = [...new Set(state.projects.filter((x) => !x.staffOwner && x.group).map((x) => x.group))].sort((a, b) => a.localeCompare(b, 'tr'));
   const setGroup = (g) => { commit(P.setGroup(state, p.id, g)); broadcast(); };
   Menu.buildFromTemplate([
+    { label: T('main.renameProject'), click: () => send('projects:renameStart', p.id) },
+    { type: 'separator' },
     {
       label: T('main.moveToGroup'),
       submenu: [
