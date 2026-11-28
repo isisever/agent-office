@@ -1,7 +1,7 @@
 // The phone controller behind an IPC of newline-JSON frames (each at most 64 KB), shared by worklet.js (Swift over
 // Bare.IPC) and dev-run.mjs (stdin/stdout under Node). The Swift side keeps the key seed and the paired record in the
 // keychain and hands them back at init.
-//   In:  {t:'init', name?, seed?, paired?} {t:'pair', url} {t:'send', msg} {t:'suspend'} {t:'resume'} {t:'forget'}
+//   In:  {t:'init', name?, seed?, paired?} {t:'pair', url} {t:'send', msg} {t:'refresh'} {t:'suspend'} {t:'resume'} {t:'forget'}
 //   Out: {t:'ready', pub, seed} {t:'status', state} {t:'paired', paired} {t:'recv', msg} {t:'log', line} {t:'fatal', error}
 'use strict';
 const W = require('../../app/src/link-wire.js');
@@ -11,7 +11,7 @@ const { CtlClient } = require('./ctl-client.js');
 // screen, sending a message, answering an approval and stopping a turn
 // an old desktop drops a connection after 20 invalid messages, so these go only to a desktop whose hello advertised 'ctl2'
 const CTL2_ONLY = new Set(['ctl-proj', 'ctl-send', 'ctl-answer', 'ctl-stop']);
-const SENDABLE = new Set(['ctl-hq', 'ctl-reports', 'sess-open', 'sess-keep', 'sess-close', 'ctl-proj', 'ctl-send', 'ctl-answer', 'ctl-stop']);
+const SENDABLE = new Set(['ctl-hq', 'ctl-reports', 'ctl-board', 'sess-open', 'sess-keep', 'sess-close', 'ctl-proj', 'ctl-send', 'ctl-answer', 'ctl-stop']);
 const isId = (s) => typeof s === 'string' && s.length > 0 && s.length <= 64;
 const isHex = (s, n) => typeof s === 'string' && s.length === n * 2 && /^[0-9a-f]+$/.test(s);
 
@@ -59,6 +59,12 @@ function createController(o) {
       const msg = m.msg;
       if (!msg || !SENDABLE.has(msg.t) || (msg.t === 'sess-open' && (!isId(msg.project) || (msg.sid !== undefined && !isId(msg.sid))))) return log(`refused to send ${msg?.t}`);
       if (msg.t.startsWith('ctl-') && !W.validateCtl(msg)) return log(`malformed ${msg.t}`);
+      if (msg.t === 'ctl-board') {   // v3.181 cap 'ctl3': an older Mac would count it as an invalid message, so it is simply not sent
+        const c = client;
+        const caps = c.peerCaps || (c.conn ? await c.waitCaps(3000) : null);
+        if (client === c && caps?.includes('ctl3')) return c.write(msg);
+        return log(`ctl-board not sent: ${caps ? 'the desktop has no ctl3' : 'no hello from the desktop within 3s'}`);
+      }
       if (CTL2_ONLY.has(msg.t)) {
         // the connection reports 'online' before the desktop's hello: wait for it instead of reading "no caps yet" as "no ctl2"
         const c = client;
@@ -75,6 +81,9 @@ function createController(o) {
         return emit({ t: 'recv', msg: { t: 'mac-outdated', of: msg.t } });
       }
       client.write(msg);
+    } else if (m.t === 'refresh') {
+      // v3.180: a repeat hello makes the desktop send its current view again (the Office list may have missed a push)
+      client.write({ t: 'hello', v: 2, caps: W.CTL_CAPS });
     } else if (m.t === 'suspend') {
       await client.swarm.suspend?.().catch?.(() => {});
       status('suspended');

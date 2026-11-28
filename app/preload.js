@@ -43,6 +43,8 @@ contextBridge.exposeInMainWorld('agentOffice', {
     openFolder: (id) => ipcRenderer.invoke('projects:openFolder', id),   // opens the project's folder in the file manager → boolean
     menu: (id) => ipcRenderer.invoke('projects:menu', id),   // right click: native menu (move the session to another computer, v3.4)
     onChange: listen('projects:changed'),
+    rename: (id, name) => ipcRenderer.invoke('projects:rename', id, name),   // v3.200 the display name only (1-80 chars)
+    onRenameStart: listen('projects:renameStart'),   // the classic sidebar's native menu → inline name box
   },
   skillPacks: {   // contract v3.45: bundled skill packs (Claude Code only)
     list: (projectId) => ipcRenderer.invoke('skillPacks:list', projectId),   // { packs: [{ id, name, license, skills, defaultOn, paidApi, managerOff, repo, sha, on, project, active, owned, ownedSkills }] }
@@ -270,6 +272,8 @@ contextBridge.exposeInMainWorld('agentOffice', {
     remoteOp: (key, op) => ipcRenderer.invoke('hq:remoteOp', key, op),
     cancel: (id) => ipcRenderer.invoke('hq:cancel', id),
     resume: (id) => ipcRenderer.invoke('hq:resume', id),   // v3.92 Continue on a blocked stage
+    retry: (id) => ipcRenderer.invoke('hq:retry', id),   // v0.22.57 send a lost/failed/expired task again
+    dismiss: (id) => ipcRenderer.invoke('hq:dismiss', id),   // v0.22.57 mark it handled
     onBoard: listen('hq:board'),
   },
   // v3.134 order templates: list, save, remove; fromOrder gives an order card's text, type and targets (fills nothing)

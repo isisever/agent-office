@@ -197,7 +197,7 @@ test('v3.120 modes: main probes only a throwaway session and wires Auto to the p
   assert.match(fnBody('autoApproveOn'), /P\.setProjectAutoApprove\(state, projectId, true\)/);
   assert.doesNotMatch(fnBody('autoApproveOn'), /false/);
   // a GUI ask reads the project's current Auto-approve and goes through the same rules as the Office (GS.autoAllows)
-  assert.match(MAIN, /onAsk: \(ask, input\) => guiAsk\(id, ask, input, \{ autoApprove: !project\.hq && P\.autoApproveOf\(P\.findProject\(state, project\.id\) \|\| project\)/);
+  assert.match(MAIN, /onAsk: \(ask, input\) => guiAsk\(id, ask, input, \{ autoApprove: !project\.hq && P\.autoApproveOf\(deskView\(P\.findProject\(state, project\.id\) \|\| project\)\)/);
   assert.match(fnBody('guiAsk'), /GS\.autoAllows\(\{ tool: ask\.tool, input, autoApprove, mailGuard, canAutoApprove: AA \? AA\.canAutoApprove : null \}\)/);
 });
 

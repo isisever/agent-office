@@ -1,7 +1,7 @@
 // Studio's Team section and Who? picker (contract v3.122): node --test app/test/studio-team.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { initials, memberState, teamGroups, whoOptions, whoPlan, deskTarget, deskSendStep, deskSend } from '../src/studio-team.mjs'
+import { initials, memberState, teamGroups, projectTeam, whoOptions, whoPlan, deskTarget, deskSendStep, deskSend } from '../src/studio-team.mjs'
 
 const projects = [{ id: 'hq', hq: true }, { id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }, { id: 'own', staffOwner: 'm1' }]
 const staff = [
@@ -93,4 +93,13 @@ test('deskSend: sends to exactly the given pty, retries a starting desk, names t
   clock = 0
   const slow = await deskSend({ ...opts, pty: 'a:3', text: 'hi', send: async () => 'not-running' })
   assert.deepEqual(slow, { ok: false, failed: { step: 'prompt', why: 'not-running', detail: '' } })
+})
+
+test('projectTeam: only members allowed on the project, with that project desk state; none for HQ, a personal workspace or a non-Claude project', () => {
+  const o = { staff, desks, projects: [...projects, { id: 'c', name: 'Gamma', engine: 'agy' }], waiting: new Set(['b|m2']) }
+  assert.deepEqual(projectTeam(o, 'a').map((m) => [m.id, m.initials, m.role, m.state]), [['m1', 'AL', 'Developer', 'working'], ['m3', 'LT', 'Reviewer', 'asleep']])
+  assert.deepEqual(projectTeam(o, 'b').map((m) => [m.id, m.state]), [['m1', 'idle'], ['m2', 'needs']])
+  assert.deepEqual(projectTeam(o, 'hq'), [])
+  assert.deepEqual(projectTeam(o, 'c'), [])
+  assert.deepEqual(projectTeam({ ...o, staff: [] }, 'a'), [])
 })

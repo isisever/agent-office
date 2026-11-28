@@ -14,6 +14,7 @@ const MAX_ORDER_META = 1000;                  // per-order choices kept
 const MAX_TASK_SIDS = 1000;                   // sessions that carried a dispatched or remote task (newest kept)
 const REVIEW_CLOSE_MS = 24 * 60 * 60 * 1000;  // a chat card idle in Review this long closes by itself
 const TITLE_MAX = 80;
+const ADHOC_REQUEST = 'adhoc';                // src/hq.js ADHOC (not required here: hq.js requires this file)
 const TITLE_INPUT_MAX = 4000;                 // a chat title's raw text is cut to this before it is redacted
 const AGE_MS = 10 * 60 * 1000;                // release order: a waiting item is promoted one rank per this much waiting
 
@@ -63,7 +64,7 @@ function columnOf(status, reason = '') {
     case 'needs-approval': case 'awaiting-consent': case 'blocked': case 'failed': case 'expired': case 'lost': return 'needs-you';
     case 'partial': return 'review';
     case 'reported': return 'done';
-    case 'rejected': return reason === 'cancelled' || reason === 'declined' ? 'done' : 'needs-you';
+    case 'rejected': return reason === 'cancelled' || reason === 'declined' || reason === 'dismissed' ? 'done' : 'needs-you';
     default: return 'todo';
   }
 }
@@ -101,8 +102,10 @@ function orderCard(request, tasks, meta = {}) {
   const ts = (Array.isArray(request.tasks) ? request.tasks : []).map((id) => tasks.find((t) => t.id === id)).filter(Boolean);
   const cols = ts.map((t) => columnOf(t.status, t.reason));
   const has = (c) => cols.includes(c);
+  // a card the person closed reopens when one of its tasks changes into a state that needs attention or work later
+  const reopened = num(meta.doneAt) && ts.some((t) => ['needs-you', 'working', 'todo'].includes(columnOf(t.status, t.reason)) && Math.max(num(t.statusAt), num(t.at)) > num(meta.doneAt));
   let column;
-  if (num(meta.doneAt)) column = 'done';
+  if (num(meta.doneAt) && !reopened) column = 'done';
   else if (!ts.length) column = 'todo';
   else if (has('needs-you')) column = 'needs-you';
   else if (has('working')) column = 'working';
@@ -110,7 +113,7 @@ function orderCard(request, tasks, meta = {}) {
   else if (has('review') || !request.summary) column = 'review';   // every task ended; HQ has not closed it with a summary
   else column = 'done';
   const ended = ts.map((t) => num(t.finishedAt)).filter(Boolean);
-  const closedAt = column === 'done' ? (num(meta.doneAt) || (ended.length ? Math.max(...ended) : num(request.at))) : 0;
+  const closedAt = column === 'done' ? ((reopened ? 0 : num(meta.doneAt)) || (ended.length ? Math.max(...ended) : num(request.at))) : 0;
   const projects = [...new Set(ts.map((t) => t.project).filter(Boolean))];
   const members = [...new Set(ts.map((t) => t.staff).filter(Boolean))];
   const first = ts[ts.length - 1] || ts[0];
@@ -126,6 +129,7 @@ function orderCard(request, tasks, meta = {}) {
     progress: { done: cols.filter((c) => c === 'done' || c === 'review').length, total: ts.length },
     tasks: ts.map((t) => ({ id: t.id, title: t.title || '', project: t.project || '', machine: t.machine || 'self', status: t.status, column: columnOf(t.status, t.reason), ...(t.staff ? { member: t.staff } : {}) })),
     ...(request.routine ? { routine: true } : {}),
+    ...(request.adhoc ? { adhoc: true } : {}),
   };
 }
 /** The card of a stored chat record. */
@@ -151,7 +155,7 @@ function cardOf(x, ctx = {}) {
 
 // ---------- the store (board-cards.json) ----------
 const SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ORDER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const ORDER_ID_RE = /^(?:adhoc:)?[A-Za-z0-9_-]{1,64}$/;   // `adhoc:<task id>` = one card per ad-hoc task
 const emptyStore = () => ({ v: 1, chats: [], orders: {}, taskSids: [], reqs: [] });
 /** A stored record, cleaned (anything unknown or broken is dropped). */
 function cleanChat(c) {
@@ -293,10 +297,22 @@ function setType(store, id, type) {
   return { store: replace(store, { ...c, type: t, typeBy: 'person' }), ok: true };
 }
 
+/** A card id the board shows now: an order or ad-hoc task of the HQ board (o:<request> | o:adhoc:<task>), or a stored chat. */
+function cardKnown(board, store, id) {
+  if (!isStr(id)) return false;
+  if (!id.startsWith('o:')) return (store?.chats || []).some((c) => c.id === id);
+  const k = id.slice(2);
+  if (k.startsWith('adhoc:')) { const tid = k.slice(6); return (board?.tasks || []).some((t) => t.id === tid && t.request === ADHOC_REQUEST); }
+  return (board?.requests || []).some((r) => r.id === k);
+}
 /** Every card (orders from the HQ board, chats from the store), sorted, with the columns. */
 function boardCards(board, store) {
   const tasks = Array.isArray(board?.tasks) ? board.tasks : [];
-  const orders = (Array.isArray(board?.requests) ? board.requests : []).map((r) => orderCard(r, tasks, store.orders[r.id] || {}));
+  const orders = (Array.isArray(board?.requests) ? board.requests : []).flatMap((r) => (r.id === ADHOC_REQUEST
+    // an ad-hoc dispatch has no order of its own: each of its tasks is a card (o:adhoc:<task id>)
+    ? (Array.isArray(r.tasks) ? r.tasks : []).map((tid) => tasks.find((t) => t.id === tid)).filter(Boolean)
+      .map((t) => orderCard({ id: `adhoc:${t.id}`, at: t.at, prompt: t.title, tasks: [t.id], type: t.type, adhoc: true }, tasks, store.orders[`adhoc:${t.id}`] || {}))
+    : [orderCard(r, tasks, store.orders[r.id] || {})]));
   const reqs = Array.isArray(store.reqs) ? store.reqs : [];
   const typedSids = new Set(reqs.map((r) => r.sessionId).filter(Boolean));   // a session with request cards has no card of its own
   const cards = sortCards([...orders, ...store.chats.filter((c) => !typedSids.has(c.sessionId)).map(chatCard), ...reqs.map(RQ.card)]);
@@ -343,9 +359,29 @@ function tokensFromStatus(obj, sessionId) {
   return tokens || usd ? { tokens, usd } : null;
 }
 
+/** Actions a phone may offer for a needs-you task status (retry = re-order through ctl-hq; allow/decline only where the Mac holds an approval). */
+const NEEDS_ACTIONS = Object.freeze({
+  'needs-approval': ['dismiss'], 'awaiting-consent': ['dismiss'], blocked: ['retry', 'dismiss'], failed: ['retry', 'dismiss'],
+  expired: ['retry', 'dismiss'], lost: ['retry', 'dismiss'], rejected: ['retry', 'dismiss'],
+});
+/**
+ * v3.181 (wire `ctl-board`): the HQ tasks that wait on the person, newest first, as plain rows for the phone:
+ * { task, title, project, state, reason, actions, at }. Titles and project names only: no report text, paths or commands.
+ */
+function needsYouRows(board, limit = 20, now = Date.now()) {
+  const tasks = Array.isArray(board?.tasks) ? board.tasks : [];
+  const text = (x, n) => Array.from(String(x ?? ''), (ch) => (ch < ' ' || ch === '\x7f' ? ' ' : ch)).join('').replace(/ +/g, ' ').trim().slice(0, n);
+  return tasks.filter((t) => t && columnOf(t.status, t.reason) === 'needs-you' && NEEDS_ACTIONS[t.status])
+    .map((t) => ({ task: String(t.id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 64), title: text(t.title, 120), project: text(t.project, 60), state: t.status,
+      reason: text(t.reason, 40), actions: NEEDS_ACTIONS[t.status].filter((a) => a !== 'retry' || !t.after), at: Number.isFinite(t.finishedAt) ? t.finishedAt : Number.isFinite(t.at) ? t.at : now }))
+    .filter((r) => r.task)
+    .sort((a, b) => b.at - a.at).slice(0, Math.max(0, Math.min(Number(limit) || 20, 20)));
+}
+
 module.exports = {
+  needsYouRows, NEEDS_ACTIONS,
   TYPES, TYPE_RANK, COLUMNS, GROUPS, MAX_CLOSED, MAX_OPEN, MAX_TASK_SIDS, REVIEW_CLOSE_MS,
   typeOf, rankOf, classify, orderType, explicitType, agedRank, detachGone, AGE_MS, columnOf, chatColumn, compareCards, sortCards, byPriority,
   orderCard, chatCard, cardOf, emptyStore, loadStore, capStore, touchSession, autoClose, markDone, setType, validCardId, isTaskSession, markTaskSession,
-  RQ, boardCards, report, tokensFromStatus, sampleUsage,
+  RQ, boardCards, cardKnown, report, tokensFromStatus, sampleUsage,
 };

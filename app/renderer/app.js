@@ -604,6 +604,7 @@ api.pty.onExit((id, code) => {
 
 // ---- State ----
 let office = null;
+let sceneTeam = null;     // the current project's staff for Studio's strip (set before the strip is mounted too)
 let studioScene = null;   // v3.137 Studio's isometric strip (studio-scene.js); #office is hidden in Studio
 // Only one scene renders: the Office's pixel scene outside Studio, the isometric strip in Studio (not on the HQ board);
 // both pause while the scene is collapsed (officeHidden). Run on every body class change and by setSceneHidden.
@@ -948,6 +949,7 @@ sidebar = mountSidebar($('sidebar'), {
   openFolder: (p) => api.projects.openFolder?.(p.id).catch((e) => console.error(e)),
   projectMenu: (p) => api.projects.menu?.(p.id).catch((e) => console.error(e)),
   setGroup: (id, group) => api.projects.setGroup?.(id, group).catch((e) => console.error(e)),   // v3.86
+  renameProject: (id, name) => api.projects.rename?.(id, name).then((r) => { if (r?.error === 'duplicate') window.alert(t('studio.renameTaken')); }).catch((e) => console.error(e)),   // v3.200
   setAccount,
   setProjectManager,
   setBossModel,
@@ -1003,6 +1005,7 @@ sidebar = mountSidebar($('sidebar'), {
     reload: () => loadStaff(),
     remove: (id) => api.staff.remove(id).then((r) => { loadStaff(); return r; }).catch(() => ({ ok: false, error: 'failed' })),
     openDesk: (projectId, staffId) => openDesk(projectId, staffId),
+    openAll: () => { if (!studioOn) return false; studio?.openTeam('members', 'all'); return true; },   // Studio: the Team page with everyone
     openPersonal: (staffId) => openDesk('', staffId),   // v3.83 amendment: the member's personal workspace
     setParallel: (projectId, on) => api.staff.setParallel(projectId, on).catch((e) => console.error(e)),
     // v3.84 the role library and the wizard
@@ -1407,6 +1410,7 @@ try {
 try {
   const { mountStudioScene } = await import('./studio-scene.js');
   studioScene = mountStudioScene(/** @type {HTMLCanvasElement} */ ($('studio-scene')), { onSelect: (id) => selectAgent(id) });
+  if (sceneTeam) studioScene.setTeam(sceneTeam);
   // dev-only hook for visual checks (set localStorage 'sceneDebug' to '1' and reload); off for every normal run
   try { if (localStorage.getItem('sceneDebug') === '1') /** @type {any} */ (window).__studioScene = studioScene; } catch { /* no storage */ }
 } catch (e) {
@@ -1444,6 +1448,7 @@ api.language?.onChange?.(applyLanguage);
 applyLanguage(initialLang);
 
 api.projects.onChange(applyProjects);
+api.projects.onRenameStart?.((id) => sidebar.startRename?.(String(id)));
 api.accounts.onChange?.(setAccounts);
 // Backup account at the usage limit (v3.17): main moved the project (its terminals start over in the same
 // conversations) or found no account to move to; the notice shows over each of its terminals.
@@ -1509,6 +1514,7 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   },
   installUpdate: () => { if (confirm(t('app.updateConfirm'))) api.update?.install(); },
   toggle: () => setExperience(otherExperience(experience)),
+  setSceneTeam: (v) => { sceneTeam = v; studioScene?.setTeam(v); },
   activePty,
   hasSession: () => Boolean(activePty()),
   commands: (projectId) => studioCommands(projectId),

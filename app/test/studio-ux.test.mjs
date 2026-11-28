@@ -163,3 +163,13 @@ test('guiSessionId: a restarted chat keeps its session id until its first messag
   assert.equal(guiSessionId('', undefined), '');
   assert.equal(guiSessionId('../x', 'bad id'), '');
 });
+
+test('the Team section left the Studio sidebar; the staff are desks in the animated scene (current project, with a "+" menu)', () => {
+  const studioSrc = readFileSync(new URL('../renderer/studio.js', import.meta.url), 'utf8')
+  const sceneSrc = readFileSync(new URL('../renderer/studio-scene.js', import.meta.url), 'utf8')
+  assert.ok(!/\bteamEl\b|st-team-open|class: 'st-row st-team-add|studio-team-strip/.test(studioSrc), 'no Team section in the sidebar and no separate strip')
+  assert.ok(/projectTeam\(/.test(studioSrc) && /hooks\.setSceneTeam\?\.\(null\)/.test(studioSrc), 'staff of the current project only; null when team mode is off')
+  assert.ok(/hooks\.openDesk\(pid, id\)/.test(studioSrc), 'a staff desk opens the desk like the old desk row')
+  for (const key of ['staff.add', 'staff.wizard.open', 'studio.teamPage.open']) assert.ok(studioSrc.includes(`t('${key}')`), `${key} stays reachable from the "+" menu`)
+  assert.ok(/setTeam\(/.test(sceneSrc) && /w\.state === 'working'/.test(sceneSrc) && /drawMore/.test(sceneSrc), 'the scene draws members (typing when working) and the "+" slot')
+})

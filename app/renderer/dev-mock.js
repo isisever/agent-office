@@ -227,6 +227,7 @@ const guiOf = (id) => {
 let office3dSetting = q.has('office3d'); // v3.81 ?office3d: the 3D office from the start
 // v3.83 team: ?staff turns team mode on with three members; the presets are read as main reads them
 let teamSetting = q.has('staff');
+let experienceSetting = q.has('studio') ? 'studio' : 'office';   // ?studio: Studio from the start
 const ROLE_IDS = ['accountant', 'assistant', 'chatbot', 'content-writer', 'customer-support', 'data-analyst', 'devops', 'digital-marketer', 'erp-odoo',
   'financial-analyst', 'hr-specialist', 'operations-specialist', 'product', 'project-manager', 'qa', 'rpa', 'sales-rep', 'social-media-designer', 'software-developer'];
 // v3.85 mail
@@ -251,7 +252,7 @@ let keepAwakeSetting = 'working';
 // "Resume unfinished work" (v3.8): the first click finds two projects with unfinished work (?unfinished=0: none);
 // a stopped one starts, as main starts a lazy tab with --resume
 let mockUnfinished = q.get('unfinished') !== '0';
-const prefsNow = () => ({ resume: resumeSetting, resumeWork: resumeWorkSetting, theme: themeSetting, look: lookSetting, mode: modeSetting, manager: managerSetting, shareMcp: shareMcpSetting, reloadMcp: reloadMcpSetting, fallback: fallbackSetting, sleepMinutes: sleepSetting, keepAwake: keepAwakeSetting, ...engineRows, chatView: chatViewSetting, office3d: office3dSetting, teamMode: teamSetting });
+const prefsNow = () => ({ resume: resumeSetting, resumeWork: resumeWorkSetting, theme: themeSetting, look: lookSetting, mode: modeSetting, manager: managerSetting, shareMcp: shareMcpSetting, reloadMcp: reloadMcpSetting, fallback: fallbackSetting, sleepMinutes: sleepSetting, keepAwake: keepAwakeSetting, ...engineRows, chatView: chatViewSetting, office3d: office3dSetting, teamMode: teamSetting, experience: experienceSetting });
 const engineRows = { showAgyAccount: null, showCmdAccount: null, showOcAccount: null }; // v3.30
 
 window.agentOffice = {
@@ -275,6 +276,7 @@ window.agentOffice = {
       changed();
     },
     setActive: async (id) => { activeId = id; changed(); },
+    rename: async (id, name) => { const p = /** @type {any} */ (projects.find((x) => x.id === id)); const n = String(name || '').trim(); if (p && n && n.length <= 80) p.name = n; changed(); return { ok: Boolean(p) }; },
     setGroup: async (id, group) => { const p = /** @type {any} */ (projects.find((x) => x.id === id)); if (p) { if (group) p.group = group; else delete p.group; } changed(); return { ok: Boolean(p) }; },
     openFolder: async () => true,
     menu: async () => {},
@@ -712,6 +714,7 @@ window.agentOffice = {
       if (typeof p?.chatView === 'boolean') chatViewSetting = p.chatView;
       if (typeof p?.office3d === 'boolean') office3dSetting = p.office3d;
       if (typeof p?.teamMode === 'boolean') teamSetting = p.teamMode;
+      if (p?.experience === 'studio' || p?.experience === 'office') experienceSetting = p.experience;
       if (typeof p?.theme === 'string') themeSetting = p.theme.trim() || 'auto';
       if (p?.look !== undefined) lookSetting = normalizeLook(p.look);
       if (p?.mode !== undefined) modeSetting = normalizeMode(p.mode);

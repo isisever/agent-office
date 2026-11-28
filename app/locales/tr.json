@@ -27,7 +27,9 @@
     "project": "Proje",
     "running": "Çalışan",
     "recent": "Son",
-    "none": "Henüz bir şey yok",
+    "noProjectsTitle": "Henüz proje yok",
+    "noProjectsHint": "Ajanlarla çalışmaya başlamak için bir proje klasörü ekleyin.",
+    "noProjectsAdd": "Proje ekle",
     "machines": "Eşlenmiş makineler",
     "online": "Çevrimiçi",
     "offline": "Çevrimdışı",
@@ -41,6 +43,8 @@
     "newGroupPh": "{project} için yeni grup",
     "ungrouped": "Grupsuz",
     "moveToGroup": "Gruba taşı",
+    "renameProject": "Yeniden adlandır",
+    "renameTaken": "Başka bir projede bu ad zaten var.",
     "removeFromGroup": "{group} grubundan çıkar",
     "ungroup": "Grubu kaldır (projeler kalır)",
     "renameGroup": "Yeniden adlandırmak için çift tıkla",
@@ -187,11 +191,9 @@
       }
     },
     "team": {
-      "title": "Ekip",
       "me": "Ben",
       "who": "Kim çalışacak",
       "member": "Ekip üyesi",
-      "noDesks": "Açık masa yok",
       "deskFailed": "Masa başlatılamadı; mesaj korunuyor.",
       "deskPromptFailed": "Masa açıldı ama mesaj gönderilemedi ({why}). Mesajınız korunuyor.",
       "whoStale": "Bu ekip üyesi artık bu projede çalışamıyor. Başka birini seçin; mesajınız korunuyor.",
@@ -234,6 +236,11 @@
       "browseRoles": "Rollere göz at",
       "noProjects": "Proje yok",
       "openDesk": "Masayı aç",
+      "scope": "Göster",
+      "scopeProject": "Bu proje: {name}",
+      "scopeAll": "Tüm projeler",
+      "noneHere": "Bu projede henüz kimse çalışmıyor.",
+      "unassigned": "Atanmamış",
       "pickProject": "Masayı şu projede aç:",
       "edit": "Düzenle",
       "remove": "Çıkar",
@@ -497,7 +504,7 @@
     "projectManagerOn": "Dağıtır",
     "projectManagerOff": "Kendisi yapar",
     "bossModel": "Müdür modeli",
-    "bossModelTitle": "Bu projenin ana oturumunun (müdürün) modeli, claude --model gibi. Otomatik hiçbir şeyi değiştirmez: Claude'un kendi varsayılanı. Opus en güçlüsüdür ama token başına Sonnet'in yaklaşık 5 katı maliyetlidir; Sonnet dengeli seçimdir; Haiku en ucuzudur. Ajan modelinden bağımsızdır: Müdür Sonnet, Ajan Haiku ise Sonnet inşa eder, Haiku arar. Projenin Claude'u bir sonraki başlayışında geçerli olur (boştaki sekmeler hemen yeniden başlar).",
+    "bossModelTitle": "Bu projenin ana oturumunun (müdürün) modeli, claude --model gibi. Otomatik hiçbir şeyi değiştirmez: Claude'un kendi varsayılanı. Opus en güçlüsüdür ama token başına Sonnet'in yaklaşık 5 katı maliyetlidir; Sonnet dengeli seçimdir; Haiku en ucuzudur. Ajan modelinden bağımsızdır: Müdür Sonnet, Ajan Haiku ise Sonnet inşa eder, Haiku arar. Projenin Claude'u bir sonraki başlayışında geçerli olur (boştaki sekmeler hemen yeniden başlar). Çalışan sohbetler hemen geçer; tur ortasındaki sekme turu bitince geçer.",
     "bossModelAuto": "Otomatik",
     "bossModelSonnet": "Sonnet",
     "bossModelOpus": "Opus",
@@ -877,6 +884,8 @@
     "allProjects": "Tüm projeler",
     "noProjects": "henüz proje yok",
     "where": "Projeler: {projects}",
+    "showAll": "Tümü ({n})",
+    "deskHere": "Masa",
     "noCode": "Kod değil belge üretir",
     "edit": "Personeli düzenle",
     "addTitle": "Personel ekle",
@@ -896,6 +905,11 @@
     "account": "Claude hesabı",
     "projectAccount": "Projenin hesabı",
     "accountHint": "Personelin oturumları bu hesabı kullanır; aynı hesaptaki iki oturum plan sınırını paylaşır.",
+    "model": "Model",
+    "modelDefault": "Varsayılan",
+    "modelHint": "Bu personelin masalarının başlayacağı model; projenin Patron modelinden önce gelir.",
+    "fallbackModel": "Yedek model",
+    "fallbackModelHint": "API aşırı yüklenirse ya da bir sınıra çarpılırsa masa bu modele geçer.",
     "projects": "Çalışabileceği projeler",
     "projectsHint": "Müdür personele yalnızca bu projelerde iş verir; bir personel aynı anda birden çok projede çalışabilir.",
     "remove": "Sil",
@@ -1003,6 +1017,10 @@
     "backToChat": "Sohbete dön",
     "permission": "Bu projede bir sekme onay bekliyor (bu sekme değil): o sekmeyi açın.",
     "empty": "Henüz konuşma yok: ilk mesajı aşağıya yazın.",
+    "emptyHint": "Bir değişiklik, bir inceleme ya da bir plan isteyin. Ajanlar bu projenin klasöründe çalışır.",
+    "emptyTry1": "Bu projeyi özetle",
+    "emptyTry2": "Bir hata bul ve düzelt",
+    "emptyTry3": "Son değişikliklerimi incele",
     "images": "{count} görsel",
     "freePlaceholder": "Yanıtınız…",
     "menuBack": "← Geri",
@@ -1399,6 +1417,7 @@
     "tabStaff": "Personel ile oturum",
     "personalFolder": "{name} - kişisel",
     "moveToGroup": "Gruba taşı",
+    "renameProject": "Yeniden adlandır",
     "newGroupHint": "Yeni grup: adını projenin ayarlarında (⚙) yazın",
     "removeFromGroup": "“{group}” grubundan çıkar",
     "helpMenu": "Yardım",
@@ -1738,7 +1757,13 @@
     "view": {
       "board": "Kanban pano",
       "office": "Ofis"
-    }
+    },
+    "retry": "Yeniden dene",
+    "dismiss": "Kapat",
+    "readReport": "Raporu aç",
+    "answer": "Cevapla",
+    "retryTip": "Bu görevi yeni bir görev olarak yeniden gönder",
+    "dismissTip": "Bu görevi ele alındı say; yeniden gönderilmez"
   },
   "routines": {
     "title": "Rutinler",
@@ -2095,7 +2120,7 @@
       "done": "Bitti"
     },
     "type": {
-      "bugfix": "Hata",
+      "bugfix": "Hata düzeltme",
       "hotfix": "Acil",
       "feature": "Özellik"
     },
@@ -2115,7 +2140,13 @@
     "typeByPerson": "senin seçimin",
     "done": "Bitti",
     "doneTip": "Bu kartı kapat",
-    "empty": "Burada bir şey yok",
+    "emptyCol": {
+      "todo": "Sırada bir şey yok",
+      "working": "Şu an kimse çalışmıyor",
+      "needs-you": "Senden bekleyen bir şey yok",
+      "review": "Kontrol edilecek bir şey yok",
+      "done": "Henüz biten yok"
+    },
     "gone": "Bu kart artık panoda değil.",
     "orderTip": "Bu emrin görevlerini göster",
     "openChat": "Sohbeti aç",
@@ -2152,7 +2183,25 @@
     "allOrdersTip": "Tüm emirleri panoda göster",
     "backToHq": "HQ’ya dön",
     "order": "Emir",
-    "orderTagTip": "Emir {id}"
+    "orderTagTip": "Emir {id}",
+    "why": {
+      "approval": "Cevabını bekliyor",
+      "consent": "Başlamak için iznini bekliyor",
+      "blocked": "Bir aşama bitmedi, bu yüzden bu aşama engellendi",
+      "failed": "Bir görev başarısız oldu",
+      "expired": "Bir görev alınmadan süresi doldu",
+      "lost": "Bir görev kayboldu: hedef yanıt vermedi",
+      "rejected": "Bir görev reddedildi",
+      "chat": "Cevabını bekliyor"
+    },
+    "count": {
+      "needs-you": "{n} sende",
+      "working": "{n} çalışıyor",
+      "todo": "{n} sırada",
+      "review": "{n} inceleme",
+      "done": "{n} bitti"
+    },
+    "closeCard": "Kartı kapat"
   },
   "templates": {
     "button": "Şablonlar",

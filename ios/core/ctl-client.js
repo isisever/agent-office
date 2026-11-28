@@ -124,7 +124,7 @@ class CtlClient {
     const m = W.validateCtl(raw);   // ctl2 answers: the Swift side parses them defensively
     if (!m) return;   // ping and hello are not used here
     if (m.t === 'ctl-view') this.view = m.view;
-    if (m.t === 'ctl-hq-status' || m.t === 'ctl-reports') { const w = this.hqWaits.get(m.id); if (w) { this.hqWaits.delete(m.id); w(m); } }
+    if (m.t === 'ctl-hq-status' || m.t === 'ctl-reports' || m.t === 'ctl-board') { const w = this.hqWaits.get(m.id); if (w) { this.hqWaits.delete(m.id); w(m); } }
     this.onEvent(m);
   }
   /** Types one HQ turn on the desktop → the ctl-hq-status answer. */

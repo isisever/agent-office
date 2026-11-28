@@ -15,16 +15,20 @@
     "test-driven-development",
     "using-git-worktrees",
     "verification-before-completion",
-    "writing-plans",
-    "writing-skills"
+    "writing-plans"
   ],
   "dropped": [
-    "skills/using-superpowers"
+    "skills/using-superpowers",
+    "skills/writing-skills"
   ],
   "patches": [
     {
       "file": "skills/brainstorming/SKILL.md",
       "why": "no always-on bootstrap: brainstorm when the user asks to design or plan, not before every task (clashes with manager mode)"
+    },
+    {
+      "file": "skills/test-driven-development/writing-good-tests.md",
+      "why": "removed skill: drop the reference to superpowers:writing-skills"
     }
   ]
 }

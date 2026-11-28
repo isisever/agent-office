@@ -4163,7 +4163,7 @@ test('müdür modeli: kenar çubuğunda her motorda, Ajan modelinden önce (v3.2
   assert.doesNotMatch(sb, /claude \? (account|manager|bossModel|agentModel|contextCap|savings|backup)Select\(p\) : null/, 'no control is hidden for another engine (v3.36)');
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   assert.match(main, /R\.claudeArgs\(\[\.\.\.P\.bossModelArgs\(project\)/);
-  assert.match(main, /projects:setBossModel[\s\S]{0,300}restartIdle\(p\)/);
+  assert.match(main, /projects:setBossModel[\s\S]{0,300}applyBossModelLive\(p\)/);
   for (const lang of ['en', 'tr']) {
     const j = JSON.parse(fs.readFileSync(path.join(__dirname, `../locales/${lang}.json`), 'utf8')).sidebar;
     for (const k of ['bossModel', 'bossModelTitle', 'bossModelAuto', 'bossModelSonnet', 'bossModelOpus', 'bossModelHaiku']) assert.ok(j[k], `${lang}.${k}`);
@@ -5106,4 +5106,26 @@ test('main.js carries the unfinished prompt through a mid-session move', () => {
   assert.match(src, /skip\.includes\(id\)/);
   assert.match(src, /stuckSaid\.delete\(k\)/);
   assert.match(src, /h\.hit\.idle \? 1/);
+});
+
+test('liveStateOf maps waiting to approval, busy to working, shell and idle to idle', () => {
+  const { liveStateOf } = require('../src/resume.js');
+  assert.equal(liveStateOf({ claude: { status: 'waiting' } }), 'approval');
+  assert.equal(liveStateOf({ claude: { status: 'busy' } }), 'working');
+  assert.equal(liveStateOf({ claude: { status: 'shell' } }), undefined);
+  assert.equal(liveStateOf({ claude: { status: 'idle' } }), undefined);
+  assert.equal(liveStateOf({ office: { stats: { isBossBusy: true } } }), 'working');
+  assert.equal(liveStateOf({}), undefined);
+});
+
+test('ttlCache reuses a value within the ttl and recomputes after it', () => {
+  const { ttlCache } = require('../src/resume.js');
+  let t = 1000, calls = 0;
+  const c = ttlCache(2000, () => t);
+  const f = () => ++calls;
+  assert.equal(c.get('a', f), 1);
+  t += 1999; assert.equal(c.get('a', f), 1);
+  assert.equal(c.get('b', f), 2);
+  t += 2; assert.equal(c.get('a', f), 3);
+  assert.equal(calls, 3);
 });

@@ -150,6 +150,7 @@ export function mountSidebar(el, on) {
   // v3.83 team: the TEAM panel (staff kept in Agent Office, renderer/staff.js); off = no panel
   let team = { teamMode: false, staff: [], presets: [] };
   let desks = [];   // v3.83 main's desk states
+  let showAllTeam = false;   // the Office (no Team page): the "All (N)" link lists everyone in the sidebar
   const teamLabel = h('span', {});
   const teamBox = h('input', { type: 'checkbox', class: 'sb-check', onchange: (e) => on.team?.setMode(e.target.checked) });
   const teamRow = h('label', { class: 'sb-botcolor sb-langrow' }, teamLabel, teamBox);
@@ -1089,7 +1090,7 @@ export function mountSidebar(el, on) {
     if (panelEl) panelEl.hidden = !team.teamMode;
     teamBox.checked = team.teamMode;
     if (!team.teamMode) return;
-    teamList.replaceChildren(...teamRows({ h, t, lang: locale(), staff: team.staff, presets: team.presets, projects, accounts, labelOf, onEdit: (m) => editMember(m), desks, onDesk: (pid, sid) => on.team?.openDesk(pid, sid), onPersonal: (sid) => on.team?.openPersonal?.(sid) }));
+    teamList.replaceChildren(...teamRows({ h, t, lang: locale(), staff: team.staff, presets: team.presets, projects, accounts, labelOf, onEdit: (m) => editMember(m), scopeProject: showAllTeam ? undefined : activeId || '', onAll: () => { if (!on.team?.openAll?.()) { showAllTeam = true; renderTeam(); } }, desks, onDesk: (pid, sid) => on.team?.openDesk(pid, sid), onPersonal: (sid) => on.team?.openPersonal?.(sid) }));
   }
   const listPacks = () => Promise.resolve(on.skillPacks?.list(null)).then((r) => r?.packs || []);
   /**
@@ -1153,6 +1154,27 @@ export function mountSidebar(el, on) {
   /** @type {Set<string>} */
   const closedGroups = (() => { try { return new Set(JSON.parse(localStorage.getItem('ao.closedGroups') || '[]')); } catch { return new Set(); } })();
   const saveClosedGroups = () => { try { localStorage.setItem('ao.closedGroups', JSON.stringify([...closedGroups])); } catch { /* storage off */ } };
+  /** @type {string} */
+  let renamingId = '';   // v3.200 the project whose name box is open (classic right-click → Rename)
+  function nameBox(p) {
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      renamingId = '';
+      const v = input.value.trim();
+      if (ok && v && v !== p.name) on.renameProject?.(p.id, v);
+      renderProjects();
+    };
+    const input = h('input', {
+      class: 'sb-input sb-rename', value: p.name, maxLength: 80, 'aria-label': t('sidebar.rename'),
+      onclick: (e) => e.stopPropagation(),
+      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); } },
+      onblur: () => finish(true),
+    });
+    setTimeout(() => { input.focus(); input.select(); }, 0);
+    return input;
+  }
   function renderProjects() {
     const rowOf = (p, i) => {
       const s = stats.get(p.name);
@@ -1173,7 +1195,7 @@ export function mountSidebar(el, on) {
         oncontextmenu: (e) => { e.preventDefault(); on.projectMenu?.(p); },
       },
         h('span', { class: 'sb-dot' + (live ? ' live' : sleeping ? ' asleep' : ''), title: dotTitle }),
-        h('span', { class: 'sb-name' }, p.name),
+        renamingId === p.id ? nameBox(p) : h('span', { class: 'sb-name' }, p.name),
         h('span', { class: 'sb-icons' },
           attn.get(p.id) === 'permission'
             ? h('span', { class: 'sb-attn permission', title: t('sidebar.attnPermission') }, '✋')
@@ -1524,6 +1546,12 @@ export function mountSidebar(el, on) {
   });
 
   return {
+    /** v3.200 opens the inline name box on a project row (the native right-click menu's Rename). */
+    startRename(/** @type {string} */ id) {
+      if (!projects.some((/** @type {any} */ x) => x.id === id)) return;
+      renamingId = id;
+      renderProjects();
+    },
     /** The general settings popup (v3.42); its ⚙ button sits in the title bar (app.js). */
     openSettings,
     /** v3.120 Studio's ⌘K palette: a project's settings popup (the row's ⚙), by id; false when there is no such project. */

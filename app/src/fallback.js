@@ -122,9 +122,9 @@ const CSI = /\x1b\[[0-?]*[ -/]*[@-~]/g;
 // eslint-disable-next-line no-control-regex
 const ESC = /\x1b[@-_()*+#%][0-9A-Za-z]?/g;
 // eslint-disable-next-line no-control-regex
-const CTRL = /[\x00-\x1f\x7f]+/g;
-/** Terminal output → plain text: colors removed, cursor moves and line breaks become spaces. */
-const plainText = (s) => String(s || '').replace(OSC, '').replace(SGR, '').replace(CSI, ' ').replace(ESC, '').replace(CTRL, ' ').replace(/ {2,}/g, ' ');
+const CTRL = /[\x00-\x09\x0b-\x1f\x7f]+/g;
+/** Terminal output → plain text: colors removed, cursor moves and carriage returns become spaces; a line break stays one \n (a line start is a fact the overload scan needs). */
+const plainText = (s) => String(s || '').replace(OSC, '').replace(SGR, '').replace(CSI, ' ').replace(ESC, '').replace(CTRL, ' ').replace(/ {2,}/g, ' ').replace(/ ?\n[ \n]*/g, '\n');
 const PTY_LIMIT = /You've hit your (?!fast limit)[A-Za-z' -]{0,40}?limit|You've reached your [A-Za-z' -]{0,40}?limit|You're out of (?:usage credits|extra usage)|Usage limit reached · (?:limit resets|continuing automatically)|Claude (?:AI )?usage limit reached/;
 const PTY_TAIL = 400;
 
@@ -134,7 +134,7 @@ const PTY_TAIL = 400;
  * After a hit the tail starts over, so the same words are not hit twice.
  */
 function scanPty(scan, chunk) {
-  const text = (scan?.tail || '') + normQuote(plainText(chunk));
+  const text = (scan?.tail || '') + normQuote(plainText(chunk).replace(/\n/g, ' '));
   const c = COMPACT_LIMIT.exec(text);
   if (c) return { scan: { tail: '' }, hit: c[0], compaction: true };
   const m = PTY_LIMIT.exec(text);

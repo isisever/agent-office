@@ -65,6 +65,34 @@ function isTurnBusy({ claude, office }) {
   return Boolean(office.stats?.isBossBusy);
 }
 
+/** The phone-facing live state of a terminal tab: waiting (permission prompt) -> 'approval', a running turn -> 'working',
+ * everything else (idle, and 'shell' = idle prompt with a background Bash task) -> undefined (idle).
+ * @param {{ claude?: any, office?: any }} o
+ * @returns {'approval' | 'working' | undefined} */
+function liveStateOf({ claude, office }) {
+  const status = claude && typeof claude === 'object' ? claude.status : undefined;
+  if (status === 'waiting') return 'approval';
+  if (status === 'shell') return undefined;
+  return isTurnBusy({ claude, office }) ? 'working' : undefined;
+}
+
+/** A small per-key TTL cache: get(key, compute) reuses a value for ttlMs. `now` is injectable for tests.
+ * @param {number} ttlMs @param {() => number} [now] */
+function ttlCache(ttlMs, now = Date.now) {
+  /** @type {Map<string, { at: number, v: any }>} */
+  const m = new Map();
+  return {
+    get(/** @type {string} */ key, /** @type {() => any} */ compute) {
+      const t = now(), hit = m.get(key);
+      if (hit && t - hit.at < ttlMs) return hit.v;
+      const v = compute();
+      m.set(key, { at: t, v });
+      if (m.size > 200) for (const [k, e] of m) if (t - e.at >= ttlMs) m.delete(k);
+      return v;
+    },
+  };
+}
+
 /** Claude Code pid file statuses (2.1.310), precedence waiting > busy > shell > idle: idle | shell (idle prompt plus a
  * running background Bash task) | busy (a turn, or sub-agents running) | waiting (a dialog or permission prompt). */
 const TYPEABLE = new Set(['idle', 'shell']);
@@ -284,4 +312,4 @@ function typedPrompt(text) {
 module.exports = {
   offerTargets,
   guiTurn,
-  limitCarryOnPrompt, RESUME_PROMPT, UNFINISHED_PROMPT, entryTurn, transcriptState, transcriptFileState, unfinishedActions, typedPrompt, normalizeInterrupted, isTurnBusy, canTypePrompt, nextInterrupted, clearInterrupted, resumeTargets, promptArg, claudeArgs };
+  limitCarryOnPrompt, RESUME_PROMPT, UNFINISHED_PROMPT, entryTurn, transcriptState, transcriptFileState, unfinishedActions, typedPrompt, normalizeInterrupted, isTurnBusy, liveStateOf, ttlCache, canTypePrompt, nextInterrupted, clearInterrupted, resumeTargets, promptArg, claudeArgs };

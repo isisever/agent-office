@@ -77,7 +77,7 @@ const PROTECTED_SEGMENTS = ['.claude', '.git', '.ssh']
 const PROTECTED_FILES = ['.claude.json', '.mcp.json', '.zshrc', '.zshenv', '.zprofile', '.zlogin', '.bashrc', '.bash_profile', '.bash_login', '.profile', '.envrc']
 
 /** Whether a file tool's path is one the person must approve: pure string check, `/` and `\\` separators alike. */
-function isProtectedPath(path        )          {
+export function isProtectedPath(path        )          {
   const parts = path.split(/[\\/]+/).filter(Boolean)
   return parts.some(p => PROTECTED_SEGMENTS.includes(p)) || PROTECTED_FILES.includes(parts[parts.length - 1] ?? '')
 }
@@ -97,4 +97,26 @@ export function canAutoApprove(toolName         , toolInput         )          {
   const command = toolInput && typeof toolInput === 'object' ? (toolInput                         ).command : undefined
   if (typeof command === 'string') return command.trim() !== '' && !isDestructiveCommand(command)
   return toolName !== 'Bash'
+}
+
+const DETAIL_MAX = 200
+
+/** The path a file-like tool call targets (Edit, Write, Read, NotebookEdit ...), or '' when it has none. */
+function pathOf(toolInput         )         {
+  const input = toolInput && typeof toolInput === 'object' ? (toolInput                                                    ) : {}
+  const path = typeof input.file_path === 'string' ? input.file_path : input.notebook_path
+  return typeof path === 'string' ? path.trim() : ''
+}
+
+/**
+ * What a permission dialog is about, short enough for a phone: a Bash command (capped at 200 characters) or the file
+ * path of a file tool. Empty when the input says nothing readable. The app redacts secrets before it goes on a wire.
+ * `protectedPath` is true when the request targets a protected path (the same list `canAutoApprove` refuses).
+ */
+export function permissionDetail(toolName         , toolInput         )                                             {
+  const path = pathOf(toolInput)
+  const command = toolInput && typeof toolInput === 'object' ? (toolInput                         ).command : undefined
+  const raw = typeof command === 'string' ? command : path
+  const detail = raw.replace(/\s+/g, ' ').trim().slice(0, DETAIL_MAX)
+  return { detail, protectedPath: path !== '' && isProtectedPath(path) }
 }

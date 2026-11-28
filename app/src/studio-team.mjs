@@ -52,6 +52,26 @@ export function teamGroups({ staff, presets = [], desks = [], projects = [], wai
 }
 
 /**
+ * The members shown in a project's chat strip: those allowed on the project (Claude projects only, as desks run Claude
+ * Code), each with initials, role and the live state of their desk on THIS project ('needs', 'working', 'asleep' or
+ * 'idle'). Empty when the project has no staff, so the strip stays hidden.
+ * @param {{ staff: any[], presets?: any[], desks?: any[], projects?: any[], waiting?: Set<string>, lang?: string }} o
+ * @param {string} projectId
+ */
+export function projectTeam({ staff, presets = [], desks = [], projects = [], waiting = new Set(), lang = 'en' }, projectId) {
+  const p = (projects || []).find((x) => x.id === projectId);
+  if (!p || (p.engine && p.engine !== 'claude')) return [];
+  const mine = (staff || []).filter((m) => allowedProjects(m, projects).some((x) => x.id === projectId));
+  return teamGroups({ staff: mine, presets, desks, projects, waiting, lang }).flatMap((g) => g.members.map((m) => ({
+    id: m.id,
+    name: m.name,
+    initials: m.initials,
+    role: m.role,
+    state: m.desks.find((d) => d.projectId === projectId)?.state || 'idle',
+  })));
+}
+
+/**
  * The start screen's "Who?" options for a project: Me first, then the members allowed on it. Desks run Claude Code,
  * so a project on another engine offers only Me.
  */

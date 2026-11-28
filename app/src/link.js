@@ -649,6 +649,8 @@ class Link extends EventEmitter {
     return C.maySessions(this.devices, this.secrets, s.pub) || (C.isController(this.devices, this.secrets, s.pub) && (s.project === 'hq' || this.ctl2(s.pub)));
   }
   /** v3.178 did this phone say it speaks 'ctl2' (any-project sessions, project screen, send/answer/stop)? */
+  /** v3.181 did this phone say it speaks 'ctl3' (the HQ board rows)? */
+  ctl3(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('ctl3')); }
   ctl2(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('ctl2')); }
   /** A device asks to read one of our projects' sessions: only while it is paired and not paused (v3.101). */
   receiveSessOpen(conn, d, m) {
@@ -1064,7 +1066,11 @@ class Link extends EventEmitter {
     if (raw?.t === 'ping') return;
     if (raw?.t === 'hello') {   // only the caps a phone may have count: 'ctl' and 'sess' (it then gets sess-end)
       const caps = Array.isArray(raw.caps) ? raw.caps.filter((c) => W.CTL_CAPS.includes(c)) : [];
+      const again = this.peers.has(d.pub);
       this.peers.set(d.pub, { v: Number(raw.v) || 0, app: '', caps });
+      // v3.180: a repeat hello on the same connection is the phone's Office refresh: send the current view again (own 2 s pace, not queryLimiter)
+      const cc = this.ctlConns.get(d.pub);
+      if (again && cc && (cc.refreshAt === undefined || this.now() - cc.refreshAt >= 2000)) { cc.refreshAt = this.now(); cc.sentJson = ''; this.flushCtl(); return; }
       this.flushCtlAsks();   // a ctl2 phone that has just said hello gets the asks that are open now
       return;
     }
@@ -1091,11 +1097,17 @@ class Link extends EventEmitter {
       if (!this.queryLimiter.take(d.pub)) return reply([]);
       if (!this.listenerCount('ctl-reports')) return reply([]);
       this.emit('ctl-reports', { device: d, id: m.id, limit: m.limit, reply });
+    } else if (m.t === 'ctl-board' && !m.items) {   // v3.181 cap 'ctl3'
+      if (!this.ctl3(d.pub)) return onInvalid();
+      const reply = (items, limited = false) => { const line = W.validateCtl({ t: 'ctl-board', id: m.id, items: (items || []).slice(0, m.limit), ...(limited ? { limited: true } : {}) }); if (line && !conn.destroyed) this.write(conn, line); };
+      if (!this.queryLimiter.take(d.pub)) return reply([], true);   // limited: true tells the phone to keep its list
+      if (!this.listenerCount('ctl-board')) return reply([]);
+      this.emit('ctl-board', { device: d, id: m.id, limit: m.limit, reply });
     } else if (m.t === 'ctl-send' || m.t === 'ctl-answer' || m.t === 'ctl-stop') {   // v3.178 cap 'ctl2': a phone drives any project
       if (!this.ctl2(d.pub)) return onInvalid();
       const op = m.t.slice(4);
       const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op, status, ...(reason ? { reason } : {}) }); };
-      if (m.project.includes(':')) return ack('rejected', 'unknown-project');
+      if (m.project.includes(':') && m.t !== 'ctl-answer') return ack('rejected', 'unknown-project');
       if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');   // 16 burst, one per 2 s after
       let arg = null;
       if (m.t === 'ctl-send') {
@@ -1145,10 +1157,8 @@ class Link extends EventEmitter {
   }
   ctlView() {
     const snap = this.snap || { projects: [], workers: [], delivered: 0 };
-    const sessions = new Map();
-    for (const w of snap.workers || []) if (!w.doneAt) sessions.set(w.project, (sessions.get(w.project) || 0) + 1);
     return W.cleanCtlView({ name: this.name, delivered: snap.delivered || 0, hq: { status: this.ctlHq },
-      projects: (snap.projects || []).map((p) => ({ id: p.id, name: p.name, engine: p.engine, status: p.status, working: p.working, sessions: sessions.get(p.id) || 0, attention: p.attention, ...(p.tool ? { tool: p.tool } : {}) })) });
+      projects: (snap.projects || []).map((p) => ({ id: p.id, name: p.name, engine: p.engine, status: p.status, working: p.working, sessions: p.sessions || 0, attention: p.attention, ...(p.tool ? { tool: p.tool } : {}) })) });
   }
   /** Sends the controller view to every phone whose copy is stale, and one ctl-event per project whose status changed. */
   /** v3.178 the host's open approvals/questions as [{ project, ask }]: each ctl2 phone gets ctl-ask for a new one and ctl-ask-clear for one gone. */

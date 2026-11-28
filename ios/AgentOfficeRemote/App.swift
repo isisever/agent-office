@@ -5,16 +5,30 @@ struct AgentOfficeRemoteApp: App {
   @StateObject private var link = WorkletModel()
   @Environment(\.scenePhase) private var scenePhase
 
+  init() {
+    // Bars use Studio's surface colors in both appearances.
+    let nav = UINavigationBarAppearance(); nav.configureWithOpaqueBackground()
+    nav.backgroundColor = UIColor(Theme.background); nav.shadowColor = UIColor(Theme.stroke)
+    nav.titleTextAttributes = [.foregroundColor: UIColor(Theme.text)]
+    nav.largeTitleTextAttributes = [.foregroundColor: UIColor(Theme.text)]
+    UINavigationBar.appearance().standardAppearance = nav
+    UINavigationBar.appearance().scrollEdgeAppearance = nav
+    let tab = UITabBarAppearance(); tab.configureWithOpaqueBackground()
+    tab.backgroundColor = UIColor(Theme.surface); tab.shadowColor = UIColor(Theme.stroke)
+    UITabBar.appearance().standardAppearance = tab
+    UITabBar.appearance().scrollEdgeAppearance = tab
+  }
+
   var body: some Scene {
     WindowGroup {
       ContentView(link: link)
-        .preferredColorScheme(.dark)
+        .tint(Theme.accent)
         .onAppear { link.start() }
     }
     .onChange(of: scenePhase) { phase in
       switch phase {
       case .background: link.suspend()
-      case .active: link.resume()
+      case .active: link.resume(); link.refreshOffice()
       default: break
       }
     }

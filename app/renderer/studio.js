@@ -12,7 +12,7 @@ import { icon } from './studio-icons.js';
 import { meterView, amountText } from '../src/economy-view.mjs';
 import { mountSettingsPage } from './studio-settings.js';
 import { mountTeamPage } from './studio-team.js';
-import { teamGroups, whoOptions, whoPlan } from '../src/studio-team.mjs';
+import { teamGroups, projectTeam, whoOptions, whoPlan } from '../src/studio-team.mjs';
 import { hasText } from './i18n.js';
 import { anchorAbove } from '../src/menu-anchor.mjs';
 import { accountChoices, accountToSet, pickerUseful } from '../src/studio-account-picker.mjs';
@@ -51,6 +51,7 @@ function el(tag, props = {}, ...kids) {
  *     appInfo: () => { version: string | null, ready: string | null }, installUpdate: () => void, toggle: () => void,
  *     openWhatsNew?: () => void,
  *     openFloat?: (selector: string) => boolean, closeFloat?: (selector: string) => void,
+ *     setSceneTeam?: (team: { members: any[], onOpen: (id: string) => void, onMore: (x: number, y: number) => void } | null) => void,
  *     openDesk: (projectId: string, staffId: string) => Promise<string | null>, startDesk: (projectId: string, staffId: string, text: string) => Promise<{ ok: boolean, failed?: { step: string, why: string, detail: string } }>, activePty: () => string | null, hasSession: () => boolean,
  *     startSession: (projectId: string, plan: { tabMode: 'same' | 'worktree', settings: [string, string][], reuseN?: number }, text: string) => Promise<{ ok: boolean, n: number, failed?: { step: string, why: string, detail: string } }>,
  *     projectSettings: (projectId: string) => void, showAccounts: () => void, isMac: boolean,
@@ -90,12 +91,9 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const pins = el('div', { class: 'st-pins' });
   const lists = el('div', { class: 'st-lists' });
   const machines = el('div', { class: 'st-machines' });
-  const teamEl = el('div', { class: 'st-team' });   // v3.122 the Team section (team mode on)
-  /** @type {Set<string>} */
-  const openMembers = new Set();
   const account = el('div', { class: 'st-account' });
   const searchBox = el('label', { class: 'st-searchbox' }, icon('search', 14), search);
-  const bar = el('aside', { id: 'studio-sidebar', hidden: true }, newBtn, searchBox, pins, lists, teamEl, machines, account);
+  const bar = el('aside', { id: 'studio-sidebar', hidden: true }, newBtn, searchBox, pins, lists, machines, account);
   const greeting = el('p', { class: 'st-greeting' });
   // v3.120 Studio UX start screen: a centered composer with the project, its account, branch or new worktree, model
   // and permission mode; sending starts the session with those choices (tabs:add, then chat:setting, then the prompt)
@@ -145,6 +143,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       teamData: () => teamInfo(),
       accounts: () => { try { return hooks.sidebar()?.accountList?.() || []; } catch { return []; } },
       waiting: () => waitingDesks(),
+      currentProject: () => currentId() || '',
       teamControl: () => /** @type {HTMLInputElement | null} */ (hooks.sidebar()?.settingControl?.('team')?.control || null),
       save: (form) => hooks.saveMember(form),
       remove: (id) => hooks.removeMember(id),
@@ -156,13 +155,13 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     },
   });
   /** v3.124 the Team page at a tab ('members', 'roles', 'departments'); the Office's Team panel outside Studio. */
-  function openTeam(/** @type {string} */ tab = '') {
+  function openTeam(/** @type {string} */ tab = '', /** @type {string} */ scope = '') {
     if (!on) { hooks.showPanel('#sb-panel-team'); return; }
     menu.hidden = true;
     closePalette();
     hidePanel();
     settingsPage.close();
-    teamPage.open(tab);
+    teamPage.open(tab, scope);
   }
   /** v3.124 the role wizard as Studio's chat sheet; a saved role goes on to the Team page's hire sheet. */
   function openWizard() {
@@ -394,7 +393,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         ? el('button', { class: 'st-caret', 'aria-expanded': String(v.expanded), title: g.name, onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); toggle(); } }, icon('chevron', 12))
         : el('span', { class: 'st-caret-gap', 'aria-hidden': 'true' }),
       el('span', { class: 'st-proj-text', onclick: () => { picked = g.id; const target = projectClickTarget(g); if (target) { open(g.id, target); return; } hooks.selectProject(g.id); refresh(); } },
-        el('span', { class: 'st-project' }, g.name),
+        renamingProject === g.id ? projectNameBox(g) : el('span', { class: 'st-project' }, g.name),
         tags && g.account ? el('span', { class: 'st-acct', title: `${t('studio.account')}: ${g.account}` }, g.account) : null),
       g.attention ? el('span', { class: `sb-attn ${g.attention}` }, '●') : null,
       v.busy ? el('span', { class: 'st-spin', role: 'img', 'aria-label': t('studio.working') })
@@ -474,6 +473,24 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const closedSect = (() => { try { return new Set(JSON.parse(localStorage.getItem('ao.closedGroups') || '[]')); } catch { return new Set(); } })();
   const saveClosedSect = () => { try { localStorage.setItem('ao.closedGroups', JSON.stringify([...closedSect])); } catch { /* storage off */ } };
   let dragId = '';   // the project being dragged
+  let renamingProject = '';   // v3.200 the project whose name box is open (right-click → Rename)
+  function projectNameBox(/** @type {any} */ g) {
+    let done = false;
+    const finish = (/** @type {boolean} */ ok) => {
+      if (done) return;
+      done = true;
+      renamingProject = '';
+      const v = input.value.trim();
+      if (ok && v && v !== g.name) Promise.resolve(api.projects?.rename?.(g.id, v)).catch(() => {}).finally(() => refresh()); else draw();
+    };
+    const input = /** @type {HTMLInputElement} */ (el('input', {
+      class: 'st-group-input', value: g.name, maxlength: '80', 'aria-label': t('studio.renameProject'),
+      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); } },
+      onblur: () => finish(true), onclick: (/** @type {Event} */ e) => e.stopPropagation(),
+    }));
+    setTimeout(() => { input.focus(); input.select(); }, 0);
+    return input;
+  }
   /** @type {{ name?: string, fresh?: boolean, projectId?: string } | null} */
   let editing = null;   // a group heading being renamed, or the "new group" box
   const ordered = () => (view.projects || []).map((/** @type {any} */ p) => ({ id: p.id, group: p.group || '' }));
@@ -524,6 +541,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const main = (g.sessions || []).find((/** @type {any} */ s) => s.ptyId === g.id);
     const canSleep = g.engine === 'claude' && Boolean(api.projects?.sleepNow) && Boolean(main?.isRunning || main?.isAsleep);
     const menuEl = el('div', { class: 'st-ctx', style: `left:${x}px;top:${y}px` },
+      row(t('studio.renameProject'), () => { renamingProject = g.id; draw(); }),
       el('div', { class: 'st-ctx-title' }, t('studio.moveToGroup')),
       ...names.filter((n) => n !== g.group).map((n) => row(n, () => applyMove(g.id, { group: n }))),
       row(t('studio.newGroup'), () => { editing = { fresh: true, projectId: g.id }; draw(); }),
@@ -563,7 +581,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       editing && editing.name === sec.name && sec.name
         ? nameInput(sec.name, sec.name, (v) => { if (closedSect.delete(sec.name)) { closedSect.add(v); saveClosedSect(); } api.projects?.renameGroup?.(sec.name, v)?.then?.(refresh); })
         : el('span', { class: 'st-sect-name', title: sec.name ? t('studio.renameGroup') : '', ondblclick: () => { if (sec.name) { editing = { name: sec.name }; draw(); } } }, sec.name || t('studio.ungrouped')),
-      el('span', { class: 'st-sect-count' }, String(sec.items.length)),
+      sec.items.length ? el('span', { class: 'st-sect-count' }, String(sec.items.length)) : null,
       sec.name ? el('button', { class: 'st-add st-ungroup', title: t('studio.ungroup'), onclick: () => { closedSect.delete(sec.name); api.projects?.renameGroup?.(sec.name, '')?.then?.(refresh); } }, icon('plus', 14)) : null);
     head.addEventListener('dragover', (e) => { if (!dragId) return; e.preventDefault(); clearMarks(); head.classList.add('st-drop-into'); });
     head.addEventListener('dragleave', () => head.classList.remove('st-drop-into'));
@@ -578,7 +596,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       el('button', { class: 'st-add st-newgroup', title: t('studio.newGroup'), disabled: query ? 'disabled' : false, onclick: () => { editing = { fresh: true }; draw(); } }, icon('plus', 14)));
     const fresh = editing?.fresh ? [el('div', { class: 'st-sect-head st-sect-new' }, nameInput('', t('studio.newGroupPh', { project: target?.name || '' }), (v) => { if (target) applyMove(target.id, { group: v }); }))] : [];
     const remote = remoteGroups(view.remotes, query).map((g) => remoteEl(g));
-    if (!groups.length && !remote.length) return [heading, ...fresh, el('div', { class: 'st-none' }, t('studio.none'))];
+    if (!groups.length && !remote.length) return [heading, ...fresh, el('div', { class: 'st-empty' }, el('strong', {}, t('studio.noProjectsTitle')), el('span', {}, t('studio.noProjectsHint')), el('button', { type: 'button', onclick: () => { window.agentOffice.projects.add().catch((e) => console.error(e)); } }, t('studio.noProjectsAdd')))];
     const tags = showAccountTags(groups);
     const sections = studioSections(groups);
     const flat = sections.length === 1 && !sections[0].name;
@@ -767,30 +785,35 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     for (const p of view.projects) for (const s of p.running) if (s.staffId && s.waiting) waiting.add(`${p.id}|${s.staffId}`);
     return waiting;
   }
+  // The project's staff live in Studio's animated scene above the chat (studio-scene.js): a desk per member beside the
+  // agents (typing while their desk is busy, idle otherwise; a click opens the desk) and a "+" slot at the end whose
+  // menu (add staff, role wizard, Team page) stays reachable when the project has no staff yet.
+  const teamMenu = el('div', { class: 'st-menu st-team-menu', role: 'menu', hidden: true });
+  document.body.append(teamMenu);
+  let teamMenuClosedAt = 0; // a press that just closed the menu: the same press on the "+" must not reopen it
+  document.addEventListener('mousedown', (e) => {
+    if (teamMenu.hidden || !(e.target instanceof Node) || teamMenu.contains(e.target)) return;
+    teamMenu.hidden = true;
+    teamMenuClosedAt = Date.now();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !teamMenu.hidden) teamMenu.hidden = true; });
+  function openTeamMenu(/** @type {number} */ x, /** @type {number} */ y) {
+    if (!teamMenu.hidden) { teamMenu.hidden = true; return; }
+    if (Date.now() - teamMenuClosedAt < 400) return;
+    const item = (/** @type {string} */ label, /** @type {() => void} */ run) => el('button', { class: 'st-menu-item', type: 'button', role: 'menuitem', onclick: () => { teamMenu.hidden = true; run(); } }, el('span', {}, label));
+    teamMenu.replaceChildren(item(t('staff.add'), () => hooks.sidebar()?.editMember?.(null)), item(t('staff.wizard.open'), () => openWizard()), item(t('studio.teamPage.open'), () => openTeam()));
+    teamMenu.hidden = false;
+    teamMenu.style.cssText = 'position: fixed; right: auto; bottom: auto; width: 220px;';
+    teamMenu.style.left = `${Math.max(8, Math.min(x - 110, window.innerWidth - 228))}px`;
+    teamMenu.style.top = `${Math.max(8, Math.min(y + 8, window.innerHeight - teamMenu.getBoundingClientRect().height - 8))}px`;
+  }
+  /** Hands the current project's staff to the scene; null (team mode off) removes them and the "+" slot. */
   function drawTeam() {
     const td = teamInfo();
-    if (!td?.teamMode) { teamEl.replaceChildren(); return; }
-    const waiting = waitingDesks();
-    const groups = teamGroups({ staff: td.staff, presets: td.presets, desks: td.desks, projects: td.projects, waiting, lang: td.lang });
-    const stateText = (/** @type {string} */ s) => t(`studio.team.state.${s}`);
-    // v3.124 the header opens the Team page
-    teamEl.replaceChildren(el('button', { class: 'st-head st-team-open', type: 'button', title: t('studio.teamPage.open'), onclick: () => openTeam() }, el('span', { class: 'st-title' }, t('studio.team.title')), icon('chevron', 12)),
-      ...groups.flatMap((g) => [
-        ...(g.head && groups.length > 1 ? [el('div', { class: 'st-team-dept' }, g.head)] : []),
-        ...g.members.flatMap((m) => {
-          const open = openMembers.has(m.id);
-          return [el('button', { class: `st-row st-member${open ? ' open' : ''}`, type: 'button', 'aria-expanded': String(open), title: `${m.name} · ${m.role} · ${stateText(m.state)}`,
-            onclick: () => { if (open) openMembers.delete(m.id); else openMembers.add(m.id); drawTeam(); } },
-          el('span', { class: 'st-avatar st-member-avatar', 'aria-hidden': 'true' }, m.initials),
-          el('span', { class: 'st-title' }, m.name, el('span', { class: 'st-member-role' }, m.role)),
-          el('span', { class: `st-member-state ${m.state}`, title: stateText(m.state), 'aria-label': stateText(m.state) })),
-          ...(open ? (m.desks.length ? m.desks.map((d) => el('button', { class: 'st-row st-desk', type: 'button', title: stateText(d.state), onclick: () => hooks.openDesk(d.projectId, m.id) },
-            el('span', { class: `st-member-state ${d.state}` }), el('span', { class: 'st-title' }, d.name))) : [el('div', { class: 'st-none st-desk' }, t('studio.team.noDesks'))]) : [])];
-        })]),
-      // v3.124 the Office TEAM panel's two buttons, with its labels: the member form for a new member (as a side sheet)
-      // and the role wizard
-      el('button', { class: 'st-row st-team-add', type: 'button', onclick: () => hooks.sidebar()?.editMember?.(null) }, el('span', { class: 'st-title' }, t('staff.add'))),
-      el('button', { class: 'st-row st-team-add st-team-wizard', type: 'button', onclick: () => openWizard() }, el('span', { class: 'st-title' }, t('staff.wizard.open'))));
+    const pid = currentId();
+    if (!td?.teamMode || !pid) { hooks.setSceneTeam?.(null); return; }
+    const members = projectTeam({ staff: td.staff, presets: td.presets, desks: td.desks, projects: td.projects, waiting: waitingDesks(), lang: td.lang }, pid).map((m) => ({ ...m, label: `${m.role} · ${t(`studio.team.state.${m.state}`)}` }));
+    hooks.setSceneTeam?.({ members, onOpen: (/** @type {string} */ id) => hooks.openDesk(pid, id), onMore: openTeamMenu });
   }
 
   // ---- the account menu (footer): Studio's theme, Settings, accounts, back to the Office ----

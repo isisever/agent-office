@@ -65,6 +65,14 @@ const SECRET_PATTERNS = [
   // export NAME=value whose value looks random (20+ characters with letters and digits)
   [/\b((?:export\s+)?[A-Z_][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSW(?:OR)?D|PASSPHRASE|PWD|CREDENTIALS?|AUTH(?!OR))[A-Z0-9_]*=)(?!\[redacted\])(?:"[^"\n]*"|'[^'\n]*'|[^\s"'&,;)\]}>]{4,})/g, '$1[redacted]'],
   [/\b(export\s+[A-Za-z_][A-Za-z0-9_]*=)(["']?)(?=[A-Za-z0-9+=_-]*\d)(?=[A-Za-z0-9+=_-]*[A-Za-z])[A-Za-z0-9+=_-]{20,}\2/g, '$1[redacted]'],
+  // command-line credentials: curl -u user:pass, mysql -phunter2 (no space), and a quote left open to the end of the text
+  [/(\s(?:-u|--user)[\s=]*)[^\s:]+:\S+/g, '$1[redacted]'],
+  [/(--password[\s=]+)\S+/g, '$1[redacted]'],
+  [/(\bsshpass\s+-p\s*)\S+/g, '$1[redacted]'],
+  // mysql -phunter2 (no space): only after mysql/mariadb/mysqldump or after -u <user>, so find -perm and mkdir -p stay
+  [/(\b(?:mysql|mariadb|mysqldump)\b[^|;&\n]*?\s-p)(?=[^\s-])\S{3,}/g, '$1[redacted]'],
+  [/(\s-u\s*\S+\s+-p)(?=[^\s-])\S{3,}/g, '$1[redacted]'],
+  [/(=\s*["'])[^"'\n]*$/g, '$1[redacted]'],
 ];
 /** @param {string} text */
 const redact = (text) => SECRET_PATTERNS.reduce((out, [re, to]) => out.replace(/** @type {RegExp} */ (re), /** @type {string} */ (to)), String(text ?? ''));
@@ -372,7 +380,7 @@ function setStatus(board, id, status, reason, now = Date.now()) {
   if (!STATUSES.includes(status)) return board;
   return { ...board, tasks: board.tasks.map((t) => {
     if (t.id !== id || TERMINAL.has(t.status)) return t;
-    const n = { ...t, status };
+    const n = { ...t, status, statusAt: now };   // statusAt: when the state last changed (a closed card reopens on a later change)
     if (reason) n.reason = line(reason, 40); else delete n.reason;
     if (status === 'delivered' && !n.startedAt) n.startedAt = now;
     if (TERMINAL.has(status)) n.finishedAt = now;
@@ -794,6 +802,57 @@ function removeTask(board, id) {
     .filter((r) => r.id !== ADHOC || r.id !== t.request || tasks.some((x) => x.request === ADHOC));
   return { ...board, tasks, requests };
 }
+/** The task states Retry / Dismiss apply to: the ones that need the person and ended without a report. */
+const RETRYABLE = new Set(['lost', 'failed', 'expired', 'rejected', 'blocked']);
+/** v0.22.57 Dismiss: the person has handled a task that needs them -> `rejected: dismissed` (the board counts it as done). */
+function dismissTask(board, id) {
+  const t = board.tasks.find((x) => x.id === id);
+  if (!t || !RETRYABLE.has(t.status) || (t.status === 'rejected' && (t.reason === 'cancelled' || t.reason === 'declined' || t.reason === 'dismissed'))) return { ok: false, error: 'not-retryable', board };
+  return { ok: true, board: { ...board, tasks: board.tasks.map((x) => (x.id === id ? { ...x, status: 'rejected', reason: 'dismissed', read: true, finishedAt: Date.now() } : x)) } };
+}
+/** The task text out of a stored brief.md ("# title", "Project: ...", [After], blank line, text). */
+const briefText = (md) => String(md || '').replace(/^# [^\n]*\n+/, '').replace(/^Project: [^\n]*\n+/, '').replace(/^After: [^\n]*\n+/, '').trim();
+/**
+ * v0.22.57 Retry: the dispatch arguments for a fresh task that repeats a lost / failed / expired / rejected / blocked one
+ * under the same request (the old row is dismissed once the new one is sent). A refusal names why. -> { ok, args } | { ok: false, error }
+ */
+function retryPlan(board, id, md = '', { maxOpen = MAX_OPEN } = {}) {
+  const t = board.tasks.find((x) => x.id === id);
+  if (!t || !RETRYABLE.has(t.status) || (t.status === 'rejected' && (t.reason === 'cancelled' || t.reason === 'declined' || t.reason === 'dismissed'))) return { ok: false, error: 'not-retryable' };
+  // a stage that waits on another (`after`) is never re-sent alone: hq-chain refuses an `after` that is not a live task of its request
+  if (t.after) return { ok: false, error: 'has-after' };
+  // the old request is kept explicitly (dispatch keepRequest); one the board no longer knows would land under another order
+  if (t.request && t.request !== ADHOC && !(board.requests || []).some((r) => r.id === t.request)) return { ok: false, error: 'request-gone' };
+  if (openTasks(board).length >= maxOpen) return { ok: false, error: 'open-cap' };
+  const task = briefText(md) || t.title;
+  if (!task) return { ok: false, error: 'no-brief' };
+  const remote = t.machine && t.machine !== 'self';
+  const project = remote && t.projectId ? `${t.machine}:${t.projectId}` : t.project;
+  return { ok: true, args: { project, ...(t.staff ? { staff: t.staff } : {}), title: t.title, task, ...(t.type ? { type: t.type } : {}), ...(t.request ? { request: t.request } : {}) } };
+}
+/** Later stages that waited on `from` wait on `to` (renameTask does the same for a renamed row). */
+const relinkAfter = (board, from, to) => ({ ...board, tasks: board.tasks.map((t) => (t.after === from ? { ...t, after: to } : t)) });
+/**
+ * Retry end to end, idempotent: the old row is marked handled BEFORE the first await (a second click or call finds it
+ * not retryable and sends nothing), restored when the dispatch refuses or throws, and the later stages that waited on
+ * it are relinked to the new task. deps: { load, save, brief(id), dispatch(args), maxOpen } -> { ok } | { ok: false, refused }
+ */
+async function retryTask(deps, id) {
+  const board = deps.load();
+  const old = board.tasks.find((x) => x.id === id);
+  let md = ''; try { md = deps.brief(id) || ''; } catch { md = ''; }
+  const plan = retryPlan(board, id, md, { maxOpen: deps.maxOpen });
+  if (!plan.ok) return { ok: false, refused: plan.error };
+  const d = dismissTask(board, id);
+  if (!d.ok) return { ok: false, refused: d.error };
+  deps.save(d.board);
+  const restore = () => { const b = deps.load(); if (b.tasks.some((x) => x.id === id)) deps.save({ ...b, tasks: b.tasks.map((x) => (x.id === id ? old : x)) }); };
+  let r;
+  try { r = await deps.dispatch(plan.args); } catch (e) { restore(); return { ok: false, refused: 'failed', error: e && e.message }; }
+  if (!r || !r.id || r.status === 'rejected') { restore(); return { ok: false, refused: (r && r.reason) || 'failed' }; }
+  deps.save(relinkAfter(deps.load(), id, r.id));
+  return { ok: true, id: r.id };
+}
 /** A task's title changed (one line, as long as any title). */
 const retitleTask = (board, id, title) => ({ ...board, tasks: board.tasks.map((t) => (t.id === id && line(title, TITLE_MAX) ? { ...t, title: line(title, TITLE_MAX) } : t)) });
 
@@ -802,7 +861,7 @@ module.exports = {
   TASK_OPS, taskOpPlan, removeTask, retitleTask, closeByHq, removedOf,
   hqBossModel, boardOfRemote, remoteOpen,
   waitState, waitEntry, WAIT_STATES, WAIT_BLOCKS, waitFields, preStartTarget,
-  HQ_ID, MAX_PER_REQUEST, MAX_OPEN, MAX_INITIATIVE, INITIATIVE_MS, HQ_TTL_MS, RETAIN_TASKS, RETAIN_MS, STATUSES, TERMINAL, HQ_TOOLS, HQ_DISALLOWED, HQ_READ_TOOLS, HQ_OFFICE_TOOLS, ADHOC,
+  HQ_ID, MAX_PER_REQUEST, MAX_OPEN, MAX_INITIATIVE, INITIATIVE_MS, HQ_TTL_MS, RETAIN_TASKS, RETAIN_MS, STATUSES, TERMINAL, HQ_TOOLS, HQ_DISALLOWED, HQ_READ_TOOLS, HQ_OFFICE_TOOLS, ADHOC, RETRYABLE, dismissTask, retryPlan, retryTask, relinkAfter, briefText,
   ROUTINE_MINT_MS, HELD_MS, takeHeld, expireHeld,
   createRestarter, renameTask, resolveRequest, writeMcpFile, REMOTE_ACTIONS, MANAGE_ACTIONS, HQ_CLAUDE_MD, HQ_CLAUDE_MD_PREVIOUS,
   redact, normalizeHq, hqProject, launchArgs, createMinter, consentFor, followRefusal, initiativeFor, remoteSkips, takeInitiative, initiativeSent, holdsOffId, submitsTyped,

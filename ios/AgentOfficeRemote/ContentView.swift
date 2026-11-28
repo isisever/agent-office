@@ -11,6 +11,7 @@ struct ContentView: View {
           OfficeView(link: link).tabItem { Label("Office", systemImage: "building.2.fill") }.tag(0)
             .badge(link.projects.filter { $0.status == "approval" }.count)
           HQView(link: link).tabItem { Label("HQ", systemImage: "bubble.left.and.bubble.right.fill") }.tag(1)
+            .badge(link.needsYou.count)
           ReportsView(link: link).tabItem { Label("Reports", systemImage: "doc.text.fill") }.tag(2)
           SettingsView(link: link).tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(3)
         }
@@ -21,7 +22,6 @@ struct ContentView: View {
       }
     }
     .animation(.easeInOut(duration: 0.35), value: link.hasPairing)
-    .preferredColorScheme(.dark)
     .onChange(of: link.hasPairing) { paired in
       if paired { UINotificationFeedbackGenerator().notificationOccurred(.success) }
     }
@@ -107,6 +107,12 @@ struct OfficeView: View {
       }
       .background(Theme.background)
       .navigationTitle("Office")
+      .task {   // v3.180: the Mac pushes only on change; ask for the list again every 10 s while this tab is visible
+        while !Task.isCancelled {
+          link.refreshOffice()
+          try? await Task.sleep(nanoseconds: 10_000_000_000)
+        }
+      }
       .navigationDestination(isPresented: $showFirst) {
         if let p = sorted.first { ProjectView(link: link, projectId: p.id) }
       }
@@ -191,12 +197,30 @@ struct HQView: View {
 
   var body: some View {
     NavigationStack {
+      VStack(spacing: 0) {
+      NeedsYouStrip(link: link)
+        .task {   // v3.181: ask the Mac for the board rows while the HQ tab is visible (it does not push them)
+          while !Task.isCancelled {
+            link.requestBoard()
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+          }
+        }
       ScrollViewReader { proxy in
         ScrollView {
           LazyVStack(spacing: 6) {
             if !link.isOnline { OfflineBanner(text: "Offline. Orders can't be sent right now.").padding(.bottom, Space.s) }
             if link.hqItems.isEmpty && link.outbox.isEmpty && link.sessionEnded == nil {
               EmptyState(icon: "bubble.left.and.bubble.right", title: "Talk to HQ", detail: "Send an order and follow HQ's replies here.")
+              VStack(spacing: Space.s) {
+                Button { focused = true } label: { Label("Send first order", systemImage: "paperplane.fill").font(.subheadline.weight(.semibold)) }
+                  .buttonStyle(.borderedProminent).tint(Theme.accent)
+                ForEach(["Give me a status of every project", "What needs my attention?"], id: \.self) { example in
+                  Button { draft = String(localized: String.LocalizationValue(example)); focused = true } label: {
+                    Text(String(localized: String.LocalizationValue(example))).font(.footnote).padding(.horizontal, Space.m).padding(.vertical, 6)
+                      .background(Theme.card, in: Capsule()).overlay(Capsule().stroke(Theme.stroke))
+                  }.buttonStyle(.plain)
+                }
+              }
             }
             ForEach(link.hqItems) { item in ItemRow(item: item, failed: item.toolId.flatMap { link.toolResults[$0] } ?? false, done: item.toolId.map { link.toolResults[$0] != nil } ?? false) }
             ForEach(link.outbox) { m in OutRow(message: m, retry: { link.retry(m.id) }, discard: { link.discard(m.id) }) }
@@ -212,6 +236,7 @@ struct HQView: View {
         .onChange(of: link.outbox.count) { _ in withAnimation { proxy.scrollTo("end") } }
         .onAppear { proxy.scrollTo("end") }
       }
+      }
       .background(Theme.background)
       .navigationTitle("HQ")
       .navigationBarTitleDisplayMode(.inline)
@@ -225,15 +250,15 @@ struct HQView: View {
       TextField("Message HQ", text: $draft, axis: .vertical)
         .lineLimit(1...5).focused($focused)
         .padding(.horizontal, Space.m).padding(.vertical, 10)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.stroke))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous).stroke(Theme.stroke))
       DictationButton(text: $draft, dictation: dictation)
       Button {
         dictation.stop(); link.sendHq(draft); draft = ""
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
       } label: {
         Image(systemName: "arrow.up").font(.headline.weight(.bold))
-          .foregroundColor(canSend ? Theme.background : Theme.muted)
+          .foregroundColor(canSend ? Theme.onAccent : Theme.muted)
           .frame(width: 40, height: 40)
           .background(canSend ? Theme.accent : Theme.card, in: Circle())
       }
@@ -258,14 +283,23 @@ struct Bubble: View {
   let mine: Bool
   var tint: Color? = nil
   var body: some View {
-    HStack {
-      if mine { Spacer(minLength: 48) }
-      Text(Self.markdown(text)).font(.body)
-        .foregroundColor(mine ? Theme.background : Theme.text)
-        .padding(.horizontal, 14).padding(.vertical, 9)
-        .background(tint ?? (mine ? Theme.accent : Theme.card), in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
+    if mine || tint != nil {
+      // Studio's person bubble: warm beige pill on the right (tinted for send errors or pending sends).
+      HStack {
+        Spacer(minLength: 48)
+        Text(Self.markdown(text)).font(.body)
+          .foregroundColor(tint == nil ? Theme.text : Theme.onAccent)
+          .padding(.horizontal, 16).padding(.vertical, 10)
+          .background(tint ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
+          .textSelection(.enabled)
+      }
+    } else {
+      // Studio's assistant text: plain serif on the surface, no pill.
+      Text(Self.markdown(text)).font(Theme.assistantFont()).lineSpacing(5)
+        .foregroundColor(Theme.text)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
         .textSelection(.enabled)
-      if !mine { Spacer(minLength: 48) }
     }
   }
   static func markdown(_ s: String) -> AttributedString {
@@ -281,7 +315,7 @@ struct ItemRow: View {
     switch item.kind {
     case "user", "command": Bubble(text: item.text, mine: true)
     case "assistant": Bubble(text: item.text, mine: false)
-    case "error": Bubble(text: item.text, mine: false, tint: Theme.danger.opacity(0.25))
+    case "error": Bubble(text: item.text, mine: false, tint: Theme.danger.opacity(0.85))
     case "tool":
       HStack(spacing: 6) {
         Image(systemName: failed ? "xmark.circle.fill" : (done ? "checkmark.circle.fill" : "gearshape.fill"))
@@ -290,7 +324,8 @@ struct ItemRow: View {
       }
       .font(.caption).foregroundColor(Theme.muted)
       .padding(.horizontal, 10).padding(.vertical, 5)
-      .background(Theme.card, in: Capsule())
+      .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).stroke(Theme.stroke))
       .frame(maxWidth: .infinity, alignment: .leading)
     default:
       Text(item.text).font(.caption).foregroundColor(Theme.muted).frame(maxWidth: .infinity)
@@ -441,6 +476,7 @@ struct SettingsView: View {
         }
       }
       .scrollContentBackground(.hidden)
+      .listRowBackground(Theme.card)
       .background(Theme.background)
       .navigationTitle("Settings")
       .confirmationDialog("Unpair from this Mac?", isPresented: $confirm, titleVisibility: .visible) {
@@ -469,5 +505,74 @@ struct DiagnosticsView: View {
     .background(Theme.background)
     .navigationTitle("Diagnostics")
     .navigationBarTitleDisplayMode(.inline)
+  }
+}
+
+
+// MARK: - Needs you strip (HQ tab)
+
+struct NeedsYouStrip: View {
+  @ObservedObject var link: WorkletModel
+  @State private var open = true
+
+  private func reasonText(_ i: NeedsItem) -> LocalizedStringKey {
+    switch i.reason {
+    case "approval": return "Waiting for your approval"
+    case "failed": return "Failed"
+    case "blocked": return "Blocked"
+    case "expired": return "Expired"
+    case "rejected": return "Rejected"
+    case "awaiting-consent": return "Waiting for consent"
+    default: return "Lost"
+    }
+  }
+
+  private func age(_ at: Int) -> String {
+    guard at > 0 else { return "" }
+    let m = max(0, Int(Date().timeIntervalSince1970 * 1000) - at) / 60_000
+    return m < 60 ? "\(m)m" : m < 1440 ? "\(m / 60)h" : "\(m / 1440)d"
+  }
+
+  var body: some View {
+    let items = link.needsYou
+    if !items.isEmpty {
+      VStack(alignment: .leading, spacing: Space.s) {
+        Button { withAnimation { open.toggle() } } label: {
+          HStack {
+            Text("Needs you").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundColor(.secondary)
+            Text("\(items.count)").font(.caption.weight(.semibold)).foregroundColor(.white)
+              .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(Color.red))
+            Spacer()
+            Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption).foregroundColor(.secondary)
+          }
+        }.buttonStyle(.plain)
+        if open {
+          ForEach(items.prefix(4)) { item in
+            HStack(alignment: .top, spacing: Space.s) {
+              Circle().fill(Color.red).frame(width: 8, height: 8).padding(.top, 6)
+              VStack(alignment: .leading, spacing: 2) {
+                Text(item.title.isEmpty ? item.project : item.title).font(.subheadline).lineLimit(2)
+                HStack(spacing: 4) {
+                  Text(item.project)
+                  Text("·"); Text(reasonText(item))
+                  if item.at > 0 { Text("·"); Text(age(item.at)) }
+                }.font(.caption).foregroundColor(.secondary)
+              }
+              Spacer(minLength: Space.s)
+              if item.task != nil {
+                if item.canRetry { Button("Retry") { link.retryTask(item) }.buttonStyle(.borderedProminent).controlSize(.small).disabled(!link.isOnline) }
+                Button("Dismiss") { link.dismissNeeds(item) }.buttonStyle(.bordered).controlSize(.small)
+              } else {
+                Text("Answer in Office").font(.caption).foregroundColor(Theme.accent)
+              }
+            }
+          }
+          if items.count > 4 { Text("+\(items.count - 4)").font(.caption).foregroundColor(.secondary) }
+        }
+      }
+      .padding(Space.m)
+      .background(RoundedRectangle(cornerRadius: Radius.card).fill(Theme.card))
+      .padding(.horizontal, Space.l).padding(.top, Space.s)
+    }
   }
 }

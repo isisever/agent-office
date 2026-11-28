@@ -20,12 +20,14 @@ const L = require('./src/locales.js');
 const UP = require('./src/updates.js');
 const M = require('./src/memory.js');
 const Z = require('./src/sleep.js');
+const TA = require('./src/term-asks.js');
 const PO = require('./src/project-op.js');
 const TR = require('./src/transfer.js');
 const TIO = require('./src/transfer-io.js');
 const CHAT = require('./src/chat.js');
 const GS = require('./src/gui-session.js');   // v3.108 GUI chat: the SDK protocol
 const GP = require('./src/gui-proc.js');
+const LM = require('./src/live-model.js');
 const ML = require('./src/model-list.js');   // v3.120 Studio UX: the models each account can use
 const TW = require('./src/task-watch.js');
 const SC = require('./src/shared-config.js');
@@ -64,6 +66,7 @@ const CA = require('./src/cmd-auth.js');
 const OCA = require('./src/oc-auth.js');
 const LH = require('./src/link-host.js');
 const LC = require('./src/link-core.js');
+const LW = require('./src/link-wire.js');
 const { createCtlQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
 const HQ = require('./src/hq.js');
@@ -515,6 +518,7 @@ function routineRunsBusy() {
 // Every running tab: is its claude mid-turn? (Claude Code's pid file status, else the office file's isBossBusy.)
 function checkTurns() {
   if (quitting || !state) return;
+  if (pendingModel.size) flushPendingModels();
   let next = marks();
   let working = 0;   // v3.78: tabs mid-turn
   const home = app.getPath('home');
@@ -1330,7 +1334,9 @@ function guiTab(id, r, { studio = state.experience === 'studio' } = {}) {
   return GS.guiEligible({ chatView: state.chatView === true, studio, terminal: termTabs.has(id) || cmdTabs.has(id), engine: P.engineOf(r.project), hq: Boolean(r.project.hq), shell: Boolean(r.tab?.shell), platform: process.platform });
 }
 /** A GUI tab's permission request: true when the app answers it (Auto-approve, v3.71 rules); else it waits for the person. */
+const guiMailGuard = new Set();   // GUI tabs whose project has the mail guard: their permission asks are deny-only from a phone
 function guiAsk(id, ask, input, { autoApprove, mailGuard }) {
+  if (mailGuard) guiMailGuard.add(id); else guiMailGuard.delete(id);
   // v3.162 a mode the person picked (ask permission, plan, accept edits) is respected: the manager answers only in auto
   autoApprove = STU.managerAnswers({ autoApprove, mode: terms.get(id)?.settings?.().mode || '' });
   if (GS.autoAllows({ tool: ask.tool, input, autoApprove, mailGuard, canAutoApprove: AA ? AA.canAutoApprove : null })) return true;
@@ -1368,7 +1374,19 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   if (isAgy(r.project)) return startAgy(id, r, { resume, prompt });
   if (isCmd(r.project)) return startCommandCode(id, r, { resume, prompt });
   if (isOc(r.project)) return startOpenCode(id, r, { resume, prompt });
-  const { project, tab, dir: cwd } = r;
+  const { tab, dir: cwd } = r;
+  // a staff desk runs with the member's own permission switches first, the project's after them (ST.deskPermissions)
+  // and with the member's own model first (ST.deskModel: member, else the project's Boss model; the fallback model once
+  // the desk hit an overload or a limit); reopen, wake, restart and HQ starts all come through here
+  if (!resume) deskFellBack.delete(id);
+  const deskView = (p) => {
+    if (!tab?.staffId) return p;
+    const member = memberById(tab.staffId);
+    const v = ST.withMemberPermissions(p, member, state.projects);
+    const model = ST.deskModel(member, p, { fallback: deskFellBack.has(id) });
+    return model === (p.bossModel || null) || p.staffOwner ? v : { ...v, bossModel: model || undefined };
+  };
+  const project = deskView(r.project);
   const account = A.accountOf(state, project);
   const { configDir } = account;
   if (configDir) try { fs.mkdirSync(configDir, { recursive: true }); } catch {}
@@ -1464,11 +1482,14 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // v3.83 team: a desk's session gets its member's role section (AGENT_OFFICE_ROLE, a 0600 file); HQ the team section
   delete env.AGENT_OFFICE_ROLE;
   delete env.AGENT_OFFICE_TEAM;
+  delete env.AGENT_OFFICE_ROSTER;
   delete env.AGENT_OFFICE_INITIATIVE;   // the pre-v3.103 name: never passed on
   delete env.AGENT_OFFICE_ASK;
   const roleFile = tab?.staffId ? writeDeskRole(id, project, tab.staffId) : null;
   if (roleFile) env.AGENT_OFFICE_ROLE = roleFile;
   if (project.hq && teamOn()) env.AGENT_OFFICE_TEAM = '1';
+  // the manager of an ordinary project sees its teammates: rebuilt at every session start, so staff changes apply to new sessions
+  if (!project.hq && !tab?.staffId && teamOn()) { const rf = writeRoster(project); if (rf) env.AGENT_OFFICE_ROSTER = rf; }
   if (project.hq && state.hq?.askBeforeDispatch === true) env.AGENT_OFFICE_ASK = '1';   // v3.103 HQ gets the asking brief (default: it carries the request through)
   delete env.AGENT_OFFICE_MAIL_GUARD;
   if (mailMcp) {
@@ -1507,9 +1528,9 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       env.AGENT_OFFICE_STUDIO = '1';
       // v3.149 every GUI chat starts in auto mode (v3.120: Auto-approve projects only; never HQ, a desk, a guarded or a skip session)
       const startMode = STU.guiStartModeArgs({ gui: true, autoApprove: P.autoApproveOf(project), hq: Boolean(project.hq), modes: reportedModesOf(project),
-        lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || Boolean(r.tab?.staffId) || guarded !== settings }) });
+        lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }) });
       // v3.162 a restart (idle restart, account move, resume) keeps what the person picked in the pickers
-      const kept = STU.restartPickArgs({ picks: guiPicks.get(id), modes: reportedModesOf(project), lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || Boolean(r.tab?.staffId) || guarded !== settings }), models: ML.modelValues(ML.cachedModels(readModelCache(), ML.accountKey(configDir))) });
+      const kept = STU.restartPickArgs({ picks: guiPicks.get(id), modes: reportedModesOf(project), lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }), models: ML.modelValues(ML.cachedModels(readModelCache(), ML.accountKey(configDir))) });
       const guiArgv = [...GS.guiArgs(guiPrompt ? args.slice(0, -1) : args), ...(kept.mode.length ? kept.mode : startMode), ...kept.model];
       // v3.161 Windows: claude starts directly (its .cmd shim through cmd.exe), piped, no console window; no login shell there
       const winGui = IS_WIN ? windowsClaude(guiArgv, env) : null;
@@ -1518,7 +1539,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
         cwd: isDir(cwd) ? cwd : app.getPath('home'),
         env,
         spawnExtra: winGui ? { windowsHide: true, windowsVerbatimArguments: Boolean(winGui.verbatim) } : {},
-      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(P.findProject(state, project.id) || project), mailGuard: Boolean(mailMcp) }),
+      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(deskView(P.findProject(state, project.id) || project)), mailGuard: Boolean(mailMcp) }),
         onModels: (models) => noteModels(configDir, models) });
       if (!t.pid) throw new Error('claude did not start');
       // v3.151 an account with no cached modes starts in the default mode: probe it, noteModes then switches this chat to auto
@@ -1540,7 +1561,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   if (!project.hq && (P.skipPermissionsOf(project) || P.autoApproveOf(project))) promptless.add(id); else promptless.delete(id);
   if (P.skipPermissionsArgs(project).length > 0) skipStarted.add(id); else skipStarted.delete(id);
   // v3.121 a mail desk, a staff desk or a session with extra permission rules keeps its mode; skip permissions is shown
-  guiModeLock.set(id, STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || Boolean(r.tab?.staffId) || guarded !== settings }));
+  guiModeLock.set(id, STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }));
   // v3.116 inputAt: when something was last typed into the tab (a start prompt counts), for guiRecent
   activity.set(id, { at: startedAt, draft: false, inputAt: prompt ? startedAt : 0 });
   mcpPrint.set(id, { started: print, current: print });
@@ -1969,7 +1990,10 @@ function unfinishedTabs() {
 }
 /** v3.47 an HQ keystroke held during a routine prompt's paste→Enter: minted and drafted as if typed now. */
 /** v3.77: what was sent to the tab (FB.inputAfter): an Enter, or text the terminal will echo. */
+/** The last time an Esc key was typed into each tab by this app (the person or a phone's deny): a prompt record older than it may be an interrupted turn. */
+const lastEscAt = new Map();
 function noteInput(id, d) {
+  if (d === '\x1b') lastEscAt.set(id, Date.now());
   const w = ptyLimit.get(id);
   if (w) w.input = FB.inputAfter(w.input, d, Date.now(), lastSid.get(id) || null);
 }
@@ -2656,13 +2680,13 @@ async function hqFanOut(args) {
 // v3.91 consentGiven: an approved call whose consent is known (a first stage of a consented chain, a held card the
 // person allowed); its row is stamped `consented`
 // v3.99 noDialog: a stage for a paired machine that went without a dialog (the chain's rule decided): the person is told when it is sent
-async function hqDispatch(args, { approved = false, excludeId = '', waitingId = '', sentByInitiative = false, consentGiven = false, noDialog = false, fromQueue = /** @type {any} */ (null) } = {}) {
+async function hqDispatch(args, { approved = false, excludeId = '', waitingId = '', sentByInitiative = false, consentGiven = false, noDialog = false, keepRequest = false, fromQueue = /** @type {any} */ (null) } = {}) {
   if (args?.targets !== undefined) return hqFanOut(args);   // v3.132 never a fan-out past its per-target path
   const capBoard = () => { const b = loadHqBoard(); return excludeId ? { ...b, tasks: b.tasks.filter((t) => t.id !== excludeId) } : b; };
   // only ids the minter issued; else the current one; else the one capped 'adhoc' bucket. An approved held task keeps
   // the request it was held under (v3.47: no re-resolve).
   const ask = state.hq?.askBeforeDispatch === true;   // v3.103 the consent dialog is off unless the person turned this on
-  const request = approved ? String(args.request || HQ.ADHOC) : HQ.resolveRequest(hqMinter, typeof args.request === 'string' ? args.request : '', { ask });
+  const request = approved || keepRequest ? String(args.request || HQ.ADHOC) : HQ.resolveRequest(hqMinter, typeof args.request === 'string' ? args.request : '', { ask });
   const board = capBoard();   // an approved held task does not count against itself
   const cap = HQ.capReason(board, request, hqOrders().queuedIds(), { order: !ask && hqOrderOpen(request) });
   // v3.130 an open order: the excess waits in the order queue (a released item over the caps again stays where it is)
@@ -3213,6 +3237,27 @@ ipcMain.handle('hq:resume', (_e, id) => {
   hqReleaseStage({ id, after: r.after, resumed: true }).catch((e) => console.error('hq stage:', e.message));   // 'queued' before it returns: no sweep sees it waiting
   return hqView();
 });
+// v0.22.57 Dismiss on a card that needs the person (lost / failed / expired / rejected / blocked): handled, kept in history.
+ipcMain.handle('hq:dismiss', (_e, id) => {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ...hqView(), refused: 'not-retryable' };
+  if (!stateWritable) return { ...hqView(), refused: 'read-only' };
+  const r = HQ.dismissTask(loadHqBoard(), id);
+  if (!r.ok) return { ...hqView(), refused: r.error };
+  saveHqBoard(r.board);
+  return hqView();
+});
+// v0.22.57 Retry: sends the same job again as a new task under the same request, then dismisses the old row. A refusal
+// (not retryable, read-only, full board, nothing to send, or the dispatch's own refusal) is told to the Board (`refused`).
+ipcMain.handle('hq:retry', async (_e, id) => {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ...hqView(), refused: 'not-retryable' };
+  if (!stateWritable) return { ...hqView(), refused: 'read-only' };
+  const r = await HQ.retryTask({
+    load: loadHqBoard, save: saveHqBoard, maxOpen: HQ.MAX_OPEN,
+    brief: (tid) => { const f = HQ.taskFile(hqDir(), tid, 'brief.md'); return f ? fs.readFileSync(f, 'utf8') : ''; },
+    dispatch: (args) => hqDispatch(args, { keepRequest: true }),
+  }, id);
+  return r.ok ? hqView() : { ...hqView(), refused: r.refused };
+});
 ipcMain.handle('hq:openFolder', () => eShell.openPath(hqDir()));
 ipcMain.handle('hq:report', (_e, id) => { const f = HQ.taskFile(hqDir(), String(id), 'report.md'); try { return f ? fs.readFileSync(f, 'utf8') : ''; } catch { return ''; } });
 // --- v3.47 Routines (src/routines.js): recurring tasks for HQ and local Claude Code project bosses. Definitions in
@@ -3673,6 +3718,7 @@ function startLink() {
     ctlOp,   // v3.178 ctl2: a phone sends, answers or stops
     ctlAsks: (sink) => { ctlAsksSink = sink; ctlAsksKey = ''; pushCtlAsks(); },
     ctlProj: ctlProjSessions,   // v3.178 a phone's project screen: running + recent sessions
+    ctlBoard: (limit) => BM.needsYouRows(loadHqBoard(), limit),   // v3.181 the HQ tasks waiting on the person, for the phone's Needs-you strip
     ctlReports: ctlReportsList,   // v3.121 the newest HQ reports for a phone controller
     stoppedHere: (id) => stoppedHere.get(String(id)) || 0,   // v3.99 the person's own stop: no remote revive for 10 minutes
     handoff: handoffDeps(),
@@ -3999,11 +4045,32 @@ const retryAt = new Map();   // projectId → FB.retryEntry: a plan with nowhere
 const stuckShown = new Set();   // projects whose chat strip says "could not switch"
 const stuckSaid = new Set();  // "<project>|<account>|<reason>|<until>": a "no backup" notice already shown
 let returnTick = 0;
+// A staff desk whose member has a fallback model: an overload or limit error in its output switches it to that model once
+// per error episode (until a fresh start), through the project model's live path (queued while a turn runs).
+const deskFellBack = new Set();   // pty ids already switched to the member's fallback model
+const deskTail = new Map();       // pty id -> the last output text (an error message can arrive in pieces)
+function watchDeskOverload(id, d, limitHit = false) {
+  if (deskFellBack.has(id)) return;
+  if (limitHit) { deskTail.delete(id); return; }   // the account switch wins: one limit message never also switches the model
+  const r = P.resolvePty(state, id);
+  const member = r?.tab?.staffId ? memberById(r.tab.staffId) : null;
+  if (!member?.fallbackModel) return;
+  const text = `${deskTail.get(id) || ''}${FB.plainText(d)}`.slice(-400);
+  deskTail.set(id, text);
+  if (!ST.isOverloadText(text)) return;
+  deskTail.delete(id);
+  deskFellBack.add(id);
+  const how = modelPlanOf(id, r.project);
+  console.log(`staff desk ${id}: overload or limit, switching ${member.name} to ${member.fallbackModel} (${how?.plan || 'next start'})`);
+  if (!how) return;
+  if (how.plan === 'queue') pendingModel.add(id); else applyModelTo(id, r.project, how);
+}
 /** The tab's output: usage-limit words after the first seconds of its start are a hint (FB.scanPty). */
 function watchLimit(id, d, startedAt) {
   const w = ptyLimit.get(id);
+  const r = w ? FB.scanPty(w.scan, d) : null;
+  watchDeskOverload(id, d, Boolean(r?.hit));
   if (!w) return;
-  const r = FB.scanPty(w.scan, d);
   w.scan = r.scan;
   if (!r.hit) return;
   const now = Date.now();
@@ -4289,8 +4356,27 @@ const sessionAliases = () => P.sessionAliases(state.projects);
 /** v3.179 a project's own tab state for phones: a GUI chat with an open ask or a running turn (a project woken by a phone's send is working at once). */
 function liveStatusOf(id) {
   const t = terms.get(String(id));
-  if (!t?.gui) return undefined;
-  try { return t.asks().length > 0 ? 'approval' : t.live().busy ? 'working' : undefined; } catch { return undefined; }
+  if (!t) return undefined;
+  try {
+    if (t.gui) return t.asks().length > 0 ? 'approval' : t.live().busy ? 'working' : undefined;
+    const r = P.resolvePty(state, String(id));
+    if (!r || P.engineOf(r.project) !== 'claude') return undefined;
+    const claude = readJson(Z.claudePidFile(A.accountOf(state, r.project).configDir, app.getPath('home'), t.pid));
+    const sid = validSid(claude?.sessionId);
+    return R.liveStateOf({ claude, office: sid ? office()?.readSession(sid) : undefined });
+  } catch { return undefined; }
+}
+const liveStatusCache = R.ttlCache(2000);
+/** Phone Office list: per project the busiest tab state and how many tabs are open (hook files may not exist for every account). */
+function liveTabsOf(projectId) {
+  let tabs = 0, live;
+  for (const id of terms.keys()) {
+    if (id !== projectId && !id.startsWith(`${projectId}:`)) continue;
+    tabs++;
+    const l = liveStatusCache.get(id, () => liveStatusOf(id));
+    if (l === 'approval' || (l === 'working' && live !== 'approval')) live = l;
+  }
+  return { tabs, live };
 }
 let usagePoll = null;
 let tokenPoll = null;
@@ -4319,7 +4405,7 @@ function startPolling() {
       lastOffice = d.projects;
       updateAttention();
       runningAgents = (d.workers || []).filter((w) => !w.doneAt).length;
-      linkHost?.publish(state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p), live: liveStatusOf(p.id) })), d, attention);
+      linkHost?.publish(state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p), ...liveTabsOf(p.id) })), d, attention);
     } catch (e) { console.error('readOffice:', e.message); }
   }, 500);
 }
@@ -4484,6 +4570,15 @@ const staffKnown = () => ({
   toolIds: appServers().map((s) => s.id), mailIds: (state.mailAccounts || []).map((a) => a.id),
 });
 ipcMain.handle('staff:list', () => ({ teamMode: state.teamMode === true, presets: presetRoles(), departments: ST.DEPARTMENTS, staff: state.staff || [] }));
+/** A member's idle project desks restart in their conversation; busy ones pick the change up at their next start. */
+function restartMemberDesks(memberId) {
+  for (const p of state.projects) for (const t of P.desksOf(p)) {
+    if (t.staffId !== memberId) continue;
+    const pid = `${p.id}:${t.n}`;
+    const sid = terms.has(pid) ? idleSession(pid) : '';
+    if (sid) startPty(pid, { sessionId: sid, resume: true });
+  }
+}
 ipcMain.handle('staff:save', (_e, form) => {
   if (!stateWritable) return { ok: false, error: 'state' };
   const before = (state.staff || []).find((m) => m.id === form?.id);
@@ -4492,12 +4587,7 @@ ipcMain.handle('staff:save', (_e, form) => {
   commit({ ...state, staff: r.staff });
   // the member's role, packs, account, tools or projects changed: its idle desks restart in their conversation (new
   // role file and packs at start); busy ones get them at their next start. v3.124: a department label alone restarts nothing
-  if (ST.deskRestartNeeded(before, r.member)) for (const p of state.projects) for (const t of P.desksOf(p)) {
-    if (t.staffId !== r.member.id) continue;
-    const pid = `${p.id}:${t.n}`;
-    const sid = terms.has(pid) ? idleSession(pid) : '';
-    if (sid) startPty(pid, { sessionId: sid, resume: true });
-  }
+  if (ST.deskRestartNeeded(before, r.member)) restartMemberDesks(r.member.id);
   return { ok: true, member: r.member };
 });
 ipcMain.handle('staff:remove', (_e, id) => {
@@ -4624,7 +4714,7 @@ const mailIdsOf = (m) => (Array.isArray(m?.mail) ? m.mail.filter((id) => mailAcc
 
 /** The mail server for a desk's tab, or null: a Claude Code desk, its member given accounts, the project not skipping permissions. */
 function mailServerFor(id, project, tab) {
-  if (!tab?.staffId || !mailSock || !mailScript || P.engineOf(project) !== 'claude' || project.skipPermissions === true) return null;
+  if (!tab?.staffId || !mailSock || !mailScript || P.engineOf(project) !== 'claude' || P.skipPermissionsOf(ST.withMemberPermissions(project, memberById(tab.staffId), state.projects))) return null;
   if (!mailIdsOf(memberById(tab.staffId)).length) return null;
   const token = mailSock.add(id);
   return { [MMCP.SERVER_NAME]: MMCP.serverConfig({ socket: mailSock.socketFile, token, script: mailScript }) };
@@ -4892,6 +4982,27 @@ function writeDeskRole(id, project, staffId) {
     return f;
   } catch (e) { console.error('desk role:', e.message); return null; }
 }
+/** Writes the team roster (0600) and each member's brief file for `project` → the roster path, or null (nobody may work here). */
+function writeRoster(project) {
+  try {
+    const real = P.findProject(state, project.id) || project;
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(real.id))) return null;   // the id is part of file names
+    const roster = ST.teamRoster(state.staff, presetRoles(), real, deskRoleDir());
+    if (!roster.members.length) return null;
+    fs.mkdirSync(deskRoleDir(), { recursive: true, mode: 0o700 });
+    for (const f of roster.files) SF.writeAtomic(f.path, JSON.stringify(f.data));
+    // drop the member-/roster- files of staff or projects that no longer exist (only this folder, only these name patterns)
+    const keep = new Set(roster.files.map((x) => path.basename(x.path)));
+    const ids = new Set(state.projects.map((p) => String(p.id)));
+    const staffIds = new Set((state.staff || []).map((m) => String(m.id)));
+    for (const name of ST.staleRosterFiles(fs.readdirSync(deskRoleDir()), keep, ids, staffIds, real.id)) {
+      try { fs.rmSync(path.join(deskRoleDir(), name), { force: true }); } catch {}
+    }
+    const f = path.join(deskRoleDir(), `roster-${real.id}.json`);
+    SF.writeAtomic(f, JSON.stringify({ format: roster.format, members: roster.members }));
+    return f;
+  } catch (e) { console.error('team roster:', e.message); return null; }
+}
 /**
  * v3.94 a staff desk of a project that runs on another account than the project's gets the PROJECT account's
  * user-level rules in its `--settings` JSON: only `permissions.allow` / `deny` / `ask` of that account's settings.json
@@ -5157,8 +5268,66 @@ ipcMain.handle('projects:setBossModel', (_e, id, value) => {
   if (next === state) return { restarted: [] };
   commit(next);
   const p = P.findProject(state, id);
-  return { restarted: p ? restartIdle(p) : [] };
+  return p ? applyBossModelLive(p) : { restarted: [], live: [], queued: [] };
 });
+// The boss model of a project reaches its running tabs (v1.0 UX): an idle chat switches with set_model, an idle terminal
+// tab restarts on its session (restartIdle), a busy tab is queued and gets it when its turn ends (flushPendingModels).
+const pendingModel = new Set();   // pty ids waiting for the end of their turn
+const pendingFails = new Map();   // pty id -> consecutive checks whose session could not be read
+function wantModelOf(pid, p) {   // what the tab should run on: a staff desk's own (or fallback) model, else the project's
+  const r = P.resolvePty(state, pid);
+  const member = r?.tab?.staffId && !p.staffOwner ? memberById(r.tab.staffId) : null;
+  return LM.chatModelValue(member ? ST.deskModel(member, p, { fallback: deskFellBack.has(pid) }) : p.bossModel);
+}
+function modelPlanOf(pid, p) {
+  const t = terms.get(pid);
+  if (!t || P.engineOf(p) !== 'claude') return null;   // not running: its next start carries --model
+  const gui = Boolean(t.gui && typeof t.setting === 'function');
+  const busy = gui ? Boolean(t.live().busy || t.asks().length) || !idleSession(pid) : !idleSession(pid);
+  const want = wantModelOf(pid, p);
+  return { t, gui, plan: LM.liveModelPlan({ gui, busy, listed: !gui || ML.allowedModel(t.models?.(), want) }) };
+}
+function applyModelTo(pid, p, how) {
+  if (how.plan === 'set-model') {
+    const want = wantModelOf(pid, p);
+    Promise.resolve(how.t.setting('model', want)).then((r) => {
+      if (r !== 'ok') console.error('boss model:', r);
+      else guiPicks.set(pid, ST.picksAfterModelPlan(guiPicks.get(pid), 'set-model', want));   // a restart keeps the new model
+    }).catch(() => {});
+    return 'live';
+  }
+  if (guiPicks.has(pid)) guiPicks.set(pid, ST.picksAfterModelPlan(guiPicks.get(pid), 'restart'));   // the new --model must not be overridden
+  const sid = idleSession(pid);
+  if (!sid) return 'queued';
+  startPty(pid, { sessionId: sid, resume: true });
+  return 'restarted';
+}
+function applyBossModelLive(p) {
+  const out = { restarted: [], live: [], queued: [] };
+  for (const pid of P.ptyIdsOf(p)) {
+    const how = modelPlanOf(pid, p);
+    if (!how) continue;
+    const r = how.plan === 'queue' ? 'queued' : applyModelTo(pid, p, how);
+    if (r === 'queued') { pendingModel.add(pid); out.queued.push(pid); } else { pendingModel.delete(pid); out[r === 'live' ? 'live' : 'restarted'].push(pid); }
+  }
+  return out;
+}
+function flushPendingModels() {
+  for (const pid of [...pendingModel]) {
+    const r = P.resolvePty(state, pid);
+    const how = r && modelPlanOf(pid, r.project);
+    if (!how) { pendingModel.delete(pid); continue; }
+    if (how.plan === 'queue') {
+      // a tab whose session cannot be read is dropped after a few checks instead of being re-checked forever
+      const fails = idleState(pid).why === 'session' ? (pendingFails.get(pid) || 0) + 1 : 0;
+      if (fails > 10) { pendingModel.delete(pid); pendingFails.delete(pid); } else if (fails) pendingFails.set(pid, fails); else pendingFails.delete(pid);
+      continue;
+    }
+    pendingFails.delete(pid);
+    pendingModel.delete(pid);
+    applyModelTo(pid, r.project, how);   // like guiSwitchIdle: the tab restarts itself
+  }
+}
 // What Auto really runs on (contract v3.53): ANTHROPIC_MODEL, else the project's or the account's settings.json `model`
 // (`/model` saves it there). Read each time the settings popup asks; Claude engine only. null = Claude Code's default.
 ipcMain.handle('projects:effectiveModel', async (_e, id) => {
@@ -5289,12 +5458,18 @@ ipcMain.handle('projects:setShareMcp', (_e, target, value) => {
   const p = P.findProject(state, id);
   return { restarted: p && P.engineOf(p) === 'claude' ? restartIdle(p) : [] };
 });
+/** A personal workspace's permission switch reaches the member's idle project desks (they start with it, ST.deskPermissions). */
+function restartDesksOfPersonal(target, p) {
+  const sid = ST.personalTarget(target) || p?.staffOwner || '';
+  if (sid) restartMemberDesks(sid);
+}
 ipcMain.handle('projects:setAutoApprove', (_e, target, value) => {
   const { next, id } = personalSetting(target, (s, pid) => P.setProjectAutoApprove(s, pid, value === true));
   if (next === state) return { restarted: [] };
   autoApproveEpoch++;   // v3.120 chat:setting's late set-Auto checks it (STU.autoApproveAfterSet)
   commit(next);
   const p = P.findProject(state, id);
+  restartDesksOfPersonal(target, p);
   return { restarted: p && P.engineOf(p) === 'claude' ? restartIdle(p) : [] };
 });
 // Skip permissions (contract v3.72): true starts the project's Claude Code tabs with --dangerously-skip-permissions.
@@ -5304,6 +5479,7 @@ function setSkipPermissionsOf(target, value) {
   if (next === state) return { restarted: [] };
   commit(next);
   const p = P.findProject(state, id);
+  restartDesksOfPersonal(target, p);
   return { restarted: p && P.engineOf(p) === 'claude' ? restartIdle(p) : [] };
 }
 ipcMain.handle('projects:setSkipPermissions', (_e, target, value) => setSkipPermissionsOf(target, value));
@@ -5521,6 +5697,9 @@ function dropTab(project, n) {
   killPty(id);
   asleep.delete(id);
   sizes.delete(id);
+  for (const m of [deskFellBack, pendingModel]) m.delete(id);
+  for (const m of [deskTail, pendingFails, guiPicks, activity]) m.delete(id);
+  guiMailGuard.delete(id);
   attachedFiles.forget(id);   // v3.121 a closed tab's attached paths go with it
   try { fs.rmSync(path.join(usageRoot(), project.accountId, `${usageKey(id)}.json`), { force: true }); } catch {}
   commit(P.removeTab(state, project.id, n));
@@ -5847,6 +6026,14 @@ ipcMain.handle('projects:move', (_e, id, order, group) => {
   broadcast();
   return { ok: true };
 });
+// v3.200 rename a project's display name (the label only; the folder is never touched)
+ipcMain.handle('projects:rename', (_e, id, name) => {
+  const next = P.renameProject(state, String(id), name);
+  if (next === state) return { ok: false, ...(P.nameTaken(state, String(id), P.cleanName(name)) ? { error: 'duplicate' } : {}) };
+  commit(next);
+  broadcast();
+  return { ok: true };
+});
 ipcMain.handle('projects:renameGroup', (_e, from, to) => {
   commit(P.renameGroup(state, String(from || ''), to));
   broadcast();
@@ -5858,6 +6045,8 @@ ipcMain.handle('projects:menu', (_e, id) => {
   const groups = [...new Set(state.projects.filter((x) => !x.staffOwner && x.group).map((x) => x.group))].sort((a, b) => a.localeCompare(b, 'tr'));
   const setGroup = (g) => { commit(P.setGroup(state, p.id, g)); broadcast(); };
   Menu.buildFromTemplate([
+    { label: T('main.renameProject'), click: () => send('projects:renameStart', p.id) },
+    { type: 'separator' },
     {
       label: T('main.moveToGroup'),
       submenu: [
@@ -6485,16 +6674,41 @@ function liveSids() {
   for (const how of asleep.values()) { const s = validSid(how?.sessionId); if (s) out.add(s); }   // v3.118 a sleeping tab resumes its session on wake
   return out;
 }
-/** v3.178 a phone's open approvals as [{ project, ask }] for the link (ctl-ask / ctl-ask-clear): options of a question are its first question's labels. */
+const ctlWhere = (p) => [p.project.name, p.tab ? (memberById(p.tab.staffId)?.name || p.tab.name || `Tab ${p.tab.n}`) : ''].filter(Boolean).join(' · ');
+/** A terminal tab's prompt state, read fresh: { sid, status } from Claude's pid file, waiting from the plugin's session record. */
+function termLive(p, t, id) {
+  try { process.kill(t.pid, 0); } catch (e) { if (e.code !== 'EPERM') return { sid: null, status: null, waiting: null }; }   // a dead claude: a stale pid file must not take keys
+  const claude = readJson(Z.claudePidFile(A.accountOf(state, p.project).configDir, app.getPath('home'), t.pid));
+  const sid = validSid(claude?.sessionId);
+  let waiting = sid ? office()?.readSession(sid)?.stats?.waiting : null;
+  if (waiting && !(Number(waiting.since) > (lastEscAt.get(id) || 0))) waiting = null;   // Esc after the prompt opened: the turn was interrupted
+  return { sid, status: claude?.status, waiting };
+}
+/** A phone's answer to a terminal tab's permission prompt: the key goes into the pty only while the same prompt is still open. */
+function ctlTermAnswer(id, askId, answer, r, t) {
+  const plan = TA.planTermAnswer(askId, answer, P.engineOf(r.project) === 'claude' ? termLive(r, t, id) : null, HQ.redact);
+  if (!plan.ok) return plan.reason;
+  for (const k of plan.keys) { t.write(k); noteInput(id, k); }
+  setTimeout(() => { try { if (lastOffice) updateAttention(); pushCtlAsks(); } catch {} }, 1200);   // the hook clears the prompt a moment later
+  return 'ok';
+}
+/** v3.178 a phone's open approvals as [{ project, ask }] for the link (ctl-ask / ctl-ask-clear): every question of an AskUserQuestion goes along (LW.buildCtlAsk); HQ, personal workspaces and desk tabs included. */
 function ctlAskList() {
   const out = [];
   for (const [id, t] of terms) {
-    if (!t.gui) continue;
     const p = P.resolvePty(state, id);
-    if (!p || p.tab || p.project.hq || p.project.staffOwner || id === HQ.HQ_ID) continue;   // v3.178 like linkSessionOf: never HQ or a personal workspace
+    if (!p) continue;
+    if (!t.gui) {   // a terminal tab at a permission prompt (hook + pid file): listed, marked terminal
+      const a = P.engineOf(p.project) === 'claude' ? TA.termAskOf(termLive(p, t, id), HQ.redact) : null;
+      const ask = a && LW.buildCtlAsk(a, ctlWhere(p), HQ.redact);
+      if (ask) out.push({ project: id, ask });
+      continue;
+    }
+    // v3.190 HQ, personal workspaces and desk tabs are listed too, labeled with where they run
+    const where = ctlWhere(p);
     for (const a of t.asks()) {
-      const options = a.kind === 'question' ? (a.questions?.[0]?.options || []).slice(0, 8).map((o, i) => ({ key: String(i), label: String(o?.label || o || '').slice(0, 40) })).filter((o) => o.label) : [];
-      out.push({ project: id, ask: { askId: a.id, kind: a.kind, at: Number(a.since) || 0, tool: String(a.name || a.tool || '').slice(0, 60), detail: LC.cleanLine(HQ.redact(String(a.detail || '')), 300), ...(options.length ? { options } : {}) } });
+      const ask = LW.buildCtlAsk(guiMailGuard.has(id) && a.kind === 'permission' ? { ...a, allow: false } : a, where, HQ.redact);
+      if (ask) out.push({ project: id, ask });
     }
   }
   return out;
@@ -6516,8 +6730,9 @@ function pushCtlAsks() {
 function ctlOp(op, id, { text, askId, answer, late }) {
   id = String(id);
   const r = P.resolvePty(state, id);
-  if (!r || r.tab || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID) return 'unknown-project';   // HQ goes only through ctl-hq; a personal workspace is never remote
-  if (P.engineOf(r.project) !== 'claude') return 'engine';
+  // v3.190 an ANSWER may target any chat session (HQ, a personal workspace, a desk tab): the ask itself says where it runs
+  if (!r || (op !== 'answer' && (r.tab || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID))) return 'unknown-project';   // HQ goes only through ctl-hq; a personal workspace is never remote
+  if (op !== 'answer' && P.engineOf(r.project) !== 'claude') return 'engine';
   const t = terms.get(id);
   if (op === 'send') return ctlQueue.submit(id, text, late);   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
   return ctlOpNow(op, id, { askId, answer }, r, t);
@@ -6559,14 +6774,22 @@ function ctlHqNow(text) {
   return r === 'queued' ? 'ok' : r === 'busy' ? 'wait' : r;
 }
 function ctlOpNow(op, id, { askId, answer }, r, t) {
+  if (t && !t.gui && op === 'answer' && handoffLocked(id)) return 'locked';
+  if (t && !t.gui && op === 'answer') return ctlTermAnswer(id, askId, answer, r, t);
   if (!t?.gui) return 'not-running';
   if (op === 'stop') return t.interrupt() ? 'ok' : 'not-running';
   if (handoffLocked(id)) return 'locked';
   const ask = t.asks().find((a) => a.id === askId);
   if (!ask) return 'stale';
+  if (answer.decision === 'allow' && ask.kind === 'permission' && guiMailGuard.has(id)) return 'not-allowed';   // a mail-guarded send is approved on the Mac
   let a;
   if (answer.decision) a = { allow: answer.decision === 'allow' };
-  else if (answer.option != null) {   // a choice is for a question only
+  else if (answer.answers) {   // v3.190 per-question selections (+ "Other" text): the shape the desktop card passes
+    if (ask.kind !== 'question') return 'not-allowed';
+    const answers = LW.ctlAnswersOf(ask, answer.answers);
+    if (!answers) return 'failed';
+    a = { allow: true, answers };
+  } else if (answer.option != null) {   // a choice is for a question only
     if (ask.kind !== 'question') return 'not-allowed';
     const q = ask.questions?.[0];
     const label = q?.options?.[Number(answer.option)]?.label ?? q?.options?.[Number(answer.option)];
@@ -7271,14 +7494,15 @@ function boardCardsTick(now = Date.now()) {
   const disp = loadDispatches();
   for (const t of loadHqBoard().tasks) {
     if (t.machine !== 'self' || !t.request || !t.startedAt) continue;
-    const ent = s.orders[t.request]?.usage?.[t.id];
+    const ukey = t.request === HQ.ADHOC ? `adhoc:${t.id}` : t.request;   // an ad-hoc task is its own card (o:adhoc:<id>)
+    const ent = s.orders[ukey]?.usage?.[t.id];
     const final = HQ.TERMINAL.has(t.status);
     if (ent?.f === 1 || (final && !ent && now - (t.finishedAt || 0) > 120000)) continue;
     const pid = disp.get(t.id)?.into;
     const r = pid && terms.has(pid) ? P.resolvePty(state, pid) : null;
     const sid = r ? STU.validSessionId(studioTabInfo(pid)?.sessionId) : '';
     const tok = sid ? BM.tokensFromStatus(readJson(path.join(usageRoot(), A.accountOf(state, r.project).id, `${usageKey(pid)}.json`)), sid) : null;
-    s = BM.sampleUsage(s, t.request, t.id, sid ? { sid, tokens: tok?.tokens || 0, usd: tok?.usd || 0 } : null, { fresh: Boolean(t.staff) && !ent, final });
+    s = BM.sampleUsage(s, ukey, t.id, sid ? { sid, tokens: tok?.tokens || 0, usd: tok?.usd || 0 } : null, { fresh: Boolean(t.staff) && !ent, final });
   }
   s = boardRequestsTick(s, now);
   s = BM.detachGone(s, new Set(terms.keys()), now);   // a card whose tab is gone (closed, app quit) goes to Review
@@ -7311,7 +7535,7 @@ function boardRequestsTick(/** @type {any} */ s, now = Date.now()) {
 }
 const boardView = () => ({ ...BM.boardCards(loadHqBoard(), loadBoardStore()), types: BM.TYPES });
 /** A card id the board shows now (an order of board.json or a stored chat). */
-const boardCardKnown = (id) => (id.startsWith('o:') ? loadHqBoard().requests.some((r) => r.id === id.slice(2)) : loadBoardStore().chats.some((c) => c.id === id));
+const boardCardKnown = (id) => BM.cardKnown(loadHqBoard(), loadBoardStore(), id);
 // board:cards() → { columns: [{ id, cards: [card ids] }], cards: [Card], types } | null
 ipcMain.handle('board:cards', (e) => (fromWin(e) ? boardView() : null));
 // board:setType(id, 'bugfix' | 'hotfix' | 'feature') → { ok: true, ...view } | { ok: false, error: 'invalid' | 'gone' }

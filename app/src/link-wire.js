@@ -111,13 +111,17 @@ function validatePair(m) {
 
 const CTL_STATUS = ['working', 'idle', 'approval'];
 /** v3.121 the caps a phone controller and the desktop exchange in their hello: 'sess' = it reads the HQ session (sess-end). */
-const CTL_CAPS = ['ctl', 'sess', 'ctl2'];
+const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3'];
 const CTL_HQ_STATUS = ['queued', 'delivered', 'rejected'];
 const CTL_REASONS = ['not-allowed', 'rate-limited', 'empty', 'too-large', 'not-text', 'no-hq', 'busy', 'offline', 'failed'];
 const CTL_PROJECTS = 50;
 const CTL_REPORTS = 20;
 const CTL_REPORT_TEXT = 4000;
 // v3.178 cap 'ctl2': project screen, live session of any project, send, approve and stop from the phone.
+// v3.181 cap 'ctl3': the HQ board rows that wait on the person ("Needs you" strip on the phone). Read-only.
+const CTL_BOARD = 20;
+const CTL_BOARD_STATES = ['needs-approval', 'awaiting-consent', 'blocked', 'failed', 'expired', 'lost', 'rejected'];
+const CTL_BOARD_ACTIONS = ['retry', 'dismiss', 'allow', 'decline'];
 const CTL_SESSIONS = 30;
 const CTL_ASK_OPTIONS = 8;
 const CTL_ASK_KINDS = ['permission', 'question', 'plan'];
@@ -150,14 +154,98 @@ function cleanCtlReport(r) {
     summary: String(r.summary ?? '').replace(ESCAPES, '').replace(CONTROLS, '').slice(0, CTL_REPORT_TEXT) };
 }
 
+/** v3.181 one board row for the phone: ids, short text, a known state and the actions the phone may offer. No paths, no report text. */
+function cleanCtlBoardItem(r) {
+  if (!r || !isId(r.task) || !CTL_BOARD_STATES.includes(r.state) || !isInt(r.at)) return null;
+  const actions = Array.isArray(r.actions) ? [...new Set(r.actions.filter((a) => CTL_BOARD_ACTIONS.includes(a)))] : [];
+  return { task: r.task, title: cleanLine(r.title, 120), project: cleanLine(r.project, 60), state: r.state,
+    reason: isStr(r.reason, 200) ? cleanLine(r.reason, 40) : '', actions, at: r.at };
+}
+
+/** v3.190 bounds of the full question payload: questions per ask, options per question, text lengths. */
+const CTL_ASK_QUESTIONS = 4;
+const CTL_ASK_OPTION_LABEL = 120;
+const CTL_ASK_OPTION_DESC = 300;
+const CTL_ASK_QUESTION_TEXT = 500;
+const CTL_ASK_DETAIL = 600;
+const CTL_ASK_WHERE = 120;
+const CTL_ANSWER_TEXT = 2000;
+
+/** `i`: the question's or option's index in the raw ask (survives dropped empty entries); falls back to its position. */
+function cleanCtlQuestion(q, pos = 0) {
+  if (!q || typeof q !== 'object') return null;
+  const text = cleanLine(q.q, CTL_ASK_QUESTION_TEXT);
+  const options = (Array.isArray(q.options) ? q.options : []).slice(0, CTL_ASK_OPTIONS).map((o, oi) => {
+    if (!o || !isId(o.key)) return null;
+    const label = cleanLine(o.label, CTL_ASK_OPTION_LABEL);
+    const desc = cleanLine(o.desc, CTL_ASK_OPTION_DESC);
+    return label ? { key: o.key, i: isInt(o.i, CTL_ASK_OPTIONS - 1) ? o.i : oi, label, ...(desc ? { desc } : {}) } : null;
+  }).filter(Boolean);
+  if (!text || !options.length) return null;
+  return { i: isInt(q.i, CTL_ASK_QUESTIONS - 1) ? q.i : pos, q: text, header: cleanLine(q.header, 60), multi: q.multi === true, options };
+}
+
 function cleanCtlAsk(a) {
   if (!a || typeof a !== 'object' || !isId(a.askId) || !CTL_ASK_KINDS.includes(a.kind) || !isInt(a.at)) return null;
   const options = Array.isArray(a.options)
     ? a.options.slice(0, CTL_ASK_OPTIONS).map((o) => (o && isId(o.key) ? { key: o.key, label: cleanLine(o.label, 40) } : null)).filter(Boolean) : [];
+  const questions = Array.isArray(a.questions) ? a.questions.slice(0, CTL_ASK_QUESTIONS).map((q, qi) => cleanCtlQuestion(q, qi)).filter(Boolean) : [];
   return { askId: a.askId, kind: a.kind, at: a.at,
     ...(isStr(a.tool, 200) && a.tool ? { tool: cleanLine(a.tool, 60) } : {}),
-    ...(isStr(a.detail, 2000) && a.detail ? { detail: cleanLine(a.detail, 300) } : {}),
-    ...(options.length ? { options } : {}) };
+    ...(isStr(a.detail, 4000) && a.detail ? { detail: cleanLine(a.detail, CTL_ASK_DETAIL) } : {}),
+    ...(isStr(a.where, 400) && a.where ? { where: cleanLine(a.where, CTL_ASK_WHERE) } : {}),
+    ...(options.length ? { options } : {}),
+    ...(questions.length ? { questions } : {}),
+    ...(a.terminal === true ? { terminal: true } : {}),   // a terminal (pty) tab's prompt: only a permission can be answered from the phone
+    ...(a.allow === false ? { allow: false } : {}) };   // deny-only: the phone shows no Approve (an older phone ignores the flag; the host refuses its allow)
+}
+
+/**
+ * v3.190 the host side: one open desktop ask (gui-session askOf shape) → the ctl-ask payload. Every question of an
+ * AskUserQuestion goes with its header, text, options (label + description) and multiSelect; `options` stays the first
+ * question's short labels for phones that predate `questions`. `redact` scrubs secrets from the command line.
+ */
+function buildCtlAsk(a, where = '', redact = (x) => x) {
+  const qs = Array.isArray(a.questions) ? a.questions : [];
+  const questions = a.kind === 'question' ? qs.slice(0, CTL_ASK_QUESTIONS).map((q, i) => ({ i, q: q.question, header: q.header, multi: q.multiSelect === true,
+    options: (q.options || []).slice(0, CTL_ASK_OPTIONS).map((o, i) => ({ key: String(i), i, label: o?.label, desc: o?.description })) })) : [];
+  const options = questions.length ? questions[0].options.map((o) => ({ key: o.key, label: o.label })) : [];
+  return cleanCtlAsk({ askId: a.id, kind: a.kind, at: Number(a.since) || 0, tool: a.name || a.tool || '',
+    detail: redact(String(a.detail || '')), where, options, questions, terminal: a.terminal === true, allow: a.allow });
+}
+
+/** v3.190 a phone's per-question selection → the `answers` map the desktop passes to t.answer ({ question text: typed Other || chosen labels joined by ", " }); null unless every question has an answer. */
+function ctlAnswersOf(ask, selection) {
+  const qs = Array.isArray(ask?.questions) ? ask.questions : [];
+  if (!qs.length || !Array.isArray(selection)) return null;
+  const answers = {};
+  for (let i = 0; i < qs.length; i++) {
+    if (!String(qs[i]?.question || '').trim() || !(qs[i].options || []).some((o) => o?.label)) continue;   // the phone never saw this one (cleanCtlQuestion dropped it)
+    const s = selection.find((x) => x.q === i);
+    if (!s) return null;
+    const typed = String(s.other || '').trim();
+    const picks = [...new Set(s.picks || [])].filter((k) => qs[i].options?.[k]?.label);
+    const labels = (qs[i].multiSelect ? picks : picks.slice(0, 1)).map((k) => String(qs[i].options[k].label));
+    const text = typed || labels.join(', ');
+    if (!text) return null;
+    answers[qs[i].question] = text;
+  }
+  return answers;
+}
+
+/** v3.190 [{ q: question index, picks: option indexes, other?: typed text }] with bounded counts and lengths, or null. */
+function cleanCtlSelection(list) {
+  if (!Array.isArray(list) || !list.length || list.length > CTL_ASK_QUESTIONS) return null;
+  const out = [];
+  for (const s of list) {
+    if (!s || typeof s !== 'object' || !isInt(s.q, CTL_ASK_QUESTIONS - 1) || out.some((x) => x.q === s.q)) return null;
+    const picks = s.picks ?? [];
+    if (!Array.isArray(picks) || picks.length > CTL_ASK_OPTIONS || !picks.every((k) => isInt(k, CTL_ASK_OPTIONS - 1))) return null;
+    const other = s.other ?? '';
+    if (typeof other !== 'string' || other.length > CTL_ANSWER_TEXT) return null;
+    out.push({ q: s.q, picks: [...new Set(picks)], ...(other ? { other } : {}) });
+  }
+  return { answers: out };
 }
 function cleanCtlSession(s) {
   if (!s || !isId(s.sid) || !isInt(s.at)) return null;
@@ -197,6 +285,12 @@ function validateCtl(m) {
       if (!Array.isArray(m.reports) || m.reports.length > CTL_REPORTS) return null;
       return { t: 'ctl-reports', id: m.id, reports: m.reports.map(cleanCtlReport).filter(Boolean) };
     }
+    case 'ctl-board': {     // v3.181 cap 'ctl3': phone → desktop a request (no `items`); desktop → phone: the answer
+      if (!isId(m.id)) return null;
+      if (m.items == null) return { t: 'ctl-board', id: m.id, limit: isInt(m.limit, CTL_BOARD) && m.limit > 0 ? m.limit : CTL_BOARD };
+      if (!Array.isArray(m.items) || m.items.length > CTL_BOARD) return null;
+      return /** @type {any} */ ({ t: 'ctl-board', id: m.id, items: m.items.map(cleanCtlBoardItem).filter(Boolean), ...(m.limited === true ? { limited: true } : {}) });
+    }
     // --- cap 'ctl2'. The caller must drop these from a peer whose hello lacks 'ctl2'.
     case 'ctl-proj': {      // phone → desktop: request {id, project}; desktop → phone: {id, project, proj} or {id, project, error}
       if (!isId(m.id) || !isId(m.project)) return null;
@@ -212,14 +306,15 @@ function validateCtl(m) {
     }
     case 'ctl-ask-clear':   // desktop → phone: answered anywhere
       return isInt(m.seq) && isId(m.project) && isId(m.askId) ? { t: 'ctl-ask-clear', seq: m.seq, project: m.project, askId: m.askId } : null;
-    case 'ctl-answer': {    // phone → desktop: exactly one of decision / option / text
+    case 'ctl-answer': {    // phone → desktop: exactly one of decision / option / text / answers (per-question selections)
       const a = m.answer;
       if (!isId(m.id) || !isId(m.project) || !isId(m.askId) || !a || typeof a !== 'object' || Array.isArray(a)) return null;
       const keys = Object.keys(a);
       if (keys.length !== 1) return null;
       const answer = keys[0] === 'decision' && (a.decision === 'allow' || a.decision === 'deny') ? { decision: a.decision }
         : keys[0] === 'option' && isId(a.option) ? { option: a.option }
-        : keys[0] === 'text' && typeof a.text === 'string' && a.text.length <= 2000 ? { text: a.text } : null;
+        : keys[0] === 'text' && typeof a.text === 'string' && a.text.length <= CTL_ANSWER_TEXT ? { text: a.text }
+        : keys[0] === 'answers' ? cleanCtlSelection(a.answers) : null;
       return answer ? { t: 'ctl-answer', id: m.id, project: m.project, askId: m.askId, answer } : null;
     }
     case 'ctl-stop':        // phone → desktop
@@ -287,7 +382,7 @@ function parsePairUrl(text) {
 
 module.exports = {
   PAIR_TTL_MS, MAX_FRAME, MAX_COMMAND, MAX_NAME, CODE_WORDS, WORDS, PAIR_SALT, SCRYPT, KINDS,
-  CTL_STATUS, CTL_CAPS, CTL_SESSIONS, CTL_ASK_OPTIONS, CTL_ASK_KINDS, CTL_ACK, CTL_ACK_OPS, CTL_ACK_REASONS, CTL_PROJ_ERRORS, CTL_HQ_STATUS, CTL_REASONS, CTL_PROJECTS, CTL_REPORTS, CTL_REPORT_TEXT,
+  buildCtlAsk, ctlAnswersOf, CTL_ASK_QUESTIONS, CTL_STATUS, CTL_CAPS, CTL_SESSIONS, CTL_ASK_OPTIONS, CTL_ASK_KINDS, CTL_ACK, CTL_ACK_OPS, CTL_ACK_REASONS, CTL_PROJ_ERRORS, CTL_HQ_STATUS, CTL_REASONS, CTL_PROJECTS, CTL_REPORTS, CTL_REPORT_TEXT, CTL_BOARD, CTL_BOARD_STATES, CTL_BOARD_ACTIONS,
   ESCAPES, CONTROLS, cleanLine, deviceName, isStr, isInt, isId, hex, isHex, toHex, fromHex, utf8Len, normalizeCode,
   LineReader, encode, validatePair, validateCtl, cleanCtlView, createWire, pairUrl, parsePairUrl,
 };

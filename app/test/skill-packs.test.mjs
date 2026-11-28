@@ -49,14 +49,14 @@ test('skill packs: session args per project (override, manager-off boss tab, own
   const boss = SP.sessionPacks({ state, project: a, packs, boss: true, dirFor });
   assert.ok(!boss.ids.includes('superpowers') && boss.skipped.some((x) => x.id === 'superpowers' && x.reason === 'manager'));
   assert.ok(packs.find((p) => p.id === 'superpowers').managerOff);
-  // the account already has a superpowers plugin and the frontend-design skill
-  const owned = { plugins: ['superpowers'], skills: ['frontend-design', 'claude-api'] };
+  // the account already has a superpowers plugin and the mcp-builder skill
+  const owned = { plugins: ['superpowers'], skills: ['mcp-builder', 'canvas-design'] };
   const ro = SP.sessionPacks({ state, project: a, packs, owned, dirFor });
   assert.ok(!ro.ids.includes('superpowers'));
   const anth = dirsOf(ro.args).find((d) => d.includes('anthropic-skills'));
-  assert.equal(anth, `/u/${SP.copyName('anthropic-skills', ['claude-api', 'frontend-design'])}`);
+  assert.equal(anth, `/u/${SP.copyName('anthropic-skills', ['canvas-design', 'mcp-builder'])}`);
   assert.match(anth, /anthropic-skills--[0-9a-f]{10}$/);
-  assert.deepEqual(ro.skipped.find((x) => x.id === 'anthropic-skills').skills, ['claude-api', 'frontend-design']);
+  assert.deepEqual(ro.skipped.find((x) => x.id === 'anthropic-skills').skills, ['canvas-design', 'mcp-builder']);
   // a pack whose copy failed is left out, the others still load
   const rf = SP.sessionPacks({ state, project: a, packs, dirFor: (p, w) => (p.id === 'karpathy' ? null : p.id === 'design-dna' ? (() => { throw new Error('disk'); })() : dirFor(p, w)) });
   assert.deepEqual(rf.ids, DEFAULT_ON.filter((x) => x !== 'karpathy' && x !== 'design-dna'));
@@ -71,9 +71,9 @@ test('skill packs: skipOwned skips a taken plugin name, trims clashing skills, s
   const r = SP.skipOwned(fake, { plugins: ['xp', 'd'], skills: ['c'] });
   assert.deepEqual(r.map((x) => [x.pack.id, x.skip, x.without]), [['x', 'plugin', []], ['y', 'skills', ['c']], ['z', 'skills', ['d']]]);
   assert.deepEqual(SP.skipOwned(fake, null).map((x) => x.skip), [null, null, null]);
-  const l = SP.listing({ projects: [] }, null, packs, { plugins: ['skill-creator'], skills: ['frontend-design'] });
+  const l = SP.listing({ projects: [] }, null, packs, { plugins: ['skill-creator'], skills: ['mcp-builder'] });
   assert.equal(l.find((p) => p.id === 'skill-creator').owned, 'plugin');
-  assert.deepEqual(l.find((p) => p.id === 'anthropic-skills').ownedSkills, ['frontend-design']);
+  assert.deepEqual(l.find((p) => p.id === 'anthropic-skills').ownedSkills, ['mcp-builder']);
   assert.equal('skillNames' in l[0], false);
 });
 
@@ -86,15 +86,15 @@ test('skill packs: readOwned reads only installed_plugins.json, settings.json an
   w(path.join(acc, 'settings.json'), { enabledPlugins: { 'superpowers@m': true, 'off@m': false } });
   w(path.join(def, 'plugins', 'installed_plugins.json'), { plugins: { 'skill-creator@claude-plugins-official': [{}] } });
   w(path.join(def, 'settings.json'), { enabledPlugins: { 'skill-creator@claude-plugins-official': true } });
-  fs.mkdirSync(path.join(acc, 'skills', 'frontend-design'), { recursive: true });
-  w(path.join(acc, 'skills', 'synced', 'claude-api', 'SKILL.md'), 'x');
+  fs.mkdirSync(path.join(acc, 'skills', 'mcp-builder'), { recursive: true });
+  w(path.join(acc, 'skills', 'synced', 'canvas-design', 'SKILL.md'), 'x');
   w(path.join(acc, '.credentials.json'), { secret: 'never read' });
   const reads = [];
   const orig = fs.readFileSync;
   fs.readFileSync = (f, ...r) => { reads.push(String(f)); return orig(f, ...r); };
   let owned;
   try { owned = SP.readOwned({ claudeDir: acc, defaultDir: def }); } finally { fs.readFileSync = orig; }
-  assert.deepEqual(owned, { plugins: ['skill-creator', 'superpowers'], skills: ['claude-api', 'frontend-design'] });
+  assert.deepEqual(owned, { plugins: ['skill-creator', 'superpowers'], skills: ['canvas-design', 'mcp-builder'] });
   assert.equal(reads.length, 4); // two files per folder
   assert.ok(reads.every((f) => /(installed_plugins|settings)\.json$/.test(f)), reads.join());
   assert.deepEqual(SP.readOwned({ claudeDir: acc }).plugins, ['superpowers']); // not sharing Default's
