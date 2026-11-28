@@ -10,20 +10,10 @@
     "sleepWhy_permission": "onayını bekliyor",
     "sleepWhy_busy": "çalışıyor",
     "bash": {
-      "run": "Çalıştır",
-      "runTip": "Bunu proje klasöründe çalıştır",
-      "stop": "Durdur",
-      "running": "çalışıyor",
-      "stopped": "durduruldu",
-      "exit": "çıkış {code}",
-      "cut": "karakter kesildi",
-      "confirm": "Bu betik çalıştırılsın mı?",
-      "confirmYes": "Çalıştır",
-      "confirmNo": "Vazgeç",
-      "refused": "Bu sohbette komut çalıştırılamaz (merkez ve kilitli sohbetler hariç).",
-      "busy": "Çok fazla komut çalışıyor; bekleyin veya birini durdurun.",
-      "notRunning": "Bu sohbet çalışmıyor.",
-      "failed": "Komut başlatılamadı."
+      "run": "Çalıştır", "runTip": "Bunu proje klasöründe çalıştır", "stop": "Durdur", "running": "çalışıyor", "stopped": "durduruldu", "exit": "çıkış {code}",
+      "cut": "karakter kesildi", "confirm": "Bu betik çalıştırılsın mı?", "confirmYes": "Çalıştır", "confirmNo": "Vazgeç",
+      "refused": "Bu sohbette komut çalıştırılamaz (merkez ve kilitli sohbetler hariç).", "busy": "Çok fazla komut çalışıyor; bekleyin veya birini durdurun.",
+      "notRunning": "Bu sohbet çalışmıyor.", "failed": "Komut başlatılamadı."
     },
     "switchLabel": "Studio",
     "switchTitle": "Studio deneyimini aç veya kapat ({key})",
@@ -999,14 +989,7 @@
     "personalTitle": "Personelin proje dışı işler için kendi çalışma alanı (ilk kullanımda Belgeler/Agent Office altında açılır)"
   },
   "chat": {
-    "accountFallback": {
-      "switched": "{from} sınırı → {to} ile devam ediliyor",
-      "returned": "{to} hesabına geri dönüldü",
-      "none": "{from} sınırı. Geçilecek yedek hesap yok",
-      "notLoggedIn": "{from} sınırı. Giriş yapılmış yedek hesap yok",
-      "allLimited": "{from} sınırı. Tüm yedek hesaplar sınırda; sıfırlanma bekleniyor",
-      "stuck": "{from} sınırı. Şu an hesap değiştirilemiyor"
-    },
+    "accountFallback": {"switched": "{from} sınırı → {to} ile devam ediliyor", "returned": "{to} hesabına geri dönüldü", "none": "{from} sınırı. Geçilecek yedek hesap yok", "notLoggedIn": "{from} sınırı. Giriş yapılmış yedek hesap yok", "allLimited": "{from} sınırı. Tüm yedek hesaplar sınırda; sıfırlanma bekleniyor", "stuck": "{from} sınırı. Şu an hesap değiştirilemiyor"},
     "limitSuperseded": "Bu hesap sınıra ulaştı; oturum sonrasında devam etti",
     "placeholder": "Mesaj… (Enter gönderir, Shift+Enter: yeni satır)",
     "send": "Gönder",
