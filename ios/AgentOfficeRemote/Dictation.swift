@@ -62,7 +62,7 @@ final class Dictation: ObservableObject {
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 
-  private func start(text: Binding<String>, language: String) {
+  private func start(text: Binding<String>, language: String, onDevice: Bool = true) {
     starting = false
     let gen = generation
     let locale = DictationLanguage.locale(for: language)
@@ -76,7 +76,8 @@ final class Dictation: ObservableObject {
     let req = SFSpeechAudioBufferRecognitionRequest()
     req.shouldReportPartialResults = true
     req.taskHint = .dictation
-    req.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
+    // Only require on-device when this locale's model exists; otherwise recognize on the server.
+    req.requiresOnDeviceRecognition = onDevice && recognizer.supportsOnDeviceRecognition
     do {
       let session = AVAudioSession.sharedInstance()
       try session.setCategory(.record, mode: .measurement, options: .duckOthers)
@@ -99,9 +100,17 @@ final class Dictation: ObservableObject {
         }
         if let error, self.isListening {
           let heard = result?.bestTranscription.formattedString.isEmpty == false
+          let ns = error as NSError
+          // Routine endings (no speech detected, cancelled, request cancelled) are not failures.
+          let routine = (ns.domain == "kAFAssistantErrorDomain" && [203, 216, 209, 1110, 1101].contains(ns.code))
+            || (ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled)
+            || ns.localizedDescription.lowercased().contains("no speech")
+          // An on-device failure without any text: retry once on the server.
+          if !heard && !routine && onDevice && recognizer.supportsOnDeviceRecognition {
+            self.stop(); self.start(text: text, language: language, onDevice: false); return
+          }
           self.stop()
-          // A cancelled or finished run is not a failure; only report errors that produced no text.
-          if !heard { self.message = String(localized: "Dictation failed.") + " " + error.localizedDescription }
+          if !heard && !routine { self.message = String(localized: "Dictation failed.") + " " + error.localizedDescription }
         } else if result?.isFinal == true, self.isListening { self.stop() }
       }
     }

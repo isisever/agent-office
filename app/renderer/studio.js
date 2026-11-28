@@ -770,10 +770,16 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   // menu (add staff, role wizard, Team page) stays reachable when the project has no staff yet.
   const teamMenu = el('div', { class: 'st-menu st-team-menu', role: 'menu', hidden: true });
   document.body.append(teamMenu);
-  document.addEventListener('mousedown', (e) => { if (!teamMenu.hidden && e.target instanceof Node && !teamMenu.contains(e.target) && !(e.target instanceof HTMLCanvasElement)) teamMenu.hidden = true; });
+  let teamMenuClosedAt = 0; // a press that just closed the menu: the same press on the "+" must not reopen it
+  document.addEventListener('mousedown', (e) => {
+    if (teamMenu.hidden || !(e.target instanceof Node) || teamMenu.contains(e.target)) return;
+    teamMenu.hidden = true;
+    teamMenuClosedAt = Date.now();
+  });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !teamMenu.hidden) teamMenu.hidden = true; });
   function openTeamMenu(/** @type {number} */ x, /** @type {number} */ y) {
     if (!teamMenu.hidden) { teamMenu.hidden = true; return; }
+    if (Date.now() - teamMenuClosedAt < 400) return;
     const item = (/** @type {string} */ label, /** @type {() => void} */ run) => el('button', { class: 'st-menu-item', type: 'button', role: 'menuitem', onclick: () => { teamMenu.hidden = true; run(); } }, el('span', {}, label));
     teamMenu.replaceChildren(item(t('staff.add'), () => hooks.sidebar()?.editMember?.(null)), item(t('staff.wizard.open'), () => openWizard()), item(t('studio.teamPage.open'), () => openTeam()));
     teamMenu.hidden = false;

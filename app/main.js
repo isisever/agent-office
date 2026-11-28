@@ -4296,16 +4296,17 @@ function liveStatusOf(id) {
     if (!r || P.engineOf(r.project) !== 'claude') return undefined;
     const claude = readJson(Z.claudePidFile(A.accountOf(state, r.project).configDir, app.getPath('home'), t.pid));
     const sid = validSid(claude?.sessionId);
-    return R.isTurnBusy({ claude, office: sid ? office()?.readSession(sid) : undefined }) ? 'working' : undefined;
+    return R.liveStateOf({ claude, office: sid ? office()?.readSession(sid) : undefined });
   } catch { return undefined; }
 }
+const liveStatusCache = R.ttlCache(2000);
 /** Phone Office list: per project the busiest tab state and how many tabs are open (hook files may not exist for every account). */
 function liveTabsOf(projectId) {
   let tabs = 0, live;
   for (const id of terms.keys()) {
     if (id !== projectId && !id.startsWith(`${projectId}:`)) continue;
     tabs++;
-    const l = liveStatusOf(id);
+    const l = liveStatusCache.get(id, () => liveStatusOf(id));
     if (l === 'approval' || (l === 'working' && live !== 'approval')) live = l;
   }
   return { tabs, live };

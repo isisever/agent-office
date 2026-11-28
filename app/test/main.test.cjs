@@ -5107,3 +5107,25 @@ test('main.js carries the unfinished prompt through a mid-session move', () => {
   assert.match(src, /stuckSaid\.delete\(k\)/);
   assert.match(src, /h\.hit\.idle \? 1/);
 });
+
+test('liveStateOf maps waiting to approval, busy to working, shell and idle to idle', () => {
+  const { liveStateOf } = require('../src/resume.js');
+  assert.equal(liveStateOf({ claude: { status: 'waiting' } }), 'approval');
+  assert.equal(liveStateOf({ claude: { status: 'busy' } }), 'working');
+  assert.equal(liveStateOf({ claude: { status: 'shell' } }), undefined);
+  assert.equal(liveStateOf({ claude: { status: 'idle' } }), undefined);
+  assert.equal(liveStateOf({ office: { stats: { isBossBusy: true } } }), 'working');
+  assert.equal(liveStateOf({}), undefined);
+});
+
+test('ttlCache reuses a value within the ttl and recomputes after it', () => {
+  const { ttlCache } = require('../src/resume.js');
+  let t = 1000, calls = 0;
+  const c = ttlCache(2000, () => t);
+  const f = () => ++calls;
+  assert.equal(c.get('a', f), 1);
+  t += 1999; assert.equal(c.get('a', f), 1);
+  assert.equal(c.get('b', f), 2);
+  t += 2; assert.equal(c.get('a', f), 3);
+  assert.equal(calls, 3);
+});
