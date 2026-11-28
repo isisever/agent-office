@@ -1650,6 +1650,7 @@
     }
   },
   "hq": {
+    "autodev": { "approve": "Onayla", "approveTip": "Bu maddeyi projenin patronuna gönder", "dismiss": "Yoksay" },
     "name": "Müdür",
     "title": "Müdür: projelerinin üstündeki yönetici (⌘0)",
     "settings": "Müdür ayarları",

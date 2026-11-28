@@ -64,3 +64,22 @@ test('report dedupe: same path+mtime is seen once, a new mtime or text is fresh'
   const many = Array.from({ length: 600 }, (_, i) => `k${i}`).reduce((s, k) => A.markSeen(s, k).seen, []);
   assert.equal(many.length, 500);
 });
+
+test('dismissItem removes only the given id and reports whether it did', () => {
+  const list = [{ id: 'a', state: 'waiting' }, { id: 'b', state: 'waiting' }];
+  const r = A.dismissItem(list, 'a');
+  assert.deepEqual(r.list.map((i) => i.id), ['b']);
+  assert.equal(r.removed, true);
+  assert.equal(A.dismissItem(r.list, 'a').removed, false);
+  assert.equal(A.dismissItem(null, 'a').removed, false);
+});
+
+test('claimItem is idempotent: a second approve finds nothing to send', () => {
+  const list = [{ id: 'a', state: 'waiting', text: 'x' }, { id: 'c', state: 'sent' }];
+  const first = A.claimItem(list, 'a');
+  assert.equal(first.item.id, 'a');
+  assert.equal(first.list.find((i) => i.id === 'a').state, 'sending');
+  assert.equal(A.claimItem(first.list, 'a').item, null);
+  assert.equal(A.claimItem(first.list, 'c').item, null);
+  assert.equal(A.claimItem(first.list, 'missing').item, null);
+});

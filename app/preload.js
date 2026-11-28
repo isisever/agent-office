@@ -261,6 +261,11 @@ contextBridge.exposeInMainWorld('agentOffice', {
     onChange: listen('link:changed'),
   },
   // v3.46 HQ: board, settings, report text (data), remote rows' manage actions
+  autodev: {
+    waiting: () => ipcRenderer.invoke('autodev:waiting'),
+    approve: (id) => ipcRenderer.invoke('autodev:approve', id),
+    dismiss: (id) => ipcRenderer.invoke('autodev:dismiss', id),
+  },
   hq: {
     get: () => ipcRenderer.invoke('hq:get'),
     setSettings: (patch) => ipcRenderer.invoke('hq:setSettings', patch),

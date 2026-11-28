@@ -1678,6 +1678,7 @@
     }
   },
   "hq": {
+    "autodev": { "approve": "Approve", "approveTip": "Dispatch this action item to the project's boss", "dismiss": "Dismiss" },
     "name": "HQ",
     "title": "HQ: the manager above your projects (⌘0)",
     "settings": "HQ settings",

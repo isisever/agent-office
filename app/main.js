@@ -5402,13 +5402,20 @@ function autodevOnReport(task, report, mdFile) {
 ipcMain.handle('autodev:ingest', (_e, args) => ingestTeammateReport(args || {}));
 ipcMain.handle('autodev:waiting', () => loadActionItems().filter((i) => i.state === 'waiting'));
 ipcMain.handle('autodev:approve', async (_e, id) => {
-  const all = loadActionItems(); const it = all.find((i) => i.id === id && i.state === 'waiting');
-  const project = it && P.findProject(state, it.projectId);
-  if (!it || !project) return { ok: false };
-  const r = await sendActionItem(it, project).catch(() => null);
-  if (!r || r.status === 'rejected') return { ok: false };
-  saveActionItems(all.map((i) => (i.id === id ? { ...i, ...(r.id ? { taskId: r.id } : {}), state: 'sent' } : i)));
+  const claim = TA.claimItem(loadActionItems(), id);   // 'waiting' -> 'sending' before any await: a second approve finds nothing
+  if (!claim.item) return { ok: false };
+  saveActionItems(claim.list);
+  const settle = (patch) => saveActionItems(loadActionItems().map((i) => (i.id === id ? { ...i, ...patch } : i)));
+  const project = P.findProject(state, claim.item.projectId);
+  const r = project ? await sendActionItem(claim.item, project).catch(() => null) : null;
+  if (!r || r.status === 'rejected') { settle({ state: 'waiting' }); return { ok: false }; }
+  settle({ ...(r.id ? { taskId: r.id } : {}), state: 'sent' });
   return { ok: true };
+});
+ipcMain.handle('autodev:dismiss', (_e, id) => {
+  const r = TA.dismissItem(loadActionItems(), id);
+  if (r.removed) saveActionItems(r.list);
+  return { ok: r.removed };
 });
 // Account delegates (contract v3.56): the account ids the project's claude boss may delegate to (never its own).
 // Applies at the next session start (the manifest + key files are prepared then); idle claude tabs restart to pick it up.

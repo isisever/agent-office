@@ -94,4 +94,18 @@ function markSeen(seen, key) {
   return { fresh: true, seen: [...list, key].slice(-500) };
 }
 
-module.exports = { reportKey, markSeen, MAX_ITEMS, MAX_TEXT, sanitize, parseActionItems, classifyItem, bypassOf, autoDevelopOf, routeItem, planItems, orderTask };
+/** Removes an action item by id (dismiss). Returns { list, removed }. */
+function dismissItem(list, id) {
+  const all = Array.isArray(list) ? list : [];
+  const next = all.filter((i) => i.id !== id);
+  return { list: next, removed: next.length !== all.length };
+}
+/** Idempotent claim for approve: only a 'waiting' item can be claimed; it flips to 'sending' so a second approve finds nothing. */
+function claimItem(list, id) {
+  const all = Array.isArray(list) ? list : [];
+  const item = all.find((i) => i.id === id && i.state === 'waiting');
+  if (!item) return { list: all, item: null };
+  return { list: all.map((i) => (i.id === id ? { ...i, state: 'sending' } : i)), item };
+}
+
+module.exports = { dismissItem, claimItem, reportKey, markSeen, MAX_ITEMS, MAX_TEXT, sanitize, parseActionItems, classifyItem, bypassOf, autoDevelopOf, routeItem, planItems, orderTask };
