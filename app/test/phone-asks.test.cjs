@@ -22,7 +22,7 @@ test('buildCtlAsk: every question with header, text, options, descriptions and m
   assert.equal(ask.where, 'Proj · Desk');
   assert.equal(ask.questions.length, 2);
   assert.deepEqual(ask.questions.map((q) => [q.q, q.header, q.multi, q.options.length]), [['Which database?', 'DB', false, 3], ['Which extras?', 'Extras', true, 4]]);
-  assert.deepEqual(ask.questions[0].options[1], { key: '1', label: 'Option 1', desc: 'Why 1' });
+  assert.deepEqual(ask.questions[0].options[1], { key: '1', i: 1, label: 'Option 1', desc: 'Why 1' });
   assert.deepEqual(ask.options.map((o) => o.label), ['Option 0', 'Option 1', 'Option 2']);   // legacy first-question options
 });
 
@@ -88,4 +88,20 @@ test('HQ, personal workspace and desk-tab asks are listed (labeled) and answerab
   const op = MAIN.slice(MAIN.indexOf('function ctlOp('), MAIN.indexOf('/** One immediate attempt'));
   assert.match(op, /op !== 'answer' && \(r\.tab \|\| r\.project\.hq \|\| r\.project\.staffOwner/);
   assert.match(LINK, /m\.project\.includes\(':'\) && m\.t !== 'ctl-answer'/);
+});
+
+test('question and option indexes: the wire carries original indexes (i) so dropped empty entries cannot shift a phone answer', () => {
+  const ask = { id: 'a1', kind: 'question', since: 1, questions: [
+    { question: '', options: [{ label: 'x' }] },
+    { question: 'Pick one', multiSelect: false, options: [{ label: '' }, { label: 'Red' }, { label: 'Blue' }] },
+  ] };
+  const wire = W.buildCtlAsk(ask);
+  assert.equal(wire.questions.length, 1);
+  assert.equal(wire.questions[0].i, 1);
+  assert.deepEqual(wire.questions[0].options.map((o) => o.i), [1, 2]);
+  // the phone sends the carried indexes back; the host maps them onto the raw ask
+  assert.deepEqual(W.ctlAnswersOf(ask, [{ q: 1, picks: [2] }]), { 'Pick one': 'Blue' });
+  // an old phone without `i` still gets a position fallback on the wire
+  const plain = W.buildCtlAsk({ id: 'a2', kind: 'question', since: 1, questions: [{ question: 'Q', options: [{ label: 'A' }, { label: 'B' }] }] });
+  assert.deepEqual([plain.questions[0].i, ...plain.questions[0].options.map((o) => o.i)], [0, 0, 1]);
 });

@@ -1988,7 +1988,10 @@ function unfinishedTabs() {
 }
 /** v3.47 an HQ keystroke held during a routine prompt's paste→Enter: minted and drafted as if typed now. */
 /** v3.77: what was sent to the tab (FB.inputAfter): an Enter, or text the terminal will echo. */
+/** The last time an Esc key was typed into each tab by this app (the person or a phone's deny): a prompt record older than it may be an interrupted turn. */
+const lastEscAt = new Map();
 function noteInput(id, d) {
+  if (d === '\x1b') lastEscAt.set(id, Date.now());
   const w = ptyLimit.get(id);
   if (w) w.input = FB.inputAfter(w.input, d, Date.now(), lastSid.get(id) || null);
 }
@@ -6670,14 +6673,17 @@ function liveSids() {
 }
 const ctlWhere = (p) => [p.project.name, p.tab ? (memberById(p.tab.staffId)?.name || p.tab.name || `Tab ${p.tab.n}`) : ''].filter(Boolean).join(' · ');
 /** A terminal tab's prompt state, read fresh: { sid, status } from Claude's pid file, waiting from the plugin's session record. */
-function termLive(p, t) {
+function termLive(p, t, id) {
+  try { process.kill(t.pid, 0); } catch (e) { if (e.code !== 'EPERM') return { sid: null, status: null, waiting: null }; }   // a dead claude: a stale pid file must not take keys
   const claude = readJson(Z.claudePidFile(A.accountOf(state, p.project).configDir, app.getPath('home'), t.pid));
   const sid = validSid(claude?.sessionId);
-  return { sid, status: claude?.status, waiting: sid ? office()?.readSession(sid)?.stats?.waiting : null };
+  let waiting = sid ? office()?.readSession(sid)?.stats?.waiting : null;
+  if (waiting && !(Number(waiting.since) > (lastEscAt.get(id) || 0))) waiting = null;   // Esc after the prompt opened: the turn was interrupted
+  return { sid, status: claude?.status, waiting };
 }
 /** A phone's answer to a terminal tab's permission prompt: the key goes into the pty only while the same prompt is still open. */
 function ctlTermAnswer(id, askId, answer, r, t) {
-  const plan = TA.planTermAnswer(askId, answer, P.engineOf(r.project) === 'claude' ? termLive(r, t) : null);
+  const plan = TA.planTermAnswer(askId, answer, P.engineOf(r.project) === 'claude' ? termLive(r, t, id) : null);
   if (!plan.ok) return plan.reason;
   for (const k of plan.keys) { t.write(k); noteInput(id, k); }
   setTimeout(() => { try { if (lastOffice) updateAttention(); pushCtlAsks(); } catch {} }, 1200);   // the hook clears the prompt a moment later
@@ -6690,7 +6696,7 @@ function ctlAskList() {
     const p = P.resolvePty(state, id);
     if (!p) continue;
     if (!t.gui) {   // a terminal tab at a permission prompt (hook + pid file): listed, marked terminal
-      const a = P.engineOf(p.project) === 'claude' ? TA.termAskOf(termLive(p, t)) : null;
+      const a = P.engineOf(p.project) === 'claude' ? TA.termAskOf(termLive(p, t, id)) : null;
       const ask = a && LW.buildCtlAsk(a, ctlWhere(p), HQ.redact);
       if (ask) out.push({ project: id, ask });
       continue;
@@ -6765,6 +6771,7 @@ function ctlHqNow(text) {
   return r === 'queued' ? 'ok' : r === 'busy' ? 'wait' : r;
 }
 function ctlOpNow(op, id, { askId, answer }, r, t) {
+  if (t && !t.gui && op === 'answer' && handoffLocked(id)) return 'locked';
   if (t && !t.gui && op === 'answer') return ctlTermAnswer(id, askId, answer, r, t);
   if (!t?.gui) return 'not-running';
   if (op === 'stop') return t.interrupt() ? 'ok' : 'not-running';

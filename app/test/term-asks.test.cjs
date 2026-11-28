@@ -57,8 +57,8 @@ test('questions, plans, typed text and choices are never typed into the terminal
 });
 
 test('main.js lists terminal tabs and writes keys only through the fresh check', () => {
-  assert.match(MAIN, /TA\.termAskOf\(termLive\(p, t\)\)/);
-  assert.match(MAIN, /TA\.planTermAnswer\(askId, answer, .*termLive\(r, t\)/);
+  assert.match(MAIN, /TA\.termAskOf\(termLive\(p, t, id\)\)/);
+  assert.match(MAIN, /TA\.planTermAnswer\(askId, answer, .*termLive\(r, t, id\)/);
   assert.match(MAIN, /if \(t && !t\.gui && op === 'answer'\) return ctlTermAnswer/);
   assert.match(MAIN, /if \(!plan\.ok\) return plan\.reason;\n\s+for \(const k of plan\.keys\) \{ t\.write\(k\)/);
 });
