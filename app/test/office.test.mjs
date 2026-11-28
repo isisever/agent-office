@@ -189,8 +189,8 @@ assert.equal(typeof readThemes(), 'object')
   assert.equal(all.workers.length, 5)
   assert.deepEqual(all.workers.map(w => w.project).sort(), ['alpha', 'alpha', 'alpha', 'beta', 'beta'])
   assert.deepEqual(Object.keys(byName(all)).sort(), ['alpha', 'beta'], 'dünkü/bayat projeler listede olmamalı')
-  assert.deepEqual(byName(all).alpha, { name: 'alpha', working: 1, delivered: 4, isBossBusy: true, waiting: null })
-  assert.deepEqual(byName(all).beta, { name: 'beta', working: 1, delivered: 1, isBossBusy: false, waiting: { tool: 'Bash', since: NOW - 5000 } })
+  assert.deepEqual(byName(all).alpha, { name: 'alpha', working: 1, sessions: 1, delivered: 4, isBossBusy: true, waiting: null })
+  assert.deepEqual(byName(all).beta, { name: 'beta', working: 1, sessions: 1, delivered: 1, isBossBusy: false, waiting: { tool: 'Bash', since: NOW - 5000 } })
   assert.equal(all.isBossAsking, true, 'izin bekleyen bir oturum var')
   assert.equal(readOffice(['alpha'], NOW, root).isBossAsking, false)
   assert.equal(all.project, 'alpha')
@@ -213,8 +213,8 @@ assert.equal(typeof readThemes(), 'object')
   assert.deepEqual(two.workers.map(w => w.id).sort(), ['w1', 'w3'])
   assert.ok(two.workers.every(w => w.project === 'beta'))
   assert.deepEqual(two.projects, [
-    { name: 'beta', working: 1, delivered: 1, isBossBusy: false, waiting: { tool: 'Bash', since: NOW - 5000 } },
-    { name: 'zeta', working: 0, delivered: 0, isBossBusy: false, waiting: null },
+    { name: 'beta', working: 1, sessions: 1, delivered: 1, isBossBusy: false, waiting: { tool: 'Bash', since: NOW - 5000 } },
+    { name: 'zeta', working: 0, sessions: 0, delivered: 0, isBossBusy: false, waiting: null },
   ])
   assert.deepEqual(two.shells.map(sh => sh.id), ['b1', 'b2'], 'süzgeç kabuklara da uygulanır')
   assert.deepEqual(readOffice(['alpha'], NOW, root).shells.map(sh => sh.id), ['a2', 'a1'])
@@ -635,8 +635,8 @@ const shellShots = []
   const places = [{ dir: '/w/shop', name: 'shop' }, { dir: '/w/blog', name: 'blog' }]
   const d = readOffice(['shop', 'blog'], NOW, root, null, places)
   const byName = Object.fromEntries(d.projects.map(p => [p.name, p]))
-  assert.deepEqual(byName.shop, { name: 'shop', working: 4, delivered: 1, isBossBusy: true, waiting: { tool: 'Edit', since: NOW - 700 } }, 'sahibin sayıları, onayı ve meşguliyeti değişmez')
-  assert.deepEqual(byName.blog, { name: 'blog', working: 0, delivered: 0, isBossBusy: false, waiting: null, remote: { working: 1, isBossBusy: true, from: ['shop'] } })
+  assert.deepEqual(byName.shop, { name: 'shop', working: 4, sessions: 1, delivered: 1, isBossBusy: true, waiting: { tool: 'Edit', since: NOW - 700 } }, 'sahibin sayıları, onayı ve meşguliyeti değişmez')
+  assert.deepEqual(byName.blog, { name: 'blog', working: 0, sessions: 1, delivered: 0, isBossBusy: false, waiting: null, remote: { working: 1, isBossBusy: true, from: ['shop'] } })
   assert.deepEqual(d.workers.map(w => [w.id, w.project, w.from]), [
     ['a', 'blog', 'shop'], ['b', 'blog', 'shop'], ['c', 'shop', undefined], ['d', 'shop', undefined], ['e', 'shop', undefined],
   ])
@@ -646,7 +646,7 @@ const shellShots = []
   assert.deepEqual(onlyShop.workers.map(w => w.project), ['shop', 'shop', 'shop', 'shop', 'shop'])
   assert.equal(onlyShop.projects.length, 1)
   // without places (an older main) nothing moves
-  assert.deepEqual(readOffice(['shop', 'blog'], NOW, root).projects.find(p => p.name === 'blog'), { name: 'blog', working: 0, delivered: 0, isBossBusy: false, waiting: null })
+  assert.deepEqual(readOffice(['shop', 'blog'], NOW, root).projects.find(p => p.name === 'blog'), { name: 'blog', working: 0, sessions: 1, delivered: 0, isBossBusy: false, waiting: null })
   // the boss idle: its bossDir no longer counts
   put('shop', { format: 2, project: 'shop', updatedAt: NOW - 1000, workers: [], stats: { isBossBusy: false, bossDir: '/w/blog' } })
   assert.equal(readOffice(['shop', 'blog'], NOW, root, null, places).projects.find(p => p.name === 'blog').remote, undefined)

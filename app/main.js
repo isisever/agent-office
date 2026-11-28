@@ -4289,8 +4289,26 @@ const sessionAliases = () => P.sessionAliases(state.projects);
 /** v3.179 a project's own tab state for phones: a GUI chat with an open ask or a running turn (a project woken by a phone's send is working at once). */
 function liveStatusOf(id) {
   const t = terms.get(String(id));
-  if (!t?.gui) return undefined;
-  try { return t.asks().length > 0 ? 'approval' : t.live().busy ? 'working' : undefined; } catch { return undefined; }
+  if (!t) return undefined;
+  try {
+    if (t.gui) return t.asks().length > 0 ? 'approval' : t.live().busy ? 'working' : undefined;
+    const r = P.resolvePty(state, String(id));
+    if (!r || P.engineOf(r.project) !== 'claude') return undefined;
+    const claude = readJson(Z.claudePidFile(A.accountOf(state, r.project).configDir, app.getPath('home'), t.pid));
+    const sid = validSid(claude?.sessionId);
+    return R.isTurnBusy({ claude, office: sid ? office()?.readSession(sid) : undefined }) ? 'working' : undefined;
+  } catch { return undefined; }
+}
+/** Phone Office list: per project the busiest tab state and how many tabs are open (hook files may not exist for every account). */
+function liveTabsOf(projectId) {
+  let tabs = 0, live;
+  for (const id of terms.keys()) {
+    if (id !== projectId && !id.startsWith(`${projectId}:`)) continue;
+    tabs++;
+    const l = liveStatusOf(id);
+    if (l === 'approval' || (l === 'working' && live !== 'approval')) live = l;
+  }
+  return { tabs, live };
 }
 let usagePoll = null;
 let tokenPoll = null;
@@ -4319,7 +4337,7 @@ function startPolling() {
       lastOffice = d.projects;
       updateAttention();
       runningAgents = (d.workers || []).filter((w) => !w.doneAt).length;
-      linkHost?.publish(state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p), live: liveStatusOf(p.id) })), d, attention);
+      linkHost?.publish(state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p), ...liveTabsOf(p.id) })), d, attention);
     } catch (e) { console.error('readOffice:', e.message); }
   }, 500);
 }

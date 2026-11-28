@@ -107,6 +107,12 @@ struct OfficeView: View {
       }
       .background(Theme.background)
       .navigationTitle("Office")
+      .task {   // v3.180: the Mac pushes only on change; ask for the list again every 10 s while this tab is visible
+        while !Task.isCancelled {
+          link.refreshOffice()
+          try? await Task.sleep(nanoseconds: 10_000_000_000)
+        }
+      }
       .navigationDestination(isPresented: $showFirst) {
         if let p = sorted.first { ProjectView(link: link, projectId: p.id) }
       }

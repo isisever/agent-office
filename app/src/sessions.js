@@ -184,7 +184,7 @@ function readOffice(projects, now = Date.now(), root = rootDir(), aliases = null
   const table = new Map()
   const entry = name => {
     const key = slugOf(name)
-    if (!table.has(key)) table.set(key, { name: String(name ?? ''), working: 0, delivered: 0, isBossBusy: false, waiting: null })
+    if (!table.has(key)) table.set(key, { name: String(name ?? ''), sessions: 0, working: 0, delivered: 0, isBossBusy: false, waiting: null })
     return table.get(key)
   }
   for (const p of list ?? []) entry(p)
@@ -246,6 +246,7 @@ function readOffice(projects, now = Date.now(), root = rootDir(), aliases = null
       continue
     }
     const p = entry(s.project)
+    p.sessions++
     const project = p.name || String(s.project ?? '')
     // another project's entry when `dir` lies in its folder (null: this project's own, outside every project or filtered out)
     const awayOf = dir => {

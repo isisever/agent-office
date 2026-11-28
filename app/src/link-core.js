@@ -121,7 +121,7 @@ function cleanSnapshot(s) {
     if (!p || !isId(p.id) || !STATUS.includes(p.status)) return null;
     projects.push({
       id: p.id, name: cleanLine(p.name, 60) || '?', engine: ['claude', 'agy', 'commandcode', 'opencode'].includes(p.engine) ? p.engine : 'claude',
-      status: p.status, working: isInt(p.working, 999) ? p.working : 0, delivered: isInt(p.delivered, 99999) ? p.delivered : 0,
+      status: p.status, working: isInt(p.working, 999) ? p.working : 0, sessions: isInt(p.sessions, 999) ? p.sessions : 0, delivered: isInt(p.delivered, 99999) ? p.delivered : 0,
       attention: p.attention === 'permission' || p.attention === 'done' ? p.attention : null,
       ...(isStr(p.tool, 200) && p.tool ? { tool: cleanLine(p.tool, 60) } : {}),
     });
@@ -537,7 +537,10 @@ function snapshotOf(projects, office, attention = new Map()) {
     const o = byName.get(p.name) || {};
     // v3.179 `live` is the tab's own state (a GUI chat's open ask / running turn): it counts before the transcript shows it
     const status = (o.waiting || p.live === 'approval') ? 'approval' : (o.isBossBusy || o.working > 0 || p.live === 'working') ? 'working' : 'idle';
-    return { id: p.id, name: p.name, engine: p.engine || 'claude', status, working: o.working || 0, delivered: o.delivered || 0, attention: attention.get(p.id) || null, ...(o.waiting?.tool ? { tool: o.waiting.tool } : {}) };
+    // sessions = open session files (hook) or running tabs, whichever is more; a busy main agent counts as one working
+    const sessions = Math.max(o.sessions || 0, p.tabs || 0);
+    const working = Math.max(o.working || 0, status === 'working' ? 1 : 0);
+    return { id: p.id, name: p.name, engine: p.engine || 'claude', status, working, sessions, delivered: o.delivered || 0, attention: attention.get(p.id) || null, ...(o.waiting?.tool ? { tool: o.waiting.tool } : {}) };
   });
   const workers = (office?.workers || []).filter((w) => idOf.has(w.project)).slice(0, 120).map((w) => ({
     id: String(w.id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 64) || 'w', project: idOf.get(w.project), type: w.type, description: w.description,
