@@ -8,7 +8,7 @@ enum DictationLanguage {
   static let options: [(id: String, label: String)] = [("system", "System"), ("tr-TR", "Türkçe"), ("en-US", "English")]
   /// Turkish when the phone prefers it anywhere in its language list, otherwise follow the system.
   static var defaultId: String {
-    Locale.preferredLanguages.contains { $0.hasPrefix("tr") } ? "tr-TR" : "system"
+    (Locale.preferredLanguages.contains { $0.hasPrefix("tr") } || Locale.current.region?.identifier == "TR") ? "tr-TR" : "system"
   }
   static func locale(for id: String) -> Locale { id == "system" ? Locale.current : Locale(identifier: id) }
   static func shortLabel(for id: String) -> String {
@@ -75,6 +75,7 @@ final class Dictation: ObservableObject {
     let base = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
     let req = SFSpeechAudioBufferRecognitionRequest()
     req.shouldReportPartialResults = true
+    req.taskHint = .dictation
     req.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
     do {
       let session = AVAudioSession.sharedInstance()
