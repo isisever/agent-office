@@ -110,7 +110,7 @@ function deskModel(member, project, { fallback = false } = {}) {
 }
 /**
  * Does this terminal or stream text carry Claude Code's own overload or limit message? (a desk's fallback trigger)
- * Only an `API Error` that starts a line or follows whitespace or a ⎿/⏺/● marker (terminal text has been through FB.plainText, so its line breaks are spaces; a quote, comment or diff marker right before it never counts) with a 529 or 429
+ * Only an `API Error` that starts the text, a line or follows a ⎿/⏺/● marker (FB.plainText keeps each line break as a newline, so a line start survives; a word, quote, comment or diff marker right before it never counts) with a 529 or 429
  * status or an overloaded_error / rate_limit_error type, or the plan's usage-limit message. Prose that merely says
  * "overloaded" or prints "429" is not a hit.
  */

@@ -66,8 +66,12 @@ const SECRET_PATTERNS = [
   [/\b((?:export\s+)?[A-Z_][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSW(?:OR)?D|PASSPHRASE|PWD|CREDENTIALS?|AUTH(?!OR))[A-Z0-9_]*=)(?!\[redacted\])(?:"[^"\n]*"|'[^'\n]*'|[^\s"'&,;)\]}>]{4,})/g, '$1[redacted]'],
   [/\b(export\s+[A-Za-z_][A-Za-z0-9_]*=)(["']?)(?=[A-Za-z0-9+=_-]*\d)(?=[A-Za-z0-9+=_-]*[A-Za-z])[A-Za-z0-9+=_-]{20,}\2/g, '$1[redacted]'],
   // command-line credentials: curl -u user:pass, mysql -phunter2 (no space), and a quote left open to the end of the text
-  [/(\s(?:-u|--user)[\s=]+)[^\s:]+:\S+/g, '$1[redacted]'],
-  [/(\s-p)(?=[^\s-])\S{3,}/g, '$1[redacted]'],
+  [/(\s(?:-u|--user)[\s=]*)[^\s:]+:\S+/g, '$1[redacted]'],
+  [/(--password[\s=]+)\S+/g, '$1[redacted]'],
+  [/(\bsshpass\s+-p\s*)\S+/g, '$1[redacted]'],
+  // mysql -phunter2 (no space): only after mysql/mariadb/mysqldump or after -u <user>, so find -perm and mkdir -p stay
+  [/(\b(?:mysql|mariadb|mysqldump)\b[^|;&\n]*?\s-p)(?=[^\s-])\S{3,}/g, '$1[redacted]'],
+  [/(\s-u\s*\S+\s+-p)(?=[^\s-])\S{3,}/g, '$1[redacted]'],
   [/(=\s*["'])[^"'\n]*$/g, '$1[redacted]'],
 ];
 /** @param {string} text */

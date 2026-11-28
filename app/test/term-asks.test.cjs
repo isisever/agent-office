@@ -104,7 +104,7 @@ test('main.js refuses an allow on a mail-guarded GUI ask and marks it deny-only'
 test('a Bash command with a secret or cut short goes to the phone hidden and deny-only', () => {
   const HQ = require('../src/hq.js');
   const cut = 'echo ' + 'x'.repeat(300);
-  for (const [cmd, secret] of [['curl -u admin:hunter2secret https://x.test', 'hunter2secret'], ['mysql -phunter2secret db', 'hunter2secret'], ['export DB_PASSWORD="abc', 'abc'], [cut.slice(0, 200), 'xxxx']]) {
+  for (const [cmd, secret] of [['curl -u admin:hunter2secret https://x.test', 'hunter2secret'], ['mysql -phunter2secret db', 'hunter2secret'], ['export DB_PASSWORD="abc', 'abc'], ['curl -uadmin:hunter2 https://x', 'hunter2'], ['sshpass -p hunter2 ssh h', 'hunter2'], ['mysql --password hunter2', 'hunter2'], [cut.slice(0, 200), 'xxxx']]) {
     const l = live('Bash', {}, { detail: cmd });
     const ask = W.buildCtlAsk(TA.termAskOf(l, HQ.redact), 'P', HQ.redact);
     assert.equal(ask.detail, '(hidden)', cmd);
@@ -118,4 +118,15 @@ test('a Bash command with a secret or cut short goes to the phone hidden and den
   const ok = TA.termAskOf(live('Bash'), HQ.redact);
   assert.equal(ok.detail, 'ls -la');
   assert.notEqual(ok.allow, false);
+});
+
+test('ordinary flags are not redacted and stay approvable', () => {
+  const HQ = require('../src/hq.js');
+  for (const cmd of ['find . -perm 644', 'ssh -p 22 h', 'mkdir -p a/b']) {
+    const l = live('Bash', {}, { detail: cmd });
+    assert.equal(HQ.redact(cmd), cmd);
+    const ask = W.buildCtlAsk(TA.termAskOf(l, HQ.redact), 'P', HQ.redact);
+    assert.equal(ask.detail, cmd);
+    assert.notEqual(ask.allow, false, cmd);
+  }
 });
