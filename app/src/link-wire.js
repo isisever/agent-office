@@ -111,13 +111,17 @@ function validatePair(m) {
 
 const CTL_STATUS = ['working', 'idle', 'approval'];
 /** v3.121 the caps a phone controller and the desktop exchange in their hello: 'sess' = it reads the HQ session (sess-end). */
-const CTL_CAPS = ['ctl', 'sess', 'ctl2'];
+const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3'];
 const CTL_HQ_STATUS = ['queued', 'delivered', 'rejected'];
 const CTL_REASONS = ['not-allowed', 'rate-limited', 'empty', 'too-large', 'not-text', 'no-hq', 'busy', 'offline', 'failed'];
 const CTL_PROJECTS = 50;
 const CTL_REPORTS = 20;
 const CTL_REPORT_TEXT = 4000;
 // v3.178 cap 'ctl2': project screen, live session of any project, send, approve and stop from the phone.
+// v3.181 cap 'ctl3': the HQ board rows that wait on the person ("Needs you" strip on the phone). Read-only.
+const CTL_BOARD = 20;
+const CTL_BOARD_STATES = ['needs-approval', 'awaiting-consent', 'blocked', 'failed', 'expired', 'lost', 'rejected'];
+const CTL_BOARD_ACTIONS = ['retry', 'dismiss', 'allow', 'decline'];
 const CTL_SESSIONS = 30;
 const CTL_ASK_OPTIONS = 8;
 const CTL_ASK_KINDS = ['permission', 'question', 'plan'];
@@ -148,6 +152,14 @@ function cleanCtlReport(r) {
   if (!r || !isId(r.id) || !isInt(r.at)) return null;
   return { id: r.id, at: r.at, project: cleanLine(r.project, 60), title: cleanLine(r.title, 120),
     summary: String(r.summary ?? '').replace(ESCAPES, '').replace(CONTROLS, '').slice(0, CTL_REPORT_TEXT) };
+}
+
+/** v3.181 one board row for the phone: ids, short text, a known state and the actions the phone may offer. No paths, no report text. */
+function cleanCtlBoardItem(r) {
+  if (!r || !isId(r.task) || !CTL_BOARD_STATES.includes(r.state) || !isInt(r.at)) return null;
+  const actions = Array.isArray(r.actions) ? [...new Set(r.actions.filter((a) => CTL_BOARD_ACTIONS.includes(a)))] : [];
+  return { task: r.task, title: cleanLine(r.title, 120), project: cleanLine(r.project, 60), state: r.state,
+    reason: isStr(r.reason, 200) ? cleanLine(r.reason, 40) : '', actions, at: r.at };
 }
 
 function cleanCtlAsk(a) {
@@ -196,6 +208,12 @@ function validateCtl(m) {
       if (m.reports == null) return { t: 'ctl-reports', id: m.id, limit: isInt(m.limit, CTL_REPORTS) && m.limit > 0 ? m.limit : CTL_REPORTS };
       if (!Array.isArray(m.reports) || m.reports.length > CTL_REPORTS) return null;
       return { t: 'ctl-reports', id: m.id, reports: m.reports.map(cleanCtlReport).filter(Boolean) };
+    }
+    case 'ctl-board': {     // v3.181 cap 'ctl3': phone → desktop a request (no `items`); desktop → phone: the answer
+      if (!isId(m.id)) return null;
+      if (m.items == null) return { t: 'ctl-board', id: m.id, limit: isInt(m.limit, CTL_BOARD) && m.limit > 0 ? m.limit : CTL_BOARD };
+      if (!Array.isArray(m.items) || m.items.length > CTL_BOARD) return null;
+      return { t: 'ctl-board', id: m.id, items: m.items.map(cleanCtlBoardItem).filter(Boolean) };
     }
     // --- cap 'ctl2'. The caller must drop these from a peer whose hello lacks 'ctl2'.
     case 'ctl-proj': {      // phone → desktop: request {id, project}; desktop → phone: {id, project, proj} or {id, project, error}
@@ -287,7 +305,7 @@ function parsePairUrl(text) {
 
 module.exports = {
   PAIR_TTL_MS, MAX_FRAME, MAX_COMMAND, MAX_NAME, CODE_WORDS, WORDS, PAIR_SALT, SCRYPT, KINDS,
-  CTL_STATUS, CTL_CAPS, CTL_SESSIONS, CTL_ASK_OPTIONS, CTL_ASK_KINDS, CTL_ACK, CTL_ACK_OPS, CTL_ACK_REASONS, CTL_PROJ_ERRORS, CTL_HQ_STATUS, CTL_REASONS, CTL_PROJECTS, CTL_REPORTS, CTL_REPORT_TEXT,
+  CTL_STATUS, CTL_CAPS, CTL_SESSIONS, CTL_ASK_OPTIONS, CTL_ASK_KINDS, CTL_ACK, CTL_ACK_OPS, CTL_ACK_REASONS, CTL_PROJ_ERRORS, CTL_HQ_STATUS, CTL_REASONS, CTL_PROJECTS, CTL_REPORTS, CTL_REPORT_TEXT, CTL_BOARD, CTL_BOARD_STATES, CTL_BOARD_ACTIONS,
   ESCAPES, CONTROLS, cleanLine, deviceName, isStr, isInt, isId, hex, isHex, toHex, fromHex, utf8Len, normalizeCode,
   LineReader, encode, validatePair, validateCtl, cleanCtlView, createWire, pairUrl, parsePairUrl,
 };

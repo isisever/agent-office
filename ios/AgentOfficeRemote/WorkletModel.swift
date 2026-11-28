@@ -55,6 +55,17 @@ struct Project: Identifiable, Equatable {
   var tool: String?
 }
 
+/// One row of the HQ "Needs you" strip: a lost or blocked HQ task, or a project waiting for an approval.
+struct NeedsItem: Identifiable, Equatable {
+  let id: String
+  var title: String
+  var project: String
+  var reason: String      // lost | failed | approval
+  var at: Int             // epoch ms, 0 = unknown
+  var task: String?       // HQ task id; nil for approvals (answered in the Office tab)
+  var canRetry = true     // the Mac listed 'retry' among the row's allowed actions
+}
+
 struct HQItem: Identifiable, Equatable {
   let id: String              // the item key
   var kind: String            // user | assistant | error | command | tool | toolDone | note
@@ -171,6 +182,8 @@ final class WorkletModel: ObservableObject {
   private var visibleProjects: [String: Int] = [:]       // project id -> number of visible screens showing it
   private var pollTask: Task<Void, Never>?
   private var watched: [String: Int] = [:]                // project id -> last ctl-proj request time (ms)
+  @Published var board: [NeedsItem] = []
+  @Published var dismissedNeeds: Set<String> = []
   private var isDemo = false
   private var keepTask: Task<Void, Never>?
   private var reportsStamp = 0
@@ -280,6 +293,23 @@ final class WorkletModel: ObservableObject {
     if live { send(["t": "send", "msg": ["t": "ctl-hq", "id": id, "text": t]]) }
   }
 
+  /// Needs-you rows: board tasks first, then projects waiting for an approval. Dismissed rows stay hidden on this phone.
+  var needsYou: [NeedsItem] {
+    let approvals = projects.filter { $0.status == "approval" }.map {
+      NeedsItem(id: "a" + $0.id, title: $0.tool ?? "", project: $0.name, reason: "approval", at: 0, task: nil)
+    }
+    return (board + approvals).filter { !dismissedNeeds.contains($0.id) }
+  }
+
+  /// Retry uses the existing HQ order wire: HQ re-dispatches the task (no new protocol op).
+  func retryTask(_ item: NeedsItem) {
+    guard let task = item.task else { return }
+    sendHq("Retry task #\(task): \(item.title)")
+    dismissedNeeds.insert(item.id)
+  }
+
+  func dismissNeeds(_ item: NeedsItem) { dismissedNeeds.insert(item.id) }
+
   func retry(_ id: String) {
     guard let i = outbox.firstIndex(where: { $0.id == id }) else { return }
     let text = outbox[i].text
@@ -300,11 +330,19 @@ final class WorkletModel: ObservableObject {
     send(["t": "send", "msg": ["t": "ctl-reports", "id": id, "limit": 20]])
   }
 
+  /// v3.181 asks the Mac for the HQ tasks waiting on the user (wire `ctl-board`, cap ctl3; an older Mac is never sent it).
+  func requestBoard() {
+    guard isOnline, !isDemo else { return }
+    let id = "b" + String(Int(Date().timeIntervalSince1970 * 1000), radix: 36)
+    send(["t": "send", "msg": ["t": "ctl-board", "id": id, "limit": 20]])
+  }
+
   /// Pull-to-refresh for the reports: asks again and waits (up to 4 s) for the answer.
   func refreshReports() async {
     guard isOnline else { return }
     let before = reportsStamp
     requestReports()
+    requestBoard()
     for _ in 0..<40 { if reportsStamp != before { break }; try? await Task.sleep(nanoseconds: 100_000_000) }
   }
 
@@ -372,6 +410,7 @@ final class WorkletModel: ObservableObject {
     for key in wanted.keys { attempts[key] = 0; open(key) }
     watch("hq")
     requestReports()
+    requestBoard()
     for p in watched.keys { requestProject(p) }
   }
 
@@ -552,6 +591,15 @@ final class WorkletModel: ObservableObject {
         Task { [weak self] in try? await Task.sleep(nanoseconds: 3_000_000_000); self?.discard(id) }
       default: outbox[i].status = .rejected; outbox[i].reason = msg["reason"] as? String ?? "failed"
       }
+    case "ctl-board":
+      // v3.181 wire `ctl-board` (cap ctl3): one row per HQ task waiting on the user.
+      guard let list = msg["items"] as? [[String: Any]] else { return }
+      board = list.compactMap { r in
+        guard let task = r["task"] as? String else { return nil }
+        return NeedsItem(id: "t" + task, title: r["title"] as? String ?? task, project: r["project"] as? String ?? "",
+                         reason: r["state"] as? String == "failed" ? "failed" : "lost", at: r["at"] as? Int ?? 0, task: task,
+                         canRetry: (r["actions"] as? [String])?.contains("retry") ?? true)
+      }
     case "ctl-reports":
       guard let list = msg["reports"] as? [[String: Any]] else { return }
       reports = list.compactMap { r in
@@ -704,6 +752,10 @@ final class WorkletModel: ObservableObject {
       Report(id: "r3", at: now - 172_800_000, project: "nodesyai-connect", title: "Deploy finished", summary: "Version 3.121 deployed. Health checks passed."),
     ]
     reportsLoaded = true
+    board = [
+      NeedsItem(id: "t7", title: "iOS Agent Office Remote: fix the dictation language menu", project: "clawd-office", reason: "lost", at: now - 7_200_000, task: "7"),
+      NeedsItem(id: "t9", title: "Run the nightly CI check and report", project: "agent-office", reason: "failed", at: now - 18_000_000, task: "9"),
+    ]
     lines = ["demo mode: no worklet is running"]
     if UserDefaults.standard.bool(forKey: "uiMacOutdated") { macOutdated = true }
   }

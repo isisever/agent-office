@@ -3673,6 +3673,7 @@ function startLink() {
     ctlOp,   // v3.178 ctl2: a phone sends, answers or stops
     ctlAsks: (sink) => { ctlAsksSink = sink; ctlAsksKey = ''; pushCtlAsks(); },
     ctlProj: ctlProjSessions,   // v3.178 a phone's project screen: running + recent sessions
+    ctlBoard: (limit) => BM.needsYouRows(loadHqBoard(), limit),   // v3.181 the HQ tasks waiting on the person, for the phone's Needs-you strip
     ctlReports: ctlReportsList,   // v3.121 the newest HQ reports for a phone controller
     stoppedHere: (id) => stoppedHere.get(String(id)) || 0,   // v3.99 the person's own stop: no remote revive for 10 minutes
     handoff: handoffDeps(),

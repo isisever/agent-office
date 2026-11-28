@@ -649,6 +649,8 @@ class Link extends EventEmitter {
     return C.maySessions(this.devices, this.secrets, s.pub) || (C.isController(this.devices, this.secrets, s.pub) && (s.project === 'hq' || this.ctl2(s.pub)));
   }
   /** v3.178 did this phone say it speaks 'ctl2' (any-project sessions, project screen, send/answer/stop)? */
+  /** v3.181 did this phone say it speaks 'ctl3' (the HQ board rows)? */
+  ctl3(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('ctl3')); }
   ctl2(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('ctl2')); }
   /** A device asks to read one of our projects' sessions: only while it is paired and not paused (v3.101). */
   receiveSessOpen(conn, d, m) {
@@ -1095,6 +1097,12 @@ class Link extends EventEmitter {
       if (!this.queryLimiter.take(d.pub)) return reply([]);
       if (!this.listenerCount('ctl-reports')) return reply([]);
       this.emit('ctl-reports', { device: d, id: m.id, limit: m.limit, reply });
+    } else if (m.t === 'ctl-board' && !m.items) {   // v3.181 cap 'ctl3'
+      if (!this.ctl3(d.pub)) return onInvalid();
+      const reply = (items) => { const line = W.validateCtl({ t: 'ctl-board', id: m.id, items: (items || []).slice(0, m.limit) }); if (line && !conn.destroyed) this.write(conn, line); };
+      if (!this.queryLimiter.take(d.pub)) return reply([]);
+      if (!this.listenerCount('ctl-board')) return reply([]);
+      this.emit('ctl-board', { device: d, id: m.id, limit: m.limit, reply });
     } else if (m.t === 'ctl-send' || m.t === 'ctl-answer' || m.t === 'ctl-stop') {   // v3.178 cap 'ctl2': a phone drives any project
       if (!this.ctl2(d.pub)) return onInvalid();
       const op = m.t.slice(4);

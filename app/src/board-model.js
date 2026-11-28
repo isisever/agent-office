@@ -343,7 +343,27 @@ function tokensFromStatus(obj, sessionId) {
   return tokens || usd ? { tokens, usd } : null;
 }
 
+/** Actions a phone may offer for a needs-you task status (retry = re-order through ctl-hq; allow/decline only where the Mac holds an approval). */
+const NEEDS_ACTIONS = Object.freeze({
+  'needs-approval': ['dismiss'], 'awaiting-consent': ['dismiss'], blocked: ['retry', 'dismiss'], failed: ['retry', 'dismiss'],
+  expired: ['retry', 'dismiss'], lost: ['retry', 'dismiss'], rejected: ['retry', 'dismiss'],
+});
+/**
+ * v3.181 (wire `ctl-board`): the HQ tasks that wait on the person, newest first, as plain rows for the phone:
+ * { task, title, project, state, reason, actions, at }. Titles and project names only: no report text, paths or commands.
+ */
+function needsYouRows(board, limit = 20, now = Date.now()) {
+  const tasks = Array.isArray(board?.tasks) ? board.tasks : [];
+  const text = (x, n) => Array.from(String(x ?? ''), (ch) => (ch < ' ' || ch === '\x7f' ? ' ' : ch)).join('').replace(/ +/g, ' ').trim().slice(0, n);
+  return tasks.filter((t) => t && columnOf(t.status, t.reason) === 'needs-you' && NEEDS_ACTIONS[t.status])
+    .map((t) => ({ task: String(t.id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 64), title: text(t.title, 120), project: text(t.project, 60), state: t.status,
+      reason: text(t.reason, 40), actions: [...NEEDS_ACTIONS[t.status]], at: Number.isFinite(t.finishedAt) ? t.finishedAt : Number.isFinite(t.at) ? t.at : now }))
+    .filter((r) => r.task)
+    .sort((a, b) => b.at - a.at).slice(0, Math.max(0, Math.min(Number(limit) || 20, 20)));
+}
+
 module.exports = {
+  needsYouRows, NEEDS_ACTIONS,
   TYPES, TYPE_RANK, COLUMNS, GROUPS, MAX_CLOSED, MAX_OPEN, MAX_TASK_SIDS, REVIEW_CLOSE_MS,
   typeOf, rankOf, classify, orderType, explicitType, agedRank, detachGone, AGE_MS, columnOf, chatColumn, compareCards, sortCards, byPriority,
   orderCard, chatCard, cardOf, emptyStore, loadStore, capStore, touchSession, autoClose, markDone, setType, validCardId, isTaskSession, markTaskSession,
