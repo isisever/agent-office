@@ -19,7 +19,7 @@ test('ctlAskList includes HQ, personal workspaces and desk tabs', () => {
   const b = body(MAIN, 'function ctlAskList(', 'let ctlAsksSink');
   assert.doesNotMatch(b, /p\.project\.hq|p\.project\.staffOwner|HQ_ID|p\.tab \|\|/);
   assert.match(b, /if \(!p\) continue/);
-  assert.match(b, /LW\.buildCtlAsk\(a, where/);
+  assert.match(b, /LW\.buildCtlAsk\([^;]*, where/);
 });
 
 test('ctlOp answer mapping: option only for a question; text on plan/permission is a denial with feedback', () => {

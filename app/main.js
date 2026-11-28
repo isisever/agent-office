@@ -1334,7 +1334,9 @@ function guiTab(id, r, { studio = state.experience === 'studio' } = {}) {
   return GS.guiEligible({ chatView: state.chatView === true, studio, terminal: termTabs.has(id) || cmdTabs.has(id), engine: P.engineOf(r.project), hq: Boolean(r.project.hq), shell: Boolean(r.tab?.shell), platform: process.platform });
 }
 /** A GUI tab's permission request: true when the app answers it (Auto-approve, v3.71 rules); else it waits for the person. */
+const guiMailGuard = new Set();   // GUI tabs whose project has the mail guard: their permission asks are deny-only from a phone
 function guiAsk(id, ask, input, { autoApprove, mailGuard }) {
+  if (mailGuard) guiMailGuard.add(id); else guiMailGuard.delete(id);
   // v3.162 a mode the person picked (ask permission, plan, accept edits) is respected: the manager answers only in auto
   autoApprove = STU.managerAnswers({ autoApprove, mode: terms.get(id)?.settings?.().mode || '' });
   if (GS.autoAllows({ tool: ask.tool, input, autoApprove, mailGuard, canAutoApprove: AA ? AA.canAutoApprove : null })) return true;
@@ -6704,7 +6706,7 @@ function ctlAskList() {
     // v3.190 HQ, personal workspaces and desk tabs are listed too, labeled with where they run
     const where = ctlWhere(p);
     for (const a of t.asks()) {
-      const ask = LW.buildCtlAsk(a, where, HQ.redact);
+      const ask = LW.buildCtlAsk(guiMailGuard.has(id) && a.kind === 'permission' ? { ...a, allow: false } : a, where, HQ.redact);
       if (ask) out.push({ project: id, ask });
     }
   }
@@ -6778,6 +6780,7 @@ function ctlOpNow(op, id, { askId, answer }, r, t) {
   if (handoffLocked(id)) return 'locked';
   const ask = t.asks().find((a) => a.id === askId);
   if (!ask) return 'stale';
+  if (answer.decision === 'allow' && ask.kind === 'permission' && guiMailGuard.has(id)) return 'not-allowed';   // a mail-guarded send is approved on the Mac
   let a;
   if (answer.decision) a = { allow: answer.decision === 'allow' };
   else if (answer.answers) {   // v3.190 per-question selections (+ "Other" text): the shape the desktop card passes

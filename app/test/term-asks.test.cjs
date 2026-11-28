@@ -9,7 +9,8 @@ const W = require('../src/link-wire.js');
 const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
 
 const SID = '11111111-2222-3333-4444-555555555555';
-const live = (tool, over = {}) => ({ sid: SID, status: 'waiting', waiting: { kind: 'permission', tool, since: 1700000000000 }, ...over });
+const req = (tool, over = {}) => ({ tool, since: 1700000000000, detail: tool === 'Bash' ? 'ls -la' : '/tmp/x.txt', ...over });
+const live = (tool, over = {}, w = {}) => ({ sid: SID, status: 'waiting', waiting: { kind: 'permission', ...req(tool, w), open: [req(tool, w)] }, ...over });
 
 test('a tab is listed only while the pid file says waiting AND the hook record has a permission', () => {
   assert.equal(TA.termAskOf(live('Bash')).tool, 'Bash');
@@ -61,4 +62,41 @@ test('main.js lists terminal tabs and writes keys only through the fresh check',
   assert.match(MAIN, /TA\.planTermAnswer\(askId, answer, .*termLive\(r, t, id\)/);
   assert.match(MAIN, /if \(t && !t\.gui && op === 'answer'\) return ctlTermAnswer/);
   assert.match(MAIN, /if \(!plan\.ok\) return plan\.reason;\n\s+for \(const k of plan\.keys\) \{ t\.write\(k\)/);
+});
+
+const ID = TA.termAskId(SID, 1700000000000);
+
+test('the ask carries the redacted, capped detail and offers Approve for one known, unguarded request', () => {
+  const a = TA.termAskOf(live('Bash', {}, { detail: 'curl -H "Authorization: Bearer sk-ant-api03-abcdefghijklmnopqrstuvwxyz" x' }));
+  assert.equal(a.allow, undefined);
+  const wire = W.buildCtlAsk(a, '', require('../src/hq.js').redact);
+  assert.ok(wire.detail.startsWith('curl'));
+  assert.ok(!wire.detail.includes('abcdefghijklmnopqrstuvwxyz'));
+  assert.equal(wire.allow, undefined);   // approvable: no flag on the wire
+  assert.deepEqual(TA.planTermAnswer(ID, { decision: 'allow' }, live('Bash')), { ok: true, keys: ['1'] });
+});
+
+test('several open requests make the ask deny-only and an allow is refused', () => {
+  const l = live('Bash');
+  l.waiting.open = [req('Bash'), req('Edit', { since: 1700000000001 })];
+  assert.equal(W.buildCtlAsk(TA.termAskOf(l)).allow, false);
+  assert.equal(TA.planTermAnswer(ID, { decision: 'allow' }, l).reason, 'not-allowed');
+  assert.deepEqual(TA.planTermAnswer(ID, { decision: 'deny' }, l), { ok: true, keys: ['\x1b'] });
+});
+
+test('an unknown detail, a protected path and a mail-guard ask are deny-only', () => {
+  for (const l of [live('Bash', {}, { detail: '' }), live('Edit', {}, { guard: 'path' }), live('Bash', {}, { guard: 'mail' })]) {
+    assert.equal(W.buildCtlAsk(TA.termAskOf(l)).allow, false);
+    assert.equal(TA.planTermAnswer(ID, { decision: 'allow' }, l).reason, 'not-allowed');
+    assert.equal(TA.planTermAnswer(ID, { decision: 'deny' }, l).ok, true);
+  }
+  // a record from an older plugin (no open list, no detail) is deny-only too
+  const old = { sid: SID, status: 'waiting', waiting: { kind: 'permission', tool: 'Bash', since: 1700000000000 } };
+  assert.equal(W.buildCtlAsk(TA.termAskOf(old)).allow, false);
+  assert.equal(TA.planTermAnswer(ID, { decision: 'allow' }, old).reason, 'not-allowed');
+});
+
+test('main.js refuses an allow on a mail-guarded GUI ask and marks it deny-only', () => {
+  assert.match(MAIN, /answer\.decision === 'allow' && ask\.kind === 'permission' && guiMailGuard\.has\(id\)\) return 'not-allowed'/);
+  assert.match(MAIN, /guiMailGuard\.has\(id\) && a\.kind === 'permission' \? \{ \.\.\.a, allow: false \}/);
 });

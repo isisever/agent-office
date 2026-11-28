@@ -1037,6 +1037,41 @@ test('a permission dialog marks the session waiting until its tool is answered, 
   expect(stateOf(writes).stats.isBossBusy).toBe(false)
 })
 
+test('a permission dialog records a short detail, a protected-path guard and every open request', async ($, on) => {
+  const { writes } = setUp(on, { HOME: '/home/tester' })
+  answerTurns(on)
+  on('tool.call', () => ({ result: 'ok' }) as never)
+  on('classic.PermissionRequest', () => ({}) as never)
+
+  await $.session.start(start)
+  await $.turn.start({ text: 'hello', turnId: 'turn-1' })
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: `echo ${'x'.repeat(300)}` } })
+  let waiting = stateOf(writes).stats.waiting
+  expect(waiting?.detail?.length).toBe(200)
+  expect(waiting?.guard).toBe(undefined)
+  expect(waiting?.open?.length).toBe(1)
+
+  // a parallel subagent's dialog: both stay open, the protected path is flagged
+  await $.classic.PermissionRequest({ tool_name: 'Edit', tool_input: { file_path: '/home/tester/.claude/settings.json' } })
+  waiting = stateOf(writes).stats.waiting
+  expect(waiting?.open?.map(r => r.tool)).toEqual(['Bash', 'Edit'])
+  expect(waiting?.detail).toBe('/home/tester/.claude/settings.json')
+  expect(waiting?.guard).toBe('path')
+
+  // one answered tool closes only its own request
+  await $.tool.call({ tool: 'Bash', command: 'echo' } as never)
+  waiting = stateOf(writes).stats.waiting
+  expect(waiting?.open?.map(r => r.tool)).toEqual(['Edit'])
+  expect(waiting?.tool).toBe('Edit')
+  await $.tool.call({ tool: 'Edit', file_path: '/x' } as never)
+  expect(stateOf(writes).stats.waiting).toBe(undefined)
+
+  await $.classic.PermissionRequest({ tool_name: 'Read', tool_input: { file_path: '/tmp/a.txt' } })
+  expect(stateOf(writes).stats.waiting?.detail).toBe('/tmp/a.txt')
+  await completeTurn($, 'aborted')
+  expect(stateOf(writes).stats.waiting).toBe(undefined)
+})
+
 // auto-approve (app contract v3.71): the project's switch answers the dialog, so nothing waits
 test('auto-approve answers a permission request with allow and marks nothing waiting', async ($, on) => {
   const { writes } = setUp(on, { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_AUTO_APPROVE: '1' })

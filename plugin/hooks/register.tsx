@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
 
-import type { Delivery, OfficeFrame, OfficeStats, Shell, Worker } from '../types'
-import { canAutoApprove } from './auto-approve'
+import type { Delivery, OfficeFrame, OfficeStats, Shell, Waiting, Worker } from '../types'
+import { canAutoApprove, permissionDetail } from './auto-approve'
 import { finishCandidate, finishModeOf, finishPrompt, finishTurnComplete, finishTurnStart, finishVerdict, isWaiting, JUDGE_LABELS } from './finish'
 import {
   BRIEF_TEXT,
@@ -786,10 +786,22 @@ async function setStats($: EngineInterface, change: (s: OfficeStats) => OfficeSt
   await publish($)
 }
 
+// every open request of a waiting record (a record from an older plugin has the one it names)
+const openOf = (w: Waiting) => w.open ?? [{ tool: w.tool, since: w.since, ...(w.detail ? { detail: w.detail } : {}), ...(w.guard ? { guard: w.guard } : {}) }]
+
 // the permission dialog for `tool` (any tool when left out) was answered: the session no longer waits on the person
 async function clearWaiting($: EngineInterface, tool?: string) {
-  if (!stats.waiting || (tool !== undefined && stats.waiting.tool !== tool)) return
-  await setStats($, ({ waiting: _, ...rest }) => rest)
+  const waiting = stats.waiting
+  if (!waiting) return
+  if (tool === undefined) return void (await setStats($, ({ waiting: _, ...rest }) => rest))
+  // one tool call answered closes one request of that tool (the oldest); the others stay open
+  const open = openOf(waiting)
+  const at = open.findIndex(r => r.tool === tool)
+  if (at < 0) return
+  const left = open.filter((_, i) => i !== at)
+  const last = left[left.length - 1]
+  if (!last) return void (await setStats($, ({ waiting: _, ...rest }) => rest))
+  await setStats($, s => ({ ...s, waiting: { kind: 'permission', ...last, open: left } }))
 }
 
 async function markDone($: EngineInterface, ids: Set<string>, isOk: boolean) {
@@ -1781,7 +1793,12 @@ export const register: Register = on => {
       const answer = await next(e)
       return answer.decision ? answer : { ...answer, decision: { behavior: 'allow' } }
     }
-    await setStats($, s => ({ ...s, waiting: { kind: 'permission', tool, since: Date.now() } }))
+    // what the phone may be shown and how many dialogs are open: parallel subagents each open their own
+    const { detail, protectedPath } = permissionDetail(tool, e.tool_input)
+    const mail = (await isMailSession($)) && mailGuardDecision(tool, typeof e.permission_mode === 'string' ? e.permission_mode : undefined, guardLang) !== undefined
+    const guard = mail ? 'mail' as const : protectedPath ? 'path' as const : undefined
+    const request = { tool, since: Date.now(), ...(detail ? { detail } : {}), ...(guard ? { guard } : {}) }
+    await setStats($, s => ({ ...s, waiting: { kind: 'permission', ...request, open: [...(s.waiting ? openOf(s.waiting) : []), request] } }))
 
     return next(e)
   }).catch(($, e, next) => next(e))

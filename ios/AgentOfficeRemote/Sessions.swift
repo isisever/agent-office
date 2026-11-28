@@ -207,10 +207,13 @@ struct AskCard: View {
           Button { link.answer(ask, ["decision": "deny"]); UIImpactFeedbackGenerator(style: .light).impactOccurred() } label: {
             Text("Deny").frame(maxWidth: .infinity)
           }.buttonStyle(AskButton(filled: false, tint: Theme.danger))
-          Button { link.answer(ask, ["decision": "allow"]); UINotificationFeedbackGenerator().notificationOccurred(.success) } label: {
-            Text("Approve").frame(maxWidth: .infinity)
-          }.buttonStyle(AskButton(filled: true, tint: Theme.working))
+          if ask.allow {
+            Button { link.answer(ask, ["decision": "allow"]); UINotificationFeedbackGenerator().notificationOccurred(.success) } label: {
+              Text("Approve").frame(maxWidth: .infinity)
+            }.buttonStyle(AskButton(filled: true, tint: Theme.working))
+          }
         }
+        if !ask.allow { Text(String(localized: "Approve on the Mac")).font(.footnote).foregroundColor(Theme.muted) }
       }
     }
     .disabled(working)
