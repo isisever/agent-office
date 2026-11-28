@@ -1107,7 +1107,7 @@ class Link extends EventEmitter {
       if (!this.ctl2(d.pub)) return onInvalid();
       const op = m.t.slice(4);
       const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op, status, ...(reason ? { reason } : {}) }); };
-      if (m.project.includes(':')) return ack('rejected', 'unknown-project');
+      if (m.project.includes(':') && m.t !== 'ctl-answer') return ack('rejected', 'unknown-project');
       if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');   // 16 burst, one per 2 s after
       let arg = null;
       if (m.t === 'ctl-send') {

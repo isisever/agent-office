@@ -22,7 +22,7 @@ struct ProjectView: View {
           EmptyState(icon: "arrow.down.circle", title: "Update Agent Office on your Mac",
                      detail: "Projects can't be opened from your phone until you do.")
         } else {
-        ForEach(link.asks[projectId] ?? []) { AskCard(link: link, ask: $0) }
+        ForEach(link.asksFor(projectId)) { AskCard(link: link, ask: $0) }
         NavigationLink {
           SessionView(link: link, projectId: projectId, sid: nil, title: project?.name ?? "")
         } label: {
@@ -109,6 +109,49 @@ struct AskCard: View {
   @ObservedObject var link: WorkletModel
   let ask: Ask
   @State private var reply = ""
+  @State private var picks: [Int: Set<Int>] = [:]   // question index -> chosen option indexes
+  @State private var others: [Int: String] = [:]    // question index -> typed "Other" answer
+
+  private func answered(_ q: AskQuestion) -> Bool {
+    !(picks[q.index] ?? []).isEmpty || !(others[q.index] ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+  }
+  private func toggle(_ q: AskQuestion, _ c: AskChoice) {
+    var set = picks[q.index] ?? []
+    if q.multi { if set.contains(c.index) { set.remove(c.index) } else { set.insert(c.index) } } else { set = set.contains(c.index) ? [] : [c.index] }
+    picks[q.index] = set
+  }
+  private func submit() {
+    let list: [[String: Any]] = ask.questions.map { q in
+      ["q": q.index, "picks": (picks[q.index] ?? []).sorted(), "other": (others[q.index] ?? "").trimmingCharacters(in: .whitespaces)]
+    }
+    link.answer(ask, ["answers": list])
+    UINotificationFeedbackGenerator().notificationOccurred(.success)
+  }
+
+  @ViewBuilder private func questionView(_ q: AskQuestion) -> some View {
+    VStack(alignment: .leading, spacing: Space.s) {
+      if !q.header.isEmpty { Text(q.header).font(.caption.weight(.semibold)).foregroundColor(Theme.approval) }
+      Text(q.text).font(.subheadline.weight(.semibold)).foregroundColor(Theme.text)
+      ForEach(q.choices, id: \.index) { c in
+        let on = (picks[q.index] ?? []).contains(c.index)
+        Button { toggle(q, c) } label: {
+          HStack(alignment: .top, spacing: Space.s) {
+            Image(systemName: q.multi ? (on ? "checkmark.square.fill" : "square") : (on ? "largecircle.fill.circle" : "circle")).foregroundColor(on ? Theme.accent : Theme.muted)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(c.label).foregroundColor(Theme.text).multilineTextAlignment(.leading)
+              if !c.detail.isEmpty { Text(c.detail).font(.caption).foregroundColor(Theme.muted).multilineTextAlignment(.leading) }
+            }
+            Spacer(minLength: 0)
+          }
+          .padding(Space.m).frame(maxWidth: .infinity, alignment: .leading)
+          .background(Theme.background.opacity(on ? 0.9 : 0.6), in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
+        }.buttonStyle(.plain)
+      }
+      TextField(String(localized: "Other"), text: Binding(get: { others[q.index] ?? "" }, set: { others[q.index] = $0 }))
+        .padding(.horizontal, Space.m).padding(.vertical, 10)
+        .background(Theme.background.opacity(0.6), in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
+    }
+  }
 
   private var working: Bool { link.busy.contains("answer:\(ask.id)") }
   private var title: LocalizedStringKey {
@@ -127,6 +170,7 @@ struct AskCard: View {
         Spacer()
         if working { ProgressView().scaleEffect(0.8) }
       }
+      if let place = ask.place { Text(place).font(.caption).foregroundColor(Theme.muted) }
       if ask.tool != nil || ask.detail != nil {
         VStack(alignment: .leading, spacing: 4) {
           if let tool = ask.tool { Text(tool).font(.caption.weight(.semibold)).foregroundColor(Theme.approval) }
@@ -135,7 +179,14 @@ struct AskCard: View {
         .padding(Space.m).frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.background.opacity(0.6), in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
       }
-      if !ask.options.isEmpty {
+      if ask.kind == "question" && !ask.questions.isEmpty {
+        ForEach(ask.questions, id: \.index) { questionView($0) }
+        Button { submit() } label: { Text("Send").frame(maxWidth: .infinity) }
+          .buttonStyle(AskButton(filled: true, tint: Theme.accent))
+          .disabled(!ask.questions.allSatisfy(answered))
+      } else if ask.terminal && ask.kind != "permission" {
+        Text(String(localized: "Answer on the Mac")).font(.subheadline).foregroundColor(Theme.muted)
+      } else if !ask.options.isEmpty {
         VStack(spacing: Space.s) {
           ForEach(ask.options, id: \.key) { o in
             Button { link.answer(ask, ["option": o.key]) } label: { Text(o.label).frame(maxWidth: .infinity) }
@@ -243,14 +294,14 @@ struct SessionView: View {
             case .steps(let list): StepsRow(items: list, results: stream.toolResults)
             }
           }
-          if project?.status == "working" && (link.asks[projectId] ?? []).isEmpty { TypingRow() }
+          if project?.status == "working" && (link.asksFor(projectId)).isEmpty { TypingRow() }
           Color.clear.frame(height: 1).id("end")
         }
         .padding(.horizontal, Space.l).padding(.top, Space.s)
       }
       .scrollDismissesKeyboardIfAvailable()
       .onChange(of: stream.items.count) { _ in withAnimation { proxy.scrollTo("end") } }
-      .onChange(of: link.asks[projectId]?.count ?? 0) { _ in withAnimation { proxy.scrollTo("end") } }
+      .onChange(of: link.asksFor(projectId).count) { _ in withAnimation { proxy.scrollTo("end") } }
       .onAppear { proxy.scrollTo("end") }
     }
     .background(Theme.background)
@@ -276,7 +327,7 @@ struct SessionView: View {
 
   private var bottom: some View {
     VStack(spacing: Space.s) {
-      ForEach(link.asks[projectId] ?? []) { AskCard(link: link, ask: $0) }
+      ForEach(link.asksFor(projectId)) { AskCard(link: link, ask: $0) }
       if let issue = link.sendIssue[projectId] {
         HStack(spacing: Space.s) {
           Image(systemName: "exclamationmark.circle")

@@ -122,6 +122,25 @@ struct Ask: Identifiable, Equatable {
   var detail: String?
   var options: [AskOption]
   var at: Int
+  var place: String? = nil             // "Project · Desk" the ask comes from
+  var questions: [AskQuestion] = []    // every question of an AskUserQuestion (empty for an older desktop)
+  var terminal: Bool = false           // a terminal tab's prompt: only a permission can be answered from here
+}
+
+/// One option of a question, with the agent's explanation.
+struct AskChoice: Equatable {
+  let index: Int
+  let label: String
+  let detail: String
+}
+
+/// One question of an AskUserQuestion.
+struct AskQuestion: Equatable {
+  let index: Int
+  let text: String
+  let header: String
+  let multi: Bool
+  let choices: [AskChoice]
 }
 
 /// What one open desktop session has streamed so far.
@@ -480,6 +499,11 @@ final class WorkletModel: ObservableObject {
     request(PendingAck(op: "answer", project: ask.project, askId: ask.id), ["t": "ctl-answer", "project": ask.project, "askId": ask.id, "answer": answer], busyKey: "answer:\(ask.id)")
   }
 
+  /// Asks of a project screen: its own plus those of its desk tabs (their ids are "<project>:<n>").
+  func asksFor(_ project: String) -> [Ask] {
+    (asks[project] ?? []) + asks.filter { $0.key.hasPrefix(project + ":") }.sorted { $0.key < $1.key }.flatMap { $0.value }
+  }
+
   func stop(_ project: String) {
     guard isOnline else { return }
     request(PendingAck(op: "stop", project: project), ["t": "ctl-stop", "project": project], busyKey: "stop:\(project)")
@@ -693,7 +717,15 @@ final class WorkletModel: ObservableObject {
       guard let k = o["key"] as? String else { return nil }
       return AskOption(key: k, label: o["label"] as? String ?? k)
     }
-    return Ask(id: id, project: project, kind: d["kind"] as? String ?? "permission", tool: d["tool"] as? String, detail: d["detail"] as? String, options: opts, at: d["at"] as? Int ?? 0)
+    let questions = (d["questions"] as? [[String: Any]] ?? []).enumerated().compactMap { (qi, q) -> AskQuestion? in
+      guard let text = q["q"] as? String else { return nil }
+      let choices = (q["options"] as? [[String: Any]] ?? []).enumerated().compactMap { (oi, o) -> AskChoice? in
+        guard let label = o["label"] as? String else { return nil }
+        return AskChoice(index: oi, label: label, detail: o["desc"] as? String ?? "")
+      }
+      return AskQuestion(index: qi, text: text, header: q["header"] as? String ?? "", multi: q["multi"] as? Bool ?? false, choices: choices)
+    }
+    return Ask(id: id, project: project, kind: d["kind"] as? String ?? "permission", tool: d["tool"] as? String, detail: d["detail"] as? String, options: opts, at: d["at"] as? Int ?? 0, place: d["where"] as? String, questions: questions, terminal: d["terminal"] as? Bool ?? false)
   }
 
   private static func project(_ p: [String: Any]) -> Project? {

@@ -162,14 +162,87 @@ function cleanCtlBoardItem(r) {
     reason: isStr(r.reason, 200) ? cleanLine(r.reason, 40) : '', actions, at: r.at };
 }
 
+/** v3.190 bounds of the full question payload: questions per ask, options per question, text lengths. */
+const CTL_ASK_QUESTIONS = 4;
+const CTL_ASK_OPTION_LABEL = 120;
+const CTL_ASK_OPTION_DESC = 300;
+const CTL_ASK_QUESTION_TEXT = 500;
+const CTL_ASK_DETAIL = 600;
+const CTL_ASK_WHERE = 120;
+const CTL_ANSWER_TEXT = 2000;
+
+function cleanCtlQuestion(q) {
+  if (!q || typeof q !== 'object') return null;
+  const text = cleanLine(q.q, CTL_ASK_QUESTION_TEXT);
+  const options = (Array.isArray(q.options) ? q.options : []).slice(0, CTL_ASK_OPTIONS).map((o) => {
+    if (!o || !isId(o.key)) return null;
+    const label = cleanLine(o.label, CTL_ASK_OPTION_LABEL);
+    const desc = cleanLine(o.desc, CTL_ASK_OPTION_DESC);
+    return label ? { key: o.key, label, ...(desc ? { desc } : {}) } : null;
+  }).filter(Boolean);
+  if (!text || !options.length) return null;
+  return { q: text, header: cleanLine(q.header, 60), multi: q.multi === true, options };
+}
+
 function cleanCtlAsk(a) {
   if (!a || typeof a !== 'object' || !isId(a.askId) || !CTL_ASK_KINDS.includes(a.kind) || !isInt(a.at)) return null;
   const options = Array.isArray(a.options)
     ? a.options.slice(0, CTL_ASK_OPTIONS).map((o) => (o && isId(o.key) ? { key: o.key, label: cleanLine(o.label, 40) } : null)).filter(Boolean) : [];
+  const questions = Array.isArray(a.questions) ? a.questions.slice(0, CTL_ASK_QUESTIONS).map(cleanCtlQuestion).filter(Boolean) : [];
   return { askId: a.askId, kind: a.kind, at: a.at,
     ...(isStr(a.tool, 200) && a.tool ? { tool: cleanLine(a.tool, 60) } : {}),
-    ...(isStr(a.detail, 2000) && a.detail ? { detail: cleanLine(a.detail, 300) } : {}),
-    ...(options.length ? { options } : {}) };
+    ...(isStr(a.detail, 4000) && a.detail ? { detail: cleanLine(a.detail, CTL_ASK_DETAIL) } : {}),
+    ...(isStr(a.where, 400) && a.where ? { where: cleanLine(a.where, CTL_ASK_WHERE) } : {}),
+    ...(options.length ? { options } : {}),
+    ...(questions.length ? { questions } : {}),
+    ...(a.terminal === true ? { terminal: true } : {}) };   // a terminal (pty) tab's prompt: only a permission can be answered from the phone
+}
+
+/**
+ * v3.190 the host side: one open desktop ask (gui-session askOf shape) → the ctl-ask payload. Every question of an
+ * AskUserQuestion goes with its header, text, options (label + description) and multiSelect; `options` stays the first
+ * question's short labels for phones that predate `questions`. `redact` scrubs secrets from the command line.
+ */
+function buildCtlAsk(a, where = '', redact = (x) => x) {
+  const qs = Array.isArray(a.questions) ? a.questions : [];
+  const questions = a.kind === 'question' ? qs.slice(0, CTL_ASK_QUESTIONS).map((q) => ({ q: q.question, header: q.header, multi: q.multiSelect === true,
+    options: (q.options || []).slice(0, CTL_ASK_OPTIONS).map((o, i) => ({ key: String(i), label: o?.label, desc: o?.description })) })) : [];
+  const options = questions.length ? questions[0].options.map((o) => ({ key: o.key, label: o.label })) : [];
+  return cleanCtlAsk({ askId: a.id, kind: a.kind, at: Number(a.since) || 0, tool: a.name || a.tool || '',
+    detail: redact(String(a.detail || '')), where, options, questions, terminal: a.terminal === true });
+}
+
+/** v3.190 a phone's per-question selection → the `answers` map the desktop passes to t.answer ({ question text: typed Other || chosen labels joined by ", " }); null unless every question has an answer. */
+function ctlAnswersOf(ask, selection) {
+  const qs = Array.isArray(ask?.questions) ? ask.questions : [];
+  if (!qs.length || !Array.isArray(selection)) return null;
+  const answers = {};
+  for (let i = 0; i < qs.length; i++) {
+    const s = selection.find((x) => x.q === i);
+    if (!s) return null;
+    const typed = String(s.other || '').trim();
+    const picks = [...new Set(s.picks || [])].filter((k) => qs[i].options?.[k]?.label);
+    const labels = (qs[i].multiSelect ? picks : picks.slice(0, 1)).map((k) => String(qs[i].options[k].label));
+    const text = typed || labels.join(', ');
+    if (!text) return null;
+    answers[qs[i].question] = text;
+  }
+  return answers;
+}
+
+/** v3.190 [{ q: question index, picks: option indexes, other?: typed text }] with bounded counts and lengths, or null. */
+function cleanCtlSelection(list) {
+  if (!Array.isArray(list) || !list.length || list.length > CTL_ASK_QUESTIONS) return null;
+  const out = [];
+  for (const s of list) {
+    if (!s || typeof s !== 'object' || !isInt(s.q, CTL_ASK_QUESTIONS - 1) || out.some((x) => x.q === s.q)) return null;
+    const picks = s.picks ?? [];
+    if (!Array.isArray(picks) || picks.length > CTL_ASK_OPTIONS || !picks.every((k) => isInt(k, CTL_ASK_OPTIONS - 1))) return null;
+    const other = s.other ?? '';
+    if (typeof other !== 'string' || other.length > CTL_ANSWER_TEXT) return null;
+    out.push({ q: s.q, picks: [...new Set(picks)], ...(other ? { other } : {}) });
+  }
+  return { answers: out };
 }
 function cleanCtlSession(s) {
   if (!s || !isId(s.sid) || !isInt(s.at)) return null;
@@ -230,14 +303,15 @@ function validateCtl(m) {
     }
     case 'ctl-ask-clear':   // desktop → phone: answered anywhere
       return isInt(m.seq) && isId(m.project) && isId(m.askId) ? { t: 'ctl-ask-clear', seq: m.seq, project: m.project, askId: m.askId } : null;
-    case 'ctl-answer': {    // phone → desktop: exactly one of decision / option / text
+    case 'ctl-answer': {    // phone → desktop: exactly one of decision / option / text / answers (per-question selections)
       const a = m.answer;
       if (!isId(m.id) || !isId(m.project) || !isId(m.askId) || !a || typeof a !== 'object' || Array.isArray(a)) return null;
       const keys = Object.keys(a);
       if (keys.length !== 1) return null;
       const answer = keys[0] === 'decision' && (a.decision === 'allow' || a.decision === 'deny') ? { decision: a.decision }
         : keys[0] === 'option' && isId(a.option) ? { option: a.option }
-        : keys[0] === 'text' && typeof a.text === 'string' && a.text.length <= 2000 ? { text: a.text } : null;
+        : keys[0] === 'text' && typeof a.text === 'string' && a.text.length <= CTL_ANSWER_TEXT ? { text: a.text }
+        : keys[0] === 'answers' ? cleanCtlSelection(a.answers) : null;
       return answer ? { t: 'ctl-answer', id: m.id, project: m.project, askId: m.askId, answer } : null;
     }
     case 'ctl-stop':        // phone → desktop
@@ -305,7 +379,7 @@ function parsePairUrl(text) {
 
 module.exports = {
   PAIR_TTL_MS, MAX_FRAME, MAX_COMMAND, MAX_NAME, CODE_WORDS, WORDS, PAIR_SALT, SCRYPT, KINDS,
-  CTL_STATUS, CTL_CAPS, CTL_SESSIONS, CTL_ASK_OPTIONS, CTL_ASK_KINDS, CTL_ACK, CTL_ACK_OPS, CTL_ACK_REASONS, CTL_PROJ_ERRORS, CTL_HQ_STATUS, CTL_REASONS, CTL_PROJECTS, CTL_REPORTS, CTL_REPORT_TEXT, CTL_BOARD, CTL_BOARD_STATES, CTL_BOARD_ACTIONS,
+  buildCtlAsk, ctlAnswersOf, CTL_ASK_QUESTIONS, CTL_STATUS, CTL_CAPS, CTL_SESSIONS, CTL_ASK_OPTIONS, CTL_ASK_KINDS, CTL_ACK, CTL_ACK_OPS, CTL_ACK_REASONS, CTL_PROJ_ERRORS, CTL_HQ_STATUS, CTL_REASONS, CTL_PROJECTS, CTL_REPORTS, CTL_REPORT_TEXT, CTL_BOARD, CTL_BOARD_STATES, CTL_BOARD_ACTIONS,
   ESCAPES, CONTROLS, cleanLine, deviceName, isStr, isInt, isId, hex, isHex, toHex, fromHex, utf8Len, normalizeCode,
   LineReader, encode, validatePair, validateCtl, cleanCtlView, createWire, pairUrl, parsePairUrl,
 };
