@@ -642,3 +642,28 @@ test('withMemberPermissions: a desk sees the member mode; the same object when n
   const own = { id: 'w1', staffOwner: 's-a1b2c3' };
   assert.equal(ST.withMemberPermissions(own, m, []), own);
 });
+
+test('a member keeps a model and a fallback model only from the Boss model list; a fallback equal to the model is dropped', () => {
+  const base = { id: 's-a1b2c3', name: 'Ayşe', role: { preset: 'qa' }, projects: [] };
+  const m = ST.normalizeMember({ ...base, model: 'opus', fallbackModel: 'claude-sonnet-5-5' }, known);
+  assert.equal(m.model, 'opus');
+  assert.equal(m.fallbackModel, 'claude-sonnet-5-5');
+  assert.equal(ST.normalizeMember({ ...base, model: 'my custom model!', fallbackModel: 42 }, known).model, undefined);
+  assert.equal(ST.normalizeMember({ ...base, model: 'opus', fallbackModel: 'opus' }, known).fallbackModel, undefined);
+  assert.equal(ST.normalizeMember({ ...base, model: 'claude-custom-9' }, known).model, 'claude-custom-9', 'a custom id is allowed like the project picker');
+  assert.equal('model' in ST.normalizeMember(base, known), false);
+});
+
+test('deskModel: the member, then the project Boss model, then the default; the fallback wins once the desk fell back', () => {
+  assert.equal(ST.deskModel({ model: 'opus' }, { bossModel: 'haiku' }), 'opus');
+  assert.equal(ST.deskModel({}, { bossModel: 'haiku' }), 'haiku');
+  assert.equal(ST.deskModel(null, {}), null);
+  assert.equal(ST.deskModel({ model: 'opus', fallbackModel: 'sonnet' }, { bossModel: 'haiku' }), 'opus');
+  assert.equal(ST.deskModel({ model: 'opus', fallbackModel: 'sonnet' }, { bossModel: 'haiku' }, { fallback: true }), 'sonnet');
+  assert.equal(ST.deskModel({ model: 'opus' }, {}, { fallback: true }), 'opus', 'no fallback set: the member model stays');
+});
+
+test('isOverloadText: overload, 529, rate limit and usage limit messages; ordinary text is not', () => {
+  for (const t of ['API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}', 'Overloaded', 'API Error (429) rate_limit_error', "You've hit your session limit", 'Claude usage limit reached']) assert.equal(ST.isOverloadText(t), true, t);
+  for (const t of ['', 'compiled 529 files', 'the limit of the function is 3', null]) assert.equal(ST.isOverloadText(t), false, String(t));
+});

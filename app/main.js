@@ -1372,7 +1372,16 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   if (isOc(r.project)) return startOpenCode(id, r, { resume, prompt });
   const { tab, dir: cwd } = r;
   // a staff desk runs with the member's own permission switches first, the project's after them (ST.deskPermissions)
-  const deskView = (p) => (tab?.staffId ? ST.withMemberPermissions(p, memberById(tab.staffId), state.projects) : p);
+  // and with the member's own model first (ST.deskModel: member, else the project's Boss model; the fallback model once
+  // the desk hit an overload or a limit); reopen, wake, restart and HQ starts all come through here
+  if (!resume) deskFellBack.delete(id);
+  const deskView = (p) => {
+    if (!tab?.staffId) return p;
+    const member = memberById(tab.staffId);
+    const v = ST.withMemberPermissions(p, member, state.projects);
+    const model = ST.deskModel(member, p, { fallback: deskFellBack.has(id) });
+    return model === (p.bossModel || null) || p.staffOwner ? v : { ...v, bossModel: model || undefined };
+  };
   const project = deskView(r.project);
   const account = A.accountOf(state, project);
   const { configDir } = account;
@@ -4029,8 +4038,28 @@ const retryAt = new Map();   // projectId → FB.retryEntry: a plan with nowhere
 const stuckShown = new Set();   // projects whose chat strip says "could not switch"
 const stuckSaid = new Set();  // "<project>|<account>|<reason>|<until>": a "no backup" notice already shown
 let returnTick = 0;
+// A staff desk whose member has a fallback model: an overload or limit error in its output switches it to that model once
+// per error episode (until a fresh start), through the project model's live path (queued while a turn runs).
+const deskFellBack = new Set();   // pty ids already switched to the member's fallback model
+const deskTail = new Map();       // pty id -> the last output text (an error message can arrive in pieces)
+function watchDeskOverload(id, d) {
+  if (deskFellBack.has(id)) return;
+  const r = P.resolvePty(state, id);
+  const member = r?.tab?.staffId ? memberById(r.tab.staffId) : null;
+  if (!member?.fallbackModel) return;
+  const text = `${deskTail.get(id) || ''}${FB.plainText(d)}`.slice(-400);
+  deskTail.set(id, text);
+  if (!ST.isOverloadText(text)) return;
+  deskTail.delete(id);
+  deskFellBack.add(id);
+  const how = modelPlanOf(id, r.project);
+  console.log(`staff desk ${id}: overload or limit, switching ${member.name} to ${member.fallbackModel} (${how?.plan || 'next start'})`);
+  if (!how) return;
+  if (how.plan === 'queue') pendingModel.add(id); else applyModelTo(id, r.project, how);
+}
 /** The tab's output: usage-limit words after the first seconds of its start are a hint (FB.scanPty). */
 function watchLimit(id, d, startedAt) {
+  watchDeskOverload(id, d);
   const w = ptyLimit.get(id);
   if (!w) return;
   const r = FB.scanPty(w.scan, d);
@@ -5224,17 +5253,22 @@ ipcMain.handle('projects:setBossModel', (_e, id, value) => {
 // The boss model of a project reaches its running tabs (v1.0 UX): an idle chat switches with set_model, an idle terminal
 // tab restarts on its session (restartIdle), a busy tab is queued and gets it when its turn ends (flushPendingModels).
 const pendingModel = new Set();   // pty ids waiting for the end of their turn
+function wantModelOf(pid, p) {   // what the tab should run on: a staff desk's own (or fallback) model, else the project's
+  const r = P.resolvePty(state, pid);
+  const member = r?.tab?.staffId && !p.staffOwner ? memberById(r.tab.staffId) : null;
+  return LM.chatModelValue(member ? ST.deskModel(member, p, { fallback: deskFellBack.has(pid) }) : p.bossModel);
+}
 function modelPlanOf(pid, p) {
   const t = terms.get(pid);
   if (!t || P.engineOf(p) !== 'claude') return null;   // not running: its next start carries --model
   const gui = Boolean(t.gui && typeof t.setting === 'function');
   const busy = gui ? Boolean(t.live().busy || t.asks().length) || !idleSession(pid) : !idleSession(pid);
-  const want = LM.chatModelValue(p.bossModel);
+  const want = wantModelOf(pid, p);
   return { t, gui, plan: LM.liveModelPlan({ gui, busy, listed: !gui || ML.allowedModel(t.models?.(), want) }) };
 }
 function applyModelTo(pid, p, how) {
   if (how.plan === 'set-model') {
-    Promise.resolve(how.t.setting('model', LM.chatModelValue(p.bossModel))).then((r) => { if (r !== 'ok') console.error('boss model:', r); }).catch(() => {});
+    Promise.resolve(how.t.setting('model', wantModelOf(pid, p))).then((r) => { if (r !== 'ok') console.error('boss model:', r); }).catch(() => {});
     return 'live';
   }
   const sid = idleSession(pid);
