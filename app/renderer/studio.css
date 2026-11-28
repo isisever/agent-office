@@ -1063,3 +1063,17 @@ body.studio button.st-chip-pick:hover { background: var(--st-border); color: var
 body.studio .st-acct-menu { z-index: 60; }
 body.studio .st-menu-item[aria-checked="true"] { font-weight: 600; }
 body.studio .st-menu-note { padding: 6px 8px 2px; color: var(--st-faint); font: 400 11px/1.3 var(--st-font); }
+
+/* the project chat's team strip: the project's staff as compact chips, a "+" menu at the end */
+body.studio #studio-team-strip:not([hidden]) { display: flex; align-items: center; gap: 6px; padding: 6px 12px; overflow-x: auto; border-bottom: 1px solid var(--st-border); font: 400 12px/1.2 var(--st-font); }
+body.studio #studio-team-strip.empty { justify-content: flex-end; padding: 2px 12px; border-bottom: 0; }
+body.studio #studio-team-strip .st-team-chip-member { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 2px 8px 2px 3px; border: 0; border-radius: 999px; background: var(--st-hover); color: var(--st-text); font: inherit; cursor: pointer; }
+body.studio #studio-team-strip .st-team-chip-member:hover { background: var(--st-border); }
+body.studio #studio-team-strip .st-member-avatar { width: 20px; height: 20px; font-size: 9.5px; }
+body.studio #studio-team-strip .st-team-chip-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.studio #studio-team-strip .st-member-state { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--st-border-strong); }
+body.studio #studio-team-strip .st-member-state.working { background: var(--st-accent); }
+body.studio #studio-team-strip .st-member-state.needs { background: #d4a72c; box-shadow: 0 0 0 3px rgba(212, 167, 44, .25); }
+body.studio #studio-team-strip .st-member-state.asleep { background: none; border: 1px dashed var(--st-border-strong); }
+body.studio #studio-team-strip .st-team-more { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--st-muted); font: 500 15px/1 var(--st-font); cursor: pointer; }
+body.studio #studio-team-strip .st-team-more:hover { background: var(--st-hover); color: var(--st-text); }

@@ -163,3 +163,12 @@ test('guiSessionId: a restarted chat keeps its session id until its first messag
   assert.equal(guiSessionId('', undefined), '');
   assert.equal(guiSessionId('../x', 'bad id'), '');
 });
+
+test('the Team section left the Studio sidebar; the project chat strip holds the staff (shown with staff only) and a "+" menu', () => {
+  const studioSrc = readFileSync(new URL('../renderer/studio.js', import.meta.url), 'utf8')
+  assert.ok(!/\bteamEl\b|st-team-open|class: 'st-row st-team-add/.test(studioSrc), 'no Team section in the sidebar')
+  assert.ok(/id: 'studio-team-strip'/.test(studioSrc) && /projectTeam\(/.test(studioSrc), 'the strip is built from the project staff')
+  assert.ok(/hooks\.openDesk\(\/\*\* @type \{string\} \*\/ \(pid\), m\.id\)/.test(studioSrc), 'a staff chip opens the desk like the old desk row')
+  for (const key of ['staff.add', 'staff.wizard.open', 'studio.teamPage.open']) assert.ok(studioSrc.includes(`t('${key}')`), `${key} stays reachable from the "+" menu`)
+  assert.ok(/\.\.\.members\.map/.test(studioSrc), 'chips come only from the project members')
+})

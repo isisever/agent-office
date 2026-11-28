@@ -12,7 +12,7 @@ import { icon } from './studio-icons.js';
 import { meterView, amountText } from '../src/economy-view.mjs';
 import { mountSettingsPage } from './studio-settings.js';
 import { mountTeamPage } from './studio-team.js';
-import { teamGroups, whoOptions, whoPlan } from '../src/studio-team.mjs';
+import { teamGroups, projectTeam, whoOptions, whoPlan } from '../src/studio-team.mjs';
 import { hasText } from './i18n.js';
 import { anchorAbove } from '../src/menu-anchor.mjs';
 import { accountChoices, accountToSet, pickerUseful } from '../src/studio-account-picker.mjs';
@@ -90,12 +90,9 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const pins = el('div', { class: 'st-pins' });
   const lists = el('div', { class: 'st-lists' });
   const machines = el('div', { class: 'st-machines' });
-  const teamEl = el('div', { class: 'st-team' });   // v3.122 the Team section (team mode on)
-  /** @type {Set<string>} */
-  const openMembers = new Set();
   const account = el('div', { class: 'st-account' });
   const searchBox = el('label', { class: 'st-searchbox' }, icon('search', 14), search);
-  const bar = el('aside', { id: 'studio-sidebar', hidden: true }, newBtn, searchBox, pins, lists, teamEl, machines, account);
+  const bar = el('aside', { id: 'studio-sidebar', hidden: true }, newBtn, searchBox, pins, lists, machines, account);
   const greeting = el('p', { class: 'st-greeting' });
   // v3.120 Studio UX start screen: a centered composer with the project, its account, branch or new worktree, model
   // and permission mode; sending starts the session with those choices (tabs:add, then chat:setting, then the prompt)
@@ -767,30 +764,39 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     for (const p of view.projects) for (const s of p.running) if (s.staffId && s.waiting) waiting.add(`${p.id}|${s.staffId}`);
     return waiting;
   }
+  // The project chat's team strip: the project's staff as compact chips with the desk's live state, plus a "+" menu
+  // (add staff, role wizard, Team page) that stays reachable when the project has no staff yet.
+  const teamStrip = el('div', { id: 'studio-team-strip', class: 'st-team-strip', hidden: true });
+  document.getElementById('terminal')?.prepend(teamStrip);
+  const teamMenu = el('div', { class: 'st-menu st-team-menu', role: 'menu', hidden: true });
+  document.body.append(teamMenu);
+  document.addEventListener('mousedown', (e) => { if (!teamMenu.hidden && e.target instanceof Node && !teamMenu.contains(e.target)) teamMenu.hidden = true; });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !teamMenu.hidden) teamMenu.hidden = true; });
+  function openTeamMenu(/** @type {HTMLElement} */ btn) {
+    if (!teamMenu.hidden) { teamMenu.hidden = true; return; }
+    const item = (/** @type {string} */ label, /** @type {() => void} */ run) => el('button', { class: 'st-menu-item', type: 'button', role: 'menuitem', onclick: () => { teamMenu.hidden = true; run(); } }, el('span', {}, label));
+    teamMenu.replaceChildren(item(t('staff.add'), () => hooks.sidebar()?.editMember?.(null)), item(t('staff.wizard.open'), () => openWizard()), item(t('studio.teamPage.open'), () => openTeam()));
+    teamMenu.hidden = false;
+    const a = btn.getBoundingClientRect();
+    teamMenu.style.cssText = 'position: fixed; right: auto; bottom: auto; width: 220px;';
+    teamMenu.style.left = `${Math.max(8, Math.min(a.left, window.innerWidth - 228))}px`;
+    teamMenu.style.top = `${Math.max(8, Math.min(a.bottom + 6, window.innerHeight - teamMenu.getBoundingClientRect().height - 8))}px`;
+  }
   function drawTeam() {
     const td = teamInfo();
-    if (!td?.teamMode) { teamEl.replaceChildren(); return; }
-    const waiting = waitingDesks();
-    const groups = teamGroups({ staff: td.staff, presets: td.presets, desks: td.desks, projects: td.projects, waiting, lang: td.lang });
+    const pid = currentId();
+    const members = td?.teamMode && pid ? projectTeam({ staff: td.staff, presets: td.presets, desks: td.desks, projects: td.projects, waiting: waitingDesks(), lang: td.lang }, pid) : [];
     const stateText = (/** @type {string} */ s) => t(`studio.team.state.${s}`);
-    // v3.124 the header opens the Team page
-    teamEl.replaceChildren(el('button', { class: 'st-head st-team-open', type: 'button', title: t('studio.teamPage.open'), onclick: () => openTeam() }, el('span', { class: 'st-title' }, t('studio.team.title')), icon('chevron', 12)),
-      ...groups.flatMap((g) => [
-        ...(g.head && groups.length > 1 ? [el('div', { class: 'st-team-dept' }, g.head)] : []),
-        ...g.members.flatMap((m) => {
-          const open = openMembers.has(m.id);
-          return [el('button', { class: `st-row st-member${open ? ' open' : ''}`, type: 'button', 'aria-expanded': String(open), title: `${m.name} · ${m.role} · ${stateText(m.state)}`,
-            onclick: () => { if (open) openMembers.delete(m.id); else openMembers.add(m.id); drawTeam(); } },
-          el('span', { class: 'st-avatar st-member-avatar', 'aria-hidden': 'true' }, m.initials),
-          el('span', { class: 'st-title' }, m.name, el('span', { class: 'st-member-role' }, m.role)),
-          el('span', { class: `st-member-state ${m.state}`, title: stateText(m.state), 'aria-label': stateText(m.state) })),
-          ...(open ? (m.desks.length ? m.desks.map((d) => el('button', { class: 'st-row st-desk', type: 'button', title: stateText(d.state), onclick: () => hooks.openDesk(d.projectId, m.id) },
-            el('span', { class: `st-member-state ${d.state}` }), el('span', { class: 'st-title' }, d.name))) : [el('div', { class: 'st-none st-desk' }, t('studio.team.noDesks'))]) : [])];
-        })]),
-      // v3.124 the Office TEAM panel's two buttons, with its labels: the member form for a new member (as a side sheet)
-      // and the role wizard
-      el('button', { class: 'st-row st-team-add', type: 'button', onclick: () => hooks.sidebar()?.editMember?.(null) }, el('span', { class: 'st-title' }, t('staff.add'))),
-      el('button', { class: 'st-row st-team-add st-team-wizard', type: 'button', onclick: () => openWizard() }, el('span', { class: 'st-title' }, t('staff.wizard.open'))));
+    // team mode on: the strip shows the project's staff, or only the "+" menu while it has none; team mode off: hidden
+    teamStrip.hidden = !on || !td?.teamMode || !pid;
+    teamStrip.classList.toggle('empty', !members.length);
+    teamStrip.replaceChildren(...(td?.teamMode && pid ? [
+      ...members.map((m) => el('button', { class: 'st-team-chip-member', type: 'button', title: `${m.name} · ${m.role} · ${stateText(m.state)}`, onclick: () => hooks.openDesk(/** @type {string} */ (pid), m.id) },
+        el('span', { class: 'st-avatar st-member-avatar', 'aria-hidden': 'true' }, m.initials),
+        el('span', { class: 'st-team-chip-name' }, m.name),
+        el('span', { class: `st-member-state ${m.state}`, 'aria-label': stateText(m.state) }))),
+      el('button', { class: 'st-team-more', type: 'button', 'aria-haspopup': 'menu', title: t('studio.team.more'), 'aria-label': t('studio.team.more'),
+        onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); openTeamMenu(/** @type {HTMLElement} */ (e.currentTarget)); } }, '+')] : []));
   }
 
   // ---- the account menu (footer): Studio's theme, Settings, accounts, back to the Office ----
