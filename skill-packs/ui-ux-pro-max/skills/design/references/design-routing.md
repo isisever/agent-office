@@ -6,26 +6,13 @@ When to use each design sub-skill.
 
 | Skill | Purpose | Key Files |
 |-------|---------|-----------|
-| brand | Brand identity, voice, assets | SKILL.md + 10 references + 3 scripts |
 | design-system | Token architecture, specs | SKILL.md + 7 references + 2 scripts |
 | ui-styling | Component implementation | SKILL.md + 7 references + 2 scripts |
 | logo-design | AI logo generation (55 styles, 30 palettes) | SKILL.md + 4 references + 2 scripts |
 | cip-design | Corporate Identity Program (50 deliverables) | SKILL.md + 3 references + 3 scripts |
-| slides | HTML presentations with Chart.js | SKILL.md + 4 references |
-| banner-design | Banners for social, ads, web, print (22 styles) | SKILL.md + 1 reference |
 | icon-design | SVG icon generation (15 styles, Gemini 3.1 Pro) | SKILL.md + 1 reference + 1 script |
 
 ## Routing by Task Type
-
-### Brand Identity Tasks
-**→ brand**
-
-- Define brand colors and typography
-- Create logo usage guidelines
-- Establish brand voice and tone
-- Organize and validate assets
-- Create messaging frameworks
-- Audit brand consistency
 
 ### Token System Tasks
 **→ design-system**
@@ -60,24 +47,6 @@ When to use each design sub-skill.
 - Generate CIP deliverables (business cards, letterheads, signage, vehicles, apparel)
 - Create CIP briefs with industry/style analysis
 - Generate mockups with/without logo (Gemini Flash/Pro)
-- Render HTML presentations from CIP mockups
-
-### Presentation Tasks
-**→ slides**
-
-- Create strategic HTML presentations
-- Data visualization with Chart.js
-- Apply copywriting formulas to slide content
-- Use layout patterns and design tokens
-
-### Banner Design Tasks
-**→ banner-design**
-
-- Design banners for social media (Facebook, Twitter, LinkedIn, YouTube, Instagram)
-- Create ad banners (Google Ads, Meta Ads)
-- Website hero banners and headers
-- Print banners and covers
-- 22 art direction styles (minimalist, bold typography, gradient, glassmorphism, etc.)
 
 ### Icon Design Tasks
 **→ icon-design**
@@ -92,20 +61,14 @@ When to use each design sub-skill.
 
 | Question | Skill |
 |----------|-------|
-| "What color should this be?" | brand |
 | "How do I create a token for X?" | design-system |
 | "How do I build a button component?" | ui-styling |
-| "Is this on-brand?" | brand |
 | "Should I use a CSS variable here?" | design-system |
 | "How do I add dark mode?" | ui-styling |
 | "Create a logo for my brand" | logo-design |
 | "Generate business card mockups" | cip-design |
-| "Create a pitch deck" | slides |
 | "Design brand identity package" | cip-design |
 | "What logo style fits my industry?" | logo-design |
-| "Design a Facebook cover" | banner-design |
-| "Create ad banners for Google" | banner-design |
-| "Make a website hero banner" | banner-design |
 | "Generate a settings icon" | icon-design |
 | "Create SVG icons for my app" | icon-design |
 | "Design an icon set" | icon-design |
@@ -115,27 +78,11 @@ When to use each design sub-skill.
 ### New Project Setup
 
 ```
-1. brand → Define identity
-   - Colors, typography, voice
-
-2. design-system → Create tokens
+1. design-system → Create tokens
    - Primitive, semantic, component
 
-3. ui-styling → Implement
+2. ui-styling → Implement
    - Configure Tailwind, add components
-```
-
-### Design System Migration
-
-```
-1. brand → Audit existing
-   - Extract brand colors, fonts
-
-2. design-system → Formalize tokens
-   - Create three-layer architecture
-
-3. ui-styling → Update code
-   - Replace hardcoded values
 ```
 
 ### Component Creation
@@ -151,8 +98,6 @@ When to use each design sub-skill.
 ## Skill Dependencies
 
 ```
-brand
-    ↓ (colors, typography)
 design-system
     ↓ (tokens, specs)
 ui-styling
@@ -161,12 +106,6 @@ Application Code
 ```
 
 ## Quick Commands
-
-**Brand:**
-```bash
-node ../brand/scripts/inject-brand-context.cjs
-node ../brand/scripts/validate-asset.cjs <path>
-```
 
 **Tokens:**
 ```bash
@@ -181,27 +120,13 @@ npx shadcn@latest add button card input
 
 ## When to Use Multiple Skills
 
-Use **all eight** when:
-- Complete brand package from scratch (logo → CIP → presentation)
-
-Use **brand + design-system + ui-styling** when:
+Use **design-system + ui-styling** when:
 - Design system setup and implementation
-
+- Implementing existing brand in code
+- Building component library
 Use **logo-design + cip-design** when:
 - Complete brand identity package with deliverable mockups
-
-Use **logo-design + cip-design + slides** when:
-- Brand pitch: generate logo, create CIP mockups, build pitch deck
-
-Use **banner-design + brand** when:
-- Social media presence: branded banners across all platforms
 
 Use **icon-design + design-system** when:
 - Custom icon set matching design tokens and component specs
 
-Use **brand + design-system** when:
-- Defining design language without implementation
-
-Use **design-system + ui-styling** when:
-- Implementing existing brand in code
-- Building component library

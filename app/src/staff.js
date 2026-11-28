@@ -404,6 +404,20 @@ function deskRoleFile(member, defs, project, staff) {
  * -> { format: 1, members: [{ name, role, writesCode, skillPacks, file }], files: [{ path, data }] }
  */
 const ROSTER_MAX = 20;
+// Which files in the desk-role folder are stale: member-<project>-<staff>.json and roster-<project>.json of a project or
+// staff member that no longer exists (or of `currentId`'s own members, which are rewritten). Other names are never touched.
+function staleRosterFiles(names, keep, projectIds, staffIds, currentId) {
+  const out = [];
+  for (const name of names) {
+    if (keep.has(name)) continue;
+    const mem = /^member-(.+)-(s-[0-9a-f]{6,16})\.json$/.exec(name);
+    const ros = /^roster-(.+)\.json$/.exec(name);
+    const stale = mem ? !projectIds.has(mem[1]) || !staffIds.has(mem[2]) || mem[1] === String(currentId) : ros ? !projectIds.has(ros[1]) : false;
+    if (stale) out.push(name);
+  }
+  return out;
+}
+
 function teamRoster(staff, defs, project, roleDir, join = path.join) {
   const members = [];
   const files = [];
@@ -449,5 +463,5 @@ function findMember(staff, key) {
 module.exports = {
   personalDraft, personalTarget, setPersonalDraft, takePersonalDraft, routePersonalSetting, applyPersonalDraft, NOT_ALLOWED_HINT,
   STAFF_MAX, DEPARTMENTS, packMap, normalizeCustomRole, normalizeCustomRoles, customRoleFile, saveCustomRole, removeCustomRole, normalizeRoleDef, loadRoles, roleValue, normalizeMember, normalizeStaff, newStaffId, saveMember, deskRestartNeeded, removeMember,
-  dropProject, dropAccount, mayWork, personalOf, memberRole, deskWorktree, appMadeWorktree, deskWaits, deskWaitsFor, createKeyedLock, deskRoleFile, teamRoster, ROSTER_MAX, machineStaff, findMember,
+  dropProject, dropAccount, mayWork, personalOf, memberRole, deskWorktree, appMadeWorktree, deskWaits, deskWaitsFor, createKeyedLock, deskRoleFile, teamRoster, staleRosterFiles, ROSTER_MAX, machineStaff, findMember,
 };

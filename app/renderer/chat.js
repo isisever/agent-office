@@ -1212,7 +1212,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     const sentChips = fileChips;
     images.length = 0; fileChips = []; drawImages(); drawChips();
     try { r = await api.chat.send(ptyId, out, sent); } catch (e) { console.error(e); r = 'error'; }
-    if (r !== 'ok') { images.unshift(...sent); fileChips = sentChips; drawImages(); drawChips(); }
+    if (r !== 'ok') { images.unshift(...sent); fileChips = [...sentChips, ...fileChips]; drawImages(); drawChips(); }
     if (r === 'ok') {
       if (studioOn()) echo(out, sent);
       else echo(sent.length ? `${out}${out.trim() ? '\n\n' : ''}${t('chat.images', { count: sent.length })}` : out);

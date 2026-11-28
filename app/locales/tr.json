@@ -44,6 +44,7 @@
     "ungrouped": "Grupsuz",
     "moveToGroup": "Gruba taşı",
     "renameProject": "Yeniden adlandır",
+    "renameTaken": "Başka bir projede bu ad zaten var.",
     "removeFromGroup": "{group} grubundan çıkar",
     "ungroup": "Grubu kaldır (projeler kalır)",
     "renameGroup": "Yeniden adlandırmak için çift tıkla",

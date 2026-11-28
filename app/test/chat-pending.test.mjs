@@ -36,3 +36,16 @@ test('identical repeated messages are consumed oldest first; expired entries are
   pending.splice(1, 1);
   assert.equal(findPending(pending, 'ok please', now), 1);
 });
+
+test('an exact match beats an earlier partial one', () => {
+  const pending = [{ text: 'fix the bug in login', at: now - 3000 }, { text: 'fix the bug', at: now - 2000 }];
+  assert.equal(findPending(pending, 'fix the bug', now), 1);
+  assert.equal(findPending(pending, 'fix the bug in login', now), 0);
+});
+
+test('a long text truncated by the transcript (trailing ellipsis) still matches', () => {
+  const long = 'word '.repeat(6000).trim();
+  const cut = `${long.slice(0, 20000)}…`;
+  assert.equal(findPending([{ text: long, at: now }], cut, now), 0);
+  assert.equal(sameMessage(`${long}…`, long), true);
+});

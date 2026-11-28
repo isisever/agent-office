@@ -215,8 +215,8 @@ struct HQView: View {
                 Button { focused = true } label: { Label("Send first order", systemImage: "paperplane.fill").font(.subheadline.weight(.semibold)) }
                   .buttonStyle(.borderedProminent).tint(Theme.accent)
                 ForEach(["Give me a status of every project", "What needs my attention?"], id: \.self) { example in
-                  Button { draft = example; focused = true } label: {
-                    Text(example).font(.footnote).padding(.horizontal, Space.m).padding(.vertical, 6)
+                  Button { draft = String(localized: String.LocalizationValue(example)); focused = true } label: {
+                    Text(String(localized: String.LocalizationValue(example))).font(.footnote).padding(.horizontal, Space.m).padding(.vertical, 6)
                       .background(Theme.card, in: Capsule()).overlay(Capsule().stroke(Theme.stroke))
                   }.buttonStyle(.plain)
                 }

@@ -620,3 +620,11 @@ test('teamRoster: members that may work in the project, each with its own brief 
   const many = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, name: `N${i}`, role: { name: 'R' }, projects: 'all' }));
   assert.equal(ST.teamRoster(many, defs, project, '/ud/role', path.posix.join).members.length, ST.ROSTER_MAX);
 });
+
+test('staleRosterFiles: drops files of gone projects or staff and the current project\'s old members; leaves other names alone', () => {
+  const S = require('../src/staff.js');
+  const names = ['member-p1-s-aaaaaa.json', 'member-p1-s-bbbbbb.json', 'member-p2-s-aaaaaa.json', 'member-gone-s-aaaaaa.json',
+    'roster-p1.json', 'roster-gone.json', 'notes.txt', 'member-p2-s-cccccc.json'];
+  const out = S.staleRosterFiles(names, new Set(['member-p1-s-aaaaaa.json']), new Set(['p1', 'p2']), new Set(['s-aaaaaa', 's-bbbbbb']), 'p1');
+  assert.deepEqual(out.sort(), ['member-gone-s-aaaaaa.json', 'member-p1-s-bbbbbb.json', 'member-p2-s-cccccc.json', 'roster-gone.json']);
+});

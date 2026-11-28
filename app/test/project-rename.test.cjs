@@ -26,3 +26,14 @@ test('rename: unknown id is a no-op; control characters collapse to one line', (
   assert.equal(P.renameProject(s, 'zzz', 'Name'), s);
   assert.equal(P.renameProject(s, 'a', 'My\n  project').projects[0].name, 'My project');
 });
+
+test('rename: a name another project already has (trim, case, Turkish letters ignored) is refused', () => {
+  const s = base();
+  assert.equal(P.renameProject(s, 'a', ' OTHER '), s);
+  assert.equal(P.renameProject(s, 'a', 'Other'), s);
+  assert.equal(P.nameTaken(s, 'a', 'other'), true);
+  const tr = { projects: [{ id: 'a', name: 'x' }, { id: 'b', name: 'Işık' }] };
+  assert.equal(P.renameProject(tr, 'a', 'ışık'), tr);
+  assert.notEqual(P.renameProject(tr, 'a', 'isik'), tr, 'a different letter is a different name');
+  assert.notEqual(P.renameProject(s, 'a', 'PII-scanner'), s, 'its own name (other case) stays allowed');
+});

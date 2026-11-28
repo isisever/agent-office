@@ -4940,10 +4940,18 @@ function writeDeskRole(id, project, staffId) {
 function writeRoster(project) {
   try {
     const real = P.findProject(state, project.id) || project;
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(real.id))) return null;   // the id is part of file names
     const roster = ST.teamRoster(state.staff, presetRoles(), real, deskRoleDir());
     if (!roster.members.length) return null;
     fs.mkdirSync(deskRoleDir(), { recursive: true, mode: 0o700 });
     for (const f of roster.files) SF.writeAtomic(f.path, JSON.stringify(f.data));
+    // drop the member-/roster- files of staff or projects that no longer exist (only this folder, only these name patterns)
+    const keep = new Set(roster.files.map((x) => path.basename(x.path)));
+    const ids = new Set(state.projects.map((p) => String(p.id)));
+    const staffIds = new Set((state.staff || []).map((m) => String(m.id)));
+    for (const name of ST.staleRosterFiles(fs.readdirSync(deskRoleDir()), keep, ids, staffIds, real.id)) {
+      try { fs.rmSync(path.join(deskRoleDir(), name), { force: true }); } catch {}
+    }
     const f = path.join(deskRoleDir(), `roster-${real.id}.json`);
     SF.writeAtomic(f, JSON.stringify({ format: roster.format, members: roster.members }));
     return f;
@@ -5907,7 +5915,7 @@ ipcMain.handle('projects:move', (_e, id, order, group) => {
 // v3.200 rename a project's display name (the label only; the folder is never touched)
 ipcMain.handle('projects:rename', (_e, id, name) => {
   const next = P.renameProject(state, String(id), name);
-  if (next === state) return { ok: false };
+  if (next === state) return { ok: false, ...(P.nameTaken(state, String(id), P.cleanName(name)) ? { error: 'duplicate' } : {}) };
   commit(next);
   broadcast();
   return { ok: true };

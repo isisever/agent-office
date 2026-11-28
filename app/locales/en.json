@@ -44,6 +44,7 @@
     "ungrouped": "No group",
     "moveToGroup": "Move to group",
     "renameProject": "Rename",
+    "renameTaken": "Another project already has this name.",
     "removeFromGroup": "Take out of {group}",
     "ungroup": "Ungroup (projects stay)",
     "renameGroup": "Double-click to rename",

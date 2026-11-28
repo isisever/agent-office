@@ -648,7 +648,7 @@ test('v3.121 openTarget: a chip opens in its default app; what could run code is
   const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(MAIN, /ipcMain\.handle\('chat:openFile', async \(e, id, p, how\) => \{\n\s+if \(!fromWin\(e\)\) return 'gone';/);
   const R = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'chat.js'), 'utf8');
-  assert.match(R, /if \(r !== 'ok'\) \{ images\.unshift\(\.\.\.sent\); fileChips = sentChips;/, 'a failed send puts the attachments back');
+  assert.match(R, /if \(r !== 'ok'\) \{ images\.unshift\(\.\.\.sent\); fileChips = \[\.\.\.sentChips, \.\.\.fileChips\];/, 'a failed send puts the attachments back');
 });
 
 test('v3.121 openTarget: a symbolic link and any bundle are only shown; launchers and scripts by extension too', () => {

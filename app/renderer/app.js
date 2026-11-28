@@ -949,7 +949,7 @@ sidebar = mountSidebar($('sidebar'), {
   openFolder: (p) => api.projects.openFolder?.(p.id).catch((e) => console.error(e)),
   projectMenu: (p) => api.projects.menu?.(p.id).catch((e) => console.error(e)),
   setGroup: (id, group) => api.projects.setGroup?.(id, group).catch((e) => console.error(e)),   // v3.86
-  renameProject: (id, name) => api.projects.rename?.(id, name).catch((e) => console.error(e)),   // v3.200
+  renameProject: (id, name) => api.projects.rename?.(id, name).then((r) => { if (r?.error === 'duplicate') window.alert(t('studio.renameTaken')); }).catch((e) => console.error(e)),   // v3.200
   setAccount,
   setProjectManager,
   setBossModel,

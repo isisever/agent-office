@@ -27,6 +27,10 @@
     {
       "file": "skills/design/references/logo-design.md",
       "why": "decisive: offer the HTML preview in one line instead of stopping on AskUserQuestion"
+    },
+    {
+      "file": "skills/design/references/design-routing.md",
+      "why": "removed skills: drop references to the dropped brand, slides and banner-design skills"
     }
   ]
 }
