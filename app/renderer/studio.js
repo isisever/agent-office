@@ -51,6 +51,7 @@ function el(tag, props = {}, ...kids) {
  *     appInfo: () => { version: string | null, ready: string | null }, installUpdate: () => void, toggle: () => void,
  *     openWhatsNew?: () => void,
  *     openFloat?: (selector: string) => boolean, closeFloat?: (selector: string) => void,
+ *     setSceneTeam?: (team: { members: any[], onOpen: (id: string) => void, onMore: (x: number, y: number) => void } | null) => void,
  *     openDesk: (projectId: string, staffId: string) => Promise<string | null>, startDesk: (projectId: string, staffId: string, text: string) => Promise<{ ok: boolean, failed?: { step: string, why: string, detail: string } }>, activePty: () => string | null, hasSession: () => boolean,
  *     startSession: (projectId: string, plan: { tabMode: 'same' | 'worktree', settings: [string, string][], reuseN?: number }, text: string) => Promise<{ ok: boolean, n: number, failed?: { step: string, why: string, detail: string } }>,
  *     projectSettings: (projectId: string) => void, showAccounts: () => void, isMac: boolean,
@@ -764,39 +765,29 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     for (const p of view.projects) for (const s of p.running) if (s.staffId && s.waiting) waiting.add(`${p.id}|${s.staffId}`);
     return waiting;
   }
-  // The project chat's team strip: the project's staff as compact chips with the desk's live state, plus a "+" menu
-  // (add staff, role wizard, Team page) that stays reachable when the project has no staff yet.
-  const teamStrip = el('div', { id: 'studio-team-strip', class: 'st-team-strip', hidden: true });
-  document.getElementById('terminal')?.prepend(teamStrip);
+  // The project's staff live in Studio's animated scene above the chat (studio-scene.js): a desk per member beside the
+  // agents (typing while their desk is busy, idle otherwise; a click opens the desk) and a "+" slot at the end whose
+  // menu (add staff, role wizard, Team page) stays reachable when the project has no staff yet.
   const teamMenu = el('div', { class: 'st-menu st-team-menu', role: 'menu', hidden: true });
   document.body.append(teamMenu);
-  document.addEventListener('mousedown', (e) => { if (!teamMenu.hidden && e.target instanceof Node && !teamMenu.contains(e.target)) teamMenu.hidden = true; });
+  document.addEventListener('mousedown', (e) => { if (!teamMenu.hidden && e.target instanceof Node && !teamMenu.contains(e.target) && !(e.target instanceof HTMLCanvasElement)) teamMenu.hidden = true; });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !teamMenu.hidden) teamMenu.hidden = true; });
-  function openTeamMenu(/** @type {HTMLElement} */ btn) {
+  function openTeamMenu(/** @type {number} */ x, /** @type {number} */ y) {
     if (!teamMenu.hidden) { teamMenu.hidden = true; return; }
     const item = (/** @type {string} */ label, /** @type {() => void} */ run) => el('button', { class: 'st-menu-item', type: 'button', role: 'menuitem', onclick: () => { teamMenu.hidden = true; run(); } }, el('span', {}, label));
     teamMenu.replaceChildren(item(t('staff.add'), () => hooks.sidebar()?.editMember?.(null)), item(t('staff.wizard.open'), () => openWizard()), item(t('studio.teamPage.open'), () => openTeam()));
     teamMenu.hidden = false;
-    const a = btn.getBoundingClientRect();
     teamMenu.style.cssText = 'position: fixed; right: auto; bottom: auto; width: 220px;';
-    teamMenu.style.left = `${Math.max(8, Math.min(a.left, window.innerWidth - 228))}px`;
-    teamMenu.style.top = `${Math.max(8, Math.min(a.bottom + 6, window.innerHeight - teamMenu.getBoundingClientRect().height - 8))}px`;
+    teamMenu.style.left = `${Math.max(8, Math.min(x - 110, window.innerWidth - 228))}px`;
+    teamMenu.style.top = `${Math.max(8, Math.min(y + 8, window.innerHeight - teamMenu.getBoundingClientRect().height - 8))}px`;
   }
+  /** Hands the current project's staff to the scene; null (team mode off) removes them and the "+" slot. */
   function drawTeam() {
     const td = teamInfo();
     const pid = currentId();
-    const members = td?.teamMode && pid ? projectTeam({ staff: td.staff, presets: td.presets, desks: td.desks, projects: td.projects, waiting: waitingDesks(), lang: td.lang }, pid) : [];
-    const stateText = (/** @type {string} */ s) => t(`studio.team.state.${s}`);
-    // team mode on: the strip shows the project's staff, or only the "+" menu while it has none; team mode off: hidden
-    teamStrip.hidden = !on || !td?.teamMode || !pid;
-    teamStrip.classList.toggle('empty', !members.length);
-    teamStrip.replaceChildren(...(td?.teamMode && pid ? [
-      ...members.map((m) => el('button', { class: 'st-team-chip-member', type: 'button', title: `${m.name} · ${m.role} · ${stateText(m.state)}`, onclick: () => hooks.openDesk(/** @type {string} */ (pid), m.id) },
-        el('span', { class: 'st-avatar st-member-avatar', 'aria-hidden': 'true' }, m.initials),
-        el('span', { class: 'st-team-chip-name' }, m.name),
-        el('span', { class: `st-member-state ${m.state}`, 'aria-label': stateText(m.state) }))),
-      el('button', { class: 'st-team-more', type: 'button', 'aria-haspopup': 'menu', title: t('studio.team.more'), 'aria-label': t('studio.team.more'),
-        onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); openTeamMenu(/** @type {HTMLElement} */ (e.currentTarget)); } }, '+')] : []));
+    if (!td?.teamMode || !pid) { hooks.setSceneTeam?.(null); return; }
+    const members = projectTeam({ staff: td.staff, presets: td.presets, desks: td.desks, projects: td.projects, waiting: waitingDesks(), lang: td.lang }, pid).map((m) => ({ ...m, label: `${m.role} · ${t(`studio.team.state.${m.state}`)}` }));
+    hooks.setSceneTeam?.({ members, onOpen: (/** @type {string} */ id) => hooks.openDesk(pid, id), onMore: openTeamMenu });
   }
 
   // ---- the account menu (footer): Studio's theme, Settings, accounts, back to the Office ----

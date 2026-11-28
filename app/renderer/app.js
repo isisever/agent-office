@@ -604,6 +604,7 @@ api.pty.onExit((id, code) => {
 
 // ---- State ----
 let office = null;
+let sceneTeam = null;     // the current project's staff for Studio's strip (set before the strip is mounted too)
 let studioScene = null;   // v3.137 Studio's isometric strip (studio-scene.js); #office is hidden in Studio
 // Only one scene renders: the Office's pixel scene outside Studio, the isometric strip in Studio (not on the HQ board);
 // both pause while the scene is collapsed (officeHidden). Run on every body class change and by setSceneHidden.
@@ -1407,6 +1408,7 @@ try {
 try {
   const { mountStudioScene } = await import('./studio-scene.js');
   studioScene = mountStudioScene(/** @type {HTMLCanvasElement} */ ($('studio-scene')), { onSelect: (id) => selectAgent(id) });
+  if (sceneTeam) studioScene.setTeam(sceneTeam);
   // dev-only hook for visual checks (set localStorage 'sceneDebug' to '1' and reload); off for every normal run
   try { if (localStorage.getItem('sceneDebug') === '1') /** @type {any} */ (window).__studioScene = studioScene; } catch { /* no storage */ }
 } catch (e) {
@@ -1509,6 +1511,7 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   },
   installUpdate: () => { if (confirm(t('app.updateConfirm'))) api.update?.install(); },
   toggle: () => setExperience(otherExperience(experience)),
+  setSceneTeam: (v) => { sceneTeam = v; studioScene?.setTeam(v); },
   activePty,
   hasSession: () => Boolean(activePty()),
   commands: (projectId) => studioCommands(projectId),

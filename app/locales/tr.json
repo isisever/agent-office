@@ -190,7 +190,6 @@
       "me": "Ben",
       "who": "Kim çalışacak",
       "member": "Ekip üyesi",
-      "more": "Personel ekle, rol sihirbazı ve Ekip sayfası",
       "deskFailed": "Masa başlatılamadı; mesaj korunuyor.",
       "deskPromptFailed": "Masa açıldı ama mesaj gönderilemedi ({why}). Mesajınız korunuyor.",
       "whoStale": "Bu ekip üyesi artık bu projede çalışamıyor. Başka birini seçin; mesajınız korunuyor.",

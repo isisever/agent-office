@@ -58,6 +58,9 @@ export function mountStudioScene(canvas, { onSelect } = {}) {
   let layout = null
   /** @type {any[]} */
   let shown = []
+  /** the current project's staff drawn as desks next to the agents, and the "+" slot at the end (null: team mode off) */
+  /** @type {{ members: any[], onOpen?: (id: string) => void, onMore?: (x: number, y: number) => void } | null} */
+  let team = null
 
   function readPalette() {
     const cs = getComputedStyle(document.body)
@@ -152,6 +155,25 @@ export function mountStudioScene(canvas, { onSelect } = {}) {
     ctx.stroke()
     // backrest (in front of the back)
     box(P, x + 4, y - 4, 8, 1.5, 8, 9, pal.metal, shade(pal.metal, 0.2), shade(pal.metal, 0.35), alpha)
+  }
+
+  /** the "+" slot at the end of the row: a round button that opens the Team menu */
+  function drawMore(/** @type {number} */ cx, /** @type {any} */ L, /** @type {number} */ k) {
+    const cy = L.floorY - 30 * k
+    const r = 11 * k
+    ctx.strokeStyle = css(pal.muted, 0.7)
+    ctx.fillStyle = css(pal.muted, 0.12)
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(cx - r * 0.45, cy)
+    ctx.lineTo(cx + r * 0.45, cy)
+    ctx.moveTo(cx, cy - r * 0.45)
+    ctx.lineTo(cx, cy + r * 0.45)
+    ctx.stroke()
   }
 
   /** a monitor whose screen is its +x face; lit shows code lines */
@@ -330,7 +352,7 @@ export function mountStudioScene(canvas, { onSelect } = {}) {
     const now = Date.now()
     const dpr = window.devicePixelRatio || 1
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    shown = visibleWorkers(data.workers, now)
+    shown = [...visibleWorkers(data.workers, now), ...(team ? [...team.members.map((m) => ({ ...m, member: true, id: `member:${m.id}` })), { more: true, id: 'member:+' }] : [])]
     const L = stripLayout(W, H, shown.length)
     layout = L
     scroll = Math.min(Math.max(0, scroll), L.scrollMax)
@@ -354,7 +376,8 @@ export function mountStudioScene(canvas, { onSelect } = {}) {
       const ox = cx - 11 * k
       const oy = L.floorY - 22 * k
       const P = isoAt(ox, oy, k)
-      const proj = w?.project ? hsl(projectHue(w.project), 0.5, pal.dark ? 0.6 : 0.56) : null
+      if (w?.more) { drawMore(d.x - scroll, L, k); return }
+      const proj = w?.member ? hsl(projectHue(w.name), 0.5, pal.dark ? 0.6 : 0.56) : w?.project ? hsl(projectHue(w.project), 0.5, pal.dark ? 0.6 : 0.56) : null
       const done = w && w.doneAt != null
       const left = done ? Math.max(0, LINGER_MS - (now - Number(w.doneAt))) : LINGER_MS
       const alpha = done ? Math.min(1, left / 1200) : 1
@@ -365,16 +388,16 @@ export function mountStudioScene(canvas, { onSelect } = {}) {
         return
       }
       const tool = shortTool(w.tool)
-      const typing = !done && Boolean(tool)
+      const typing = w.member ? w.state === 'working' : !done && Boolean(tool)
       box(P, 13, 4, 13, 8, 7, 0.8, pal.metal, pal.metal, pal.metal, alpha)          // keyboard
-      monitor(P, k, 3, 3, 10, 9, !done, now, i, alpha)
+      monitor(P, k, 3, 3, 10, 9, w.member ? w.state === 'working' || w.state === 'needs' : !done, now, i, alpha)
       person(P, k, 34, 8, proj || mix(pal.accent, pal.muted, 0.5), typing, now, i * 1.7, alpha)
       const [hx, hy] = P(33.5, 8, 26)
       if (done) bubble(hx + 9 * k, hy - 5 * k, Boolean(w.isOk), alpha)
       labels.push({ cx, bottom: oy - 23 * k, w, tool, proj, done, alpha })
     })
     for (const l of labels) {
-      const { title, sub } = workerLabel(l.w, { thinking: t('panel.thinking'), doneText: t('panel.done'), failedText: t('panel.failed') })
+      const { title, sub } = l.w.member ? { title: l.w.name, sub: l.w.label || l.w.role || '' } : workerLabel(l.w, { thinking: t('panel.thinking'), doneText: t('panel.done'), failedText: t('panel.failed') })
       label(l.cx, l.bottom, L.pitch - 6, title, sub, l.proj || pal.accent, l.alpha)
     }
     // soft edges when the row scrolls
@@ -389,7 +412,7 @@ export function mountStudioScene(canvas, { onSelect } = {}) {
       }
     }
     ctx.restore()
-    if (!shown.length) {
+    if (!shown.some((r) => !r.more)) {
       ctx.font = `400 11.5px ${font}`
       ctx.fillStyle = css(pal.muted)
       ctx.textAlign = 'center'
@@ -437,7 +460,9 @@ export function mountStudioScene(canvas, { onSelect } = {}) {
     drag = null
     if (wasDrag) return
     const w = workerAt(e)
-    if (w) onSelect?.(String(w.id))
+    if (!w) return
+    if (w.more) { const [x, y] = local(e); const r = canvas.getBoundingClientRect(); team?.onMore?.(r.left + x, r.top + y) } else if (w.member) team?.onOpen?.(String(w.id).slice(7))
+    else onSelect?.(String(w.id))
   }
   const onLeave = () => { drag = null; canvas.style.cursor = '' }
   const onVisibility = () => { if (!document.hidden) draw() }
@@ -453,6 +478,8 @@ export function mountStudioScene(canvas, { onSelect } = {}) {
   return {
     /** the same data object the Office receives (workers, isBossBusy, projects, …) */
     setData(/** @type {any} */ d) { data = d && typeof d === 'object' ? { ...EMPTY, ...d, workers: Array.isArray(d.workers) ? d.workers : [] } : EMPTY },
+    /** the current project's staff (desks beside the agents) and what a click does; null hides them and the "+" slot */
+    setTeam(/** @type {any} */ v) { team = v && Array.isArray(v.members) ? v : null },
     /** stop the frame timer: nothing is drawn until resume() */
     pause() {
       if (paused) return
