@@ -176,7 +176,7 @@ struct AskButton: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
       .font(.subheadline.weight(.semibold))
-      .foregroundColor(filled ? Theme.background : tint)
+      .foregroundColor(filled ? Theme.onAccent : tint)
       .padding(.vertical, 11).padding(.horizontal, Space.m)
       .background(filled ? tint : tint.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.chip + 2, style: .continuous))
       .opacity(configuration.isPressed ? 0.7 : 1)
@@ -299,8 +299,8 @@ struct SessionView: View {
       TextField("Message this project", text: $draft, axis: .vertical)
         .lineLimit(1...5).focused($focused)
         .padding(.horizontal, Space.m).padding(.vertical, 10)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.stroke))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous).stroke(Theme.stroke))
       DictationButton(text: $draft, dictation: dictation)
       Button {
         if sid != nil && !followMain {   // an older session is picked: the reply lands in the main session
@@ -310,10 +310,10 @@ struct SessionView: View {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
       } label: {
         Group {
-          if link.busy.contains("send:\(projectId)") { ProgressView().tint(Theme.background) }
+          if link.busy.contains("send:\(projectId)") { ProgressView().tint(Theme.onAccent) }
           else { Image(systemName: "arrow.up").font(.headline.weight(.bold)) }
         }
-        .foregroundColor(canSend ? Theme.background : Theme.muted)
+        .foregroundColor(canSend ? Theme.onAccent : Theme.muted)
         .frame(width: 40, height: 40)
         .background(canSend ? Theme.accent : Theme.card, in: Circle())
       }
@@ -352,7 +352,8 @@ struct StepsRow: View {
     }
     .font(.caption).foregroundColor(Theme.muted)
     .padding(.horizontal, 10).padding(.vertical, 5)
-    .background(Theme.card, in: Capsule())
+    .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).stroke(Theme.stroke))
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 }

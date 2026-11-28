@@ -99,7 +99,6 @@ struct OnboardingView: View {
       .padding(Space.l)
       if camera.status == .denied { permissionDenied }
     }
-    .preferredColorScheme(.dark)
     .onAppear { camera.refresh(); withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { pulse = true } }
   }
 
@@ -122,7 +121,7 @@ struct OnboardingView: View {
     }
     .padding(Space.l)
     .frame(maxWidth: .infinity)
-    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+    .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
   }
 
   private var frame: some View {
@@ -148,7 +147,7 @@ struct OnboardingView: View {
         Spacer()
         Button("Cancel") { link.cancelPairing() }.font(.subheadline.weight(.semibold)).foregroundColor(Theme.accent)
       }
-      .padding(Space.l).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+      .padding(Space.l).background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
     } else if let error = link.pairError {
       errorCard(title: Self.title(error), detail: Self.detail(error)) { link.cancelPairing() }
     } else if wrongCode {
@@ -168,7 +167,7 @@ struct OnboardingView: View {
       Spacer(minLength: 0)
       if let action { Button(action, action: onTap).font(.subheadline.weight(.semibold)).foregroundColor(Theme.accent) }
     }
-    .padding(Space.l).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+    .padding(Space.l).background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
   }
 
   private var permissionDenied: some View {
@@ -179,7 +178,7 @@ struct OnboardingView: View {
       Button {
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
       } label: {
-        Text("Open Settings").font(.headline).foregroundColor(Theme.background)
+        Text("Open Settings").font(.headline).foregroundColor(Theme.onAccent)
           .padding(.horizontal, Space.xl).padding(.vertical, Space.m).background(Theme.accent, in: Capsule())
       }
     }

@@ -139,7 +139,7 @@ struct DictationButton: View {
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
     } label: {
       Image(systemName: dictation.isListening ? "stop.fill" : "mic.fill").font(.headline)
-        .foregroundColor(dictation.isListening ? Theme.background : Theme.muted)
+        .foregroundColor(dictation.isListening ? Theme.onAccent : Theme.muted)
         .frame(width: 40, height: 40)
         .background(dictation.isListening ? Theme.danger : Theme.card, in: Circle())
     }

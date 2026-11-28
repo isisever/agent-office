@@ -7,20 +7,38 @@ extension Color {
 }
 
 enum Space { static let xs: CGFloat = 4, s: CGFloat = 8, m: CGFloat = 12, l: CGFloat = 16, xl: CGFloat = 24 }
-enum Radius { static let card: CGFloat = 18, bubble: CGFloat = 20, chip: CGFloat = 10 }
+enum Radius { static let card: CGFloat = 12, bubble: CGFloat = 20, chip: CGFloat = 8, composer: CGFloat = 20 }
 
+extension Color {
+  /// A color that follows the system appearance (light or dark).
+  static func adaptive(light: UInt32, dark: UInt32) -> Color {
+    Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(Color(hex: dark)) : UIColor(Color(hex: light)) })
+  }
+}
+
+/// Tokens mirror Studio's desktop palette (app/renderer/studio.css, --st-*): warm cream surfaces and a terracotta accent
+/// in light, warm near-black in dark. Both follow the system appearance.
 enum Theme {
-  static let text = Color(hex: 0xFAF9F5)
-  static let muted = Color(hex: 0xC2C0B6)
-  static let background = Color(hex: 0x141413)
-  static let card = Color(hex: 0x262624)
-  static let cardHi = Color(hex: 0x32312F)
-  static let stroke = Color.white.opacity(0.07)
-  static let accent = Color(hex: 0xD97757)
-  static let working = Color(hex: 0x8CC26A)
-  static let approval = Color(hex: 0xE5A84D)
-  static let idle = Color(hex: 0x8A8982)
-  static let danger = Color(hex: 0xE5484D)
+  static let background = Color.adaptive(light: 0xF8F6F1, dark: 0x1F1E1B)   // --st-bg
+  static let surface = Color.adaptive(light: 0xF1EEE7, dark: 0x191816)      // --st-side
+  static let card = Color.adaptive(light: 0xFFFFFF, dark: 0x2A2925)         // --st-raised (cards, composer, tool chips)
+  static let cardHi = Color.adaptive(light: 0xF1EEE7, dark: 0x34322D)
+  static let userBubble = Color.adaptive(light: 0xEBE7DE, dark: 0x34322D)   // --st-bubble
+  static let codeBg = Color.adaptive(light: 0xF0EDE6, dark: 0x262521)       // --st-code-bg
+  static let text = Color.adaptive(light: 0x29261F, dark: 0xECE9E2)         // --st-text
+  static let muted = Color.adaptive(light: 0x75716A, dark: 0xA8A399)        // --st-muted
+  static let faint = Color.adaptive(light: 0xA19C93, dark: 0x7A766E)        // --st-faint
+  static let stroke = Color(UIColor { $0.userInterfaceStyle == .dark
+    ? UIColor(red: 236/255, green: 233/255, blue: 226/255, alpha: 0.10)
+    : UIColor(red: 41/255, green: 38/255, blue: 31/255, alpha: 0.11) })     // --st-border
+  static let accent = Color.adaptive(light: 0xC4673F, dark: 0xD9825C)       // --st-accent
+  static let onAccent = Color.adaptive(light: 0xFFFFFF, dark: 0x1F1E1B)     // --st-on-accent
+  /// Studio's assistant text is a serif; the system serif design stands in for the bundled Source Serif.
+  static func assistantFont() -> Font { .system(size: 16.5, design: .serif) }
+  static let working = Color.adaptive(light: 0x4F8A3C, dark: 0x8CC26A)
+  static let approval = Color.adaptive(light: 0xB87A1E, dark: 0xE5A84D)
+  static let idle = Color.adaptive(light: 0x8A8982, dark: 0x8A8982)
+  static let danger = Color.adaptive(light: 0xC93B3F, dark: 0xE5484D)
 
   static func color(for status: String) -> Color {
     switch status {
@@ -36,8 +54,8 @@ struct CardStyle: ViewModifier {
     content
       .padding(14)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+      .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
   }
 }
 
