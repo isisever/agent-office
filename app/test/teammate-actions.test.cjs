@@ -51,3 +51,16 @@ test('routing decision', () => {
   assert.ok(/do not merge/i.test(A.orderTask(r[0]).replace(/Do not/, 'do not')));
   assert.ok(A.planItems({ markdown: md, project: { skipPermissions: true, autoDevelop: false } }).every((x) => x.route === 'waiting'));
 });
+
+test('report dedupe: same path+mtime is seen once, a new mtime or text is fresh', () => {
+  const k1 = A.reportKey({ reportPath: '/r/a.md', mtimeMs: 1000, markdown: 'x' });
+  assert.equal(k1, A.reportKey({ reportPath: '/r/a.md', mtimeMs: 1000, markdown: 'changed' }));
+  assert.notEqual(k1, A.reportKey({ reportPath: '/r/a.md', mtimeMs: 2000, markdown: 'x' }));
+  assert.notEqual(A.reportKey({ markdown: 'a' }), A.reportKey({ markdown: 'b' }));
+  const a = A.markSeen([], k1);
+  assert.equal(a.fresh, true);
+  assert.equal(A.markSeen(a.seen, k1).fresh, false);
+  assert.equal(A.markSeen(undefined, '').fresh, false);
+  const many = Array.from({ length: 600 }, (_, i) => `k${i}`).reduce((s, k) => A.markSeen(s, k).seen, []);
+  assert.equal(many.length, 500);
+});

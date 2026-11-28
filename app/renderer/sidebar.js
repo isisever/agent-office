@@ -614,6 +614,17 @@ export function mountSidebar(el, on) {
     return control(p, 'skipPermissions', t('sidebar.skipPermissions'), box);
   }
 
+  // Auto-develop teammate action items: shows the effective value (explicit choice, else on with skip permissions / auto-approve)
+  function autoDevelopToggle(p) {
+    const on0 = typeof p.autoDevelop === 'boolean' ? p.autoDevelop : p.skipPermissions === true || p.autoApprove === true;
+    const box = h('input', {
+      type: 'checkbox', class: 'sb-files', checked: on0, title: t('sidebar.autoDevelopTitle'),
+      onclick: (e) => e.stopPropagation(),
+      onchange: (e) => queue('autoDevelop', () => on.setAutoDevelop?.(p.id, e.target.checked)),
+    });
+    return control(p, 'autoDevelop', t('sidebar.autoDevelop'), box);
+  }
+
   // The model the project's agents run on (contract v3.14): Auto (the boss picks per agent) or one pinned model.
   // Applies like the boss setting: next start, idle tabs right away.
   const AGENT_ALIASES = ['sonnet', 'haiku', 'opus'];
@@ -889,7 +900,7 @@ export function mountSidebar(el, on) {
     badFields.clear();
     const body = [
       groupInput(p), accountSelect(p), managerSelect(p), bossModelSelect(p), agentModelSelect(p), projectFilesToggle(p), parallelToggle(p),
-      economySelect(p), budgetControl(p), contextCapSelect(p), savingsSelect(p), autoApproveToggle(p), skipPermissionsToggle(p), shareMcpToggle(p), backupSelect(p), limitModelSelect(p), delegatesControl(p), projectSkillsSection(p), projectToolsSection(p),
+      economySelect(p), budgetControl(p), contextCapSelect(p), savingsSelect(p), autoApproveToggle(p), skipPermissionsToggle(p), autoDevelopToggle(p), shareMcpToggle(p), backupSelect(p), limitModelSelect(p), delegatesControl(p), projectSkillsSection(p), projectToolsSection(p),
     ];
     const save = h('button', {
       class: 'sb-btn primary', onclick: async () => {
@@ -1572,7 +1583,7 @@ export function mountSidebar(el, on) {
       const body = h('div', { class: 'st-set-project' },
         group(t('studio.set.pgAccount'), accountSelect(p), economySelect(p), contextCapSelect(p)),
         group(t('studio.set.pgBudget'), budgetControl(p)),
-        group(t('studio.set.pgPermissions'), autoApproveToggle(p), skipPermissionsToggle(p)),
+        group(t('studio.set.pgPermissions'), autoApproveToggle(p), skipPermissionsToggle(p), autoDevelopToggle(p)),
         group(t('studio.set.pgMcp'), shareMcpToggle(p)));
       // the controls queue into `draft`: point it at this map before their own change handlers run (capture phase)
       for (const type of ['change', 'input']) body.addEventListener(type, () => { draft = map; }, true);

@@ -81,4 +81,17 @@ function orderTask(item) {
   ].join('\n');
 }
 
-module.exports = { MAX_ITEMS, MAX_TEXT, sanitize, parseActionItems, classifyItem, bypassOf, autoDevelopOf, routeItem, planItems, orderTask };
+/** Dedupe key of a finished report: the file path + mtime when known, else a hash of the text. */
+function reportKey({ reportPath = '', mtimeMs = 0, markdown = '' } = {}) {
+  const src = reportPath && mtimeMs ? `${reportPath}\0${Math.floor(mtimeMs)}` : `text\0${reportPath}\0${markdown}`;
+  return require('crypto').createHash('sha256').update(src).digest('hex').slice(0, 24);
+}
+
+/** Returns { fresh, seen }: fresh is false when the key was already seen; seen keeps the newest 500 keys. */
+function markSeen(seen, key) {
+  const list = Array.isArray(seen) ? seen : [];
+  if (!key || list.includes(key)) return { fresh: false, seen: list };
+  return { fresh: true, seen: [...list, key].slice(-500) };
+}
+
+module.exports = { reportKey, markSeen, MAX_ITEMS, MAX_TEXT, sanitize, parseActionItems, classifyItem, bypassOf, autoDevelopOf, routeItem, planItems, orderTask };

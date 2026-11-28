@@ -2521,6 +2521,7 @@ function hqOnReport(id, report) {
     if (f && task) { fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 }); SF.writeAtomic(f, JSON.stringify(report)); SF.writeAtomic(HQ.taskFile(hqDir(), id, 'report.md'), HQ.reportMd(task, report)); }
   } catch (e) { console.error('hq report:', e.message); }
   saveHqBoard(board);
+  if (typeof autodevOnReport === 'function') autodevOnReport(task, report, HQ.taskFile(hqDir(), id, 'report.md'));   // teammate action items (src/teammate-actions.js)
   if (!P.isHqId(loadDispatches().get(id)?.tab)) hqRequestsDone(done);   // HQ's own dispatches: onOfficeReport writes the rows
   return done;
 }
@@ -5374,12 +5375,29 @@ async function ingestTeammateReport({ projectId, staffId = '', reportPath = '', 
   for (const it of items) {
     const rec = { ...it, id: `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`, projectId, at: Date.now() };
     if (it.route === 'dispatch') {
-      try { const r = await sendActionItem(rec, project); if (r && r.status !== 'rejected') { keep.push({ ...rec, state: 'sent' }); continue; } } catch (e) { console.error('action item:', e.message); }
+      try { const r = await sendActionItem(rec, project); if (r && r.status !== 'rejected') { keep.push({ ...rec, ...(r.id ? { taskId: r.id } : {}), state: 'sent' }); continue; } } catch (e) { console.error('action item:', e.message); }
     }
     keep.push({ ...rec, state: 'waiting' });
   }
   if (keep.length) saveActionItems([...loadActionItems(), ...keep]);
   return keep;
+}
+const autodevSeenFile = () => path.join(hqDir(), 'autodev-seen.json');
+/** Hook: a staff (teammate) task's report is known (hqOnReport). Server-side, once per report; never for HQ or for tasks this feature dispatched. */
+function autodevOnReport(task, report, mdFile) {
+  try {
+    if (!task || !task.staff || !report || report.partial) return;
+    const project = (task.projectId && P.findProject(state, task.projectId)) || byName(state.projects, task.project);
+    if (!project || project.hq) return;
+    if (loadActionItems().some((i) => i.taskId === task.id)) return;   // a task made from an action item: no chain reaction
+    let mtimeMs = 0; try { mtimeMs = fs.statSync(mdFile).mtimeMs; } catch { /* no file: the text hash decides */ }
+    const markdown = String(report.summary || '');
+    let seen = []; try { seen = JSON.parse(fs.readFileSync(autodevSeenFile(), 'utf8')); } catch { /* first report */ }
+    const r = TA.markSeen(seen, TA.reportKey({ reportPath: mdFile, mtimeMs, markdown }));
+    if (!r.fresh) return;
+    fs.mkdirSync(hqDir(), { recursive: true }); fs.writeFileSync(autodevSeenFile(), JSON.stringify(r.seen));
+    ingestTeammateReport({ projectId: project.id, staffId: task.staffId || '', reportPath: mdFile, markdown }).catch((e) => console.error('autodev:', e.message));
+  } catch (e) { console.error('autodev:', e.message); }
 }
 ipcMain.handle('autodev:ingest', (_e, args) => ingestTeammateReport(args || {}));
 ipcMain.handle('autodev:waiting', () => loadActionItems().filter((i) => i.state === 'waiting'));
@@ -5389,7 +5407,7 @@ ipcMain.handle('autodev:approve', async (_e, id) => {
   if (!it || !project) return { ok: false };
   const r = await sendActionItem(it, project).catch(() => null);
   if (!r || r.status === 'rejected') return { ok: false };
-  saveActionItems(all.map((i) => (i.id === id ? { ...i, state: 'sent' } : i)));
+  saveActionItems(all.map((i) => (i.id === id ? { ...i, ...(r.id ? { taskId: r.id } : {}), state: 'sent' } : i)));
   return { ok: true };
 });
 // Account delegates (contract v3.56): the account ids the project's claude boss may delegate to (never its own).
