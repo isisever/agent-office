@@ -67,6 +67,7 @@ const LC = require('./src/link-core.js');
 const { createCtlQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
 const HQ = require('./src/hq.js');
+const TA = require('./src/teammate-actions.js');
 const HO = require('./src/hq-order.js');
 const CH = require('./src/hq-chain.js');
 const DR = require('./src/desk-rules.js');
@@ -5352,6 +5353,45 @@ function setSkipPermissionsOf(target, value) {
   return { restarted: p && P.engineOf(p) === 'claude' ? restartIdle(p) : [] };
 }
 ipcMain.handle('projects:setSkipPermissions', (_e, target, value) => setSkipPermissionsOf(target, value));
+// Teammate action items (src/teammate-actions.js). Per-project toggle: true | false | null (default: on only with bypass).
+ipcMain.handle('projects:setAutoDevelop', (_e, target, value) => {
+  const { next } = personalSetting(target, (s, pid) => P.setProjectAutoDevelop(s, pid, value));
+  if (next !== state) commit(next);
+  return { ok: true };
+});
+const actionItemsFile = () => path.join(hqDir(), 'action-items.json');
+function loadActionItems() { try { const a = JSON.parse(fs.readFileSync(actionItemsFile(), 'utf8')); return Array.isArray(a) ? a.slice(-200) : []; } catch { return []; } }
+function saveActionItems(list) { try { fs.mkdirSync(hqDir(), { recursive: true }); fs.writeFileSync(actionItemsFile(), JSON.stringify(list.slice(-200), null, 1)); } catch (e) { console.error('action items:', e.message); } }
+async function sendActionItem(item, project) {
+  return hqDispatch({ project: project.name, ...(item.staffId ? { staff: item.staffId } : {}), title: item.text.slice(0, 80), task: TA.orderTask(item), type: 'feature' });
+}
+/** Called with a finished teammate report: plans its action items, dispatches the safe ones (bypass + toggle on), keeps the rest waiting. */
+async function ingestTeammateReport({ projectId, staffId = '', reportPath = '', markdown = '' }) {
+  const project = P.findProject(state, projectId);
+  if (!project || project.hq) return [];
+  const items = TA.planItems({ markdown, project: { ...project, skipPermissions: P.skipPermissionsOf(project), autoApprove: P.autoApproveOf(project) }, staffId, reportPath });
+  const keep = [];
+  for (const it of items) {
+    const rec = { ...it, id: `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`, projectId, at: Date.now() };
+    if (it.route === 'dispatch') {
+      try { const r = await sendActionItem(rec, project); if (r && r.status !== 'rejected') { keep.push({ ...rec, state: 'sent' }); continue; } } catch (e) { console.error('action item:', e.message); }
+    }
+    keep.push({ ...rec, state: 'waiting' });
+  }
+  if (keep.length) saveActionItems([...loadActionItems(), ...keep]);
+  return keep;
+}
+ipcMain.handle('autodev:ingest', (_e, args) => ingestTeammateReport(args || {}));
+ipcMain.handle('autodev:waiting', () => loadActionItems().filter((i) => i.state === 'waiting'));
+ipcMain.handle('autodev:approve', async (_e, id) => {
+  const all = loadActionItems(); const it = all.find((i) => i.id === id && i.state === 'waiting');
+  const project = it && P.findProject(state, it.projectId);
+  if (!it || !project) return { ok: false };
+  const r = await sendActionItem(it, project).catch(() => null);
+  if (!r || r.status === 'rejected') return { ok: false };
+  saveActionItems(all.map((i) => (i.id === id ? { ...i, state: 'sent' } : i)));
+  return { ok: true };
+});
 // Account delegates (contract v3.56): the account ids the project's claude boss may delegate to (never its own).
 // Applies at the next session start (the manifest + key files are prepared then); idle claude tabs restart to pick it up.
 ipcMain.handle('projects:setDelegates', (_e, projectId, ids) => {

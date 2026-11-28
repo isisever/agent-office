@@ -1,0 +1,53 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const A = require('../src/teammate-actions.js');
+
+test('parses numbered and bulleted lines of the section only', () => {
+  const md = '# R\n\n## Findings\n- not me\n\n## Action items\n1. Fix the typo in README\n- [ ] Add a test for x\n* Update docs\n\n## Notes\n- nope';
+  assert.deepEqual(A.parseActionItems(md), ['Fix the typo in README', 'Add a test for x', 'Update docs']);
+  assert.deepEqual(A.parseActionItems('## Action list\n1) one'), ['one']);
+  assert.deepEqual(A.parseActionItems('no section\n- a'), []);
+  assert.deepEqual(A.parseActionItems('## Action items\n```\n- fenced\n```\n- real'), ['real']);
+  assert.deepEqual(A.parseActionItems(null), []);
+});
+
+test('caps at 10 items and sanitizes text', () => {
+  const md = `## Action items\n${Array.from({ length: 15 }, (_, i) => `${i + 1}. item ${i}`).join('\n')}`;
+  assert.equal(A.parseActionItems(md).length, 10);
+  const [t] = A.parseActionItems(`## Action items\n- a\u0000b\u001b[31m ${'x'.repeat(400)}`);
+  assert.ok(t.length <= 200);
+  assert.ok(![...t].some((c) => c.charCodeAt(0) < 32));
+});
+
+test('classifies safe vs gated, defaulting to gated', () => {
+  assert.equal(A.classifyItem('Fix the typo in the README'), 'safe');
+  assert.equal(A.classifyItem('Add tests for the parser'), 'safe');
+  assert.equal(A.classifyItem('Delete the old user data'), 'gated');
+  assert.equal(A.classifyItem('Fix it and publish the release'), 'gated');
+  assert.equal(A.classifyItem('Push to origin'), 'gated');
+  assert.equal(A.classifyItem('Rotate the credentials'), 'gated');
+  assert.equal(A.classifyItem('Remove the bundled feature'), 'gated');
+  assert.equal(A.classifyItem('Fix the typo [gated]'), 'gated');
+  assert.equal(A.classifyItem('Think about the roadmap'), 'gated');
+});
+
+test('toggle default follows bypass; explicit choice wins', () => {
+  assert.equal(A.autoDevelopOf({ skipPermissions: true }), true);
+  assert.equal(A.autoDevelopOf({}), false);
+  assert.equal(A.autoDevelopOf({ skipPermissions: true, autoDevelop: false }), false);
+  assert.equal(A.autoDevelopOf({ autoDevelop: true }), true);
+});
+
+test('routing decision', () => {
+  assert.equal(A.routeItem({ cls: 'safe', bypass: true, toggle: true }), 'dispatch');
+  assert.equal(A.routeItem({ cls: 'gated', bypass: true, toggle: true }), 'waiting');
+  assert.equal(A.routeItem({ cls: 'safe', bypass: false, toggle: true }), 'waiting');
+  assert.equal(A.routeItem({ cls: 'safe', bypass: true, toggle: false }), 'waiting');
+  const md = '## Action items\n- Fix the typo\n- Deploy it';
+  const r = A.planItems({ markdown: md, project: { skipPermissions: true }, staffId: 's-abc123', reportPath: '/r.md' });
+  assert.deepEqual(r.map((x) => x.route), ['dispatch', 'waiting']);
+  assert.equal(r[0].staffId, 's-abc123');
+  assert.ok(/do not merge/i.test(A.orderTask(r[0]).replace(/Do not/, 'do not')));
+  assert.ok(A.planItems({ markdown: md, project: { skipPermissions: true, autoDevelop: false } }).every((x) => x.route === 'waiting'));
+});
