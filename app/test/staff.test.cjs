@@ -671,7 +671,23 @@ test('deskModel: the member, then the project Boss model, then the default; the 
   assert.equal(ST.deskModel({ model: 'opus' }, {}, { fallback: true }), 'opus', 'no fallback set: the member model stays');
 });
 
-test('isOverloadText: overload, 529, rate limit and usage limit messages; ordinary text is not', () => {
-  for (const t of ['API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}', 'Overloaded', 'API Error (429) rate_limit_error', "You've hit your session limit", 'Claude usage limit reached']) assert.equal(ST.isOverloadText(t), true, t);
-  for (const t of ['', 'compiled 529 files', 'the limit of the function is 3', null]) assert.equal(ST.isOverloadText(t), false, String(t));
+test('isOverloadText: Claude Code error lines and usage limits are hits; code, diffs, test output and prose are not', () => {
+  for (const t of ['API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}', 'output\n  \u23bf API Error (429) rate_limit_error', 'API Error: 500 {"error":{"type":"overloaded_error"}}', "You've hit your session limit", 'Claude usage limit reached']) assert.equal(ST.isOverloadText(t), true, t);
+  const no = ['', null, 'Overloaded', 'compiled 529 files', 'the limit of the function is 3', 'an overloaded operator', 'the server is overloaded today',
+    'throw new Error("API Error: 529")', '+  // API Error: 429 handling', '-API Error: 529 old', 'expected status 429 but got 200', 'FAIL: 429 Too Many Requests (rate_limit_error mock)', 'const t = "overloaded_error";'];
+  for (const t of no) assert.equal(ST.isOverloadText(t), false, String(t));
+});
+
+test('picksAfterModelPlan: a live set_model is saved, a restart clears the saved model, the mode stays', () => {
+  assert.deepEqual(ST.picksAfterModelPlan({ mode: 'auto', model: 'opus' }, 'set-model', 'haiku'), { mode: 'auto', model: 'haiku' });
+  assert.deepEqual(ST.picksAfterModelPlan({ mode: 'auto', model: 'opus' }, 'restart'), { mode: 'auto' });
+  assert.deepEqual(ST.picksAfterModelPlan(undefined, 'set-model', 'sonnet'), { model: 'sonnet' });
+  assert.deepEqual(ST.picksAfterModelPlan({ model: 'opus' }, 'queue'), { model: 'opus' });
+});
+
+test('deskRestartNeeded: a changed model or fallback model restarts the desk', () => {
+  const m = { id: 'a', name: 'A', role: { preset: 'x' }, projects: 'all' };
+  assert.equal(ST.deskRestartNeeded(m, { ...m, model: 'opus' }), true);
+  assert.equal(ST.deskRestartNeeded(m, { ...m, fallbackModel: 'sonnet' }), true);
+  assert.equal(ST.deskRestartNeeded(m, { ...m }), false);
 });

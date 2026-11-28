@@ -4042,8 +4042,9 @@ let returnTick = 0;
 // per error episode (until a fresh start), through the project model's live path (queued while a turn runs).
 const deskFellBack = new Set();   // pty ids already switched to the member's fallback model
 const deskTail = new Map();       // pty id -> the last output text (an error message can arrive in pieces)
-function watchDeskOverload(id, d) {
+function watchDeskOverload(id, d, limitHit = false) {
   if (deskFellBack.has(id)) return;
+  if (limitHit) { deskTail.delete(id); return; }   // the account switch wins: one limit message never also switches the model
   const r = P.resolvePty(state, id);
   const member = r?.tab?.staffId ? memberById(r.tab.staffId) : null;
   if (!member?.fallbackModel) return;
@@ -4059,10 +4060,10 @@ function watchDeskOverload(id, d) {
 }
 /** The tab's output: usage-limit words after the first seconds of its start are a hint (FB.scanPty). */
 function watchLimit(id, d, startedAt) {
-  watchDeskOverload(id, d);
   const w = ptyLimit.get(id);
+  const r = w ? FB.scanPty(w.scan, d) : null;
+  watchDeskOverload(id, d, Boolean(r?.hit));
   if (!w) return;
-  const r = FB.scanPty(w.scan, d);
   w.scan = r.scan;
   if (!r.hit) return;
   const now = Date.now();
@@ -4562,6 +4563,15 @@ const staffKnown = () => ({
   toolIds: appServers().map((s) => s.id), mailIds: (state.mailAccounts || []).map((a) => a.id),
 });
 ipcMain.handle('staff:list', () => ({ teamMode: state.teamMode === true, presets: presetRoles(), departments: ST.DEPARTMENTS, staff: state.staff || [] }));
+/** A member's idle project desks restart in their conversation; busy ones pick the change up at their next start. */
+function restartMemberDesks(memberId) {
+  for (const p of state.projects) for (const t of P.desksOf(p)) {
+    if (t.staffId !== memberId) continue;
+    const pid = `${p.id}:${t.n}`;
+    const sid = terms.has(pid) ? idleSession(pid) : '';
+    if (sid) startPty(pid, { sessionId: sid, resume: true });
+  }
+}
 ipcMain.handle('staff:save', (_e, form) => {
   if (!stateWritable) return { ok: false, error: 'state' };
   const before = (state.staff || []).find((m) => m.id === form?.id);
@@ -4570,12 +4580,7 @@ ipcMain.handle('staff:save', (_e, form) => {
   commit({ ...state, staff: r.staff });
   // the member's role, packs, account, tools or projects changed: its idle desks restart in their conversation (new
   // role file and packs at start); busy ones get them at their next start. v3.124: a department label alone restarts nothing
-  if (ST.deskRestartNeeded(before, r.member)) for (const p of state.projects) for (const t of P.desksOf(p)) {
-    if (t.staffId !== r.member.id) continue;
-    const pid = `${p.id}:${t.n}`;
-    const sid = terms.has(pid) ? idleSession(pid) : '';
-    if (sid) startPty(pid, { sessionId: sid, resume: true });
-  }
+  if (ST.deskRestartNeeded(before, r.member)) restartMemberDesks(r.member.id);
   return { ok: true, member: r.member };
 });
 ipcMain.handle('staff:remove', (_e, id) => {
@@ -5261,6 +5266,7 @@ ipcMain.handle('projects:setBossModel', (_e, id, value) => {
 // The boss model of a project reaches its running tabs (v1.0 UX): an idle chat switches with set_model, an idle terminal
 // tab restarts on its session (restartIdle), a busy tab is queued and gets it when its turn ends (flushPendingModels).
 const pendingModel = new Set();   // pty ids waiting for the end of their turn
+const pendingFails = new Map();   // pty id -> consecutive checks whose session could not be read
 function wantModelOf(pid, p) {   // what the tab should run on: a staff desk's own (or fallback) model, else the project's
   const r = P.resolvePty(state, pid);
   const member = r?.tab?.staffId && !p.staffOwner ? memberById(r.tab.staffId) : null;
@@ -5276,9 +5282,14 @@ function modelPlanOf(pid, p) {
 }
 function applyModelTo(pid, p, how) {
   if (how.plan === 'set-model') {
-    Promise.resolve(how.t.setting('model', wantModelOf(pid, p))).then((r) => { if (r !== 'ok') console.error('boss model:', r); }).catch(() => {});
+    const want = wantModelOf(pid, p);
+    Promise.resolve(how.t.setting('model', want)).then((r) => {
+      if (r !== 'ok') console.error('boss model:', r);
+      else guiPicks.set(pid, ST.picksAfterModelPlan(guiPicks.get(pid), 'set-model', want));   // a restart keeps the new model
+    }).catch(() => {});
     return 'live';
   }
+  if (guiPicks.has(pid)) guiPicks.set(pid, ST.picksAfterModelPlan(guiPicks.get(pid), 'restart'));   // the new --model must not be overridden
   const sid = idleSession(pid);
   if (!sid) return 'queued';
   startPty(pid, { sessionId: sid, resume: true });
@@ -5299,7 +5310,13 @@ function flushPendingModels() {
     const r = P.resolvePty(state, pid);
     const how = r && modelPlanOf(pid, r.project);
     if (!how) { pendingModel.delete(pid); continue; }
-    if (how.plan === 'queue') continue;
+    if (how.plan === 'queue') {
+      // a tab whose session cannot be read is dropped after a few checks instead of being re-checked forever
+      const fails = idleState(pid).why === 'session' ? (pendingFails.get(pid) || 0) + 1 : 0;
+      if (fails > 10) { pendingModel.delete(pid); pendingFails.delete(pid); } else if (fails) pendingFails.set(pid, fails); else pendingFails.delete(pid);
+      continue;
+    }
+    pendingFails.delete(pid);
     pendingModel.delete(pid);
     applyModelTo(pid, r.project, how);   // like guiSwitchIdle: the tab restarts itself
   }
@@ -5434,12 +5451,18 @@ ipcMain.handle('projects:setShareMcp', (_e, target, value) => {
   const p = P.findProject(state, id);
   return { restarted: p && P.engineOf(p) === 'claude' ? restartIdle(p) : [] };
 });
+/** A personal workspace's permission switch reaches the member's idle project desks (they start with it, ST.deskPermissions). */
+function restartDesksOfPersonal(target, p) {
+  const sid = ST.personalTarget(target) || p?.staffOwner || '';
+  if (sid) restartMemberDesks(sid);
+}
 ipcMain.handle('projects:setAutoApprove', (_e, target, value) => {
   const { next, id } = personalSetting(target, (s, pid) => P.setProjectAutoApprove(s, pid, value === true));
   if (next === state) return { restarted: [] };
   autoApproveEpoch++;   // v3.120 chat:setting's late set-Auto checks it (STU.autoApproveAfterSet)
   commit(next);
   const p = P.findProject(state, id);
+  restartDesksOfPersonal(target, p);
   return { restarted: p && P.engineOf(p) === 'claude' ? restartIdle(p) : [] };
 });
 // Skip permissions (contract v3.72): true starts the project's Claude Code tabs with --dangerously-skip-permissions.
@@ -5449,6 +5472,7 @@ function setSkipPermissionsOf(target, value) {
   if (next === state) return { restarted: [] };
   commit(next);
   const p = P.findProject(state, id);
+  restartDesksOfPersonal(target, p);
   return { restarted: p && P.engineOf(p) === 'claude' ? restartIdle(p) : [] };
 }
 ipcMain.handle('projects:setSkipPermissions', (_e, target, value) => setSkipPermissionsOf(target, value));
@@ -5666,6 +5690,8 @@ function dropTab(project, n) {
   killPty(id);
   asleep.delete(id);
   sizes.delete(id);
+  for (const m of [deskFellBack, pendingModel]) m.delete(id);
+  for (const m of [deskTail, pendingFails, guiPicks, activity]) m.delete(id);
   attachedFiles.forget(id);   // v3.121 a closed tab's attached paths go with it
   try { fs.rmSync(path.join(usageRoot(), project.accountId, `${usageKey(id)}.json`), { force: true }); } catch {}
   commit(P.removeTab(state, project.id, n));

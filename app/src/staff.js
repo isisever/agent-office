@@ -108,9 +108,22 @@ const memberModel = (v) => (typeof v === 'string' ? require('./projects.js').bos
 function deskModel(member, project, { fallback = false } = {}) {
   return (fallback && member?.fallbackModel) || member?.model || (typeof project?.bossModel === 'string' && project.bossModel) || null;
 }
-/** Does this terminal or stream text say the API is overloaded or the plan's limit is hit? (a desk's fallback trigger) */
-const OVERLOAD_RE = /overloaded_error|API Error:? \(?529|\b529\b[^\n]{0,40}overloaded|\bOverloaded\b|rate_limit_error|API Error:? \(?429|You've hit your [A-Za-z' -]{0,40}?limit|You've reached your [A-Za-z' -]{0,40}?limit|usage limit reached/i;
-const isOverloadText = (text) => typeof text === 'string' && OVERLOAD_RE.test(text);
+/**
+ * Does this terminal or stream text carry Claude Code's own overload or limit message? (a desk's fallback trigger)
+ * Only an `API Error` line (starting a line, so quoted code, a diff or a test log never counts) with a 529 or 429
+ * status or an overloaded_error / rate_limit_error type, or the plan's usage-limit message. Prose that merely says
+ * "overloaded" or prints "429" is not a hit.
+ */
+const API_ERROR_RE = /(?:^|\n)[ \t\u23bf\u23fa\u25cf]*API Error(?::? \(?(?:529|429)\b|[^\n]*\b(?:overloaded_error|rate_limit_error)\b)/;
+const LIMIT_RE = /You've hit your [A-Za-z' -]{0,40}?limit|You've reached your [A-Za-z' -]{0,40}?limit|usage limit reached/i;
+const isOverloadText = (text) => typeof text === 'string' && (API_ERROR_RE.test(text) || LIMIT_RE.test(text));
+/** The GUI chat's picks after a live model plan: a successful set_model is the saved pick (a restart keeps it); a restart clears it so the new --model wins. */
+function picksAfterModelPlan(picks, plan, model) {
+  const rest = { ...(picks || {}) };
+  if (plan === 'set-model' && model) return { ...rest, model };
+  if (plan === 'restart') delete rest.model;
+  return rest;
+}
 
 /**
  * One staff member, cleaned against what exists: projects and accounts that are gone are dropped (an unknown account
@@ -330,7 +343,7 @@ function saveMember(staff, form, known = {}, newId = newStaffId) {
  */
 function deskRestartNeeded(before, after) {
   if (!before || !after) return false;
-  const pick = (m) => JSON.stringify([m.name, m.role, packMap(m.skillPacks), m.accountId || '', m.tools || [], m.mail || [], m.projects]);
+  const pick = (m) => JSON.stringify([m.name, m.role, packMap(m.skillPacks), m.accountId || '', m.tools || [], m.mail || [], m.projects, m.model || '', m.fallbackModel || '']);
   return pick(before) !== pick(after);
 }
 const removeMember = (staff, id) => (Array.isArray(staff) ? staff : []).filter((m) => m.id !== id);
@@ -499,7 +512,7 @@ function findMember(staff, key) {
 }
 
 module.exports = {
-  personalDraft, deskPermissions, deskModel, isOverloadText, withMemberPermissions, personalTarget, setPersonalDraft, takePersonalDraft, routePersonalSetting, applyPersonalDraft, NOT_ALLOWED_HINT,
+  personalDraft, deskPermissions, deskModel, isOverloadText, picksAfterModelPlan, withMemberPermissions, personalTarget, setPersonalDraft, takePersonalDraft, routePersonalSetting, applyPersonalDraft, NOT_ALLOWED_HINT,
   STAFF_MAX, DEPARTMENTS, packMap, normalizeCustomRole, normalizeCustomRoles, customRoleFile, saveCustomRole, removeCustomRole, normalizeRoleDef, loadRoles, roleValue, normalizeMember, normalizeStaff, newStaffId, saveMember, deskRestartNeeded, removeMember,
   dropProject, dropAccount, mayWork, personalOf, memberRole, deskWorktree, appMadeWorktree, deskWaits, deskWaitsFor, createKeyedLock, deskRoleFile, teamRoster, staleRosterFiles, ROSTER_MAX, machineStaff, findMember,
 };
