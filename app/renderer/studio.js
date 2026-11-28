@@ -580,7 +580,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       editing && editing.name === sec.name && sec.name
         ? nameInput(sec.name, sec.name, (v) => { if (closedSect.delete(sec.name)) { closedSect.add(v); saveClosedSect(); } api.projects?.renameGroup?.(sec.name, v)?.then?.(refresh); })
         : el('span', { class: 'st-sect-name', title: sec.name ? t('studio.renameGroup') : '', ondblclick: () => { if (sec.name) { editing = { name: sec.name }; draw(); } } }, sec.name || t('studio.ungrouped')),
-      el('span', { class: 'st-sect-count' }, String(sec.items.length)),
+      sec.items.length ? el('span', { class: 'st-sect-count' }, String(sec.items.length)) : null,
       sec.name ? el('button', { class: 'st-add st-ungroup', title: t('studio.ungroup'), onclick: () => { closedSect.delete(sec.name); api.projects?.renameGroup?.(sec.name, '')?.then?.(refresh); } }, icon('plus', 14)) : null);
     head.addEventListener('dragover', (e) => { if (!dragId) return; e.preventDefault(); clearMarks(); head.classList.add('st-drop-into'); });
     head.addEventListener('dragleave', () => head.classList.remove('st-drop-into'));
@@ -595,7 +595,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       el('button', { class: 'st-add st-newgroup', title: t('studio.newGroup'), disabled: query ? 'disabled' : false, onclick: () => { editing = { fresh: true }; draw(); } }, icon('plus', 14)));
     const fresh = editing?.fresh ? [el('div', { class: 'st-sect-head st-sect-new' }, nameInput('', t('studio.newGroupPh', { project: target?.name || '' }), (v) => { if (target) applyMove(target.id, { group: v }); }))] : [];
     const remote = remoteGroups(view.remotes, query).map((g) => remoteEl(g));
-    if (!groups.length && !remote.length) return [heading, ...fresh, el('div', { class: 'st-none' }, t('studio.none'))];
+    if (!groups.length && !remote.length) return [heading, ...fresh, el('div', { class: 'st-empty' }, el('strong', {}, t('studio.noProjectsTitle')), el('span', {}, t('studio.noProjectsHint')), el('button', { type: 'button', onclick: () => { window.agentOffice.projects.add().catch((e) => console.error(e)); } }, t('studio.noProjectsAdd')))];
     const tags = showAccountTags(groups);
     const sections = studioSections(groups);
     const flat = sections.length === 1 && !sections[0].name;
