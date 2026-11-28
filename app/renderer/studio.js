@@ -143,6 +143,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       teamData: () => teamInfo(),
       accounts: () => { try { return hooks.sidebar()?.accountList?.() || []; } catch { return []; } },
       waiting: () => waitingDesks(),
+      currentProject: () => currentId() || '',
       teamControl: () => /** @type {HTMLInputElement | null} */ (hooks.sidebar()?.settingControl?.('team')?.control || null),
       save: (form) => hooks.saveMember(form),
       remove: (id) => hooks.removeMember(id),
@@ -154,13 +155,13 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     },
   });
   /** v3.124 the Team page at a tab ('members', 'roles', 'departments'); the Office's Team panel outside Studio. */
-  function openTeam(/** @type {string} */ tab = '') {
+  function openTeam(/** @type {string} */ tab = '', /** @type {string} */ scope = '') {
     if (!on) { hooks.showPanel('#sb-panel-team'); return; }
     menu.hidden = true;
     closePalette();
     hidePanel();
     settingsPage.close();
-    teamPage.open(tab);
+    teamPage.open(tab, scope);
   }
   /** v3.124 the role wizard as Studio's chat sheet; a saved role goes on to the Team page's hire sheet. */
   function openWizard() {

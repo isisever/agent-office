@@ -1005,6 +1005,7 @@ sidebar = mountSidebar($('sidebar'), {
     reload: () => loadStaff(),
     remove: (id) => api.staff.remove(id).then((r) => { loadStaff(); return r; }).catch(() => ({ ok: false, error: 'failed' })),
     openDesk: (projectId, staffId) => openDesk(projectId, staffId),
+    openAll: () => { if (!studioOn) return false; studio?.openTeam('members', 'all'); return true; },   // Studio: the Team page with everyone
     openPersonal: (staffId) => openDesk('', staffId),   // v3.83 amendment: the member's personal workspace
     setParallel: (projectId, on) => api.staff.setParallel(projectId, on).catch((e) => console.error(e)),
     // v3.84 the role library and the wizard

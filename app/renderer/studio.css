@@ -819,6 +819,10 @@ body.studio #studio-team .st-team-brief summary { padding: 8px 10px; cursor: poi
 body.studio #studio-team .st-team-brief pre { margin: 0; padding: 0 10px 10px; white-space: pre-wrap; font: 12.5px/1.5 var(--st-mono); color: var(--st-text); }
 /* the Members tab */
 body.studio #studio-team .st-team-count { color: var(--st-muted); }
+body.studio #studio-team .st-team-scope { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--st-select); }
+body.studio #studio-team .st-team-seg { padding: 4px 12px; border: 0; border-radius: 6px; background: transparent; color: var(--st-muted); font: 500 12px/1.3 var(--st-font); cursor: pointer; }
+body.studio #studio-team .st-team-seg.on { background: var(--st-bg, #fff); color: inherit; box-shadow: 0 1px 2px rgba(0, 0, 0, .15); }
+body.studio #studio-team .st-team-none { color: var(--st-muted); }
 body.studio #studio-team .st-start-gap { flex: 1; }
 body.studio #studio-team .st-team-group { display: flex; align-items: center; gap: 8px; margin: 18px 0 10px; font: 600 12px/1.3 var(--st-font); letter-spacing: .02em; color: var(--st-muted); }
 body.studio #studio-team .st-team-group-n { padding: 0 6px; border-radius: 999px; background: var(--st-select); font-weight: 500; }

@@ -5,6 +5,7 @@
 
 import { icon } from './studio-icons.js';
 import { memberCards } from '../src/studio-team-page.mjs';
+import { resolveScope, SCOPE_KEY, projectMembers, groupByProject } from '../src/team-view.mjs';
 
 /** @param {import('./studio-team.js').TeamView} v */
 export function drawMembers(v) {
@@ -14,8 +15,22 @@ export function drawMembers(v) {
   const staff = Array.isArray(td.staff) ? td.staff : [];
   const stateText = (/** @type {string} */ x) => (x === 'needs' ? t('studio.teamPage.stateNeeds') : x === 'working' ? t('studio.teamPage.stateWorking') : x === 'asleep' ? t('studio.teamPage.stateAsleep') : t('studio.teamPage.stateIdle'));
   // adding a member: the page header's "+ Add team member" (the member form) or the Roles gallery's Hire
+  // the scope: this project's team (default while a project is current) or everyone grouped by project
+  const cur = (td.projects || []).find((/** @type {any} */ p) => p.id === hooks.currentProject()) || null;
+  /** @type {string} */
+  let saved = '';
+  try { saved = localStorage.getItem(SCOPE_KEY) || ''; } catch { /* storage unavailable */ }
+  const scope = resolveScope(state.scope || saved, Boolean(cur));
+  const setScope = (/** @type {string} */ to) => {
+    state.scope = to;
+    try { localStorage.setItem(SCOPE_KEY, to); } catch { /* storage unavailable */ }
+    v.redraw();
+  };
+  const seg = (/** @type {string} */ id, /** @type {string} */ label) => el('button', { class: `st-team-seg${scope === id ? ' on' : ''}`, type: 'button', 'aria-pressed': String(scope === id), onclick: () => setScope(id) }, label);
+  const shown = scope === 'project' && cur ? projectMembers(staff, td.projects, cur.id) : staff;
   const head = el('div', { class: 'st-team-toolbar' },
-    el('span', { class: 'st-team-count' }, t('studio.teamPage.count', { n: staff.length })));
+    cur ? el('div', { class: 'st-team-scope', role: 'group', 'aria-label': t('studio.teamPage.scope') }, seg('project', t('studio.teamPage.scopeProject', { name: cur.name || cur.id })), seg('all', t('studio.teamPage.scopeAll'))) : null,
+    el('span', { class: 'st-team-count' }, t('studio.teamPage.count', { n: shown.length })));
   if (!staff.length) {
     return [el('div', { class: 'st-team-empty' },
       el('span', { class: 'st-team-empty-icon', 'aria-hidden': 'true' }, icon('team', 28)),
@@ -23,7 +38,8 @@ export function drawMembers(v) {
       el('p', {}, t('studio.teamPage.noMembersText')),
       el('button', { class: 'st-set-btn primary', type: 'button', onclick: () => v.go('roles') }, t('studio.teamPage.browseRoles')))];
   }
-  const groups = memberCards({ staff, presets: td.presets, desks: td.desks, projects: td.projects, waiting: hooks.waiting(), lang, accounts: hooks.accounts() });
+  const cards = new Map(memberCards({ staff, presets: td.presets, desks: td.desks, projects: td.projects, waiting: hooks.waiting(), lang, accounts: hooks.accounts() }).flatMap((g) => g.members).map((m) => [m.id, m]));
+  const cardsOf = (/** @type {any[]} */ list) => list.map((m) => cards.get(m.id)).filter(Boolean);
   const line = (/** @type {string} */ ic, /** @type {string} */ label, /** @type {string} */ text) => (text ? el('div', { class: 'st-team-line', title: `${label}: ${text}` }, icon(ic, 12), el('span', {}, text)) : null);
 
   function card(/** @type {ReturnType<typeof memberCards>[number]['members'][number]} */ m) {
@@ -57,8 +73,13 @@ export function drawMembers(v) {
       err ? el('div', { class: 'st-team-error', role: 'alert' }, err) : null,
       el('div', { class: 'st-team-actions' }, remove, el('button', { class: 'st-set-btn', type: 'button', onclick: () => hooks.editMember(m.member) }, t('studio.teamPage.edit')), deskBtn));
   }
-  return [head, ...groups.flatMap((g) => [
-    el('h2', { class: 'st-team-group' }, g.head ? dept(g.head) : t('staff.noDepartment'), el('span', { class: 'st-team-group-n' }, String(g.members.length))),
-    el('div', { class: 'st-team-grid' }, ...g.members.map(card)),
-  ])];
+  const section = (/** @type {string} */ title, /** @type {any[]} */ list) => [
+    el('h2', { class: 'st-team-group' }, title, el('span', { class: 'st-team-group-n' }, String(list.length))),
+    el('div', { class: 'st-team-grid' }, ...cardsOf(list).map(card)),
+  ];
+  if (scope === 'project') {
+    return [head, ...(shown.length ? [el('div', { class: 'st-team-grid' }, ...cardsOf(shown).map(card))] : [el('p', { class: 'st-team-none' }, t('studio.teamPage.noneHere'))])];
+  }
+  return [head, ...groupByProject(staff, td.projects).flatMap((g) => section(
+    g.kind === 'project' ? g.name : g.kind === 'everywhere' ? t('staff.allProjects') : t('studio.teamPage.unassigned'), g.members))];
 }

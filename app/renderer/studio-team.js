@@ -15,7 +15,7 @@ const SYNC_MS = 2000;   // live states (working, needs you) and changes made els
 /**
  * @typedef {{
  *   teamData: () => any, accounts: () => { id: string, label: string }[], waiting: () => Set<string>,
- *   teamControl: () => HTMLInputElement | null,
+ *   teamControl: () => HTMLInputElement | null, currentProject: () => string,
  *   save: (form: any) => Promise<any>, remove: (id: string) => Promise<any>, reload: () => Promise<any>,
  *   editMember: (member: any) => void, openWizard: () => void, openDesk: (projectId: string, staffId: string) => void,
  *   tools: () => Promise<{ id: string, name: string }[]>,
@@ -151,8 +151,9 @@ export function mountTeamPage({ el, t, host, hooks }) {
   function focusSearch() {
     if (tab === 'roles') /** @type {HTMLElement | null} */ (content.querySelector('.st-team-search'))?.focus();
   }
-  function open(/** @type {string} */ to = '') {
+  function open(/** @type {string} */ to = '', /** @type {string} */ scope = '') {
     if (TEAM_TABS.includes(to)) tab = to;
+    if (scope) state.scope = scope;
     page.hidden = false;
     content.replaceChildren();
     draw();
