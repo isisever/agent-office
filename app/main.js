@@ -1464,11 +1464,14 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // v3.83 team: a desk's session gets its member's role section (AGENT_OFFICE_ROLE, a 0600 file); HQ the team section
   delete env.AGENT_OFFICE_ROLE;
   delete env.AGENT_OFFICE_TEAM;
+  delete env.AGENT_OFFICE_ROSTER;
   delete env.AGENT_OFFICE_INITIATIVE;   // the pre-v3.103 name: never passed on
   delete env.AGENT_OFFICE_ASK;
   const roleFile = tab?.staffId ? writeDeskRole(id, project, tab.staffId) : null;
   if (roleFile) env.AGENT_OFFICE_ROLE = roleFile;
   if (project.hq && teamOn()) env.AGENT_OFFICE_TEAM = '1';
+  // the manager of an ordinary project sees its teammates: rebuilt at every session start, so staff changes apply to new sessions
+  if (!project.hq && !tab?.staffId && teamOn()) { const rf = writeRoster(project); if (rf) env.AGENT_OFFICE_ROSTER = rf; }
   if (project.hq && state.hq?.askBeforeDispatch === true) env.AGENT_OFFICE_ASK = '1';   // v3.103 HQ gets the asking brief (default: it carries the request through)
   delete env.AGENT_OFFICE_MAIL_GUARD;
   if (mailMcp) {
@@ -4891,6 +4894,19 @@ function writeDeskRole(id, project, staffId) {
     SF.writeAtomic(f, JSON.stringify(ST.deskRoleFile(m, presetRoles(), real, state.staff)));   // 0600
     return f;
   } catch (e) { console.error('desk role:', e.message); return null; }
+}
+/** Writes the team roster (0600) and each member's brief file for `project` → the roster path, or null (nobody may work here). */
+function writeRoster(project) {
+  try {
+    const real = P.findProject(state, project.id) || project;
+    const roster = ST.teamRoster(state.staff, presetRoles(), real, deskRoleDir());
+    if (!roster.members.length) return null;
+    fs.mkdirSync(deskRoleDir(), { recursive: true, mode: 0o700 });
+    for (const f of roster.files) SF.writeAtomic(f.path, JSON.stringify(f.data));
+    const f = path.join(deskRoleDir(), `roster-${real.id}.json`);
+    SF.writeAtomic(f, JSON.stringify({ format: roster.format, members: roster.members }));
+    return f;
+  } catch (e) { console.error('team roster:', e.message); return null; }
 }
 /**
  * v3.94 a staff desk of a project that runs on another account than the project's gets the PROJECT account's
