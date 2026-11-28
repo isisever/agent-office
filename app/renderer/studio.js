@@ -394,7 +394,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         ? el('button', { class: 'st-caret', 'aria-expanded': String(v.expanded), title: g.name, onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); toggle(); } }, icon('chevron', 12))
         : el('span', { class: 'st-caret-gap', 'aria-hidden': 'true' }),
       el('span', { class: 'st-proj-text', onclick: () => { picked = g.id; const target = projectClickTarget(g); if (target) { open(g.id, target); return; } hooks.selectProject(g.id); refresh(); } },
-        el('span', { class: 'st-project' }, g.name),
+        renamingProject === g.id ? projectNameBox(g) : el('span', { class: 'st-project' }, g.name),
         tags && g.account ? el('span', { class: 'st-acct', title: `${t('studio.account')}: ${g.account}` }, g.account) : null),
       g.attention ? el('span', { class: `sb-attn ${g.attention}` }, '●') : null,
       v.busy ? el('span', { class: 'st-spin', role: 'img', 'aria-label': t('studio.working') })
@@ -474,6 +474,24 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const closedSect = (() => { try { return new Set(JSON.parse(localStorage.getItem('ao.closedGroups') || '[]')); } catch { return new Set(); } })();
   const saveClosedSect = () => { try { localStorage.setItem('ao.closedGroups', JSON.stringify([...closedSect])); } catch { /* storage off */ } };
   let dragId = '';   // the project being dragged
+  let renamingProject = '';   // v3.200 the project whose name box is open (right-click → Rename)
+  function projectNameBox(/** @type {any} */ g) {
+    let done = false;
+    const finish = (/** @type {boolean} */ ok) => {
+      if (done) return;
+      done = true;
+      renamingProject = '';
+      const v = input.value.trim();
+      if (ok && v && v !== g.name) Promise.resolve(api.projects?.rename?.(g.id, v)).catch(() => {}).finally(() => refresh()); else draw();
+    };
+    const input = /** @type {HTMLInputElement} */ (el('input', {
+      class: 'st-group-input', value: g.name, maxlength: '80', 'aria-label': t('studio.renameProject'),
+      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); } },
+      onblur: () => finish(true), onclick: (/** @type {Event} */ e) => e.stopPropagation(),
+    }));
+    setTimeout(() => { input.focus(); input.select(); }, 0);
+    return input;
+  }
   /** @type {{ name?: string, fresh?: boolean, projectId?: string } | null} */
   let editing = null;   // a group heading being renamed, or the "new group" box
   const ordered = () => (view.projects || []).map((/** @type {any} */ p) => ({ id: p.id, group: p.group || '' }));
@@ -524,6 +542,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const main = (g.sessions || []).find((/** @type {any} */ s) => s.ptyId === g.id);
     const canSleep = g.engine === 'claude' && Boolean(api.projects?.sleepNow) && Boolean(main?.isRunning || main?.isAsleep);
     const menuEl = el('div', { class: 'st-ctx', style: `left:${x}px;top:${y}px` },
+      row(t('studio.renameProject'), () => { renamingProject = g.id; draw(); }),
       el('div', { class: 'st-ctx-title' }, t('studio.moveToGroup')),
       ...names.filter((n) => n !== g.group).map((n) => row(n, () => applyMove(g.id, { group: n }))),
       row(t('studio.newGroup'), () => { editing = { fresh: true, projectId: g.id }; draw(); }),

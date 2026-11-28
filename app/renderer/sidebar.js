@@ -1153,6 +1153,27 @@ export function mountSidebar(el, on) {
   /** @type {Set<string>} */
   const closedGroups = (() => { try { return new Set(JSON.parse(localStorage.getItem('ao.closedGroups') || '[]')); } catch { return new Set(); } })();
   const saveClosedGroups = () => { try { localStorage.setItem('ao.closedGroups', JSON.stringify([...closedGroups])); } catch { /* storage off */ } };
+  /** @type {string} */
+  let renamingId = '';   // v3.200 the project whose name box is open (classic right-click → Rename)
+  function nameBox(p) {
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      renamingId = '';
+      const v = input.value.trim();
+      if (ok && v && v !== p.name) on.renameProject?.(p.id, v);
+      renderProjects();
+    };
+    const input = h('input', {
+      class: 'sb-input sb-rename', value: p.name, maxLength: 80, 'aria-label': t('sidebar.rename'),
+      onclick: (e) => e.stopPropagation(),
+      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); } },
+      onblur: () => finish(true),
+    });
+    setTimeout(() => { input.focus(); input.select(); }, 0);
+    return input;
+  }
   function renderProjects() {
     const rowOf = (p, i) => {
       const s = stats.get(p.name);
@@ -1173,7 +1194,7 @@ export function mountSidebar(el, on) {
         oncontextmenu: (e) => { e.preventDefault(); on.projectMenu?.(p); },
       },
         h('span', { class: 'sb-dot' + (live ? ' live' : sleeping ? ' asleep' : ''), title: dotTitle }),
-        h('span', { class: 'sb-name' }, p.name),
+        renamingId === p.id ? nameBox(p) : h('span', { class: 'sb-name' }, p.name),
         h('span', { class: 'sb-icons' },
           attn.get(p.id) === 'permission'
             ? h('span', { class: 'sb-attn permission', title: t('sidebar.attnPermission') }, '✋')
@@ -1524,6 +1545,12 @@ export function mountSidebar(el, on) {
   });
 
   return {
+    /** v3.200 opens the inline name box on a project row (the native right-click menu's Rename). */
+    startRename(/** @type {string} */ id) {
+      if (!projects.some((/** @type {any} */ x) => x.id === id)) return;
+      renamingId = id;
+      renderProjects();
+    },
     /** The general settings popup (v3.42); its ⚙ button sits in the title bar (app.js). */
     openSettings,
     /** v3.120 Studio's ⌘K palette: a project's settings popup (the row's ⚙), by id; false when there is no such project. */

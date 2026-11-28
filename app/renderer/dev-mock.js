@@ -275,6 +275,7 @@ window.agentOffice = {
       changed();
     },
     setActive: async (id) => { activeId = id; changed(); },
+    rename: async (id, name) => { const p = /** @type {any} */ (projects.find((x) => x.id === id)); const n = String(name || '').trim(); if (p && n && n.length <= 80) p.name = n; changed(); return { ok: Boolean(p) }; },
     setGroup: async (id, group) => { const p = /** @type {any} */ (projects.find((x) => x.id === id)); if (p) { if (group) p.group = group; else delete p.group; } changed(); return { ok: Boolean(p) }; },
     openFolder: async () => true,
     menu: async () => {},

@@ -948,6 +948,7 @@ sidebar = mountSidebar($('sidebar'), {
   openFolder: (p) => api.projects.openFolder?.(p.id).catch((e) => console.error(e)),
   projectMenu: (p) => api.projects.menu?.(p.id).catch((e) => console.error(e)),
   setGroup: (id, group) => api.projects.setGroup?.(id, group).catch((e) => console.error(e)),   // v3.86
+  renameProject: (id, name) => api.projects.rename?.(id, name).catch((e) => console.error(e)),   // v3.200
   setAccount,
   setProjectManager,
   setBossModel,
@@ -1444,6 +1445,7 @@ api.language?.onChange?.(applyLanguage);
 applyLanguage(initialLang);
 
 api.projects.onChange(applyProjects);
+api.projects.onRenameStart?.((id) => sidebar.startRename?.(String(id)));
 api.accounts.onChange?.(setAccounts);
 // Backup account at the usage limit (v3.17): main moved the project (its terminals start over in the same
 // conversations) or found no account to move to; the notice shows over each of its terminals.
