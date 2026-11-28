@@ -116,4 +116,8 @@
 "Speech recognition isn't allowed. Turn it on in Settings." = "Konuşma tanımaya izin verilmedi. Ayarlar'dan aç.";
 "Microphone access isn't allowed. Turn it on in Settings." = "Mikrofon erişimine izin verilmedi. Ayarlar'dan aç.";
 "Dictation isn't available for this language right now." = "Dikte şu anda bu dil için kullanılamıyor.";
+"Dictation isn't supported for this language." = "Bu dil için dikte desteklenmiyor.";
+"Dictation failed." = "Dikte başarısız oldu.";
+"Dictation language" = "Dikte dili";
+"System" = "Sistem";
 "Couldn't start the microphone." = "Mikrofon başlatılamadı.";

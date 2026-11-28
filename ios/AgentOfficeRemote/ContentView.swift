@@ -21,7 +21,6 @@ struct ContentView: View {
       }
     }
     .animation(.easeInOut(duration: 0.35), value: link.hasPairing)
-    .preferredColorScheme(.dark)
     .onChange(of: link.hasPairing) { paired in
       if paired { UINotificationFeedbackGenerator().notificationOccurred(.success) }
     }
@@ -231,15 +230,15 @@ struct HQView: View {
       TextField("Message HQ", text: $draft, axis: .vertical)
         .lineLimit(1...5).focused($focused)
         .padding(.horizontal, Space.m).padding(.vertical, 10)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.stroke))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous).stroke(Theme.stroke))
       DictationButton(text: $draft, dictation: dictation)
       Button {
         dictation.stop(); link.sendHq(draft); draft = ""
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
       } label: {
         Image(systemName: "arrow.up").font(.headline.weight(.bold))
-          .foregroundColor(canSend ? Theme.background : Theme.muted)
+          .foregroundColor(canSend ? Theme.onAccent : Theme.muted)
           .frame(width: 40, height: 40)
           .background(canSend ? Theme.accent : Theme.card, in: Circle())
       }
@@ -264,14 +263,23 @@ struct Bubble: View {
   let mine: Bool
   var tint: Color? = nil
   var body: some View {
-    HStack {
-      if mine { Spacer(minLength: 48) }
-      Text(Self.markdown(text)).font(.body)
-        .foregroundColor(mine ? Theme.background : Theme.text)
-        .padding(.horizontal, 14).padding(.vertical, 9)
-        .background(tint ?? (mine ? Theme.accent : Theme.card), in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
+    if mine || tint != nil {
+      // Studio's person bubble: warm beige pill on the right (tinted for send errors or pending sends).
+      HStack {
+        Spacer(minLength: 48)
+        Text(Self.markdown(text)).font(.body)
+          .foregroundColor(tint == nil ? Theme.text : Theme.onAccent)
+          .padding(.horizontal, 16).padding(.vertical, 10)
+          .background(tint ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
+          .textSelection(.enabled)
+      }
+    } else {
+      // Studio's assistant text: plain serif on the surface, no pill.
+      Text(Self.markdown(text)).font(Theme.assistantFont()).lineSpacing(5)
+        .foregroundColor(Theme.text)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
         .textSelection(.enabled)
-      if !mine { Spacer(minLength: 48) }
     }
   }
   static func markdown(_ s: String) -> AttributedString {
@@ -287,7 +295,7 @@ struct ItemRow: View {
     switch item.kind {
     case "user", "command": Bubble(text: item.text, mine: true)
     case "assistant": Bubble(text: item.text, mine: false)
-    case "error": Bubble(text: item.text, mine: false, tint: Theme.danger.opacity(0.25))
+    case "error": Bubble(text: item.text, mine: false, tint: Theme.danger.opacity(0.85))
     case "tool":
       HStack(spacing: 6) {
         Image(systemName: failed ? "xmark.circle.fill" : (done ? "checkmark.circle.fill" : "gearshape.fill"))
@@ -296,7 +304,8 @@ struct ItemRow: View {
       }
       .font(.caption).foregroundColor(Theme.muted)
       .padding(.horizontal, 10).padding(.vertical, 5)
-      .background(Theme.card, in: Capsule())
+      .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).stroke(Theme.stroke))
       .frame(maxWidth: .infinity, alignment: .leading)
     default:
       Text(item.text).font(.caption).foregroundColor(Theme.muted).frame(maxWidth: .infinity)
@@ -447,6 +456,7 @@ struct SettingsView: View {
         }
       }
       .scrollContentBackground(.hidden)
+      .listRowBackground(Theme.card)
       .background(Theme.background)
       .navigationTitle("Settings")
       .confirmationDialog("Unpair from this Mac?", isPresented: $confirm, titleVisibility: .visible) {
