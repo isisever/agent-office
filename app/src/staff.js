@@ -185,6 +185,24 @@ function applyPersonalDraft(state, memberId, projectId, setters) {
   if (kept.draft.skipPermissions) next = setters.skipPermissions(next, projectId, true);
   return next;
 }
+/**
+ * The permission switches a member's desk runs with: the member's own choice (made in the member's popup: on the
+ * personal workspace once it exists, else the draft kept on the member) first, the project's own switches after it.
+ * A member's switch that is off means "not chosen" and leaves the project's switch in force.
+ * @param {any} project @param {any} member @param {any[]} projects
+ * @returns {{ skipPermissions: boolean, autoApprove: boolean }}
+ */
+function deskPermissions(project, member, projects) {
+  const mine = (member && personalOf(projects, member.id)) || personalDraft(member?.personal);
+  return { skipPermissions: mine.skipPermissions === true || project?.skipPermissions === true, autoApprove: mine.autoApprove === true || project?.autoApprove === true };
+}
+/** The project as a member's desk sees it (same object when nothing changes, or for the member's own workspace). */
+function withMemberPermissions(project, member, projects) {
+  if (!project || !member || project.staffOwner) return project;
+  const d = deskPermissions(project, member, projects);
+  if (d.skipPermissions === (project.skipPermissions === true) && d.autoApprove === (project.autoApprove === true)) return project;
+  return { ...project, ...(d.skipPermissions ? { skipPermissions: true } : {}), ...(d.autoApprove ? { autoApprove: true } : {}) };
+}
 /** What HQ reads next to the refusal `staff-not-allowed` (the reason code itself is unchanged). */
 const NOT_ALLOWED_HINT = 'The member is not assigned to that project. The person can assign it in the member\'s settings (TEAM panel, edit the member, Projects); tell them so.';
 
@@ -447,7 +465,7 @@ function findMember(staff, key) {
 }
 
 module.exports = {
-  personalDraft, personalTarget, setPersonalDraft, takePersonalDraft, routePersonalSetting, applyPersonalDraft, NOT_ALLOWED_HINT,
+  personalDraft, deskPermissions, withMemberPermissions, personalTarget, setPersonalDraft, takePersonalDraft, routePersonalSetting, applyPersonalDraft, NOT_ALLOWED_HINT,
   STAFF_MAX, DEPARTMENTS, packMap, normalizeCustomRole, normalizeCustomRoles, customRoleFile, saveCustomRole, removeCustomRole, normalizeRoleDef, loadRoles, roleValue, normalizeMember, normalizeStaff, newStaffId, saveMember, deskRestartNeeded, removeMember,
   dropProject, dropAccount, mayWork, personalOf, memberRole, deskWorktree, appMadeWorktree, deskWaits, deskWaitsFor, createKeyedLock, deskRoleFile, teamRoster, ROSTER_MAX, machineStaff, findMember,
 };

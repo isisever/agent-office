@@ -620,3 +620,25 @@ test('teamRoster: members that may work in the project, each with its own brief 
   const many = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, name: `N${i}`, role: { name: 'R' }, projects: 'all' }));
   assert.equal(ST.teamRoster(many, defs, project, '/ud/role', path.posix.join).members.length, ST.ROSTER_MAX);
 });
+
+test('deskPermissions: member switch > project switch > default, from the draft or the personal workspace', () => {
+  const proj = { id: 'p1' };
+  const off = { id: 's-a1b2c3' };
+  assert.deepEqual(ST.deskPermissions(proj, off, []), { skipPermissions: false, autoApprove: false }, 'nothing chosen: the default');
+  assert.deepEqual(ST.deskPermissions({ id: 'p1', autoApprove: true }, off, []), { skipPermissions: false, autoApprove: true }, 'the project mode');
+  const draft = { id: 's-a1b2c3', personal: { skipPermissions: true } };
+  assert.deepEqual(ST.deskPermissions({ id: 'p1', autoApprove: true }, draft, []), { skipPermissions: true, autoApprove: true }, 'the member draft wins over the project');
+  const made = [{ id: 'w1', staffOwner: 's-a1b2c3', skipPermissions: true }];
+  assert.equal(ST.deskPermissions(proj, off, made).skipPermissions, true, 'the personal workspace once it exists');
+  assert.equal(ST.deskPermissions(proj, { ...draft, personal: { skipPermissions: true } }, [{ id: 'w1', staffOwner: 's-a1b2c3' }]).skipPermissions, false, 'the made workspace holds the truth, not a stale draft');
+});
+
+test('withMemberPermissions: a desk sees the member mode; the same object when nothing changes; never the personal workspace', () => {
+  const proj = { id: 'p1', dir: '/x' };
+  const m = { id: 's-a1b2c3', personal: { skipPermissions: true } };
+  assert.equal(ST.withMemberPermissions(proj, m, []).skipPermissions, true);
+  assert.equal(proj.skipPermissions, undefined, 'the stored project is not changed');
+  assert.equal(ST.withMemberPermissions(proj, { id: 's-a1b2c3' }, []), proj);
+  const own = { id: 'w1', staffOwner: 's-a1b2c3' };
+  assert.equal(ST.withMemberPermissions(own, m, []), own);
+});
