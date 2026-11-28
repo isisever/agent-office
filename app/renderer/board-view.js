@@ -78,7 +78,7 @@ export function mountBoardView({ api, t, renderTasks, openChat, onBack }) {
     const open = menuFor === c.id;
     return el('span', { class: 'bv-type-wrap' },
       el('button', { class: `bv-type bv-${c.type}`, title: `${t('board.typeTip')}${c.typeBy === 'person' ? ` · ${t('board.typeByPerson')}` : ''}`, 'aria-haspopup': 'menu', 'aria-expanded': String(open),
-        onclick: (/** @type {Event} */ e) => { e.stopPropagation(); menuFor = open ? '' : c.id; draw(); } }, typeName(c.type)),
+        onclick: (/** @type {Event} */ e) => { e.stopPropagation(); menuFor = open ? '' : c.id; draw(); } }, el('span', { class: `bv-dot bv-${c.type}` }), typeName(c.type)),
       open ? el('div', { class: 'bv-menu', role: 'menu' }, ...TYPES.map((x) => el('button', { class: `bv-menu-item${x === c.type ? ' on' : ''}`, role: 'menuitem',
         onclick: async (/** @type {Event} */ e) => {
           e.stopPropagation(); menuFor = '';
@@ -134,10 +134,13 @@ export function mountBoardView({ api, t, renderTasks, openChat, onBack }) {
     requestChip.hidden = !f.request;
     requestChip.textContent = f.request ? `← ${t('board.allOrders')} · ${f.request}` : '';
     const cols = columnsOf(view, f);
+    // the Needs you column leads whenever it has cards
+    const nIdx = cols.findIndex((x) => x.id === 'needs-you');
+    if (nIdx > 0 && cols[nIdx].cards.length) cols.unshift(...cols.splice(nIdx, 1));
     body.replaceChildren(...(note ? [el('p', { class: 'bv-note', role: 'status' }, note)] : []),
       el('div', { class: 'bv-cols' }, ...cols.map((col) => el('section', { class: `bv-col bv-col-${col.id}` },
         el('h3', {}, t(`board.col.${col.id}`), el('span', { class: 'bv-count' }, String(col.cards.length))),
-        ...(col.cards.length ? col.cards.map(card) : [el('p', { class: 'bv-empty' }, t('board.empty'))])))));
+        ...(col.cards.length ? col.cards.map(card) : [el('p', { class: 'bv-empty' }, t(`board.emptyCol.${col.id}`))])))));
   }
   function drawReportControls() {
     rangeSel.value = rep.range;

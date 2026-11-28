@@ -211,6 +211,16 @@ struct HQView: View {
             if !link.isOnline { OfflineBanner(text: "Offline. Orders can't be sent right now.").padding(.bottom, Space.s) }
             if link.hqItems.isEmpty && link.outbox.isEmpty && link.sessionEnded == nil {
               EmptyState(icon: "bubble.left.and.bubble.right", title: "Talk to HQ", detail: "Send an order and follow HQ's replies here.")
+              VStack(spacing: Space.s) {
+                Button { focused = true } label: { Label("Send first order", systemImage: "paperplane.fill").font(.subheadline.weight(.semibold)) }
+                  .buttonStyle(.borderedProminent).tint(Theme.accent)
+                ForEach(["Give me a status of every project", "What needs my attention?"], id: \.self) { example in
+                  Button { draft = example; focused = true } label: {
+                    Text(example).font(.footnote).padding(.horizontal, Space.m).padding(.vertical, 6)
+                      .background(Theme.card, in: Capsule()).overlay(Capsule().stroke(Theme.stroke))
+                  }.buttonStyle(.plain)
+                }
+              }
             }
             ForEach(link.hqItems) { item in ItemRow(item: item, failed: item.toolId.flatMap { link.toolResults[$0] } ?? false, done: item.toolId.map { link.toolResults[$0] != nil } ?? false) }
             ForEach(link.outbox) { m in OutRow(message: m, retry: { link.retry(m.id) }, discard: { link.discard(m.id) }) }

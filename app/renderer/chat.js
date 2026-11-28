@@ -104,7 +104,10 @@ function textBody(text) {
 export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(), screen, source = null }) {
   const api = window.agentOffice;
   const list = h('div', { class: 'chat-list' });
-  const empty = h('p', { class: 'chat-empty dim' });
+  const emptyTitle = h('p', { class: 'chat-empty-title' });
+  const emptySub = h('p', { class: 'chat-empty-sub' });
+  const emptyChips = h('div', { class: 'chat-empty-chips' });
+  const empty = h('div', { class: 'chat-empty dim' }, emptyTitle, emptySub, emptyChips);
   const bannerText = h('span', {});
   const bannerBtn = h('button', { class: 'chat-banner-btn', onclick: () => onTerminal() });
   const banner = h('div', { class: 'chat-banner' }, bannerText, bannerBtn);
@@ -262,7 +265,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     stop.title = t('chat.gui.stopTitle');
     bannerText.textContent = t('chat.permission');
     bannerBtn.replaceChildren(...termLabel(true));
-    empty.textContent = t('chat.empty');
+    emptyTitle.textContent = t('chat.empty');
+    emptySub.textContent = source ? '' : t('chat.emptyHint');
+    emptyChips.replaceChildren(...(source ? [] : [1, 2, 3].map((n) => h('button', { type: 'button', class: 'chat-empty-chip', onclick: () => { input.value = t(`chat.emptyTry${n}`); input.dispatchEvent(new Event('input')); input.focus(); } }, t(`chat.emptyTry${n}`)))));
     agentBack.textContent = t('chat.agents.back');
     pickBack.textContent = t('chat.agents.back');
     pickTitle.textContent = t('chat.resume.title');
