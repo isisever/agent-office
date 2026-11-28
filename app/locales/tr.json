@@ -10,10 +10,20 @@
     "sleepWhy_permission": "onayını bekliyor",
     "sleepWhy_busy": "çalışıyor",
     "bash": {
-      "run": "Çalıştır", "runTip": "Bunu proje klasöründe çalıştır", "stop": "Durdur", "running": "çalışıyor", "stopped": "durduruldu", "exit": "çıkış {code}",
-      "cut": "karakter kesildi", "confirm": "Bu betik çalıştırılsın mı?", "confirmYes": "Çalıştır", "confirmNo": "Vazgeç",
-      "refused": "Bu sohbette komut çalıştırılamaz (merkez ve kilitli sohbetler hariç).", "busy": "Çok fazla komut çalışıyor; bekleyin veya birini durdurun.",
-      "notRunning": "Bu sohbet çalışmıyor.", "failed": "Komut başlatılamadı."
+      "run": "Çalıştır",
+      "runTip": "Bunu proje klasöründe çalıştır",
+      "stop": "Durdur",
+      "running": "çalışıyor",
+      "stopped": "durduruldu",
+      "exit": "çıkış {code}",
+      "cut": "karakter kesildi",
+      "confirm": "Bu betik çalıştırılsın mı?",
+      "confirmYes": "Çalıştır",
+      "confirmNo": "Vazgeç",
+      "refused": "Bu sohbette komut çalıştırılamaz (merkez ve kilitli sohbetler hariç).",
+      "busy": "Çok fazla komut çalışıyor; bekleyin veya birini durdurun.",
+      "notRunning": "Bu sohbet çalışmıyor.",
+      "failed": "Komut başlatılamadı."
     },
     "switchLabel": "Studio",
     "switchTitle": "Studio deneyimini aç veya kapat ({key})",
@@ -991,7 +1001,14 @@
     "personalTitle": "Personelin proje dışı işler için kendi çalışma alanı (ilk kullanımda Belgeler/Agent Office altında açılır)"
   },
   "chat": {
-    "accountFallback": {"switched": "{from} sınırı → {to} ile devam ediliyor", "returned": "{to} hesabına geri dönüldü", "none": "{from} sınırı. Geçilecek yedek hesap yok", "notLoggedIn": "{from} sınırı. Giriş yapılmış yedek hesap yok", "allLimited": "{from} sınırı. Tüm yedek hesaplar sınırda; sıfırlanma bekleniyor", "stuck": "{from} sınırı. Şu an hesap değiştirilemiyor"},
+    "accountFallback": {
+      "switched": "{from} sınırı → {to} ile devam ediliyor",
+      "returned": "{to} hesabına geri dönüldü",
+      "none": "{from} sınırı. Geçilecek yedek hesap yok",
+      "notLoggedIn": "{from} sınırı. Giriş yapılmış yedek hesap yok",
+      "allLimited": "{from} sınırı. Tüm yedek hesaplar sınırda; sıfırlanma bekleniyor",
+      "stuck": "{from} sınırı. Şu an hesap değiştirilemiyor"
+    },
     "limitSuperseded": "Bu hesap sınıra ulaştı; oturum sonrasında devam etti",
     "placeholder": "Mesaj… (Enter gönderir, Shift+Enter: yeni satır)",
     "send": "Gönder",
@@ -1738,7 +1755,13 @@
     "view": {
       "board": "Kanban pano",
       "office": "Ofis"
-    }
+    },
+    "retry": "Yeniden dene",
+    "dismiss": "Kapat",
+    "readReport": "Raporu aç",
+    "answer": "Cevapla",
+    "retryTip": "Bu görevi yeni bir görev olarak yeniden gönder",
+    "dismissTip": "Bu görevi ele alındı say; yeniden gönderilmez"
   },
   "routines": {
     "title": "Rutinler",
@@ -2095,7 +2118,7 @@
       "done": "Bitti"
     },
     "type": {
-      "bugfix": "Hata",
+      "bugfix": "Hata düzeltme",
       "hotfix": "Acil",
       "feature": "Özellik"
     },
@@ -2152,7 +2175,25 @@
     "allOrdersTip": "Tüm emirleri panoda göster",
     "backToHq": "HQ’ya dön",
     "order": "Emir",
-    "orderTagTip": "Emir {id}"
+    "orderTagTip": "Emir {id}",
+    "why": {
+      "approval": "Cevabını bekliyor",
+      "consent": "Başlamak için iznini bekliyor",
+      "blocked": "Bir aşama bitmedi, bu yüzden bu aşama engellendi",
+      "failed": "Bir görev başarısız oldu",
+      "expired": "Bir görev alınmadan süresi doldu",
+      "lost": "Bir görev kayboldu: hedef yanıt vermedi",
+      "rejected": "Bir görev reddedildi",
+      "chat": "Cevabını bekliyor"
+    },
+    "count": {
+      "needs-you": "{n} sende",
+      "working": "{n} çalışıyor",
+      "todo": "{n} sırada",
+      "review": "{n} inceleme",
+      "done": "{n} bitti"
+    },
+    "closeCard": "Kartı kapat"
   },
   "templates": {
     "button": "Şablonlar",

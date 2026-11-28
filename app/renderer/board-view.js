@@ -5,7 +5,7 @@
 import { meterView, amountText } from '../src/economy-view.mjs';
 import { saveFromOrder } from './templates-ui.js';
 import { icon } from './studio-icons.js';
-import { orderTag, TYPES, GROUPS, RANGES, projectsOf, membersOf, columnsOf, filterOptions, fmtDuration, fmtCost, fmtTokens, rangeOf, typeCounts, reportRows } from '../src/board-view.mjs';
+import { orderTag, whyOf, stateCounts, TYPES, GROUPS, RANGES, projectsOf, membersOf, columnsOf, filterOptions, fmtDuration, fmtCost, fmtTokens, rangeOf, typeCounts, reportRows } from '../src/board-view.mjs';
 
 const POLL_MS = 30000;   // a fallback only: main pushes board:cards whenever the store changes
 
@@ -111,20 +111,19 @@ export function mountBoardView({ api, t, renderTasks, openChat, onBack }) {
       title: isOrder ? t('board.orderTip') : t('board.openChat'),
       onclick: click, onkeydown: (/** @type {KeyboardEvent} */ e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); click(); } } },
     el('div', { class: 'bv-card-top' }, typeChip(c), el('span', { class: `bv-source bv-src-${sourceOf(c)}` }, t(`board.source.${sourceOf(c)}`)),
-      isOrder && c.progress?.total ? el('span', { class: 'bv-progress', title: t('board.progressTip') }, `${c.progress.done}/${c.progress.total}`) : null,
       isOrder ? cardMenu(c) : null),
     el('div', { class: 'bv-title' }, c.title || c.request || c.id),
     el('div', { class: 'bv-meta' }, orderTag(c) ? el('span', { class: 'bv-chip bv-order-tag', title: t('board.orderTagTip', { id: c.request }) }, `${t('board.order')} ${orderTag(c)}`) : null, ...projectsOf(c).map((p) => el('span', { class: 'bv-chip bv-proj' }, p)),
       ...membersOf(c).map((m) => el('span', { class: 'bv-chip bv-member' }, `@${m}`)), c.account ? el('span', { class: 'bv-chip bv-account' }, c.account) : null),
-    isOrder && (c.tasks || []).length > 1 ? el('div', { class: 'bv-targets' }, ...c.tasks.map((/** @type {any} */ x) => el('span', { class: `bv-chip bv-target bv-c-${x.column}`, title: `${x.title || x.id} · ${x.status}` },
-      `${x.project}${x.member ? ` @${x.member}` : ''}${x.machine && x.machine !== 'self' ? ` · ${x.machine}` : ''}`))) : null,   // v3.132 a fan-out target shows its assigned member
+    whyOf(c) ? el('div', { class: 'bv-why' }, t(`board.why.${whyOf(c)}`)) : null,
+    isOrder && (c.tasks || []).length ? el('div', { class: 'bv-counts', title: t('board.progressTip') }, ...stateCounts(c).map((/** @type {any} */ s) => el('span', { class: `bv-count bv-c-${s.key}` }, t(`board.count.${s.key}`, { n: s.n })))) : null,
     el('div', { class: 'bv-foot' }, el('span', {}, fmtDuration(age)), cost ? el('span', {}, cost) : null,
-      c.column === 'review' ? el('button', { class: 'bv-done', title: t('board.doneTip'), onclick: async (/** @type {Event} */ e) => {
+      isOrder || c.column === 'review' ? el('button', { class: 'bv-done', title: t('board.doneTip'), onclick: async (/** @type {Event} */ e) => {
         e.stopPropagation();
         const r = await api.board.done(c.id).catch(() => null);
         if (r?.ok) { view = r; note = ''; } else note = t('board.gone');
         draw();
-      } }, t('board.done')) : null),
+      } }, t(c.column === 'review' ? 'board.done' : 'board.closeCard')) : null),
     open ? el('div', { class: 'bv-tasks', onclick: (/** @type {Event} */ e) => e.stopPropagation() }, ...renderTasks(c)) : null);
   }
   function drawBoard() {

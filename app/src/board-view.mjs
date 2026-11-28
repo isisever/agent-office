@@ -8,7 +8,7 @@ export const GROUPS = Object.freeze(['project', 'type', 'member']);
 export const RANGES = Object.freeze(['week', 'lastWeek', 'days30', 'custom']);
 
 const str = (v) => (typeof v === 'string' ? v : '');
-const listOf = (card, many, one) => (Array.isArray(card?.[many]) && card[many].length ? card[many].filter((x) => typeof x === 'string' && x) : str(card?.[one]) ? [card[one]] : []);
+const listOf = (card, many, one) => [...new Set(Array.isArray(card?.[many]) && card[many].length ? card[many].filter((x) => typeof x === 'string' && x) : str(card?.[one]) ? [card[one]] : [])];
 /** A card's projects and members (an order may span several). */
 export const projectsOf = (card) => listOf(card, 'projects', 'project');
 export const membersOf = (card) => listOf(card, 'members', 'member');
@@ -177,9 +177,45 @@ export function progressLine(item, t = enT, typeName = (x) => x) {
  * @param {any} card
  */
 export function orderTag(card) {
-  const id = card && card.kind === 'order' && typeof card.request === 'string' ? card.request.replace(/^r[-_:]?/i, '') : '';
+  const id = card && card.kind === 'order' && !card.adhoc && typeof card.request === 'string' ? card.request.replace(/^r[-_:]?/i, '') : '';
   return id ? `#${id.slice(0, 6)}` : '';
 }
 
 /** True when the board shows every order together (no single order picked). */
 export const isAllOrders = (f) => !(f && f.request);
+
+/** Task statuses that wait for the person, mapped to the reason line key (board.why.<key>). */
+const WHY = Object.freeze({ 'needs-approval': 'approval', 'awaiting-consent': 'consent', blocked: 'blocked', failed: 'failed', expired: 'expired', lost: 'lost', rejected: 'rejected' });
+const RETRYABLE = new Set(['lost', 'failed', 'expired', 'rejected', 'blocked']);
+const HANDLED = new Set(['cancelled', 'declined', 'dismissed']);
+
+/** Why a card sits in "Needs you": the reason key of its first waiting task ('' when it is not waiting on the person). */
+export function whyOf(card) {
+  if (!card || card.column !== 'needs-you') return '';
+  const t = (Array.isArray(card.tasks) ? card.tasks : []).find((x) => x?.column === 'needs-you' && WHY[x.status]);
+  return t ? WHY[t.status] : card.kind === 'chat' ? 'chat' : '';
+}
+
+/** Task counts per state for the card line, in a fixed order, zero states left out: [{ key, n }]. */
+export function stateCounts(card) {
+  const n = {};
+  for (const x of Array.isArray(card?.tasks) ? card.tasks : []) if (x?.column) n[x.column] = (n[x.column] || 0) + 1;
+  return ['needs-you', 'working', 'todo', 'review', 'done'].filter((k) => n[k]).map((k) => ({ key: k, n: n[k] }));
+}
+
+/**
+ * The buttons of one task, by its state (pure; the renderer wires each id to an api call):
+ * allow/decline (consent), answer (waits for a reply), continue (blocked behind a stage), retry, dismiss, readReport.
+ * @param {{ status?: string, reason?: string, after?: string }} task @returns {string[]}
+ */
+export function actionsFor(task) {
+  const st = str(task?.status); const reason = str(task?.reason);
+  const out = [];
+  if (st === 'awaiting-consent') out.push('allow', 'decline');
+  if (st === 'needs-approval') out.push('answer');
+  if (st === 'blocked' && task?.after && /^after-/.test(reason) && reason !== 'after-blocked') out.push('continue');
+  const handled = st === 'rejected' && HANDLED.has(reason);
+  if (RETRYABLE.has(st) && !handled) out.push('retry', 'dismiss');
+  if (['reported', 'partial', 'failed'].includes(st)) out.push('readReport');
+  return out;
+}
