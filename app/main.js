@@ -26,6 +26,7 @@ const TIO = require('./src/transfer-io.js');
 const CHAT = require('./src/chat.js');
 const GS = require('./src/gui-session.js');   // v3.108 GUI chat: the SDK protocol
 const GP = require('./src/gui-proc.js');
+const LM = require('./src/live-model.js');
 const ML = require('./src/model-list.js');   // v3.120 Studio UX: the models each account can use
 const TW = require('./src/task-watch.js');
 const SC = require('./src/shared-config.js');
@@ -515,6 +516,7 @@ function routineRunsBusy() {
 // Every running tab: is its claude mid-turn? (Claude Code's pid file status, else the office file's isBossBusy.)
 function checkTurns() {
   if (quitting || !state) return;
+  if (pendingModel.size) flushPendingModels();
   let next = marks();
   let working = 0;   // v3.78: tabs mid-turn
   const home = app.getPath('home');
@@ -1368,7 +1370,19 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   if (isAgy(r.project)) return startAgy(id, r, { resume, prompt });
   if (isCmd(r.project)) return startCommandCode(id, r, { resume, prompt });
   if (isOc(r.project)) return startOpenCode(id, r, { resume, prompt });
-  const { project, tab, dir: cwd } = r;
+  const { tab, dir: cwd } = r;
+  // a staff desk runs with the member's own permission switches first, the project's after them (ST.deskPermissions)
+  // and with the member's own model first (ST.deskModel: member, else the project's Boss model; the fallback model once
+  // the desk hit an overload or a limit); reopen, wake, restart and HQ starts all come through here
+  if (!resume) deskFellBack.delete(id);
+  const deskView = (p) => {
+    if (!tab?.staffId) return p;
+    const member = memberById(tab.staffId);
+    const v = ST.withMemberPermissions(p, member, state.projects);
+    const model = ST.deskModel(member, p, { fallback: deskFellBack.has(id) });
+    return model === (p.bossModel || null) || p.staffOwner ? v : { ...v, bossModel: model || undefined };
+  };
+  const project = deskView(r.project);
   const account = A.accountOf(state, project);
   const { configDir } = account;
   if (configDir) try { fs.mkdirSync(configDir, { recursive: true }); } catch {}
@@ -1510,9 +1524,9 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       env.AGENT_OFFICE_STUDIO = '1';
       // v3.149 every GUI chat starts in auto mode (v3.120: Auto-approve projects only; never HQ, a desk, a guarded or a skip session)
       const startMode = STU.guiStartModeArgs({ gui: true, autoApprove: P.autoApproveOf(project), hq: Boolean(project.hq), modes: reportedModesOf(project),
-        lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || Boolean(r.tab?.staffId) || guarded !== settings }) });
+        lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }) });
       // v3.162 a restart (idle restart, account move, resume) keeps what the person picked in the pickers
-      const kept = STU.restartPickArgs({ picks: guiPicks.get(id), modes: reportedModesOf(project), lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || Boolean(r.tab?.staffId) || guarded !== settings }), models: ML.modelValues(ML.cachedModels(readModelCache(), ML.accountKey(configDir))) });
+      const kept = STU.restartPickArgs({ picks: guiPicks.get(id), modes: reportedModesOf(project), lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }), models: ML.modelValues(ML.cachedModels(readModelCache(), ML.accountKey(configDir))) });
       const guiArgv = [...GS.guiArgs(guiPrompt ? args.slice(0, -1) : args), ...(kept.mode.length ? kept.mode : startMode), ...kept.model];
       // v3.161 Windows: claude starts directly (its .cmd shim through cmd.exe), piped, no console window; no login shell there
       const winGui = IS_WIN ? windowsClaude(guiArgv, env) : null;
@@ -1521,7 +1535,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
         cwd: isDir(cwd) ? cwd : app.getPath('home'),
         env,
         spawnExtra: winGui ? { windowsHide: true, windowsVerbatimArguments: Boolean(winGui.verbatim) } : {},
-      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(P.findProject(state, project.id) || project), mailGuard: Boolean(mailMcp) }),
+      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(deskView(P.findProject(state, project.id) || project)), mailGuard: Boolean(mailMcp) }),
         onModels: (models) => noteModels(configDir, models) });
       if (!t.pid) throw new Error('claude did not start');
       // v3.151 an account with no cached modes starts in the default mode: probe it, noteModes then switches this chat to auto
@@ -1543,7 +1557,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   if (!project.hq && (P.skipPermissionsOf(project) || P.autoApproveOf(project))) promptless.add(id); else promptless.delete(id);
   if (P.skipPermissionsArgs(project).length > 0) skipStarted.add(id); else skipStarted.delete(id);
   // v3.121 a mail desk, a staff desk or a session with extra permission rules keeps its mode; skip permissions is shown
-  guiModeLock.set(id, STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || Boolean(r.tab?.staffId) || guarded !== settings }));
+  guiModeLock.set(id, STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }));
   // v3.116 inputAt: when something was last typed into the tab (a start prompt counts), for guiRecent
   activity.set(id, { at: startedAt, draft: false, inputAt: prompt ? startedAt : 0 });
   mcpPrint.set(id, { started: print, current: print });
@@ -4024,8 +4038,28 @@ const retryAt = new Map();   // projectId → FB.retryEntry: a plan with nowhere
 const stuckShown = new Set();   // projects whose chat strip says "could not switch"
 const stuckSaid = new Set();  // "<project>|<account>|<reason>|<until>": a "no backup" notice already shown
 let returnTick = 0;
+// A staff desk whose member has a fallback model: an overload or limit error in its output switches it to that model once
+// per error episode (until a fresh start), through the project model's live path (queued while a turn runs).
+const deskFellBack = new Set();   // pty ids already switched to the member's fallback model
+const deskTail = new Map();       // pty id -> the last output text (an error message can arrive in pieces)
+function watchDeskOverload(id, d) {
+  if (deskFellBack.has(id)) return;
+  const r = P.resolvePty(state, id);
+  const member = r?.tab?.staffId ? memberById(r.tab.staffId) : null;
+  if (!member?.fallbackModel) return;
+  const text = `${deskTail.get(id) || ''}${FB.plainText(d)}`.slice(-400);
+  deskTail.set(id, text);
+  if (!ST.isOverloadText(text)) return;
+  deskTail.delete(id);
+  deskFellBack.add(id);
+  const how = modelPlanOf(id, r.project);
+  console.log(`staff desk ${id}: overload or limit, switching ${member.name} to ${member.fallbackModel} (${how?.plan || 'next start'})`);
+  if (!how) return;
+  if (how.plan === 'queue') pendingModel.add(id); else applyModelTo(id, r.project, how);
+}
 /** The tab's output: usage-limit words after the first seconds of its start are a hint (FB.scanPty). */
 function watchLimit(id, d, startedAt) {
+  watchDeskOverload(id, d);
   const w = ptyLimit.get(id);
   if (!w) return;
   const r = FB.scanPty(w.scan, d);
@@ -4668,7 +4702,7 @@ const mailIdsOf = (m) => (Array.isArray(m?.mail) ? m.mail.filter((id) => mailAcc
 
 /** The mail server for a desk's tab, or null: a Claude Code desk, its member given accounts, the project not skipping permissions. */
 function mailServerFor(id, project, tab) {
-  if (!tab?.staffId || !mailSock || !mailScript || P.engineOf(project) !== 'claude' || project.skipPermissions === true) return null;
+  if (!tab?.staffId || !mailSock || !mailScript || P.engineOf(project) !== 'claude' || P.skipPermissionsOf(ST.withMemberPermissions(project, memberById(tab.staffId), state.projects))) return null;
   if (!mailIdsOf(memberById(tab.staffId)).length) return null;
   const token = mailSock.add(id);
   return { [MMCP.SERVER_NAME]: MMCP.serverConfig({ socket: mailSock.socketFile, token, script: mailScript }) };
@@ -5222,8 +5256,54 @@ ipcMain.handle('projects:setBossModel', (_e, id, value) => {
   if (next === state) return { restarted: [] };
   commit(next);
   const p = P.findProject(state, id);
-  return { restarted: p ? restartIdle(p) : [] };
+  return p ? applyBossModelLive(p) : { restarted: [], live: [], queued: [] };
 });
+// The boss model of a project reaches its running tabs (v1.0 UX): an idle chat switches with set_model, an idle terminal
+// tab restarts on its session (restartIdle), a busy tab is queued and gets it when its turn ends (flushPendingModels).
+const pendingModel = new Set();   // pty ids waiting for the end of their turn
+function wantModelOf(pid, p) {   // what the tab should run on: a staff desk's own (or fallback) model, else the project's
+  const r = P.resolvePty(state, pid);
+  const member = r?.tab?.staffId && !p.staffOwner ? memberById(r.tab.staffId) : null;
+  return LM.chatModelValue(member ? ST.deskModel(member, p, { fallback: deskFellBack.has(pid) }) : p.bossModel);
+}
+function modelPlanOf(pid, p) {
+  const t = terms.get(pid);
+  if (!t || P.engineOf(p) !== 'claude') return null;   // not running: its next start carries --model
+  const gui = Boolean(t.gui && typeof t.setting === 'function');
+  const busy = gui ? Boolean(t.live().busy || t.asks().length) || !idleSession(pid) : !idleSession(pid);
+  const want = wantModelOf(pid, p);
+  return { t, gui, plan: LM.liveModelPlan({ gui, busy, listed: !gui || ML.allowedModel(t.models?.(), want) }) };
+}
+function applyModelTo(pid, p, how) {
+  if (how.plan === 'set-model') {
+    Promise.resolve(how.t.setting('model', wantModelOf(pid, p))).then((r) => { if (r !== 'ok') console.error('boss model:', r); }).catch(() => {});
+    return 'live';
+  }
+  const sid = idleSession(pid);
+  if (!sid) return 'queued';
+  startPty(pid, { sessionId: sid, resume: true });
+  return 'restarted';
+}
+function applyBossModelLive(p) {
+  const out = { restarted: [], live: [], queued: [] };
+  for (const pid of P.ptyIdsOf(p)) {
+    const how = modelPlanOf(pid, p);
+    if (!how) continue;
+    const r = how.plan === 'queue' ? 'queued' : applyModelTo(pid, p, how);
+    if (r === 'queued') { pendingModel.add(pid); out.queued.push(pid); } else { pendingModel.delete(pid); out[r === 'live' ? 'live' : 'restarted'].push(pid); }
+  }
+  return out;
+}
+function flushPendingModels() {
+  for (const pid of [...pendingModel]) {
+    const r = P.resolvePty(state, pid);
+    const how = r && modelPlanOf(pid, r.project);
+    if (!how) { pendingModel.delete(pid); continue; }
+    if (how.plan === 'queue') continue;
+    pendingModel.delete(pid);
+    applyModelTo(pid, r.project, how);   // like guiSwitchIdle: the tab restarts itself
+  }
+}
 // What Auto really runs on (contract v3.53): ANTHROPIC_MODEL, else the project's or the account's settings.json `model`
 // (`/model` saves it there). Read each time the settings popup asks; Claude engine only. null = Claude Code's default.
 ipcMain.handle('projects:effectiveModel', async (_e, id) => {

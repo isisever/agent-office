@@ -46,3 +46,10 @@ export function groupRoles(presets) {
   const out = [...groups.entries()].filter(([, roles]) => roles.length).map(([dept, roles]) => ({ dept, roles }));
   return rest.length ? [...out, { dept: '', roles: rest }] : out;
 }
+
+/**
+ * The options of the member form's Model and Fallback model selects: the Boss model list of Claude Code (every account
+ * offers the same Claude models, so it does not depend on the project's account), plus the member's stored custom id.
+ * @param {{ value: string, label: string }[]} choices @param {string} [current] @returns {{ value: string, label: string }[]}
+ */
+export const staffModelChoices = (choices, current = '') => (current && !choices.some((c) => c.value === current) ? [...choices, { value: current, label: current }] : [...choices]);

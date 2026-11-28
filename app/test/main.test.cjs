@@ -4163,7 +4163,7 @@ test('müdür modeli: kenar çubuğunda her motorda, Ajan modelinden önce (v3.2
   assert.doesNotMatch(sb, /claude \? (account|manager|bossModel|agentModel|contextCap|savings|backup)Select\(p\) : null/, 'no control is hidden for another engine (v3.36)');
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   assert.match(main, /R\.claudeArgs\(\[\.\.\.P\.bossModelArgs\(project\)/);
-  assert.match(main, /projects:setBossModel[\s\S]{0,300}restartIdle\(p\)/);
+  assert.match(main, /projects:setBossModel[\s\S]{0,300}applyBossModelLive\(p\)/);
   for (const lang of ['en', 'tr']) {
     const j = JSON.parse(fs.readFileSync(path.join(__dirname, `../locales/${lang}.json`), 'utf8')).sidebar;
     for (const k of ['bossModel', 'bossModelTitle', 'bossModelAuto', 'bossModelSonnet', 'bossModelOpus', 'bossModelHaiku']) assert.ok(j[k], `${lang}.${k}`);

@@ -97,6 +97,21 @@ function roleValue(raw, presetIds = null) {
   };
 }
 
+/** A member's model setting: a Claude alias or id the project's Boss model accepts, else ''. */
+const memberModel = (v) => (typeof v === 'string' ? require('./projects.js').bossModelValue(v, 'claude') || '' : '');
+/**
+ * The model a member's desk starts with (`--model`): the member's own, else the project's Boss model, else null (the
+ * default). With { fallback: true } (the desk hit an overload or a limit) the member's fallback model comes first.
+ * @param {any} member @param {any} project @param {{ fallback?: boolean }} [opts]
+ * @returns {string | null}
+ */
+function deskModel(member, project, { fallback = false } = {}) {
+  return (fallback && member?.fallbackModel) || member?.model || (typeof project?.bossModel === 'string' && project.bossModel) || null;
+}
+/** Does this terminal or stream text say the API is overloaded or the plan's limit is hit? (a desk's fallback trigger) */
+const OVERLOAD_RE = /overloaded_error|API Error:? \(?529|\b529\b[^\n]{0,40}overloaded|\bOverloaded\b|rate_limit_error|API Error:? \(?429|You've hit your [A-Za-z' -]{0,40}?limit|You've reached your [A-Za-z' -]{0,40}?limit|usage limit reached/i;
+const isOverloadText = (text) => typeof text === 'string' && OVERLOAD_RE.test(text);
+
 /**
  * One staff member, cleaned against what exists: projects and accounts that are gone are dropped (an unknown account
  * means "the project's account"). → the member, or null when it has no valid id, name or role.
@@ -116,8 +131,13 @@ function normalizeMember(raw, { projectIds = null, accountIds = null, presetIds 
   const tools = [...new Set((Array.isArray(raw.tools) ? raw.tools : []).filter((id) => typeof id === 'string' && TOOL_ID_RE.test(id) && (!toolIds || toolIds.includes(id))))].slice(0, 20);
   // v3.85 the mail accounts the member may read and draft from (src/mail: read only; sending is the person's)
   const mail = [...new Set((Array.isArray(raw.mail) ? raw.mail : []).filter((id) => typeof id === 'string' && /^m-[0-9a-f]{6,16}$/.test(id) && (!mailIds || mailIds.includes(id))))].slice(0, 10);
+  // v3.1xx the member's own model and the one its desk falls back to on an overload or a limit: the project's Boss model
+  // list (projects.js bossModelValue, loaded here on use: projects.js requires this file), else dropped
+  const model = memberModel(raw.model);
+  const fallbackModel = memberModel(raw.fallbackModel);
   return {
     id: raw.id, name, role, ...(department ? { department } : {}), ...(accountId ? { accountId } : {}),
+    ...(model ? { model } : {}), ...(fallbackModel && fallbackModel !== model ? { fallbackModel } : {}),
     ...(Object.keys(packMap(raw.skillPacks)).length ? { skillPacks: packMap(raw.skillPacks) } : {}), ...(tools.length ? { tools } : {}), ...(mail.length ? { mail } : {}), projects,
     ...(Object.keys(personalDraft(raw.personal)).length ? { personal: personalDraft(raw.personal) } : {}),
   };
@@ -184,6 +204,24 @@ function applyPersonalDraft(state, memberId, projectId, setters) {
   if (kept.draft.autoApprove) next = setters.autoApprove(next, projectId, true);
   if (kept.draft.skipPermissions) next = setters.skipPermissions(next, projectId, true);
   return next;
+}
+/**
+ * The permission switches a member's desk runs with: the member's own choice (made in the member's popup: on the
+ * personal workspace once it exists, else the draft kept on the member) first, the project's own switches after it.
+ * A member's switch that is off means "not chosen" and leaves the project's switch in force.
+ * @param {any} project @param {any} member @param {any[]} projects
+ * @returns {{ skipPermissions: boolean, autoApprove: boolean }}
+ */
+function deskPermissions(project, member, projects) {
+  const mine = (member && personalOf(projects, member.id)) || personalDraft(member?.personal);
+  return { skipPermissions: mine.skipPermissions === true || project?.skipPermissions === true, autoApprove: mine.autoApprove === true || project?.autoApprove === true };
+}
+/** The project as a member's desk sees it (same object when nothing changes, or for the member's own workspace). */
+function withMemberPermissions(project, member, projects) {
+  if (!project || !member || project.staffOwner) return project;
+  const d = deskPermissions(project, member, projects);
+  if (d.skipPermissions === (project.skipPermissions === true) && d.autoApprove === (project.autoApprove === true)) return project;
+  return { ...project, ...(d.skipPermissions ? { skipPermissions: true } : {}), ...(d.autoApprove ? { autoApprove: true } : {}) };
 }
 /** What HQ reads next to the refusal `staff-not-allowed` (the reason code itself is unchanged). */
 const NOT_ALLOWED_HINT = 'The member is not assigned to that project. The person can assign it in the member\'s settings (TEAM panel, edit the member, Projects); tell them so.';
@@ -461,7 +499,7 @@ function findMember(staff, key) {
 }
 
 module.exports = {
-  personalDraft, personalTarget, setPersonalDraft, takePersonalDraft, routePersonalSetting, applyPersonalDraft, NOT_ALLOWED_HINT,
+  personalDraft, deskPermissions, deskModel, isOverloadText, withMemberPermissions, personalTarget, setPersonalDraft, takePersonalDraft, routePersonalSetting, applyPersonalDraft, NOT_ALLOWED_HINT,
   STAFF_MAX, DEPARTMENTS, packMap, normalizeCustomRole, normalizeCustomRoles, customRoleFile, saveCustomRole, removeCustomRole, normalizeRoleDef, loadRoles, roleValue, normalizeMember, normalizeStaff, newStaffId, saveMember, deskRestartNeeded, removeMember,
   dropProject, dropAccount, mayWork, personalOf, memberRole, deskWorktree, appMadeWorktree, deskWaits, deskWaitsFor, createKeyedLock, deskRoleFile, teamRoster, staleRosterFiles, ROSTER_MAX, machineStaff, findMember,
 };

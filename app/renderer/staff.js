@@ -1,7 +1,8 @@
 // Team: staff (contract v3.83): the TEAM panel's rows and the member popup, drawn into the sidebar (sidebar.js passes
 // its own h / openModal / closeModal). The team lives in Agent Office: nothing here touches a project folder. Main
 // keeps and checks the list (staff:list / staff:save / staff:remove, src/staff.js).
-import { roleOf, byDepartment, deptLabel, groupRoles, DEPARTMENTS } from '../src/staff-view.mjs';
+import { roleOf, byDepartment, deptLabel, groupRoles, DEPARTMENTS, staffModelChoices } from '../src/staff-view.mjs';
+import { bossModelChoices } from '../src/engine-caps.mjs';
 
 const hueOf = (s) => { let x = 7; for (const c of String(s)) x = (Math.imul(x, 31) + c.charCodeAt(0)) >>> 0; return x % 360; };
 
@@ -232,6 +233,10 @@ export function openMemberEditor(c) {
   };
   const account = h('select', { class: 'sb-acct' }, h('option', { value: '' }, t('staff.projectAccount')),
     ...c.accounts.map((a) => h('option', { value: a.id, selected: m?.accountId === a.id }, c.labelOf(a))));
+  const modelSelect = (cur) => h('select', { class: 'sb-acct' }, h('option', { value: '' }, t('staff.modelDefault')),
+    ...staffModelChoices(bossModelChoices('claude'), cur).map((o) => h('option', { value: o.value, selected: cur === o.value }, o.label)));
+  const model = modelSelect(m?.model || '');
+  const fallbackModel = modelSelect(m?.fallbackModel || '');
   const all = h('input', { type: 'checkbox', checked: m?.projects === 'all', onchange: () => { for (const b of boxes) b.disabled = all.checked; } });
   const picked = new Set(Array.isArray(m?.projects) ? m.projects : []);
   const boxes = c.projects.map((p) => h('input', { type: 'checkbox', value: p.id, checked: picked.has(p.id), disabled: m?.projects === 'all' }));
@@ -253,7 +258,7 @@ export function openMemberEditor(c) {
     class: 'sb-btn primary', onclick: async () => {
       const form = {
         mail: [...mailPick],
-        ...(m ? { id: m.id } : {}), name: name.value, department: dept.value, accountId: account.value,
+        ...(m ? { id: m.id } : {}), name: name.value, department: dept.value, accountId: account.value, model: model.value, fallbackModel: fallbackModel.value,
         role: roleForm(),
         skillPacks: Object.fromEntries([...packPick].filter(([, v]) => v !== 'inherit').map(([id, v]) => [id, v === 'on'])),
         tools: [...toolPick],
@@ -280,6 +285,8 @@ export function openMemberEditor(c) {
     field(t('staff.role'), role), roleBox,
     field(t('staff.department'), dept, t('staff.departmentHint')), deptList,
     field(t('staff.account'), account, t('staff.accountHint')),
+    field(t('staff.model'), model, t('staff.modelHint')),
+    field(t('staff.fallbackModel'), fallbackModel, t('staff.fallbackModelHint')),
     field(t('staff.projects'), scope, t('staff.projectsHint')),
     field(t('staff.mail'), mailBox, t('staff.mailHint')),
     ...(ps ? [h('div', { class: 'sb-field sb-staff-personal' }, h('span', { class: 'sb-field-label' }, t('staff.personal')), ...ps.controls,
