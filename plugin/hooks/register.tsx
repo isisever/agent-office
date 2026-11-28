@@ -24,7 +24,7 @@ import { appendEntry, directoryProjects, entryOf, JOURNAL_FILE, LOOKBACK_MS, new
 import type { Host, JournalSeen, OfficeProject } from './journal'
 import { inFlightCount, readyText, ReportTracker, taskContext, typedTaskId, writeReport } from './reports'
 import { blockedText, DELEGATES_SECTION_ID, delegatesText, doneText, HQ_SECTION_ID, hqText, parseDelegates, sectionKind } from './hq'
-import { memberText, parseMember, STAFF_SECTION_ID, TEAM_SECTION_ID, TEAM_TEXT } from './staff'
+import { memberText, parseMember, rosterText, ROSTER_SECTION_ID, STAFF_SECTION_ID, TEAM_SECTION_ID, TEAM_TEXT } from './staff'
 import { MAIL_SECTION_ID, MAIL_TEXT, mailGuardDecision } from './mail-guard'
 
 // Claude Code side of Agent Office: writes agent arrivals, tools, deliveries and background shells to
@@ -1526,6 +1526,12 @@ export const register: Register = on => {
     if (memberFile && !sections.some(section => section.id === STAFF_SECTION_ID)) {
       const m = parseMember(await $.fs.read(memberFile).catch(() => ''))
       if (m) sections.push({ id: STAFF_SECTION_ID, text: memberText(m), scope: 'session' as const })
+    }
+    // the team roster for an ordinary project's manager (AGENT_OFFICE_ROSTER, team mode)
+    const rosterFile = !e.traits.includes('teammate') && !memberFile && kind !== 'hq' ? await $.env.get('AGENT_OFFICE_ROSTER') : undefined
+    if (rosterFile && !sections.some(section => section.id === ROSTER_SECTION_ID)) {
+      const text = rosterText(await $.fs.read(rosterFile).catch(() => ''))
+      if (text) sections.push({ id: ROSTER_SECTION_ID, text, scope: 'session' as const })
     }
     // account delegates (v3.56): keyed only on AGENT_OFFICE_DELEGATES, independent of the manager flag
     if (!e.traits.includes('teammate') && !sections.some(section => section.id === DELEGATES_SECTION_ID)) {

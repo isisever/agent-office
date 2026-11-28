@@ -578,3 +578,45 @@ test('v3.126 createKeyedLock: one run per key at a time, different keys concurre
   await assert.rejects(lock('k', async () => { throw new Error('git'); }));
   assert.equal(await lock('k', async () => 'next'), 'next');
 });
+
+test('teamRoster: members that may work in the project, each with its own brief file; capped', () => {
+  const defs = [{ id: 'qa', name: { en: 'QA Engineer' }, description: { en: 'Tests.' }, brief: 'Test it.', skillPacks: ['qa'], writesCode: false }];
+  const project = { id: 'p1', name: 'acme', dir: '/work/acme' };
+  const staff = [
+    { id: 's1', name: 'Dedektor', role: { name: 'Skill Auditor', description: 'd', brief: 'b' }, projects: 'all' },
+    { id: 's2', name: 'Evil\n# Evil', role: { preset: 'qa' }, projects: ['p1'], skillPacks: { tdd: true } },
+    { id: 's3', name: 'Other', role: { name: 'R' }, projects: ['p2'] },
+    { id: 's4', name: 'Mert', role: { name: 'UX Designer' }, projects: ['p1'] },
+  ];
+  const r = ST.teamRoster(staff, defs, project, '/ud/role', path.posix.join);
+  assert.deepEqual(r.members.map((m) => m.name), ['Dedektor', 'Evil\n# Evil', 'Mert']);
+  assert.equal(r.members[1].role, 'QA Engineer');
+  assert.equal(r.members[1].writesCode, false);
+  assert.deepEqual(r.members[1].skillPacks, ['qa', 'tdd']);
+  assert.equal(r.members[0].file, '/ud/role/member-p1-s1.json');
+  assert.equal(r.files.length, 3);
+  assert.equal(r.files[0].data.member, 'Dedektor');
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, name: `N${i}`, role: { name: 'R' }, projects: 'all' }));
+  assert.equal(ST.teamRoster(many, defs, project, '/ud/role', path.posix.join).members.length, ST.ROSTER_MAX);
+});
+
+test('teamRoster: members that may work in the project, each with its own brief file; capped', () => {
+  const defs = [{ id: 'qa', name: { en: 'QA Engineer' }, description: { en: 'Tests.' }, brief: 'Test it.', skillPacks: ['qa'], writesCode: false }];
+  const project = { id: 'p1', name: 'acme', dir: '/work/acme' };
+  const staff = [
+    { id: 's1', name: 'Dedektor', role: { name: 'Skill Auditor', description: 'd', brief: 'b' }, projects: 'all' },
+    { id: 's2', name: 'Evil\n# Evil', role: { preset: 'qa' }, projects: ['p1'], skillPacks: { tdd: true } },
+    { id: 's3', name: 'Other', role: { name: 'R' }, projects: ['p2'] },
+    { id: 's4', name: 'Mert', role: { name: 'UX Designer' }, projects: ['p1'] },
+  ];
+  const r = ST.teamRoster(staff, defs, project, '/ud/role', path.posix.join);
+  assert.deepEqual(r.members.map((m) => m.name), ['Dedektor', 'Evil\n# Evil', 'Mert']);
+  assert.equal(r.members[1].role, 'QA Engineer');
+  assert.equal(r.members[1].writesCode, false);
+  assert.deepEqual(r.members[1].skillPacks, ['qa', 'tdd']);
+  assert.equal(r.members[0].file, '/ud/role/member-p1-s1.json');
+  assert.equal(r.files.length, 3);
+  assert.equal(r.files[0].data.member, 'Dedektor');
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, name: `N${i}`, role: { name: 'R' }, projects: 'all' }));
+  assert.equal(ST.teamRoster(many, defs, project, '/ud/role', path.posix.join).members.length, ST.ROSTER_MAX);
+});

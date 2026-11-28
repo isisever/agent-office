@@ -398,6 +398,29 @@ function deskRoleFile(member, defs, project, staff) {
 }
 
 /**
+ * The manager's team roster (team mode, a project's own session; plugin hooks/staff.ts rosterText): one entry per member that
+ * may work in `project` (at most ROSTER_MAX), each with the path of its own brief file (a deskRoleFile, written by the caller
+ * to `files`). Paths are joined by `join` so tests run on any OS. Names and roles are user data: the plugin sanitizes them.
+ * -> { format: 1, members: [{ name, role, writesCode, skillPacks, file }], files: [{ path, data }] }
+ */
+const ROSTER_MAX = 20;
+function teamRoster(staff, defs, project, roleDir, join = path.join) {
+  const members = [];
+  const files = [];
+  for (const m of (Array.isArray(staff) ? staff : [])) {
+    if (members.length >= ROSTER_MAX) break;
+    if (!mayWork(m, project)) continue;
+    const r = memberRole(m, defs);
+    const own = packMap(m.skillPacks);
+    const packs = [...new Set([...r.skillPacks.filter((id) => own[id] !== false), ...Object.keys(own).filter((id) => own[id])])];
+    const file = join(roleDir, `member-${project.id}-${m.id}.json`);
+    files.push({ path: file, data: deskRoleFile(m, defs, project, staff) });
+    members.push({ name: m.name, role: r.name, writesCode: r.writesCode, skillPacks: packs, file });
+  }
+  return { format: 1, members, files };
+}
+
+/**
  * HQ's view of the team (office_machines, team mode only): each member's role, department, the projects it may work
  * on (names) and its desks with their state. deskState(projectId, staffId) → 'busy' | 'idle' | 'none'.
  */
@@ -426,5 +449,5 @@ function findMember(staff, key) {
 module.exports = {
   personalDraft, personalTarget, setPersonalDraft, takePersonalDraft, routePersonalSetting, applyPersonalDraft, NOT_ALLOWED_HINT,
   STAFF_MAX, DEPARTMENTS, packMap, normalizeCustomRole, normalizeCustomRoles, customRoleFile, saveCustomRole, removeCustomRole, normalizeRoleDef, loadRoles, roleValue, normalizeMember, normalizeStaff, newStaffId, saveMember, deskRestartNeeded, removeMember,
-  dropProject, dropAccount, mayWork, personalOf, memberRole, deskWorktree, appMadeWorktree, deskWaits, deskWaitsFor, createKeyedLock, deskRoleFile, machineStaff, findMember,
+  dropProject, dropAccount, mayWork, personalOf, memberRole, deskWorktree, appMadeWorktree, deskWaits, deskWaitsFor, createKeyedLock, deskRoleFile, teamRoster, ROSTER_MAX, machineStaff, findMember,
 };
