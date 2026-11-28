@@ -635,8 +635,8 @@ const shellShots = []
   const places = [{ dir: '/w/shop', name: 'shop' }, { dir: '/w/blog', name: 'blog' }]
   const d = readOffice(['shop', 'blog'], NOW, root, null, places)
   const byName = Object.fromEntries(d.projects.map(p => [p.name, p]))
-  assert.deepEqual(byName.shop, { name: 'shop', working: 4, delivered: 1, isBossBusy: true, waiting: { tool: 'Edit', since: NOW - 700 } }, 'sahibin sayıları, onayı ve meşguliyeti değişmez')
-  assert.deepEqual(byName.blog, { name: 'blog', working: 0, delivered: 0, isBossBusy: false, waiting: null, remote: { working: 1, isBossBusy: true, from: ['shop'] } })
+  assert.deepEqual(byName.shop, { name: 'shop', working: 4, sessions: 1, delivered: 1, isBossBusy: true, waiting: { tool: 'Edit', since: NOW - 700 } }, 'sahibin sayıları, onayı ve meşguliyeti değişmez')
+  assert.deepEqual(byName.blog, { name: 'blog', working: 0, sessions: 1, delivered: 0, isBossBusy: false, waiting: null, remote: { working: 1, isBossBusy: true, from: ['shop'] } })
   assert.deepEqual(d.workers.map(w => [w.id, w.project, w.from]), [
     ['a', 'blog', 'shop'], ['b', 'blog', 'shop'], ['c', 'shop', undefined], ['d', 'shop', undefined], ['e', 'shop', undefined],
   ])
@@ -646,7 +646,7 @@ const shellShots = []
   assert.deepEqual(onlyShop.workers.map(w => w.project), ['shop', 'shop', 'shop', 'shop', 'shop'])
   assert.equal(onlyShop.projects.length, 1)
   // without places (an older main) nothing moves
-  assert.deepEqual(readOffice(['shop', 'blog'], NOW, root).projects.find(p => p.name === 'blog'), { name: 'blog', working: 0, delivered: 0, isBossBusy: false, waiting: null })
+  assert.deepEqual(readOffice(['shop', 'blog'], NOW, root).projects.find(p => p.name === 'blog'), { name: 'blog', working: 0, sessions: 1, delivered: 0, isBossBusy: false, waiting: null })
   // the boss idle: its bossDir no longer counts
   put('shop', { format: 2, project: 'shop', updatedAt: NOW - 1000, workers: [], stats: { isBossBusy: false, bossDir: '/w/blog' } })
   assert.equal(readOffice(['shop', 'blog'], NOW, root, null, places).projects.find(p => p.name === 'blog').remote, undefined)
