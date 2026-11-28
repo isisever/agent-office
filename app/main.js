@@ -64,6 +64,7 @@ const CA = require('./src/cmd-auth.js');
 const OCA = require('./src/oc-auth.js');
 const LH = require('./src/link-host.js');
 const LC = require('./src/link-core.js');
+const LW = require('./src/link-wire.js');
 const { createCtlQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
 const HQ = require('./src/hq.js');
@@ -6560,16 +6561,18 @@ function liveSids() {
   for (const how of asleep.values()) { const s = validSid(how?.sessionId); if (s) out.add(s); }   // v3.118 a sleeping tab resumes its session on wake
   return out;
 }
-/** v3.178 a phone's open approvals as [{ project, ask }] for the link (ctl-ask / ctl-ask-clear): options of a question are its first question's labels. */
+/** v3.178 a phone's open approvals as [{ project, ask }] for the link (ctl-ask / ctl-ask-clear): every question of an AskUserQuestion goes along (LW.buildCtlAsk); HQ, personal workspaces and desk tabs included. */
 function ctlAskList() {
   const out = [];
   for (const [id, t] of terms) {
     if (!t.gui) continue;
     const p = P.resolvePty(state, id);
-    if (!p || p.tab || p.project.hq || p.project.staffOwner || id === HQ.HQ_ID) continue;   // v3.178 like linkSessionOf: never HQ or a personal workspace
+    if (!p) continue;   // v3.190 HQ, personal workspaces and desk tabs are listed too, labeled with where they run
+    const desk = p.tab ? (memberById(p.tab.staffId)?.name || p.tab.name || `Tab ${p.tab.n}`) : '';
+    const where = [p.project.name, desk].filter(Boolean).join(' · ');
     for (const a of t.asks()) {
-      const options = a.kind === 'question' ? (a.questions?.[0]?.options || []).slice(0, 8).map((o, i) => ({ key: String(i), label: String(o?.label || o || '').slice(0, 40) })).filter((o) => o.label) : [];
-      out.push({ project: id, ask: { askId: a.id, kind: a.kind, at: Number(a.since) || 0, tool: String(a.name || a.tool || '').slice(0, 60), detail: LC.cleanLine(HQ.redact(String(a.detail || '')), 300), ...(options.length ? { options } : {}) } });
+      const ask = LW.buildCtlAsk(a, where, HQ.redact);
+      if (ask) out.push({ project: id, ask });
     }
   }
   return out;
@@ -6591,8 +6594,9 @@ function pushCtlAsks() {
 function ctlOp(op, id, { text, askId, answer, late }) {
   id = String(id);
   const r = P.resolvePty(state, id);
-  if (!r || r.tab || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID) return 'unknown-project';   // HQ goes only through ctl-hq; a personal workspace is never remote
-  if (P.engineOf(r.project) !== 'claude') return 'engine';
+  // v3.190 an ANSWER may target any chat session (HQ, a personal workspace, a desk tab): the ask itself says where it runs
+  if (!r || (op !== 'answer' && (r.tab || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID))) return 'unknown-project';   // HQ goes only through ctl-hq; a personal workspace is never remote
+  if (op !== 'answer' && P.engineOf(r.project) !== 'claude') return 'engine';
   const t = terms.get(id);
   if (op === 'send') return ctlQueue.submit(id, text, late);   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
   return ctlOpNow(op, id, { askId, answer }, r, t);
@@ -6641,7 +6645,12 @@ function ctlOpNow(op, id, { askId, answer }, r, t) {
   if (!ask) return 'stale';
   let a;
   if (answer.decision) a = { allow: answer.decision === 'allow' };
-  else if (answer.option != null) {   // a choice is for a question only
+  else if (answer.answers) {   // v3.190 per-question selections (+ "Other" text): the shape the desktop card passes
+    if (ask.kind !== 'question') return 'not-allowed';
+    const answers = LW.ctlAnswersOf(ask, answer.answers);
+    if (!answers) return 'failed';
+    a = { allow: true, answers };
+  } else if (answer.option != null) {   // a choice is for a question only
     if (ask.kind !== 'question') return 'not-allowed';
     const q = ask.questions?.[0];
     const label = q?.options?.[Number(answer.option)]?.label ?? q?.options?.[Number(answer.option)];

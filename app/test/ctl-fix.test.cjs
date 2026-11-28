@@ -15,13 +15,16 @@ test('ctlOp: a project that is HQ or a personal workspace is unknown-project', (
   assert.match(b, /return 'unknown-project'/);
 });
 
-test('ctlAskList skips HQ and personal workspaces', () => {
-  assert.match(body(MAIN, 'function ctlAskList(', 'for (const a of t.asks())'), /p\.project\.hq \|\| p\.project\.staffOwner/);
+test('ctlAskList includes HQ, personal workspaces and desk tabs', () => {
+  const b = body(MAIN, 'function ctlAskList(', 'let ctlAsksSink');
+  assert.doesNotMatch(b, /p\.project\.hq|p\.project\.staffOwner|HQ_ID|p\.tab \|\|/);
+  assert.match(b, /if \(!p\) continue/);
+  assert.match(b, /LW\.buildCtlAsk\(a, where/);
 });
 
 test('ctlOp answer mapping: option only for a question; text on plan/permission is a denial with feedback', () => {
   const b = body(MAIN, '  let a;\n  if (answer.decision)', 'const res = t.answer(askId, a);');
-  assert.match(b, /answer\.option != null\) \{[^]*ask\.kind !== 'question'\) return 'not-allowed'/);
+  assert.match(b, /answer\.answers\) \{[^]*ctlAnswersOf[^]*answer\.option != null\) \{[^]*ask\.kind !== 'question'\) return 'not-allowed'/);
   assert.match(b, /allow: false, message: String\(answer\.text/);
   assert.doesNotMatch(b, /allow: true, message/);
   assert.match(b, /answer\.decision\) a = \{ allow: answer\.decision === 'allow' \}/);
