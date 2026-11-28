@@ -170,7 +170,7 @@ test('main.js: chat:send types through typePrompt; chatView is written only once
   assert.match(chat, /const keyOf = screenKey;/);
   assert.match(chat.slice(chat.indexOf('function checkMenu('), chat.indexOf('function checkMenu(') + 300), /m = openOnScreen\(screen\(\)\)/, 'the card reads the screen the same way');
   // one item that throws while it is rendered does not drop the rest of the batch
-  const app = chat.slice(chat.indexOf('function append('), chat.indexOf('function append(') + 1300);
+  const app = chat.slice(chat.indexOf('function append('), chat.indexOf('function append(') + 2200);
   assert.match(app, /try \{ n = item\(it\); \} catch/);
   assert.match(app, /textBody\(it\.text\)/);
   const term = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'terminal.js'), 'utf8');
@@ -648,7 +648,7 @@ test('v3.121 openTarget: a chip opens in its default app; what could run code is
   const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(MAIN, /ipcMain\.handle\('chat:openFile', async \(e, id, p, how\) => \{\n\s+if \(!fromWin\(e\)\) return 'gone';/);
   const R = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'chat.js'), 'utf8');
-  assert.match(R, /fileChips = \[\]; drawChips\(\); {3}\/\/ only after a send that worked/, 'chips clear only after a successful send');
+  assert.match(R, /if \(r !== 'ok'\) \{ images\.unshift\(\.\.\.sent\); fileChips = sentChips;/, 'a failed send puts the attachments back');
 });
 
 test('v3.121 openTarget: a symbolic link and any bundle are only shown; launchers and scripts by extension too', () => {

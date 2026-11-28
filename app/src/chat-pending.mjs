@@ -1,0 +1,40 @@
+// Reconciles the bubbles a chat shows at once after a send ("pending") with the user messages the transcript
+// reports later. A message sent while a turn is running is queued and only reaches the transcript after that
+// turn, so the match must not be positional (first pending = first transcript message): it uses the text.
+
+const WRAPPER_TAGS = /<(system-reminder|queued[-_ ]?message|user-message)\b[^>]*>[\s\S]*?<\/\1>/gi;
+
+/** Text reduced to what identifies a message: no wrappers, image count lines, quotes or spacing differences. */
+export function normalizeText(text) {
+  return String(text ?? '')
+    .replace(WRAPPER_TAGS, ' ')
+    .replace(/^\s*>.*$/gm, ' ')                       // a quoted reply excerpt added by withReply
+    .replace(/^\s*[[(]?\d+\s+images?[\])]?\s*$/gim, ' ')   // the "N images" note of a text-only echo
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+/** True when two messages are the same text once normalized (one may carry extra wrapper/context text). */
+export function sameMessage(a, b) {
+  const x = normalizeText(a);
+  const y = normalizeText(b);
+  if (!x || !y) return x === y;
+  return x === y || (Math.min(x.length, y.length) >= 4 && (x.includes(y) || y.includes(x)));
+}
+
+/**
+ * Index of the pending entry the transcript message `text` answers, or -1. Attachments never take part in the
+ * match. The oldest entry inside the time window wins, so identical repeated messages are consumed in order.
+ * @param {{ text: string, at: number }[]} pending
+ * @param {string} text
+ * @param {number} now
+ * @param {number} [windowMs]
+ */
+export function findPending(pending, text, now, windowMs = 120000) {
+  for (let i = 0; i < pending.length; i++) {
+    if (now - pending[i].at > windowMs) continue;
+    if (sameMessage(pending[i].text, text)) return i;
+  }
+  return -1;
+}

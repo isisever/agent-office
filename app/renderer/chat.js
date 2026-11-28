@@ -12,6 +12,7 @@ import { isFreeOption, liveStatus, openOnScreen, screenKey, mustUseTerminal } fr
 import { slashQuery, matchCommands } from '../src/slash-match.mjs';
 import { withReply, quoteExcerpt } from '../src/chat-reply.mjs';
 import { limitFlow } from '../src/chat-superseded.mjs';
+import { findPending } from '../src/chat-pending.mjs';
 import { blocks as mdBlocks } from '../src/chat-md.mjs';
 import { chipInfo, addChips, dropText, withMentions, splitMentions, pickerState, managerOffNote, modelChoices, modeChoices } from '../src/composer.mjs';
 import { icon } from './studio-icons.js';
@@ -335,17 +336,23 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     wrap.append(run);
     return wrap;
   }
-  function clear() { list.replaceChildren(); tools.clear(); agentRows.clear(); pending.length = 0; }
+  function clear() { list.replaceChildren(); tools.clear(); agentRows.clear(); pending.length = 0; pendingMeta.length = 0; seenUserKeys.clear(); }
   // messages sent from here, shown at once until the transcript has them (then the transcript's copy replaces them)
   /** @type {HTMLElement[]} */
   const pending = [];
+  /** @type {{ text: string, at: number }[]} parallel to pending: what each echo said and when */
+  const pendingMeta = [];
+  /** keys of the user messages already drawn from the transcript (a re-delivered batch must not draw them twice) */
+  const seenUserKeys = new Set();
+  function dropPending(n) { const i = pending.indexOf(n); if (i >= 0) { pending.splice(i, 1); pendingMeta.splice(i, 1); } }
   function echo(text, imgs = []) {
     const n = h('div', { class: 'chat-msg user pending' }, userBody(text, imgs));
     pending.push(n);
+    pendingMeta.push({ text: String(text), at: Date.now() });
     list.append(n);
     empty.hidden = true;
     list.scrollTop = list.scrollHeight;
-    setTimeout(() => { const i = pending.indexOf(n); if (i >= 0) { pending.splice(i, 1); n.remove(); } }, 120000);
+    setTimeout(() => { if (pending.includes(n)) { dropPending(n); n.remove(); } }, 120000);
   }
   // ---- a message's own buttons (shown on hover): copy its text, reply to it
   async function copyText(text, btn) {
@@ -435,7 +442,15 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     for (const it of items) {
       // v3.121 the echo's image thumbnails move to the transcript's copy (the transcript only knows how many)
       let carry = null;
-      if ((it.kind === 'user' || it.kind === 'command') && pending.length) { const old = pending.shift(); carry = old?.querySelector('.chat-sent-images') || null; old?.remove(); }
+      if (it.kind === 'user' && it.key !== undefined) {
+        if (seenUserKeys.has(String(it.key))) continue;
+        seenUserKeys.add(String(it.key));
+      }
+      if ((it.kind === 'user' || it.kind === 'command') && pending.length) {
+        // by text, not by position: a message queued during a turn reaches the transcript after later ones
+        const at = findPending(pendingMeta, it.text, Date.now());
+        if (at >= 0) { const old = pending[at]; dropPending(old); carry = old.querySelector('.chat-sent-images') || null; old.remove(); }
+      }
       let n = null;
       // one item that cannot be rendered must not drop the rest of the batch: it is shown as plain text
       try { n = item(it); } catch (e) {
@@ -1187,12 +1202,15 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     if (cmd && !images.length && commands?.some((c) => c.name === cmd && c.ui)) { await runCommand(text.trim()); return; }
     let r;
     const sent = images.slice();
+    // the attachments belong to this message from here on: clear them before the (possibly slow, queued) send so a
+    // second submit while the turn is busy cannot carry them again; a failed send puts them back
+    const sentChips = fileChips;
+    images.length = 0; fileChips = []; drawImages(); drawChips();
     try { r = await api.chat.send(ptyId, out, sent); } catch (e) { console.error(e); r = 'error'; }
+    if (r !== 'ok') { images.unshift(...sent); fileChips = sentChips; drawImages(); drawChips(); }
     if (r === 'ok') {
       if (studioOn()) echo(out, sent);
       else echo(sent.length ? `${out}${out.trim() ? '\n\n' : ''}${t('chat.images', { count: sent.length })}` : out);
-      images.length = 0; drawImages();
-      fileChips = []; drawChips();   // only after a send that worked: a failed one keeps them
       input.value = '';
       replyTo('');
       fitInput();
