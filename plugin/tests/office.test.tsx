@@ -1059,17 +1059,37 @@ test('a permission dialog records a short detail, a protected-path guard and eve
   expect(waiting?.guard).toBe('path')
 
   // one answered tool closes only its own request
-  await $.tool.call({ tool: 'Bash', command: 'echo' } as never)
+  await $.tool.call({ tool: 'Bash', command: `echo ${'x'.repeat(300)}` } as never)
   waiting = stateOf(writes).stats.waiting
   expect(waiting?.open?.map(r => r.tool)).toEqual(['Edit'])
   expect(waiting?.tool).toBe('Edit')
-  await $.tool.call({ tool: 'Edit', file_path: '/x' } as never)
+  await $.tool.call({ tool: 'Edit', file_path: '/home/tester/.claude/settings.json' } as never)
   expect(stateOf(writes).stats.waiting).toBe(undefined)
 
   await $.classic.PermissionRequest({ tool_name: 'Read', tool_input: { file_path: '/tmp/a.txt' } })
   expect(stateOf(writes).stats.waiting?.detail).toBe('/tmp/a.txt')
   await completeTurn($, 'aborted')
   expect(stateOf(writes).stats.waiting).toBe(undefined)
+})
+
+test('an unrelated call of the same tool does not close another dialog', async ($, on) => {
+  const { writes } = setUp(on, { HOME: '/home/tester' })
+  answerTurns(on)
+  on('tool.call', () => ({ result: 'ok' }) as never)
+  on('classic.PermissionRequest', () => ({}) as never)
+
+  await $.session.start(start)
+  await $.turn.start({ text: 'hello', turnId: 'turn-1' })
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'rm -rf x' } })
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'ls' } })
+  // an allowed Bash call that never opened a dialog finishes: both stay open
+  await $.tool.call({ tool: 'Bash', command: 'pwd' } as never)
+  let waiting = stateOf(writes).stats.waiting
+  expect(waiting?.open?.map(r => r.detail)).toEqual(['rm -rf x', 'ls'])
+  // the exact call closes only its own request
+  await $.tool.call({ tool: 'Bash', command: 'rm -rf x' } as never)
+  waiting = stateOf(writes).stats.waiting
+  expect(waiting?.open?.map(r => r.detail)).toEqual(['ls'])
 })
 
 // auto-approve (app contract v3.71): the project's switch answers the dialog, so nothing waits

@@ -114,7 +114,7 @@ function deskModel(member, project, { fallback = false } = {}) {
  * status or an overloaded_error / rate_limit_error type, or the plan's usage-limit message. Prose that merely says
  * "overloaded" or prints "429" is not a hit.
  */
-const API_ERROR_RE = /(?:^|\n|[\u23bf\u23fa\u25cf]|[^/#*+\-"'`\s]\s)[ \t\u23bf\u23fa\u25cf]*API Error(?::? \(?(?:Repeated )?(?:529|429)\b|[^\n]*\b(?:overloaded_error|rate_limit_error)\b)/;
+const API_ERROR_RE = /(?:^|\n|[\u23bf\u23fa\u25cf])[ \t\u23bf\u23fa\u25cf]*API Error(?::? \(?(?:Repeated )?(?:529|429)\b|[^\n]*\b(?:overloaded_error|rate_limit_error)\b)/;
 const LIMIT_RE = /You've hit your [A-Za-z' -]{0,40}?limit|You've reached your [A-Za-z' -]{0,40}?limit|usage limit reached/i;
 const isOverloadText = (text) => typeof text === 'string' && (API_ERROR_RE.test(text) || LIMIT_RE.test(text));
 /** The GUI chat's picks after a live model plan: a successful set_model is the saved pick (a restart keeps it); a restart clears it so the new --model wins. */

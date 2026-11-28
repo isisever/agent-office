@@ -100,3 +100,22 @@ test('main.js refuses an allow on a mail-guarded GUI ask and marks it deny-only'
   assert.match(MAIN, /answer\.decision === 'allow' && ask\.kind === 'permission' && guiMailGuard\.has\(id\)\) return 'not-allowed'/);
   assert.match(MAIN, /guiMailGuard\.has\(id\) && a\.kind === 'permission' \? \{ \.\.\.a, allow: false \}/);
 });
+
+test('a Bash command with a secret or cut short goes to the phone hidden and deny-only', () => {
+  const HQ = require('../src/hq.js');
+  const cut = 'echo ' + 'x'.repeat(300);
+  for (const [cmd, secret] of [['curl -u admin:hunter2secret https://x.test', 'hunter2secret'], ['mysql -phunter2secret db', 'hunter2secret'], ['export DB_PASSWORD="abc', 'abc'], [cut.slice(0, 200), 'xxxx']]) {
+    const l = live('Bash', {}, { detail: cmd });
+    const ask = W.buildCtlAsk(TA.termAskOf(l, HQ.redact), 'P', HQ.redact);
+    assert.equal(ask.detail, '(hidden)', cmd);
+    assert.equal(ask.tool, 'Bash');
+    assert.equal(ask.allow, false, cmd);
+    assert.ok(!JSON.stringify(ask).includes(secret), cmd);
+    assert.deepEqual(TA.planTermAnswer(TA.termAskOf(l, HQ.redact).id, { decision: 'allow' }, l, HQ.redact), { ok: false, reason: 'not-allowed' });
+    assert.equal(TA.planTermAnswer(TA.termAskOf(l, HQ.redact).id, { decision: 'deny' }, l, HQ.redact).ok, true);
+  }
+  // a plain command still shows and stays approvable
+  const ok = TA.termAskOf(live('Bash'), HQ.redact);
+  assert.equal(ok.detail, 'ls -la');
+  assert.notEqual(ok.allow, false);
+});

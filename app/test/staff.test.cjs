@@ -674,7 +674,8 @@ test('deskModel: the member, then the project Boss model, then the default; the 
 test('isOverloadText: Claude Code error lines and usage limits are hits; code, diffs, test output and prose are not', () => {
   for (const t of ['API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}', 'output\n  \u23bf API Error (429) rate_limit_error', 'API Error: 500 {"error":{"type":"overloaded_error"}}', "You've hit your session limit", 'Claude usage limit reached']) assert.equal(ST.isOverloadText(t), true, t);
   const no = ['', null, 'Overloaded', 'compiled 529 files', 'the limit of the function is 3', 'an overloaded operator', 'the server is overloaded today',
-    'throw new Error("API Error: 529")', '+  // API Error: 429 handling', '-API Error: 529 old', 'expected status 429 but got 200', 'FAIL: 429 Too Many Requests (rate_limit_error mock)', 'const t = "overloaded_error";'];
+    'throw new Error("API Error: 529")', '+  // API Error: 429 handling', '-API Error: 529 old', 'expected status 429 but got 200', 'FAIL: 429 Too Many Requests (rate_limit_error mock)', 'const t = "overloaded_error";',
+    'The log shows API Error: 529 from the proxy', 'echo API Error: 529', 'handle API Error (429) in retry.js', '> API Error: 529', '| API Error: 529'];
   for (const t of no) assert.equal(ST.isOverloadText(t), false, String(t));
 });
 

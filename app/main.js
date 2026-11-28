@@ -5699,6 +5699,7 @@ function dropTab(project, n) {
   sizes.delete(id);
   for (const m of [deskFellBack, pendingModel]) m.delete(id);
   for (const m of [deskTail, pendingFails, guiPicks, activity]) m.delete(id);
+  guiMailGuard.delete(id);
   attachedFiles.forget(id);   // v3.121 a closed tab's attached paths go with it
   try { fs.rmSync(path.join(usageRoot(), project.accountId, `${usageKey(id)}.json`), { force: true }); } catch {}
   commit(P.removeTab(state, project.id, n));
@@ -6685,7 +6686,7 @@ function termLive(p, t, id) {
 }
 /** A phone's answer to a terminal tab's permission prompt: the key goes into the pty only while the same prompt is still open. */
 function ctlTermAnswer(id, askId, answer, r, t) {
-  const plan = TA.planTermAnswer(askId, answer, P.engineOf(r.project) === 'claude' ? termLive(r, t, id) : null);
+  const plan = TA.planTermAnswer(askId, answer, P.engineOf(r.project) === 'claude' ? termLive(r, t, id) : null, HQ.redact);
   if (!plan.ok) return plan.reason;
   for (const k of plan.keys) { t.write(k); noteInput(id, k); }
   setTimeout(() => { try { if (lastOffice) updateAttention(); pushCtlAsks(); } catch {} }, 1200);   // the hook clears the prompt a moment later
@@ -6698,7 +6699,7 @@ function ctlAskList() {
     const p = P.resolvePty(state, id);
     if (!p) continue;
     if (!t.gui) {   // a terminal tab at a permission prompt (hook + pid file): listed, marked terminal
-      const a = P.engineOf(p.project) === 'claude' ? TA.termAskOf(termLive(p, t, id)) : null;
+      const a = P.engineOf(p.project) === 'claude' ? TA.termAskOf(termLive(p, t, id), HQ.redact) : null;
       const ask = a && LW.buildCtlAsk(a, ctlWhere(p), HQ.redact);
       if (ask) out.push({ project: id, ask });
       continue;

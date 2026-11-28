@@ -790,13 +790,15 @@ async function setStats($: EngineInterface, change: (s: OfficeStats) => OfficeSt
 const openOf = (w: Waiting) => w.open ?? [{ tool: w.tool, since: w.since, ...(w.detail ? { detail: w.detail } : {}), ...(w.guard ? { guard: w.guard } : {}) }]
 
 // the permission dialog for `tool` (any tool when left out) was answered: the session no longer waits on the person
-async function clearWaiting($: EngineInterface, tool?: string) {
+async function clearWaiting($: EngineInterface, tool?: string, input?: unknown) {
   const waiting = stats.waiting
   if (!waiting) return
   if (tool === undefined) return void (await setStats($, ({ waiting: _, ...rest }) => rest))
-  // one tool call answered closes one request of that tool (the oldest); the others stay open
+  // one tool call answered closes the oldest request with the same tool AND the same detail; a call that never
+  // opened a dialog matches nothing and closes nothing
   const open = openOf(waiting)
-  const at = open.findIndex(r => r.tool === tool)
+  const detail = permissionDetail(tool, input).detail
+  const at = open.findIndex(r => r.tool === tool && (r.detail ?? '') === detail)
   if (at < 0) return
   const left = open.filter((_, i) => i !== at)
   const last = left[left.length - 1]
@@ -1673,7 +1675,7 @@ export const register: Register = on => {
     if (e.tool !== 'Bash' && e.tool !== 'Monitor' && e.tool !== 'TaskStop') {
       const answered = await run(e)
       // allowed and run, or denied: its permission dialog is closed (a failure here must not rerun the tool)
-      await clearWaiting($, e.tool).catch(() => undefined)
+      await clearWaiting($, e.tool, e).catch(() => undefined)
       const answer = reminder ? reminder(answered) : isNudging ? withNudge(answered) : answered
       return !e.agentId && AGENT_TOOLS.includes(e.tool) ? withStopNote(answer) : answer
     }
@@ -1681,7 +1683,7 @@ export const register: Register = on => {
     const done = await run(e)
     // the tool has run: a failure from here on must not reach .catch, which would run it again
     try {
-      await clearWaiting($, e.tool)
+      await clearWaiting($, e.tool, e)
       if (e.tool === 'TaskStop') {
         // a stopped task: TaskStop's result names it (task_id), its input too (task_id, deprecated shell_id)
         const result = 'result' in done && !done.isError ? (done.result as Record<string, unknown> | undefined) : undefined

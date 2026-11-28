@@ -65,6 +65,10 @@ const SECRET_PATTERNS = [
   // export NAME=value whose value looks random (20+ characters with letters and digits)
   [/\b((?:export\s+)?[A-Z_][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSW(?:OR)?D|PASSPHRASE|PWD|CREDENTIALS?|AUTH(?!OR))[A-Z0-9_]*=)(?!\[redacted\])(?:"[^"\n]*"|'[^'\n]*'|[^\s"'&,;)\]}>]{4,})/g, '$1[redacted]'],
   [/\b(export\s+[A-Za-z_][A-Za-z0-9_]*=)(["']?)(?=[A-Za-z0-9+=_-]*\d)(?=[A-Za-z0-9+=_-]*[A-Za-z])[A-Za-z0-9+=_-]{20,}\2/g, '$1[redacted]'],
+  // command-line credentials: curl -u user:pass, mysql -phunter2 (no space), and a quote left open to the end of the text
+  [/(\s(?:-u|--user)[\s=]+)[^\s:]+:\S+/g, '$1[redacted]'],
+  [/(\s-p)(?=[^\s-])\S{3,}/g, '$1[redacted]'],
+  [/(=\s*["'])[^"'\n]*$/g, '$1[redacted]'],
 ];
 /** @param {string} text */
 const redact = (text) => SECRET_PATTERNS.reduce((out, [re, to]) => out.replace(/** @type {RegExp} */ (re), /** @type {string} */ (to)), String(text ?? ''));
