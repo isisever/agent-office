@@ -1,7 +1,7 @@
 // The phone controller behind an IPC of newline-JSON frames (each at most 64 KB), shared by worklet.js (Swift over
 // Bare.IPC) and dev-run.mjs (stdin/stdout under Node). The Swift side keeps the key seed and the paired record in the
 // keychain and hands them back at init.
-//   In:  {t:'init', name?, seed?, paired?} {t:'pair', url} {t:'send', msg} {t:'refresh'} {t:'suspend'} {t:'resume'} {t:'forget'}
+//   In:  {t:'init', name?, seed?, paired?} {t:'pair', url} {t:'send', msg} {t:'refresh'} {t:'suspend'} {t:'resume'} {t:'push-token', token, env} {t:'push-off'} {t:'app-state', state} {t:'forget'}
 //   Out: {t:'ready', pub, seed} {t:'status', state} {t:'paired', paired} {t:'recv', msg} {t:'log', line} {t:'fatal', error}
 'use strict';
 const W = require('../../app/src/link-wire.js');
@@ -26,8 +26,18 @@ function createController(o) {
   const log = (line) => emit({ t: 'log', line });
   const status = (s) => emit({ t: 'status', state: s });
 
+  // Push state kept across reconnects: the desktop registers the token with the relay (the phone never calls it).
+  // Wire messages carry both `t` (this link's key) and `type` (the push contract's key) with the same value.
+  const push = { token: null, env: 'production', off: false, appState: null };
+  const pushWrite = (m) => client?.write({ ...m, type: m.t });
+  function pushSync() {
+    if (push.off) pushWrite({ t: 'push-off' });
+    else if (push.token) pushWrite({ t: 'push-token', token: push.token, env: push.env });
+    if (push.appState) pushWrite({ t: 'app-state', state: push.appState });
+  }
   function onEvent(e) {
-    if (e.t === 'online' || e.t === 'offline') return status(e.t);
+    if (e.t === 'online') { status('online'); return pushSync(); }
+    if (e.t === 'offline') return status('offline');
     emit({ t: 'recv', msg: e });
   }
   async function start() {
@@ -84,11 +94,27 @@ function createController(o) {
     } else if (m.t === 'refresh') {
       // v3.180: a repeat hello makes the desktop send its current view again (the Office list may have missed a push)
       client.write({ t: 'hello', v: 2, caps: W.CTL_CAPS });
+    } else if (m.t === 'push-token') {
+      if (!/^[0-9a-f]{32,400}$/i.test(String(m.token)) || !['sandbox', 'production'].includes(m.env)) return log('refused a malformed push-token');
+      push.token = String(m.token).toLowerCase(); push.env = m.env; push.off = false;
+      pushWrite({ t: 'push-token', token: push.token, env: push.env });
+    } else if (m.t === 'push-off') {
+      push.token = null; push.off = true;
+      pushWrite({ t: 'push-off' });
+    } else if (m.t === 'app-state') {
+      if (m.state !== 'foreground' && m.state !== 'background') return;
+      push.appState = m.state;
+      pushWrite({ t: 'app-state', state: m.state });
     } else if (m.t === 'suspend') {
+      // tell the desktop first: once the swarm is suspended nothing can be written
+      push.appState = 'background';
+      pushWrite({ t: 'app-state', state: 'background' });
       await client.swarm.suspend?.().catch?.(() => {});
       status('suspended');
     } else if (m.t === 'resume') {
       await client.swarm.resume?.().catch?.(() => {});
+      push.appState = 'foreground';
+      pushWrite({ t: 'app-state', state: 'foreground' });
       status(client.conn ? 'online' : 'connecting');
     } else if (m.t === 'forget') {
       state.paired = null;
