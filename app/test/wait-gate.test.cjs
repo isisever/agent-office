@@ -47,3 +47,32 @@ test('gateLive: approval becomes working under skip only', () => {
 test('a resolved request disappears: no waiting left means no badge', () => {
   assert.equal(gateOffice([{ name: 'a', waiting: null }], ['x'])[0].waiting, null);
 });
+
+test('gateOffice keeps a wait recorded with guard path under skip', () => {
+  const list = [{ name: 'a', waiting: { ...w, guard: 'path' } }, { name: 'b', waiting: w }];
+  const out = gateOffice(list, ['a', 'b']);
+  assert.deepEqual(out[0].waiting, { ...w, guard: 'path' });
+  assert.equal(out[1].waiting, null);
+  // a wait whose open list carries a path guard stays too
+  assert.ok(gateOffice([{ name: 'a', waiting: { ...w, open: [{ ...w, guard: 'path' }] } }], ['a'])[0].waiting);
+});
+
+test('gateLive keeps approval for a path guard under skip', () => {
+  assert.equal(gateLive('approval', true, 'path'), 'approval');
+  assert.equal(gateLive('approval', true, { guard: 'path' }), 'approval');
+  assert.equal(gateLive('approval', true, undefined), 'working');
+  assert.equal(gateLive('approval', true, 'other'), 'working');
+});
+
+test('plugin-shaped path-guard wait goes through the gate the way main.js does', () => {
+  // a Skip tab hits a protected-path dialog: the hook records waiting with guard 'path' (plugin/hooks/register.tsx)
+  const waiting = { tool: 'Edit', since: 5, detail: '.git/config', guard: 'path', open: [{ tool: 'Edit', since: 5, guard: 'path' }] };
+  const flags = [true];                                   // projectSkips(): the only tab started with skip
+  assert.equal(tabsAllSkip(flags), true);
+  const projects = gateOffice([{ name: 'p', waiting }], new Set(tabsAllSkip(flags) ? ['p'] : []));
+  assert.equal(projects[0].waiting.guard, 'path');       // Mac badge, notification and phone still see the dialog
+  const guard = projects[0].waiting;                      // liveGuardOf(): the session's waiting
+  assert.equal(gateLive('approval', skipsPrompts({ startedSkip: true }), guard), 'approval');
+  // a plain wait under skip is still dropped
+  assert.equal(gateOffice([{ name: 'p', waiting: { tool: 'Bash', since: 1 } }], ['p'])[0].waiting, null);
+});

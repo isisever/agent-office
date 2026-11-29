@@ -4408,6 +4408,20 @@ function liveStatusOf(id) {
   } catch { return undefined; }
 }
 const liveStatusCache = R.ttlCache(2000);
+/** The guard of a tab's open dialog ('path' = protected-path dialog that Skip permissions does not answer), else undefined. */
+function liveGuardOf(id) {
+  const t = terms.get(String(id));
+  if (!t) return undefined;
+  try {
+    if (t.gui) return t.asks().find((a) => WG.isPathGuard(a))?.guard;
+    const r = P.resolvePty(state, String(id));
+    if (!r || P.engineOf(r.project) !== 'claude') return undefined;
+    const claude = readJson(Z.claudePidFile(A.accountOf(state, r.project).configDir, app.getPath('home'), t.pid));
+    const sid = validSid(claude?.sessionId);
+    const w = sid ? office()?.readSession(sid)?.waiting : undefined;
+    return WG.isPathGuard(w) ? 'path' : undefined;
+  } catch { return undefined; }
+}
 /** v3.182 the running GUI tabs of a project that have a session: { id, sid, label }. Desk tabs are labelled by their branch. */
 function liveTabEntries(projectId) {
   const out = [];
@@ -4434,12 +4448,12 @@ function liveTabsOf(projectId) {
   for (const id of terms.keys()) {
     if (id !== projectId && !id.startsWith(`${projectId}:`)) continue;
     tabs++;
-    const l = WG.gateLive(liveStatusCache.get(id, () => liveStatusOf(id)), tabSkips(id));
+    const l = WG.gateLive(liveStatusCache.get(id, () => liveStatusOf(id)), tabSkips(id), liveGuardOf(id));
     if (l === 'approval' || (l === 'working' && live !== 'approval')) live = l;
   }
   // v3.182 the running tabs that have a session: what a peer lists under the project
   const tabList = liveTabEntries(projectId).map((e) => {
-    const l = WG.gateLive(liveStatusCache.get(e.id, () => liveStatusOf(e.id)), tabSkips(e.id));
+    const l = WG.gateLive(liveStatusCache.get(e.id, () => liveStatusOf(e.id)), tabSkips(e.id), liveGuardOf(e.id));
     return { sid: e.sid, label: e.label, status: l === 'approval' || l === 'working' ? l : 'idle' };
   });
   return { tabs, live, tabList };

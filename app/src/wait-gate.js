@@ -15,14 +15,17 @@ const skipsPrompts = ({ startedSkip = false } = {}) => startedSkip === true;
 /** A project's tabs (list of per-tab startedSkip flags): all of them skip, and at least one runs. */
 const tabsAllSkip = (flags) => Array.isArray(flags) && flags.length > 0 && flags.every((f) => f === true);
 
-/** office projects → the same list with `waiting` cleared for every project whose name is in skipNames (a Set or array). */
+/** A protected-path dialog (.git, .claude) opens even under Skip permissions: the plugin records it with guard 'path'. */
+const isPathGuard = (w) => Boolean(w) && (w.guard === 'path' || (Array.isArray(w.open) && w.open.some((o) => o && o.guard === 'path')));
+
+/** office projects → the same list with `waiting` cleared for every project whose name is in skipNames (a Set or array); a path-guard wait stays. */
 function gateOffice(projects, skipNames) {
   const skip = skipNames instanceof Set ? skipNames : new Set(skipNames || []);
   if (!Array.isArray(projects) || !skip.size) return projects;
-  return projects.map((p) => (p && p.waiting && skip.has(p.name) ? { ...p, waiting: null } : p));
+  return projects.map((p) => (p && p.waiting && skip.has(p.name) && !isPathGuard(p.waiting) ? { ...p, waiting: null } : p));
 }
 
-/** A live tab status ('approval' | 'working' | 'idle' | undefined): under skip an 'approval' is a running turn. */
-const gateLive = (status, skips) => (skips && status === 'approval' ? 'working' : status);
+/** A live tab status ('approval' | 'working' | 'idle' | undefined): under skip an 'approval' is a running turn, unless the dialog is a path guard (guard: 'path' or a wait/ask carrying it). */
+const gateLive = (status, skips, guard) => (skips && status === 'approval' && !(guard === 'path' || isPathGuard(guard)) ? 'working' : status);
 
-module.exports = { skipsPrompts, tabsAllSkip, gateOffice, gateLive };
+module.exports = { skipsPrompts, tabsAllSkip, gateOffice, gateLive, isPathGuard };

@@ -4311,6 +4311,8 @@ No new frame or op. A repeat `hello` from a controller phone on the same connect
 
 - Note (1.1.1 review): the gate is per tab. A tab's approval/wait is dropped only if that tab was STARTED with Skip permissions (`skipStarted`); the project switch alone does not hide anything (it restarts idle tabs only, a busy tab or an open dialog keeps asking). A project-level `waiting` is dropped only when every running tab of the project was started with skip. The plugin records a PermissionRequest in bypass mode when the path is protected (.git, .claude), since that dialog still opens.
 
+- Note (1.1.1 round 2): that protected-path wait carries `guard: 'path'` and the app keeps it: `gateOffice` does not clear a `waiting` with `guard === 'path'` (or an `open` entry with it), and `gateLive` keeps 'approval' when the tab's open dialog has that guard (GUI tab: `asks()`, terminal tab: the session's `waiting`), so the badge, the notification and the phone show the real dialog.
+
 ### v3.199 report summary keeps all answers of the task turn
 - Report v3.35/v3.48: `summary` is the text of ALL the task turn's assistant messages from the marked prompt to the turn end, joined in order by a blank line (was: the last answer only). Over the 40 KB cap the middle is trimmed with a `[... N characters trimmed from the middle ...]` marker and `truncated: true` is set. Fields unchanged.
 
