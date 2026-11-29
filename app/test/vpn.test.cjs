@@ -177,3 +177,54 @@ test('ao-vpn CLI: argument parsing and the exit codes', async () => {
   assert.match(err.at(-1), /no Work/);
   assert.equal(await CLI.main(['bogus'], env, io), 2);
 });
+
+// ---- FortiClient (Network Extension service driven through scutil)
+
+const FORTI_LIST = `Available network connection services in the current set (*=enabled):
+* (Disconnected)   8A1B2C3D-0000-4000-8000-000000000009 VPN (com.fortinet.forticlient.macos.vpn) "VPN"                            [VPN:com.fortinet.forticlient.macos.vpn]
+* (Disconnected)   8A1B2C3D-0000-4000-8000-000000000001 PPP --> L2TP "Work VPN"                    [PPP:L2TP]
+`;
+const fakeNc = (states) => {
+  const calls = [];
+  const execFile = (file, args, o, cb) => {
+    calls.push(args.join(' '));
+    if (args[1] === 'list') return cb(null, FORTI_LIST, '');
+    if (args[1] === 'status') return cb(null, `${states.shift() || 'Disconnected'}\n`, '');
+    cb(null, '', '');
+  };
+  return { execFile, calls };
+};
+
+test('forticlient: listed under its own adapter, scutil keeps the rest', async () => {
+  const { execFile } = fakeNc([]);
+  assert.deepEqual(await V.forticlientAdapter(execFile).list(), ['VPN']);
+  assert.deepEqual(await V.scutilAdapter(execFile).list(), ['Work VPN']);
+  const ids = (await V.createVpn({ adapters: [V.scutilAdapter(execFile), V.forticlientAdapter(execFile)] }).list()).map((p) => p.id);
+  assert.deepEqual(ids, ['scutil:Work VPN', 'forticlient:VPN']);
+});
+
+test('forticlient: up runs scutil --nc start with an argv array and waits for connecting', async () => {
+  const { execFile, calls } = fakeNc(['Disconnected', 'Connecting']);
+  await V.forticlientAdapter(execFile, { sleep: async () => {}, settleMs: 0 }).up('VPN');
+  assert.ok(calls.includes('--nc start VPN'));
+  assert.equal(calls.filter((c) => c.startsWith('--nc status')).length, 2);
+});
+
+test('forticlient: up fails with a clear message when the tunnel never starts', async () => {
+  const { execFile } = fakeNc([]);
+  await assert.rejects(V.forticlientAdapter(execFile, { sleep: async () => {}, settleMs: 0, tries: 2 }).up('VPN'), /did not start the tunnel/);
+});
+
+test('forticlient: up on an unknown service is refused before start; already connected is a no-op', async () => {
+  const a = fakeNc([]);
+  await assert.rejects(V.forticlientAdapter(a.execFile).up('Nope'), /not found/);
+  assert.ok(!a.calls.some((c) => c.includes('start')));
+  const b = { execFile: (f, args, o, cb) => cb(null, args[1] === 'list' ? FORTI_LIST.replace('(Disconnected)   8A1B2C3D-0000-4000-8000-000000000009', '(Connected)      8A1B2C3D-0000-4000-8000-000000000009') : '', '') };
+  await V.forticlientAdapter(b.execFile).up('VPN');
+});
+
+test('forticlient: adaptersFor adds it on darwin only', () => {
+  const ids = (platform) => V.adaptersFor({ platform, execFile: () => {}, which: () => null }).map((a) => a.id);
+  assert.ok(ids('darwin').includes('forticlient'));
+  assert.ok(!ids('linux').includes('forticlient'));
+});

@@ -24,7 +24,7 @@ import { appendEntry, directoryProjects, entryOf, JOURNAL_FILE, LOOKBACK_MS, new
 import type { Host, JournalSeen, OfficeProject } from './journal'
 import { inFlightCount, readTranscriptTail, readyText, ReportTracker, taskContext, taskTexts, typedTaskId, writeReport } from './reports'
 import type { PendingTask } from './reports'
-import { blockedText, DELEGATES_SECTION_ID, delegatesText, doneText, HQ_SECTION_ID, hqText, parseDelegates, sectionKind } from './hq'
+import { blockedText, DELEGATES_SECTION_ID, delegatesText, doneText, HQ_SECTION_ID, hqText, parseDelegates, sectionKind, VPN_SECTION_ID, vpnText } from './hq'
 import { memberText, parseMember, rosterText, ROSTER_SECTION_ID, STAFF_SECTION_ID, TEAM_SECTION_ID, TEAM_TEXT } from './staff'
 import { MAIL_SECTION_ID, MAIL_TEXT, mailGuardDecision } from './mail-guard'
 
@@ -1580,6 +1580,11 @@ export const register: Register = on => {
     if (!e.traits.includes('teammate') && !sections.some(section => section.id === DELEGATES_SECTION_ID)) {
       const text = delegatesText(parseDelegates(await $.env.get('AGENT_OFFICE_DELEGATES')))
       if (text) sections.push({ id: DELEGATES_SECTION_ID, text, scope: 'session' as const })
+    }
+    // VPN: sessions started by the app get ao-vpn; tell the agent to use it instead of asking the person to click
+    if (!e.traits.includes('teammate') && !sections.some(section => section.id === VPN_SECTION_ID)) {
+      const text = vpnText(await $.env.get('AGENT_OFFICE_VPN_SOCKET'))
+      if (text) sections.push({ id: VPN_SECTION_ID, text, scope: 'session' as const })
     }
     const isApp = Boolean(await $.env.get('AGENT_OFFICE_APP'))
     if (isApp && !sections.some(section => section.id === HOST_SECTION_ID))

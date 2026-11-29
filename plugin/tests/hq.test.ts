@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { blockedText, DELEGATES_SECTION_ID, delegatesText, doneText, HQ_INITIATIVE_SWAPS, HQ_INITIATIVE_TEXT, HQ_SECTION_ID, HQ_TEMPLATE, hqText, parseDelegates, sectionKind } from '../hooks/hq'
+import { blockedText, DELEGATES_SECTION_ID, delegatesText, doneText, HQ_INITIATIVE_SWAPS, HQ_INITIATIVE_TEXT, HQ_SECTION_ID, HQ_TEMPLATE, hqText, parseDelegates, sectionKind, VPN_SECTION_ID, vpnText } from '../hooks/hq'
 
 test('carry-through (v3.103): the default brief has the paragraph; askBeforeDispatch (hqText(true)) is the template unchanged', () => {
   expect(hqText(true)).toBe(HQ_TEMPLATE)
@@ -146,4 +146,12 @@ test('fan-out (v3.132): the brief names targets[] and role assignment in both mo
 test('v3.178 an interim report is not a result: HQ follows up instead of closing', () => {
   expect(HQ_INITIATIVE_TEXT).toContain('or only says work is still going')
   expect(HQ_INITIATIVE_TEXT).toContain('never close the request on it, and never ask the person to check it themselves')
+})
+
+test('vpn section: tells agents to use ao-vpn, absent without the socket env', () => {
+  const text = vpnText('/tmp/ao-vpn.sock')
+  expect(VPN_SECTION_ID).toBe('agent-office:vpn')
+  expect(text).toContain('ao-vpn up <profile>')
+  expect(text).toContain('Never open the VPN app')
+  for (const bad of [undefined, '', '  ']) expect(vpnText(bad)).toBe('')
 })
