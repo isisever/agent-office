@@ -317,7 +317,7 @@ function rpc(env, msgs) {
     for (const m of msgs) p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
   });
 }
-test('office MCP: the HQ tab lists 7 tools (v3.87 office_task), a project boss 4; HQ-only tools refused for other tabs', async () => {
+test('office MCP: the HQ tab lists 7 tools (v3.87 office_task), a project boss 4; HQ-only tools refused for other tabs', { skip: process.platform === 'win32' && 'asserts the 0700 socket folder of unix sockets; Windows uses named pipes' }, async () => {
   const [hq] = await rpc({ AGENT_OFFICE_HQ: '1' }, [{ id: 1, method: 'tools/list' }]);
   assert.deepEqual(hq.result.tools.map((t) => t.name).sort(), ['office_board', 'office_dispatch', 'office_machines', 'office_project', 'office_reports', 'office_summary', 'office_task']);
   const [boss, call] = await rpc({}, [{ id: 1, method: 'tools/list' }, { id: 2, method: 'tools/call', params: { name: 'office_board', arguments: {} } }]);

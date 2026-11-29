@@ -83,7 +83,7 @@ test('etkinleştir / hesap ata: bilinmeyen id değişiklik yapmaz', () => {
   assert.equal(s.projects[0].accountId, 'w');
 });
 
-test('hesap ekle / yeniden adlandır: configDir = root/id, varsayılan adlandırılamaz', () => {
+test('hesap ekle / yeniden adlandır: configDir = root/id, varsayılan adlandırılamaz', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   let r = A.addAccount(empty(), '  Kişisel ', { id: 'k1', root: '/u/accounts' });
   assert.deepEqual(r.account, { id: 'k1', label: 'Kişisel', configDir: '/u/accounts/k1' });
   const blank = A.addAccount(r.state, '   ', { id: 'k2', root: '/u/accounts' });
@@ -108,7 +108,7 @@ test('hesap sil: projeleri varsayılana geçer ve yeniden başlatılacaklar dön
   assert.deepEqual(A.removeAccount(r.state, 'nope').moved, []);
 });
 
-test('accountOf: bilinmeyen hesap varsayılana düşer', () => {
+test('accountOf: bilinmeyen hesap varsayılana düşer', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   const s = A.addAccount(empty(), 'İş', { id: 'w', root: '/r' }).state;
   assert.equal(A.accountOf(s, { accountId: 'w' }).configDir, '/r/w');
   assert.equal(A.accountOf(s, { accountId: 'gone' }).configDir, null);
@@ -905,7 +905,7 @@ test('userStatusLine: ilk tanımlı statusLine kazanır; komut değilse null', (
   assert.equal(U.userStatusLine([]), null);
 });
 
-test('settingsPaths: proje yerel, proje, hesap (yoksa ~/.claude)', () => {
+test('settingsPaths: proje yerel, proje, hesap (yoksa ~/.claude)', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   assert.deepEqual(U.settingsPaths('/p', null, '/h'), ['/p/.claude/settings.local.json', '/p/.claude/settings.json', '/h/.claude/settings.json']);
   assert.equal(U.settingsPaths('/p', '/acc', '/h')[2], '/acc/settings.json');
 });
@@ -916,7 +916,7 @@ test('statusLineSettings: tırnaklı yollar, padding taşınır', () => {
   assert.equal('padding' in JSON.parse(U.statusLineSettings('/a', '/b', null)).statusLine, false);
 });
 
-test('status line betiği: girdiyi dosyaya yazar, kullanıcının komutunu aynı girdiyle çalıştırır', () => {
+test('status line betiği: girdiyi dosyaya yazar, kullanıcının komutunu aynı girdiyle çalıştırır', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   const fs = require('fs');
   const os = require('os');
   const path = require('path');
@@ -1017,7 +1017,7 @@ test('usageAlerts: %80 ve %95 bir kez, sıfırlanınca yeniden; açılışta yal
   assert.deepEqual(N.usageAlerts('b', u(91), fresh, { now: NOW }), []);
 });
 
-test('historyDir: Claude Code oturum klasörü, harf/rakam dışı karakterler "-"', () => {
+test('historyDir: Claude Code oturum klasörü, harf/rakam dışı karakterler "-"', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   assert.equal(P.historyDir('/Users/a/Documents/my.app', null, '/Users/a'), '/Users/a/.claude/projects/-Users-a-Documents-my-app');
   assert.equal(P.historyDir('/Users/a/.claude/x_y', '/acc', '/Users/a'), '/acc/projects/-Users-a--claude-x-y');
 });
@@ -1105,7 +1105,7 @@ test('sekme ekle / kaldır / çöz: ana sekme kaldırılamaz, son sekme gidince 
   assert.deepEqual(P.normalizeState(JSON.parse(JSON.stringify(s))).projects[0].tabs, [{ n: 2 }]);
 });
 
-test('worktree adlandırması: deponun yanında <depo>-wt-<n>, dal agent-office/<n>, alt klasör korunur', () => {
+test('worktree adlandırması: deponun yanında <depo>-wt-<n>, dal agent-office/<n>, alt klasör korunur', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   assert.equal(P.worktreeRoot('/u/p/shop', 2), path.join('/u/p', 'shop-wt-2'));
   assert.equal(P.worktreeBranch(2), 'agent-office/2');
   assert.equal(P.worktreeDir('/u/p/shop', '/u/p/shop-wt-2', '/u/p/shop'), '/u/p/shop-wt-2');
@@ -1277,7 +1277,7 @@ const fsT = require('fs');
 const osT = require('os');
 const pathT = require('path');
 
-test('hafıza: slug Claude Code gibi, worktree ana klasörün hafızasını kullanır', () => {
+test('hafıza: slug Claude Code gibi, worktree ana klasörün hafızasını kullanır', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   assert.equal(M.memorySlug('/Users/a/My Proj.x'), '-Users-a-My-Proj-x');
   assert.equal(M.memorySlug('/' + 'a'.repeat(250)), null);
   assert.equal(M.memorySlug('/a/s\u0327'), M.memorySlug('/a/\u015f')); // NFD path: same slug as NFC
@@ -1378,7 +1378,7 @@ test('terminal: ⌘Enter (macOS) ve Ctrl+Enter claude\'a ctrl+enter (hemen gönd
   assert.equal(K.translateKey({ key: 's', ctrlKey: true }, true), null);
 });
 
-test('uyku: ayar seçenekleri, varsayılan 30 dk, claude\'un pid dosyası hesabın klasöründe', () => {
+test('uyku: ayar seçenekleri, varsayılan 30 dk, claude\'un pid dosyası hesabın klasöründe', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   const Z = require('../src/sleep.js');
   assert.deepEqual(Z.SLEEP_CHOICES, [0, 15, 30, 60]);
   assert.equal(Z.normalizeSleep(undefined), 30);
@@ -1717,7 +1717,7 @@ test('transfer: the archive is refused for unknown formats, traversal, absolute 
   assert.equal(codeOf(() => TR.tarUnpack(tar)), 'unsafeEntry');
 });
 
-test('transfer: path prefixes in transcript lines (POSIX→POSIX, macOS→Windows, Windows→macOS)', () => {
+test('transfer: path prefixes in transcript lines (POSIX→POSIX, macOS→Windows, Windows→macOS)', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   const src = { platform: 'darwin', projectDir: '/Users/a/proj', realDir: '/Users/a/proj', historyDir: '/Users/a/.claude/projects/-Users-a-proj', memoryDir: '/Users/a/.claude/projects/-Users-a-proj/memory' };
   const ids = { from: 's1', to: 's1' };
   // POSIX → POSIX

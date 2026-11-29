@@ -176,7 +176,7 @@ test('write: never through a symlink in the desk, into a missing desk folder or 
   assert.equal(DR.write(d.project, d.project, { tmpDir: d.tmpDir }), 'no-target');
 });
 
-test('write: a failed write leaves no temp file and nothing in the desk', (t) => {
+test('write: a failed write leaves no temp file and nothing in the desk', { skip: process.platform === 'win32' && 'forces a failed write with a POSIX read-only mode, which Windows ignores' }, (t) => {
   const d = dirs(t);
   put(d.src, RULES);
   fs.mkdirSync(d.tmpDir);

@@ -175,7 +175,7 @@ test('MCP: agent-office is shadowed only in the boss tab; the panel says so only
   assert.equal(prep(null, 'o.json').appShadowed, undefined);
 });
 
-test('MCP: handoff keeps the servers and tokens here, held for the folder; removing the project drops them', () => {
+test('MCP: handoff keeps the servers and tokens here, held for the folder; removing the project drops them', { skip: process.platform === 'win32' && 'expects POSIX path literals' }, () => {
   const H = require('../src/handoff.js');
   assert.equal(H.refusal({ engine: 'claude', git: true, online: true }), null);
   assert.ok(!src('../src/link-host.js').includes('info.connection'));

@@ -66,7 +66,7 @@ test('office-mcp: initialize, tools/list and tools/call over stdio; a wrong toke
   assert.equal(calls.length, 1);
 });
 
-test('office-mcp: socket path at most 100 bytes; server config carries the token only in its env', () => {
+test('office-mcp: socket path at most 100 bytes; server config carries the token only in its env', { skip: process.platform === 'win32' && 'expects a POSIX socket path literal; Windows uses a named pipe' }, () => {
   const long = path.join('/Users/someone', 'x'.repeat(120), 'Agent Office');
   const p = OM.socketPath(long, { platform: 'darwin', tmpdir: '/var/folders/ab/cdefgh/T' });
   assert.ok(Buffer.byteLength(p) <= 100, p);
