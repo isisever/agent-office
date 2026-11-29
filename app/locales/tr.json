@@ -1066,7 +1066,7 @@
     "fileClear": "Tümünü çıkar",
     "fileGone": "Bu dosya artık yok.",
     "fileShown": "Bu dosya açılınca kod çalıştırabilir; bu yüzden klasöründe gösterildi.",
-    "fileNotAttached": "Bu dosya bu sohbette eklenmedi; buradan açılamaz. Proje klasöründeki dosyalar Finder'da gösterilebilir.",
+    "fileNotAttached": "Bu dosya bu sohbette eklenmedi; buradan açılamaz. Proje klasöründeki dosyalar Finder'da Gösterilebilir.",
     "drop": {
       "any": "Dosyaları buraya bırakın",
       "one": "1 dosyayı bırakın",
@@ -1110,7 +1110,7 @@
       "managerOffNote": "Otomatik mod, yönetici kapalı",
       "managerOffNoteTitle": "Bu oturum hâlâ otomatik modda, ama projenin Otomatik onayı Office'te kapatıldı: otomatik modun sorduklarını artık yönetici yanıtlamıyor. Değiştirmek için başka bir mod seçin."
     },
-    "revealMac": "Finder'da göster",
+    "revealMac": "Finder'da Göster",
     "revealOutside": "Bu dosya proje klasörünün içinde değil (ya da silinmiş): burada gösterilemez.",
     "revealGone": "Bu dosya artık yok: yerine klasörü gösterildi.",
     "attach": "Dosya ekle (görseller mesajla gider, diğer dosyalar @yol olarak)",
@@ -1233,6 +1233,10 @@
     "badge": "{count} proje seni bekliyor",
     "file": "Dosya",
     "openSessionFile": "Oturum Dosyası Aç…",
+    "showInFinder": "Finder'da Göster",
+    "showInExplorer": "Gezgin'de Göster",
+    "openFolderLinux": "Klasörü Aç",
+    "folderOpenFailed": "Proje klasörü açılamadı:\n{dir}\n{reason}",
     "moveSession": "Oturumu Başka Bilgisayara Taşı…",
     "resumeUnfinished": "Yarım Kalan İşlere Devam Et",
     "sessionFileType": "Agent Office oturumu",
