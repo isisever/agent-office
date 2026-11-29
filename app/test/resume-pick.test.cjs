@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { pickResume } = require('../src/resume-pick.js');
+const { pickResume, claimedFor, dedupeSessions } = require('../src/resume-pick.js');
 const P = require('../src/projects.js');
 
 const base = { resume: true, savedTranscript: true, hasHistory: true };
@@ -14,7 +14,8 @@ test('plain tab: missing transcript or no id starts fresh, stale id cleared', ()
   assert.deepEqual(pickResume({ ...base, kind: 'plain' }), { args: [], clear: false });
 });
 test('plain tab: the resume setting off means fresh', () => {
-  assert.deepEqual(pickResume({ ...base, kind: 'plain', savedSid: 's1', resume: false }), { args: [], clear: false });
+  assert.deepEqual(pickResume({ ...base, kind: 'plain', savedSid: 's1', resume: false }), { args: [], clear: true }, 'a stale id is forgotten');
+  assert.deepEqual(pickResume({ ...base, kind: 'plain', resume: false }), { args: [], clear: false });
 });
 test('collision with the main tab or a live tab: fresh and the id is cleared', () => {
   assert.deepEqual(pickResume({ ...base, kind: 'plain', savedSid: 's1', claimed: ['s1'] }), { args: [], clear: true });
@@ -42,4 +43,34 @@ test('setDeskSession: main tab id lives on the project; an empty id clears; dupl
   assert.equal('sessionId' in P.tabsOf(c.projects[0])[0], false);
   assert.equal('sessionId' in P.setDeskSession(c, 'p1', 1, '').projects[0], false);
   assert.equal(P.normalizeTabs([{ n: 2, sessionId: 'a' }])[0].sessionId, 'a');
+});
+
+test('main tab --continue is checked against claimed: newest unclaimed, or fresh', () => {
+  const nf = (...ids) => () => ids;
+  assert.deepEqual(pickResume({ ...base, kind: 'main', newestFirst: nf('n1', 'n2') }).args, ['--continue']);
+  assert.deepEqual(pickResume({ ...base, kind: 'main', claimed: ['n1'], newestFirst: nf('n1', 'n2') }).args, ['--resume', 'n2']);
+  assert.deepEqual(pickResume({ ...base, kind: 'main', claimed: ['n1', 'n2'], newestFirst: nf('n1', 'n2') }).args, []);
+  assert.deepEqual(pickResume({ ...base, kind: 'main', newestFirst: nf() }).args, []);
+  assert.deepEqual(pickResume({ ...base, kind: 'main', savedSid: 'gone', savedTranscript: false, claimed: ['n1'], newestFirst: nf('n1', 'n2') }), { args: ['--resume', 'n2'], clear: true });
+});
+test('claimedFor: live ids plus the saved ids of earlier tabs, never the tab itself or later ones', () => {
+  const saved = { 1: 'm', 2: 'a', 3: 'b', 4: 'c' };
+  const c = claimedFor({ live: ['x'], order: [1, 2, 3, 4], selfN: 3, savedOf: (n) => saved[n] });
+  assert.deepEqual([...c].sort(), ['a', 'm', 'x']);
+  assert.deepEqual([...claimedFor({ live: [], order: [1, 2], selfN: 1, savedOf: (n) => saved[n] })], []);
+});
+test('dedupeSessions: first holder keeps an id, running tab id wins over saved, empty stays empty', () => {
+  assert.deepEqual(dedupeSessions([{ n: 1, saved: 'a' }, { n: 2, saved: 'a' }, { n: 3, live: 'b', saved: 'z' }, { n: 4 }, { n: 5, live: 'b' }]),
+    [{ n: 1, sid: 'a' }, { n: 2, sid: '' }, { n: 3, sid: 'b' }, { n: 4, sid: '' }, { n: 5, sid: '' }]);
+});
+test('sessionsNewestFirst lists by mtime, newest first', () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const TIO = require('../src/transfer-io.js');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rp-'));
+  const dir = path.join(home, 'w'); fs.mkdirSync(dir);
+  const h = require('../src/projects.js').historyDir(dir, path.join(home, '.claude'), home);
+  fs.mkdirSync(h, { recursive: true });
+  [['old', 1000], ['new', 3000], ['mid', 2000]].forEach(([n, t]) => { fs.writeFileSync(path.join(h, n + '.jsonl'), '{}'); fs.utimesSync(path.join(h, n + '.jsonl'), t, t); });
+  assert.deepEqual(TIO.sessionsNewestFirst(dir, path.join(home, '.claude'), home), ['new', 'mid', 'old']);
+  assert.equal(TIO.newestSession(dir, path.join(home, '.claude'), home), 'new');
 });

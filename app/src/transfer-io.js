@@ -95,6 +95,18 @@ function linkSidTranscript({ controller, sid, dir, configDir, liveTabs, home }) 
 const historyDirsOf = (dir, configDir, home) => [...new Set([P.historyDir(dir, configDir, home), historyDirOf(dir, configDir, home)])];
 
 /** The newest session of the folder (for a tab whose claude is not running), or null. */
+/** The folder's session ids, newest first (newestSession is the first). */
+function sessionsNewestFirst(dir, configDir, home) {
+  const all = new Map();
+  for (const h of new Set([P.historyDir(dir, configDir, home), historyDirOf(dir, configDir, home)])) {
+    let names = [];
+    try { names = fs.readdirSync(h).filter((n) => /^[A-Za-z0-9][A-Za-z0-9-]*\.jsonl$/.test(n)); } catch {}
+    for (const n of names) {
+      try { const t = fs.statSync(path.join(h, n)).mtimeMs; const id = n.slice(0, -6); if (!(all.get(id) >= t)) all.set(id, t); } catch {}
+    }
+  }
+  return [...all].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+}
 function newestSession(dir, configDir, home) {
   let best = null;
   for (const h of new Set([P.historyDir(dir, configDir, home), historyDirOf(dir, configDir, home)])) {
@@ -398,6 +410,6 @@ function placeSession(parsed, o) {
 
 module.exports = {
   historyDirsOf, findTranscriptIn, peerTranscript, linkSidTranscript,
-  runGit, walkFiles, findSessionFiles, findTranscript, newestSession, memoryDirOf, historyDirOf, officeSessionFile,
+  runGit, walkFiles, findSessionFiles, findTranscript, newestSession, sessionsNewestFirst, memoryDirOf, historyDirOf, officeSessionFile,
   gitExport, collectExport, writeArchive, loadArchive, inspectTarget, cloneInto, prepareGit, applyGit, placeSession,
 };

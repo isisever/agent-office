@@ -1422,15 +1422,9 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     // v3.83 a desk continues its own conversation; since the update fix every Claude tab does (src/resume-pick.js)
     const kind = tab?.staffId ? 'desk' : tab?.worktree ? 'worktree' : tab ? 'plain' : 'main';
     const saved = (tab ? tab.sessionId : project.sessionId) || '';
-    const claimed = new Set(liveSids());
-    for (const x of [P.MAIN_TAB, ...P.tabsOf(project).map((t) => t.n)]) {
-      if (x === (tab?.n ?? P.MAIN_TAB)) break;   // only tabs before this one in order
-      const s = x === P.MAIN_TAB ? project.sessionId : P.tabsOf(project).find((t) => t.n === x)?.sessionId;
-      if (s) claimed.add(s);
-    }
-    const own = terms.has(id) ? '' : validSid(asleep.get(id)?.sessionId);
-    if (own) claimed.delete(own);
-    const pick = RP.pickResume({ kind, resume, savedSid: saved, savedTranscript: Boolean(saved) && Boolean(TIO.findTranscriptIn(cwd, saved, configDir, app.getPath('home'))), claimed, hasHistory: kind !== 'plain' && hasHistory(cwd, configDir), worktree: Boolean(tab?.worktree) });
+    const savedOf = (x) => (x === P.MAIN_TAB ? project.sessionId : P.tabsOf(project).find((t) => t.n === x)?.sessionId);
+    const claimed = RP.claimedFor({ live: liveSids(), order: [P.MAIN_TAB, ...P.tabsOf(project).map((t) => t.n)], selfN: tab?.n ?? P.MAIN_TAB, savedOf });
+    const pick = RP.pickResume({ kind, resume, savedSid: saved, savedTranscript: Boolean(saved) && Boolean(TIO.findTranscriptIn(cwd, saved, configDir, app.getPath('home'))), claimed, hasHistory: kind !== 'plain' && hasHistory(cwd, configDir), worktree: Boolean(tab?.worktree), newestFirst: () => TIO.sessionsNewestFirst(cwd, configDir, app.getPath('home')) });
     resumeArgs = pick.args;
     isResume = pick.args.length > 0;
     if (pick.clear && kind !== 'desk') { state = P.setDeskSession(state, project.id, tab ? tab.n : P.MAIN_TAB, ''); saveState(); }
@@ -2080,7 +2074,7 @@ function startWithPrompt(id, text) {
     const sid = validSid(readJson(Z.claudePidFile(A.accountOf(state, r.project).configDir, app.getPath('home'), t.pid))?.sessionId);
     if (sid && sessionPrompted(sid, A.accountOf(state, r.project).configDir)) return false;
   }
-  startPty(id, { resume: r.tab ? true : state.resume !== false, prompt: text, forcePrompt: true });
+  startPty(id, { resume: r.tab && (r.tab.staffId || r.tab.worktree) ? true : state.resume !== false, prompt: text, forcePrompt: true });   // a plain tab follows the resume setting
   const now = terms.get(id);
   if (!now) return false;
   startedWith.set(id, now);
@@ -5273,18 +5267,20 @@ function persistTabSessions() {
   let next = state;
   for (const p of state.projects) {
     if (P.engineOf(p) !== 'claude') continue;
-    const seen = new Set();   // one id lives on one tab only: the main tab, then the lowest tab number, keeps it
-    for (const n of [P.MAIN_TAB, ...P.tabsOf(p).filter((t) => !t.shell).map((t) => t.n)]) {
+    const proj = () => next.projects.find((x) => x.id === p.id);
+    const nums = [P.MAIN_TAB, ...P.tabsOf(p).filter((t) => !t.shell).map((t) => t.n)];
+    const rows = nums.map((n) => {
       const id = P.tabPtyId(p.id, n);
       const term = terms.get(id);
       const r = P.resolvePty(next, id);
-      const saved = n === P.MAIN_TAB ? next.projects.find((x) => x.id === p.id)?.sessionId : P.tabsOf(next.projects.find((x) => x.id === p.id)).find((t) => t.n === n)?.sessionId;
-      let sid = saved || '';
-      if (term && r) sid = (term.gui ? validSid(term.sessionId()) : validSid(readJson(Z.claudePidFile(A.accountOf(next, r.project).configDir, app.getPath('home'), term.pid))?.sessionId)) || sid;
-      if (sid && seen.has(sid)) sid = '';
-      else if (sid) seen.add(sid);
-      if (sid !== (saved || '') && (term || !sid)) next = P.setDeskSession(next, p.id, n, sid);
-    }
+      const saved = (n === P.MAIN_TAB ? proj()?.sessionId : P.tabsOf(proj()).find((t) => t.n === n)?.sessionId) || '';
+      const live = term && r ? (term.gui ? validSid(term.sessionId()) : validSid(readJson(Z.claudePidFile(A.accountOf(next, r.project).configDir, app.getPath('home'), term.pid))?.sessionId)) : '';
+      return { n, saved, live, running: Boolean(term) };
+    });
+    RP.dedupeSessions(rows).forEach(({ n, sid }, i) => {
+      const row = rows[i];
+      if (sid !== row.saved && (row.running || !sid)) next = P.setDeskSession(next, p.id, n, sid);
+    });
   }
   if (next !== state) commit(next);
 }
