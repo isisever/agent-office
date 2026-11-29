@@ -2472,6 +2472,8 @@ function liveRemotes() {
 function updatePeerCache() {
   const v = linkHost?.link()?.view();
   if (!v) return;
+  const pruned = P.pruneRemoteGroups(state, v.devices.map((dv) => dv.id));   // v3.183 a forgotten machine's group memberships go with it
+  if (pruned !== state) { commit(pruned); broadcast(); }
   const next = HQ.mergePeerCache(peerCache(), v.devices.map((dv) => ({ pub: dv.id, name: dv.name, online: dv.online, manage: dv.caps.includes('manage'),
     projects: v.remotes.find((r) => r.device === dv.id)?.projects || null, catalog: dv.catalog || null, at: v.remotes.find((r) => r.device === dv.id)?.at || 0 })));   // v3.96 last-known state, status, engine, account label, asOf
   const strip = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).map(([k, x]) => [k, { ...x, lastSeen: 0 }])));

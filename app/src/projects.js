@@ -107,6 +107,15 @@ function setRemoteGroup(state, key, group) {
   if (g) next[key] = g; else delete next[key];
   return PG.pruneGroupColors({ ...rest, ...(Object.keys(next).length ? { remoteGroups: next } : {}) });
 }
+/** v3.183 state without the remote group memberships of machines that are not paired (`pubs`); the same object when nothing changes. */
+function pruneRemoteGroups(state, pubs) {
+  const keep = new Set(pubs);
+  const cur = cleanRemoteGroups(state.remoteGroups);
+  const next = Object.fromEntries(Object.entries(cur).filter(([k]) => keep.has(k.slice(0, k.indexOf(':')))));
+  if (Object.keys(next).length === Object.keys(state.remoteGroups || {}).length) return state;
+  const { remoteGroups: _old, ...rest } = state;
+  return PG.pruneGroupColors({ ...rest, ...(Object.keys(next).length ? { remoteGroups: next } : {}) });
+}
 /** The project's group set ('' or anything not a name: no group). */
 function setGroup(state, id, group) {
   const g = cleanGroup(group);
@@ -766,6 +775,8 @@ const forRenderer = (projects) => projects.map((p) => ({ ...p }));
 function stateFile(prev, state) {
   const { lastProject, ...rest } = prev && typeof prev === 'object' ? prev : {};
   const out = { ...rest, ...state };
+  // v3.183 an emptied map is omitted from the state: say so explicitly, or the old one would come back from the file
+  for (const k of ['remoteGroups', 'groupColors']) if (state && !(k in state)) out[k] = undefined;
   for (const k of ['mcpServers']) if (Array.isArray(out[k])) {
     out[k] = out[k].map(({ id, name, type, url, scope, held }) => ({ id, name, type, url, scope, ...(held ? { held } : {}) }));
   }
@@ -805,7 +816,7 @@ module.exports = {
   historyDir,
   MAIN_TAB, normalizeTabs, tabsOf, tabPtyId, parsePtyId, ptyIdsOf, allPtyIdsOf, tabDir, resolvePty, followsProjectAccount,
   nextTabNumber, worktreeRoot, worktreeBranch, worktreeDir, addTab, removeTab, sessionAliases, projectPlaces,
-  setParallel, desksOf, deskOf, setDeskSession, setGroup, setRemoteGroup, cleanRemoteGroups, setGroupColor: PG.setGroupColor, reorderProjects, renameGroup, renameProject, nameTaken, cleanName, NAME_MAX,
+  setParallel, desksOf, deskOf, setDeskSession, setGroup, setRemoteGroup, pruneRemoteGroups, cleanRemoteGroups, setGroupColor: PG.setGroupColor, reorderProjects, renameGroup, renameProject, nameTaken, cleanName, NAME_MAX,
   newId, projectName, findProject, setHqDir, hqProject, isHqId,
   /** state.hq (v3.46) normalized next to the rest */
   normalizeState: (raw, o) => ({ ...normalizeState(raw, o), hq: HQ.normalizeHq(raw?.hq), routines: ROUT.normalizeRoutines(raw?.routines), routinesCfg: ROUT.normalizeCfg(raw?.routinesCfg) }), findByDir,

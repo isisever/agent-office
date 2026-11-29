@@ -546,7 +546,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     guardNameInput(input, { finish, state: projectDraft });
     return input;
   }
-  /** @type {{ name?: string, fresh?: boolean, projectId?: string, remoteKey?: string, draft?: string, start?: number, end?: number } | null} */
+  /** @type {{ name?: string, fresh?: boolean, projectId?: string, remoteKey?: string, byKey?: boolean, draft?: string, start?: number, end?: number } | null} */
   let editing = null;   // a group heading being renamed, or the "new group" box
   const ordered = () => (view.projects || []).map((/** @type {any} */ p) => ({ id: p.id, group: p.group || '' }));
   async function applyMove(/** @type {string} */ id, /** @type {any} */ to, /** @type {boolean} */ byKey = false) {
@@ -602,23 +602,27 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   }
   /** v3.183 every group name in the list: local projects' and remote projects' (a group may hold only remote ones). */
   const allGroupNames = () => studioSections([...ordered(), ...remoteGroups(view.remotes)]).map((x2) => x2.name).filter(Boolean);
+  /** Focus returns to the remote row's caret (the head div itself is not focusable). */
+  function focusRemoteHead(/** @type {string} */ key) {
+    /** @type {HTMLElement | null} */ (lists.querySelector(`[data-remote-key="${attrEsc(key)}"] .st-caret`))?.focus?.();
+  }
   /** Puts a remote project (by its machine:project key) into a group ('' = none). */
   async function setRemoteGroup(/** @type {string} */ key, /** @type {string} */ group, /** @type {boolean} */ byKey = false) {
     await api.projects?.setRemoteGroup?.(key, group);
     await refresh();
-    if (byKey) /** @type {HTMLElement | null} */ (lists.querySelector(`[data-remote-key="${attrEsc(key)}"] .st-caret, [data-remote-key="${attrEsc(key)}"]`))?.focus?.();
+    if (byKey) focusRemoteHead(key);
   }
   /** A remote project row's right-click / keyboard menu: Move to group (existing groups, a new one, ungroup). */
   function remoteMenu(/** @type {any} */ g, /** @type {number} */ x, /** @type {number} */ y, /** @type {boolean} */ byKey = false) {
     if (!api.projects?.setRemoteGroup) return;
     const groupItems = [
       ...allGroupNames().map((n) => ({ label: n, checked: n === g.group, onSelect: () => { if (n !== g.group) setRemoteGroup(g.key, n, true); } })),
-      { label: t('studio.newGroup'), onSelect: () => { editing = { fresh: true, remoteKey: g.key }; draw(); } },
+      { label: t('studio.newGroup'), onSelect: () => { editing = { fresh: true, remoteKey: g.key, byKey }; draw(); } },
       ...(g.group ? [{ label: t('studio.removeFromGroup', { group: g.group }), onSelect: () => setRemoteGroup(g.key, '', true) }] : []),
     ];
     openMenu({
       x, y, focusFirst: byKey,
-      onClose: () => { if (byKey) /** @type {HTMLElement | null} */ (lists.querySelector(`[data-remote-key="${attrEsc(g.key)}"]`))?.focus?.(); },
+      onClose: () => { if (byKey) focusRemoteHead(g.key); },
       items: [{ label: t('studio.moveToGroup'), submenu: groupItems }],
     });
   }
@@ -716,8 +720,9 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const heading = el('div', { class: 'st-head st-head-row' }, el('span', {}, t('studio.projects')),
       el('button', { class: 'st-add st-newgroup', title: t('studio.newGroup'), disabled: query ? 'disabled' : false, onclick: () => { editing = { fresh: true }; draw(); } }, icon('plus', 14)));
     const rKey = editing?.remoteKey || '';
+    const rByKey = Boolean(editing?.byKey);
     const rTarget = rKey ? remoteGroups(view.remotes).find((r) => r.key === rKey) : null;
-    const fresh = editing?.fresh ? [el('div', { class: 'st-sect-head st-sect-new' }, nameInput('', t('studio.newGroupPh', { project: rTarget?.name || target?.name || '' }), (v) => { if (rKey) setRemoteGroup(rKey, v); else if (target) applyMove(target.id, { group: v }); }))] : [];
+    const fresh = editing?.fresh ? [el('div', { class: 'st-sect-head st-sect-new' }, nameInput('', t('studio.newGroupPh', { project: rTarget?.name || target?.name || '' }), (v) => { if (rKey) setRemoteGroup(rKey, v, rByKey); else if (target) applyMove(target.id, { group: v }); }))] : [];
     const remoteAll = remoteGroups(view.remotes, query);
     const remote = remoteAll.filter((g) => !g.group).map((g) => remoteEl(g));
     if (!groups.length && !remoteAll.length) return [heading, ...fresh, el('div', { class: 'st-empty' }, el('strong', {}, t('studio.noProjectsTitle')), el('span', {}, t('studio.noProjectsHint')), el('button', { type: 'button', onclick: () => { window.agentOffice.projects.add().catch((e) => console.error(e)); } }, t('studio.noProjectsAdd')))];

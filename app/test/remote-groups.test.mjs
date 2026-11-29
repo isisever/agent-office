@@ -65,3 +65,23 @@ test('remote rows carry the group and land in the group section with its color',
   assert.equal(secs[0].items.length, 2);
   assert.equal(rows.find((r) => r.key === K1)?.dim, true);
 });
+
+test('stateFile: an emptied remoteGroups / groupColors does not come back from the previous file', () => {
+  const prev = { ...P.setRemoteGroup(base(), K1, 'Solo'), groupColors: { solo: 'red' } };
+  prev.groupColors = { solo: 'red' };
+  const file = P.stateFile(JSON.parse(JSON.stringify(prev)), P.setRemoteGroup(prev, K1, ''));
+  assert.equal(JSON.parse(JSON.stringify(file)).remoteGroups, undefined);
+  assert.equal(JSON.parse(JSON.stringify(file)).groupColors, undefined);
+  const only = { projects: [], accounts: [], activeId: null, groupColors: { work: 'blue' }, remoteGroups: { [K1]: 'Work' } };
+  const f2 = JSON.parse(JSON.stringify(P.stateFile(JSON.parse(JSON.stringify(only)), P.renameGroup(only, 'Work', ''))));
+  assert.equal(f2.remoteGroups, undefined);
+  assert.equal(f2.groupColors, undefined);
+});
+test('pruneRemoteGroups drops memberships of machines that are no longer paired, and their orphan colors', () => {
+  const s0 = { ...base(), groupColors: { play: 'blue', work: 'red' }, remoteGroups: { [K1]: 'Work', [K2]: 'Play' } };
+  const s1 = P.pruneRemoteGroups(s0, [PUB]);
+  assert.deepEqual(s1.remoteGroups, { [K1]: 'Work' });
+  assert.deepEqual(s1.groupColors, { work: 'red' });
+  assert.equal(P.pruneRemoteGroups(s0, [PUB, PUB2]), s0);
+  assert.equal(P.pruneRemoteGroups(s0, []).remoteGroups, undefined);
+});
