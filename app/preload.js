@@ -252,6 +252,12 @@ contextBridge.exposeInMainWorld('agentOffice', {
     submitCode: (id, code) => ipcRenderer.invoke('vpn:codeSubmit', id, code),   // → boolean; the code goes to main only
     cancelCode: (id) => ipcRenderer.invoke('vpn:codeCancel', id),   // string[] left
   },
+  away: {   // Away mode: black cover windows (not a macOS lock)
+    state: () => ipcRenderer.invoke('away:state'),   // { on, pin: boolean, touchId: boolean }
+    set: (on) => ipcRenderer.invoke('away:set', !!on),   // { ok, on?, reason?: 'no-unlock' | 'no-watchdog' }
+    setPin: (pin) => ipcRenderer.invoke('away:setPin', pin),   // a PIN string (4-64 chars), or null/'' to remove it
+    onState: listen('away:state'),   // { on }
+  },
   prefs: {
     get: () => ipcRenderer.invoke('prefs:get'),         // { resume: boolean, resumeWork: boolean, theme: 'auto' | name, look: 'pixel' | 'claude', mode: 'system' | 'light' | 'dark', manager: boolean, shareMcp: boolean, reloadMcp: boolean, fallback: boolean, sleepMinutes: 0 | 15 | 30 | 60, keepAwake: 'off' | 'working' | 'always', showAgyAccount: boolean | null, showCmdAccount: boolean | null, showOcAccount: boolean | null, office3d: boolean, teamMode: boolean } (theme: v3.1, manager: v3.2, sleepMinutes: v3.3, resumeWork: v3.7, shareMcp: v3.9, reloadMcp: v3.11, fallback: v3.17, showAgyAccount/showCmdAccount: v3.30, showOcAccount: v3.40, look/mode: v3.74, chatView: v3.80, office3d: v3.81, teamMode: v3.83, keepAwake: v3.78)
     set: (p) => ipcRenderer.invoke('prefs:set', p),

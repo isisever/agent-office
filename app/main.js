@@ -1,5 +1,5 @@
 // Agent Office shell: window, projects, accounts, one claude pty per project (several with tabs), and office data.
-const { app, BrowserWindow, ipcMain, dialog, clipboard, Menu, Notification, nativeImage, nativeTheme, safeStorage, powerMonitor, powerSaveBlocker, systemPreferences, shell: eShell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, clipboard, Menu, Notification, nativeImage, nativeTheme, safeStorage, powerMonitor, powerSaveBlocker, screen, systemPreferences, shell: eShell } = require('electron');
 const { execFile, spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -94,6 +94,7 @@ const CH = require('./src/hq-chain.js');
 const DR = require('./src/desk-rules.js');
 const ROUT = require('./src/routines.js');
 const KA = require('./src/keep-awake.js');
+const AM = require('./src/away-mode.js');
 const VC = require('./src/voice-core.js');   // v3.119 voice input
 const { createVoice } = require('./src/voice.js');
 const PTY = require('./src/pty-attach.js');
@@ -4004,6 +4005,31 @@ const phonePush = PP.createPhonePush({
   isConnected: (pub) => Boolean(linkHost?.link()?.ctlConns?.has(pub)),
   log: (...a) => console.warn('[push]', ...a),
 });
+// --- Away mode (src/away-mode.js): black cover windows, not a macOS lock; off after every restart (nothing but the PIN hash is stored)
+const awayPinFile = () => path.join(app.getPath('userData'), 'away-pin.json');
+const readAwayPin = () => { try { const r = JSON.parse(fs.readFileSync(awayPinFile(), 'utf8')).record; return typeof r === 'string' ? r : null; } catch { return null; } };
+let awaySink = null;   // the link host's setAway
+const away = AM.createAway({ BrowserWindow, screen, systemPreferences, app, ipcMain }, {
+  getPinRecord: readAwayPin,
+  onChange: (on) => { try { awaySink?.(on); } catch { /* best effort */ } send('away:state', { on }); },
+  onFailSafe: (why) => console.error('away mode fail-safe lock:', why),
+});
+/** Exposed for other modules (power code) that only need to know whether Away mode is on. */
+const isAwayActive = () => away.isActive();
+ipcMain.handle('away:state', () => ({ on: isAwayActive(), pin: !!readAwayPin(), touchId: away.hasLocalUnlock() && !readAwayPin() }));
+ipcMain.handle('away:set', (e, on) => (fromWin(e) ? (on ? away.enable() : away.disable()) : { ok: false, reason: 'not-allowed' }));
+ipcMain.handle('away:setPin', (e, pin) => {
+  if (!fromWin(e) || away.isActive()) return { ok: false };
+  try {
+    if (pin === null || pin === '') { fs.rmSync(awayPinFile(), { force: true }); return { ok: true, pin: false }; }
+    const tmp = `${awayPinFile()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ record: AM.hashPin(pin) }), { mode: 0o600 });
+    fs.renameSync(tmp, awayPinFile());
+    return { ok: true, pin: true };
+  } catch { return { ok: false }; }
+});
+away.register();
+
 function startLink() {
   clearInterval(machineTimer);
   machineTimer = setInterval(() => { try { const m = machineData(); linkHost?.publishMachine(m.res, m.catalog, relayAccounts()); } catch (e) { console.error('link res:', e.message); } }, 10000);
@@ -4039,6 +4065,8 @@ function startLink() {
     // the owner's own typed turn: a live request id is minted (hqMintTyped) so HQ orders need no Mac consent dialog.
     ctlHq: (text, o) => { const r = ctlQueue.submit(HQ.HQ_ID, text, { late: o?.late }); return r === 'ok' || r === 'queued' ? 'queued' : r; },   // v3.179 a busy HQ queues the turn
     ctlOp,   // v3.178 ctl2: a phone sends, answers or stops
+    ctlAway: ({ authed, on }) => AM.handleAwayCommand(away, { authed, on }),   // a phone's away.set: only the paired controller channel passes authed
+    awayState: (sink) => { awaySink = sink; sink(away.isActive()); },
     ctlAsks: (sink) => { ctlAsksSink = sink; ctlAsksKey = ''; pushCtlAsks(); },
     ctlProj: ctlProjSessions,   // v3.178 a phone's project screen: running + recent sessions
     ctlBoard: (limit) => BM.needsYouRows(loadHqBoard(), limit),   // v3.181 the HQ tasks waiting on the person, for the phone's Needs-you strip
@@ -7906,6 +7934,7 @@ function buildMenu() {
   const withKey = (item, accelerator) => (accelerator ? { ...item, accelerator } : item);
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: name, submenu: [{ role: 'about' }, { label: T('main.checkUpdates'), click: () => checkUpdatesNow() }, { type: 'separator' }, ...hideRoles, process.platform === 'win32' ? { role: 'quit' } : quitItem()] },
+    { label: 'Away mode', submenu: [{ label: away.isActive() ? 'Turn off (unlock)' : 'Turn on (cover screens)', click: () => { if (away.isActive()) { away.tryUnlock(''); } else away.enable(); } }] },
     { label: T('main.file'), submenu: [
       { label: T('main.openSessionFile'), click: () => importSession(null) },
       { label: T('main.moveSession'), click: () => exportSession(state.activeId) },
@@ -8463,4 +8492,5 @@ if (!isSecondInstance) app.whenReady().then(async () => {
 });
 app.on('activate', () => { if (!win && state) createWindow(); });
 app.on('window-all-closed', () => { killAll(); app.quit(); });
-app.on('before-quit', () => { appQuitting = true; for (const end of [...modelProbes.values()]) end(); killAll(); vpnCodeAdapters.killAll(); voice?.stop(); });
+app.on('will-quit', () => { away.onExit(); });   // a quit that got past the guard: lock for real
+app.on('before-quit', (e) => { if (away.blockQuit(e)) return; appQuitting = true; for (const end of [...modelProbes.values()]) end(); killAll(); vpnCodeAdapters.killAll(); voice?.stop(); });
