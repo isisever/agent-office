@@ -213,7 +213,8 @@ final class WorkletModel: ObservableObject {
     if dismissedOrder.count > 200 { dismissedOrder.removeFirst(dismissedOrder.count - 200); dismissedNeeds = Set(dismissedOrder) }
     UserDefaults.standard.set(dismissedOrder, forKey: "dismissedNeeds")
   }
-  private var isDemo = false
+  /// True while the built-in sample office is shown (Try the demo button or the `-uiDemo` launch argument).
+  @Published private(set) var isDemo = false
   private var keepTask: Task<Void, Never>?
   private var reportsStamp = 0
   private let monitor = NWPathMonitor()
@@ -279,6 +280,26 @@ final class WorkletModel: ObservableObject {
     pairError = nil
     guard text.hasPrefix("agentoffice://") else { pairError = "bad-url"; return }
     send(["t": "pair", "url": text])
+  }
+
+  /// Shows the fake sample office. Only offered while unpaired, so nothing real is replaced.
+  func enterDemo() {
+    guard paired == nil else { return }
+    isDemo = true
+    pairError = nil
+    loadDemo("office")
+  }
+
+  /// Leaves the sample office and returns to the pairing screen.
+  func exitDemo() {
+    guard isDemo else { return }
+    isDemo = false
+    paired = nil
+    resetData()
+    board = []; macOutdated = false
+    pairError = nil
+    state = "unpaired"
+    if worklet != nil { send(["t": "forget"]) }
   }
 
   func cancelPairing() { pairError = nil; send(["t": "forget"]) }
@@ -558,6 +579,7 @@ final class WorkletModel: ObservableObject {
   }
 
   private func receive(_ chunk: Data) {
+    if isDemo { return }   // the sample office never mixes with live worklet state
     pending.append(chunk)
     while let nl = pending.firstIndex(of: 0x0A) {
       let line = pending[pending.startIndex..<nl]

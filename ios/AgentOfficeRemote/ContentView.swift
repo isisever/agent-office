@@ -467,9 +467,15 @@ struct SettingsView: View {
           row("Name", link.paired?.name ?? "-")
           HStack { Text("Connection"); Spacer(); ConnectionBadge(state: link.state) }
         }
-        Section {
-          Button("Unpair this Mac", role: .destructive) { confirm = true }
-        } footer: { Text("Removes the pairing from this iPhone. Scan a new QR code to pair again.") }
+        if link.isDemo {
+          Section {
+            Button("Exit demo", role: .destructive) { link.exitDemo() }
+          } footer: { Text("This is sample data, not your Mac. Exit the demo to pair with a real Mac.") }
+        } else {
+          Section {
+            Button("Unpair this Mac", role: .destructive) { confirm = true }
+          } footer: { Text("Removes the pairing from this iPhone. Scan a new QR code to pair again.") }
+        }
         Section("About") {
           row("Version", version)
           NavigationLink("Diagnostics") { DiagnosticsView(link: link) }

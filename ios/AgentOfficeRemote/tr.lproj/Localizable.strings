@@ -137,3 +137,6 @@
 "Other" = "Diğer";
 "Answer on the Mac" = "Mac'te yanıtla";
 "Approve on the Mac" = "Mac'te onayla";
+"Try the demo" = "Demoyu dene";
+"Exit demo" = "Demodan çık";
+"This is sample data, not your Mac. Exit the demo to pair with a real Mac." = "Bunlar örnek verilerdir, Mac'in değil. Gerçek bir Mac ile eşleşmek için demodan çık.";
