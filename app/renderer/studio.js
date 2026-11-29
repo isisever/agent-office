@@ -401,6 +401,18 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       closeBtn(g, s),
       g.current && i < 9 ? el('span', { class: 'st-key' }, `${modLabel}${i + 1}`) : null);
   }
+  // v3.185 sessions the person closed: one collapsed line with a count (the open state is remembered on this computer)
+  const CLOSED_KEY = 'ao.studio.closedOpen';
+  const closedOpen = (() => { try { return new Set(JSON.parse(localStorage.getItem(CLOSED_KEY) || '[]')); } catch { return new Set(); } })();
+  const closedSessions = (/** @type {any} */ g) => (Array.isArray(g.closed) ? g.closed : []);
+  function closedBlock(/** @type {any} */ g) {
+    const list = closedSessions(g);
+    const open = closedOpen.has(g.id);
+    const head = el('div', { class: 'st-sub st-closed-head', role: 'button', tabindex: '0', 'aria-expanded': String(open),
+      onclick: () => { if (open) closedOpen.delete(g.id); else closedOpen.add(g.id); try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...closedOpen])); } catch { /* storage off */ } refresh(); } },
+    `${open ? '▾' : '▸'} ${t('studio.closedSessions')} (${list.length})`);
+    return [head, ...(open ? list.map((/** @type {any} */ r) => recentRow(g, r)) : [])];
+  }
   function recentRow(/** @type {any} */ g, /** @type {any} */ r) {
     const key = `rec:${r.sessionId}`;
     return el('div', { class: 'st-row st-session st-recent', title: `${r.title || ''}\n${new Date(r.at).toLocaleString()}`.trim(), onclick: () => { if (renaming?.key !== key) open(g.id, { sessionId: r.sessionId }); },
@@ -436,6 +448,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const kids = !v.expanded ? [] : [
       ...(() => { const names = sessionNames(g.running, t('studio.untitled')); return g.running.map((/** @type {any} */ s, /** @type {number} */ i) => sessionRow(g, s, i, names[i])); })(),
       ...(g.recent.length ? [el('div', { class: 'st-sub' }, t('studio.recent')), ...g.recent.map((/** @type {any} */ r) => recentRow(g, r))] : []),
+      ...(closedSessions(g).length ? closedBlock(g) : []),
     ];
     return el('div', { class: `st-group${g.current ? ' current' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: var(--grp-${color})` } : {}) }, ...(color ? [el('span', { class: 'st-grp-rail', 'aria-hidden': 'true' })] : []), head, budgetBar(g.id), ...kids);
   }

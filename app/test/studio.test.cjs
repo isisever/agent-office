@@ -322,3 +322,25 @@ test('v3.162 main wires the picks: guiAsk consults the session mode, chat:settin
   assert.match(main, /if \(r === 'ok'\) guiPicks\.set\(/);
   assert.match(main, /STU\.restartPickArgs\(\{ picks: guiPicks\.get\(id\)/);
 });
+
+test('closed sessions: kept apart from recent, survive normalize, and do not crowd out recent', () => {
+  const ids = ['a'];
+  const list = S.addRecent(S.addRecent([], { projectId: 'a', sessionId: '11111111-1111-4111-8111-111111111111', title: 'old', dir: '/x', at: 1 }, ids),
+    { projectId: 'a', sessionId: '22222222-2222-4222-8222-222222222222', title: 'shut', dir: '/x', at: 2, closed: true }, ids);
+  assert.equal(list.find((r) => r.title === 'shut').closed, true);
+  assert.equal(list.find((r) => r.title === 'old').closed, undefined);
+  const view = S.listSessions({ projects: [{ id: 'a', name: 'A', dir: '/x' }], status: [], recent: list });
+  assert.deepEqual(view[0].recent.map((r) => r.title), ['old']);
+  assert.deepEqual(view[0].closed.map((r) => r.title), ['shut']);
+  const merged = S.mergeRecent(list, [], { limit: 1 });
+  assert.equal(merged.length, 2);   // one recent (limit 1) plus the closed one
+});
+
+test('closing a sleeping tab never wakes it: the close path has no start or wake call', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const body = src.slice(src.indexOf("ipcMain.handle('tabs:close'"), src.indexOf('// --- moving a session to another computer'));
+  assert.ok(!/startPty\(id, \{ resume: true \}\)/.test(body.split('if (g.ok)')[0]));
+  assert.match(body, /rememberClosed\(p, tab\)/);
+  const drop = src.slice(src.indexOf('function dropTab'), src.indexOf("ipcMain.handle('tabs:add'"));
+  assert.match(drop, /asleep\.delete\(id\)/);
+});

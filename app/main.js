@@ -6151,6 +6151,14 @@ ipcMain.handle('tabs:add', async (_e, projectId, mode) => {
   if (m === 'same' && now) return openTab(now.id, { n: P.nextTabNumber(now) });
   return null;
 });
+/** The person closed this tab: its session (awake or asleep, nothing is woken) is kept under Closed and opens again from there. */
+function rememberClosed(project, tab) {
+  if (project.hq || P.engineOf(project) !== 'claude' || tab.shell || tab.staffId || tab.worktree) return;
+  const sessionId = studioSid(P.tabPtyId(project.id, tab.n), { project, tab });
+  if (!sessionId) return;
+  const entry = { projectId: project.id, sessionId, title: STU.tabTitle(project, tab, state.staff), dir: tab.dir || project.dir, at: Date.now(), closed: true };
+  state = { ...state, studioRecent: STU.addRecent(studioRecent(), entry, studioIds()) };
+}
 // Asks before closing. A worktree tab also asks whether to remove the worktree; if git refuses (there are changes)
 // the tab stays and its claude continues from its last session. → { closed, restarted? }
 ipcMain.handle('tabs:close', async (_e, projectId, n) => {
@@ -6163,6 +6171,7 @@ ipcMain.handle('tabs:close', async (_e, projectId, n) => {
       message: T('main.closeTabConfirm'), detail: T('main.closeTabDetail'),
     });
     if (r.response !== 0) return { closed: false };
+    rememberClosed(p, tab);   // v3.185 a sleeping tab closes as it is: nothing is started, its session is kept under Closed
     dropTab(p, n);
     return { closed: true };
   }
@@ -7902,7 +7911,7 @@ function studioRecentWithHistory() {
     const open = new Set(liveSids());   // sessions that already have a row (running or asleep tabs)
     for (const id of P.ptyIdsOf(p)) { const sid = studioSid(id, P.resolvePty(state, id)); if (sid) open.add(sid); }
     const merged = STU.mergeRecent(mine, studioHistory(p), { limit: STUDIO_RECENT_SHOWN, exclude: open, known, names: SN.normalizeNames(state.sessionNames) });
-    for (const m of merged) out.push({ projectId: p.id, sessionId: m.sessionId, title: m.title, dir: m.dir || p.dir, at: m.at });
+    for (const m of merged) out.push({ projectId: p.id, sessionId: m.sessionId, title: m.title, dir: m.dir || p.dir, at: m.at, ...(m.closed ? { closed: true } : {}) });
   }
   return out;
 }

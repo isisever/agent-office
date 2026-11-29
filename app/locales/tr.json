@@ -38,6 +38,7 @@
     "project": "Proje",
     "running": "Çalışan",
     "recent": "Son",
+    "closedSessions": "Kapalı",
     "noProjectsTitle": "Henüz proje yok",
     "noProjectsHint": "Ajanlarla çalışmaya başlamak için bir proje klasörü ekleyin.",
     "noProjectsAdd": "Proje ekle",

@@ -42,6 +42,7 @@ function normalizeRecent(raw, projectIds) {
       title: typeof r.title === 'string' ? r.title.slice(0, 200) : '',
       dir: typeof r.dir === 'string' ? r.dir.slice(0, 4096) : '',
       at: r.at,
+      ...(r.closed === true ? { closed: true } : {}),   // the person closed this tab: listed under Closed, not Recent
     });
   }
   return out.sort((a, b) => b.at - a.at).slice(0, RECENT_MAX);
@@ -200,11 +201,13 @@ function listSessions({ projects, status, recent, activeId = null, staff = [], a
       row(p.id, MAIN_TAB, p.name, st.isRunning === true, st.isAsleep === true),
       ...tabs.map((t) => row(`${p.id}:${t.n}`, t.n, tabTitle(p, t, staff), tabSt.get(t.n)?.isRunning === true, tabSt.get(t.n)?.isAsleep === true, t.staffId || '')),
     ];
-    const recentHere = rec.filter((r) => r.projectId === p.id).sort((a, b) => b.at - a.at).slice(0, RECENT_PER_PROJECT)
-      .map((r) => ({ sessionId: r.sessionId, title: names[r.sessionId] || r.title || baseName(r.dir) || p.name, at: r.at }));
+    const mineRec = rec.filter((r) => r.projectId === p.id).sort((a, b) => b.at - a.at);
+    const shape = (r) => ({ sessionId: r.sessionId, title: names[r.sessionId] || r.title || baseName(r.dir) || p.name, at: r.at });
+    const recentHere = mineRec.filter((r) => r.closed !== true).slice(0, RECENT_PER_PROJECT).map(shape);
+    const closedHere = mineRec.filter((r) => r.closed === true).slice(0, RECENT_PER_PROJECT).map(shape);
     const label = accountOf(p);
     const account = typeof label === 'string' ? label.trim().slice(0, 80) : '';
-    return { id: p.id, name: p.name, group: typeof p.group === 'string' ? p.group : '', dir: p.dir, engine: p.engine || 'claude', account, home: ((l) => (typeof l === 'string' ? l.trim().slice(0, 80) : ''))(homeOf(p)), active: p.id === activeId, attention: st.attention || null, running, recent: recentHere };
+    return { id: p.id, name: p.name, group: typeof p.group === 'string' ? p.group : '', dir: p.dir, engine: p.engine || 'claude', account, home: ((l) => (typeof l === 'string' ? l.trim().slice(0, 80) : ''))(homeOf(p)), active: p.id === activeId, attention: st.attention || null, running, recent: recentHere, closed: closedHere };
   });
 }
 
@@ -231,7 +234,8 @@ function mergeRecent(kept, history, { limit = RECENT_PER_PROJECT, exclude = [], 
     seen.add(h.id);
     out.push({ sessionId: h.id, title: names[h.id] || h.title || h.prompt || '', at: h.at });
   }
-  return out.sort((a, b) => b.at - a.at).slice(0, limit);
+  const byAt = (a, b) => b.at - a.at;   // closed ones are counted apart: they never push a recent session out
+  return [...out.filter((r) => r.closed !== true).sort(byAt).slice(0, limit), ...out.filter((r) => r.closed === true).sort(byAt).slice(0, limit)].sort(byAt);
 }
 
 /** The Claude account's display name from its `.claude.json` (oauthAccount.displayName), or ''. */

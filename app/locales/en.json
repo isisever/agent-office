@@ -38,6 +38,7 @@
     "project": "Project",
     "running": "Running",
     "recent": "Recent",
+    "closedSessions": "Closed",
     "noProjectsTitle": "No projects yet",
     "noProjectsHint": "Add a project folder to start working with agents.",
     "noProjectsAdd": "Add a project",
