@@ -1184,3 +1184,16 @@ body.studio .chat-vpn-left { font-variant-numeric: tabular-nums; color: var(--st
 body.studio .chat-vpn-code .chat-send { background: var(--st-accent); color: var(--st-on-accent); border: 0; border-radius: var(--st-radius-s); }
 body.studio .chat-vpn-code .chat-cancel { background: transparent; color: var(--st-text); border: 1px solid var(--st-border-strong); border-radius: var(--st-radius-s); padding: 6px 14px; cursor: pointer; font: inherit; }
 body.studio .chat-vpn-code .chat-cancel:hover { background: var(--st-hover); }
+
+/* Studio file links: a path that exists, and the card under a message for a document */
+body.studio .chat-flink { cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 2px; }
+body.studio .chat-flink:hover, body.studio .chat-flink:focus-visible { text-decoration-style: solid; outline: none; }
+body.studio .chat-fcards { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+body.studio .chat-fcard { display: flex; align-items: center; gap: 10px; max-width: 460px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--st-border); background: var(--st-code-bg); }
+body.studio .chat-fcard-icon { display: inline-flex; flex: none; opacity: .8; }
+body.studio .chat-fcard-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+body.studio .chat-fcard-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.studio .chat-fcard-meta { font-size: 11px; opacity: .7; }
+body.studio .chat-fcard-actions { display: flex; gap: 6px; flex: none; }
+body.studio .chat-fcard-btn { cursor: pointer; font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 7px; border: 1px solid var(--st-border); background: transparent; color: inherit; }
+body.studio .chat-fcard-btn:hover { background: color-mix(in srgb, currentColor 10%, transparent); }

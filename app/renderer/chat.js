@@ -14,6 +14,7 @@ import { withReply, quoteExcerpt } from '../src/chat-reply.mjs';
 import { limitFlow } from '../src/chat-superseded.mjs';
 import { findPending } from '../src/chat-pending.mjs';
 import { blocks as mdBlocks } from '../src/chat-md.mjs';
+import { pathNodes, markCode, linkFiles } from './file-links-ui.js';
 import { chipInfo, addChips, dropText, withMentions, splitMentions, pickerState, managerOffNote, modelChoices, modeChoices } from '../src/composer.mjs';
 import { icon } from './studio-icons.js';
 import { modePicker } from './mode-picker.js';
@@ -52,9 +53,9 @@ function termLabel(withIcon) {
 
 /** v3.80 amendment: Claude's markdown (src/chat-md.mjs) as DOM nodes; every text goes in as text, links open outside. */
 function mdInline(kids) {
-  return kids.map((k) => {
-    if (k.t === 'text') return document.createTextNode(k.text);
-    if (k.t === 'code') return h('code', { class: 'chat-icode' }, k.text);
+  return kids.flatMap((k) => {
+    if (k.t === 'text') return pathNodes(k.text);
+    if (k.t === 'code') { const code = h('code', { class: 'chat-icode' }, k.text); markCode(code, k.text); return code; }
     if (k.t === 'link') return h('a', { href: k.href, target: '_blank', rel: 'noreferrer', title: k.href }, ...mdInline(k.kids));
     return h(k.t === 'b' ? 'strong' : k.t === 'i' ? 'em' : 's', {}, ...mdInline(k.kids));
   });
@@ -80,7 +81,9 @@ function mdNodes(list, runner = null) {
   });
 }
 function mdBody(text, runner = null) {
-  return h('div', { class: 'chat-text chat-md' }, ...mdNodes(mdBlocks(text), runner));
+  const box = h('div', { class: 'chat-text chat-md' }, ...mdNodes(mdBlocks(text), runner));
+  linkFiles(box);   // Studio: paths that exist become links, documents get a card
+  return box;
 }
 
 /** Message text: ``` fences become code blocks, the rest keeps its line breaks (no other markdown, no HTML). */

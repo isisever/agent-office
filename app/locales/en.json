@@ -1088,6 +1088,13 @@
     "personalTitle": "The member's own workspace, for work outside any project (made on first use in Documents/Agent Office)"
   },
   "chat": {
+    "file": {
+      "open": "Open",
+      "reveal": "Show in Finder",
+      "copy": "Copy path",
+      "openHint": "Open with the default app (right click for more)",
+      "revealHint": "Not opened from here: shown in Finder (right click for more)"
+    },
     "accountFallback": {
       "switched": "{from} limit → continuing on {to}",
       "returned": "Back on {to}",
