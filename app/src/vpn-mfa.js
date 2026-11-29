@@ -132,7 +132,7 @@ function codeAdapters({ spawn = cp.spawn, which, home = os.homedir(), readdir, n
     let text = ''; try { text = readFile(f); } catch { /* unreadable: no host, hash of nothing */ }
     return { config: homeShort(f, home), host: hostOf(id, text), hash: crypto.createHash('sha256').update(text).digest('hex').slice(0, 32) };
   };
-  const list = [];
+  const list = /** @type {any} */ ([]);
   /** Stops every child this app started (before-quit): a VPN daemon must not outlive the app that was asked to run it. */
   list.killAll = () => { for (const [k, c] of children) { try { c.kill('SIGTERM'); } catch { /* gone */ } children.delete(k); } };
 
@@ -203,7 +203,7 @@ const q = (v) => `"${String(v).replace(/[\\"]/g, '\\$&').replace(/[\r\n]/g, '')}
  * static-challenge profiles get `SCRV1:<b64 password>:<b64 code>` (the OpenVPN protocol for a password plus a one-time code),
  * the username comes from the config's own auth-user-pass file (never invented), other profiles take the code as the password.
  */
-async function feedManagement(netMod, sock, code, { creds = {}, failed = () => '', tries = 40 } = {}) {
+async function feedManagement(netMod, sock, code, { creds = /** @type {{user?: string, pass?: string}} */ ({}), failed = /** @type {() => string} */ (() => ''), tries = 40 } = {}) {
   let conn = null;
   for (let i = 0; i < tries && !conn; i++) {
     if (failed()) throw new Error(failed());
@@ -254,7 +254,7 @@ function createCodeBroker(deps) {
     p.resolve(v); return true;
   };
   return {
-    askCode({ profile, tab, info = {} }) {
+    askCode({ profile, tab, info = /** @type {{host?: string, config?: string}} */ ({}) }) {
       const id = newId();
       return new Promise((resolve) => {
         const timer = tm(() => end(id, { status: 'timeout' }), deps.timeoutMs || ASK_MS);
