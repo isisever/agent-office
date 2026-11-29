@@ -395,7 +395,7 @@ function installDelegateLauncher() {
   try {
     fs.mkdirSync(delegateBinDir(), { recursive: true });
     const cli = path.join(__dirname, 'src', 'delegate-cli.js');
-    fs.writeFileSync(path.join(delegateBinDir(), D.AO_DELEGATE_CMD), `#!/bin/sh\nexec node "${cli}" "$@"\n`, { mode: 0o755 });
+    for (const f of OS.delegateLauncherFiles(cli)) fs.writeFileSync(path.join(delegateBinDir(), f.name), f.content, { mode: f.mode });
   } catch (e) { console.error('ao-delegate launcher could not be written:', e.message); }
 }
 /** Write the key-less manifest JSON for a started project's claude delegates. Returns { manifest, file } or null when
@@ -4668,7 +4668,7 @@ function runClaudeInput(account, args, input, { cwd, timeout }) {
         child = spawn(shell(), ['-l', '-i', '-c', A.claudeCommand('"$@"'), 'claude', ...args], { env, cwd });
       }
     } catch (err) { return resolve({ err, stdout: '', stderr: '' }); }
-    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} finish(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })); }, timeout);
+    const timer = setTimeout(() => { try { killTree(child); } catch {} finish(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })); }, timeout);
     child.stdout.on('data', (d) => { if (stdout.length < (4 << 20)) stdout += d; });
     child.stderr.on('data', (d) => { if (stderr.length < (1 << 16)) stderr += d; });
     child.on('error', (err) => finish(err));
@@ -6393,13 +6393,16 @@ function chatSend(id, text, images) {
 // env (as other shell spawns); its output streams to the chat bubble and, once finished, goes in front of the next message.
 const bashRuns = new Map();      // run id → { id (pty id), child, entry, timer }
 const bashPending = new Map();   // pty id → finished commands waiting for the next message
-function killBashTree(child) {
+/** Ends a child and everything it started: taskkill /T on Windows, the child's own process group elsewhere. */
+function killTree(child) {
   if (!child?.pid) return;
   try {
-    if (IS_WIN) spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
-    else process.kill(-child.pid, 'SIGKILL');   // its own process group: the shell and everything it started
+    const plan = OS.killTreePlan(child.pid);
+    if (plan.file) spawn(plan.file, plan.args, { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+    else process.kill(-plan.group, 'SIGKILL');
   } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } }
 }
+const killBashTree = killTree;
 /** Stops every command a chat started (Stop, the chat closing). */
 function killBashFor(id) {
   for (const run of [...bashRuns.values()]) if (run.id === id) killBashTree(run.child);

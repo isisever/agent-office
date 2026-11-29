@@ -8,7 +8,19 @@ const isWindows = (platform = process.platform) => platform === 'win32';
 
 // Shell for project and login ptys: $SHELL, else zsh on macOS, bash on Linux.
 const defaultShell = (env = process.env, platform = process.platform) =>
-  env.SHELL || (isMac(platform) ? '/bin/zsh' : '/bin/bash');
+  env.SHELL || (isWindows(platform) ? (env.ComSpec || 'cmd.exe') : isMac(platform) ? '/bin/zsh' : '/bin/bash');
+
+/** How to end a child and everything under it. Windows has no process groups: `taskkill /T /F` ends the cmd.exe shim and its tree;
+ *  elsewhere the child leads its own group, so a negative pid kills the whole group. Returns { file, args } to spawn, or { group: pid }. */
+const killTreePlan = (pid, platform = process.platform) =>
+  isWindows(platform) ? { file: 'taskkill', args: ['/pid', String(pid), '/T', '/F'] } : { group: pid };
+
+/** Files that put the `ao-delegate` CLI on PATH: a sh script everywhere, plus a .cmd twin on Windows (which does not run sh scripts). */
+const delegateLauncherFiles = (cliPath, platform = process.platform) => {
+  const files = [{ name: 'ao-delegate', content: `#!/bin/sh\nexec node "${cliPath}" "$@"\n`, mode: 0o755 }];
+  if (isWindows(platform)) files.push({ name: 'ao-delegate.cmd', content: `@echo off\r\nnode "${cliPath}" %*\r\n`, mode: 0o755 });
+  return files;
+};
 
 // Files that Linux file managers put on the clipboard: text/uri-list or GNOME/Nautilus's
 // x-special/gnome-copied-files format (a "copy" / "cut" line, then file:// URLs).
@@ -304,7 +316,7 @@ function dotPng(size, rgb) {
 }
 
 module.exports = {
-  isMac, isWindows, defaultShell, filesFromUriList, MAC_CLIPBOARD_FILES_JXA, filesFromMacPasteboard, linuxClipboardCommands, shortcuts, fileManagerLabelKey, openFolder, canSelfUpdate,
+  isMac, isWindows, defaultShell, killTreePlan, delegateLauncherFiles, filesFromUriList, MAC_CLIPBOARD_FILES_JXA, filesFromMacPasteboard, linuxClipboardCommands, shortcuts, fileManagerLabelKey, openFolder, canSelfUpdate,
   envGet, withPathDir, findOnPath, findClaude, findAgy, findCommandCode, findOpenCode, cmdQuote, windowsCommand, findGitBash,
   filesFromDropFiles, filesFromFileNameW, windowsClipboardKind, pickWindowsFiles, windowsImageType, POWERSHELL_FILES, filesFromLines, dotPng,
 };
