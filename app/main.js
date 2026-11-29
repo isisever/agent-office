@@ -58,6 +58,7 @@ const SLASH = require('./src/slash-commands.js');
 const MR = require('./src/mcp-reload.js');
 const SP = require('./src/skill-packs.js');
 const R = require('./src/resume.js');
+const RV = require('./src/revive.js');
 const TU = require('./src/token-usage.js');
 const PD = require('./src/project-data.js');
 const PS = require('./src/project-settings.js');
@@ -1639,6 +1640,9 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       // the session it was in, for Enter-restart: the pid file may still be there, else the last poll's
       const last = validSid(readJson(Z.claudePidFile(configDir, app.getPath('home'), t.pid))?.sessionId);
       if (last) lastSid.set(id, last);
+      // v3.205 it was mid-turn (mark set at the last poll) and died by itself: revive it below instead of dropping the work
+      const diedBusy = Object.prototype.hasOwnProperty.call(marks(), id);
+      const markSid = validSid(marks()[id]);
       setMarks(R.clearInterrupted(marks(), [id])); // claude ended while the app runs: nothing to resume later
       removeMcpFile(id);
       // v3.108 a GUI tab has no terminal on show: how it ended (exit code, the end of claude's stderr) goes to its chat
@@ -1647,6 +1651,10 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       if (isResume && exitCode !== 0 && Date.now() - startedAt < RESUME_GRACE_MS) {
         if (!imported) return startPty(id, { keepGui: gui });
         importResumeFailed(sessionId, configDir);
+      }
+      if (diedBusy && !(isResume && exitCode !== 0 && Date.now() - startedAt < RESUME_GRACE_MS)) {
+        diedBusyTabs.set(id, last || markSid || '');
+        if (reviveTab(id, { exitCode, sessionId: last || markSid || '', keepGui: gui })) return;
       }
       stoppedHere.set(id, Date.now());   // v3.99 ended in the tab itself: a paired machine's task does not start it again for 10 minutes
       activity.delete(id);
@@ -1940,6 +1948,49 @@ function startOpenCode(id, { project, tab, dir: cwd }, { resume = false, prompt 
 // Tabs whose claude was mid-turn when the app went away start right away and are told to carry on (src/resume.js),
 // once per launch; marks left over (a setting off, a tab that cannot resume) are dropped.
 let launched = false;
+// v3.205 a claude that died mid-turn while the app runs (src/revive.js): tabs that died busy (pty id -> session id), the
+// times of each tab's automatic revives (loop guard)
+const diedBusyTabs = new Map();
+const reviveTimes = new Map();
+/** Restarts a tab whose claude died mid-turn with --resume/--continue and, unless the person is typing, one carry-on prompt.
+ * @returns {boolean} true when the tab was restarted (its pty:exit is not sent then) */
+function reviveTab(id, { exitCode = 1, sessionId = '', keepGui = false } = {}) {
+  if (!state || quitting || appQuitting || terms.has(id)) return false;
+  const r = P.resolvePty(state, id);
+  if (!r || P.engineOf(r.project) !== 'claude') return false;
+  const now = Date.now();
+  const a = activity.get(id);
+  const d = RV.reviveDecision({ hadMark: true, exitCode, resume: state.resume !== false, resumeWork: state.resumeWork !== false,
+    typing: RV.isTyping({ draft: a?.draft, inputAt: a?.inputAt, now }), recent: reviveTimes.get(id) || [], now });
+  if (!d.revive) return false;
+  reviveTimes.set(id, RV.noteRevive(reviveTimes.get(id) || [], now));
+  diedBusyTabs.delete(id);
+  const continues = !r.tab || Boolean(r.tab.worktree);
+  /** @type {{ sessionId?: string, resume?: boolean, prompt?: string, keepGui: boolean }} */
+  const opts = { ...MR.restartOptions({ sessionId: validSid(sessionId) || null, continues }), keepGui };
+  if (!opts.sessionId && !opts.resume) return false;   // nothing to continue: an extra tab without a session id starts fresh by hand
+  if (d.prompt) { opts.resume = true; opts.prompt = RV.REVIVE_PROMPT; }
+  startPty(id, opts);
+  return true;
+}
+/** After the machine wakes or the screen unlocks: a tab that was mid-turn whose process is gone is revived without
+ * waiting for its pty exit event. A late exit event of the killed pty is ignored (killPty releases its handlers). */
+function reviveAfterWake() {
+  if (!state || quitting || appQuitting) return;
+  const alive = (t) => { try { process.kill(t.pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  const tabs = [...terms].filter(([, t]) => !t.gui && t.pid).map(([id, t]) => ({ id, alive: alive(t) }));
+  for (const id of RV.deadBusyTabs(marks(), tabs)) {
+    const sid = validSid(marks()[id]) || validSid(lastSid.get(id));
+    killPty(id);
+    if (!reviveTab(id, { exitCode: 1, sessionId: sid })) send('pty:exit', id, 1);
+  }
+}
+if (powerMonitor) {
+  // a short delay: the network and the pty's exit events settle first
+  const wakeRevive = () => setTimeout(() => { try { reviveAfterWake(); } catch (e) { console.error('revive after wake:', e.message); } }, 4000);
+  powerMonitor.on('resume', wakeRevive);
+  powerMonitor.on('unlock-screen', wakeRevive);
+}
 /** v3.146 interrupted tabs waiting for the person's Continue: pty id → session id ('' unknown). In memory: per launch. */
 const offers = new Map();
 /** Continue an offered tab: a running chat of that session gets the prompt, else it starts with --resume. */
@@ -7165,7 +7216,13 @@ ipcMain.on('pty:restart', (_e, id) => {
   const acc = A.loginAccountId(id);
   if (acc === null) {
     const r = P.resolvePty(state, id);
-    return startPty(id, MR.restartOptions({ sessionId: terms.has(id) ? null : lastSid.get(id), continues: !r?.tab || Boolean(r.tab.worktree) }));
+    const diedBusy = !terms.has(id) && diedBusyTabs.has(id);
+    const diedSid = diedBusyTabs.get(id) || '';
+    const a = activity.get(id);
+    const prompt = RV.restartPrompt({ diedBusy, typing: RV.isTyping({ draft: a?.draft, inputAt: a?.inputAt }) });
+    diedBusyTabs.delete(id);
+    const opts = MR.restartOptions({ sessionId: terms.has(id) ? null : lastSid.get(id) || diedSid, continues: !r?.tab || Boolean(r.tab.worktree) });
+    return startPty(id, prompt && (opts.sessionId || opts.resume) ? { ...opts, resume: true, prompt } : opts);
   }
   killPty(id);
   startLogin(acc);

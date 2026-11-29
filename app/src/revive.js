@@ -1,0 +1,66 @@
+// Reviving a session whose claude died mid-turn while the app kept running (pure functions, no Electron; node --test).
+//
+// src/resume.js covers a restart of the whole app: the interrupted marks in state.json are read at the next launch.
+// It does not cover a claude that dies by itself while the app runs (killed after a sleep or lock, out of memory, a
+// crash): onExit used to drop the mark ("claude ended on its own") and the tab sat on its exit message. The person
+// pressed Enter, got `--continue` without a prompt, and the sub-agents that had been running stayed dead until they
+// typed something. This module decides when such a tab restarts by itself and whether the carry-on prompt goes with it.
+
+/** One short line, English (it goes to the model); same rules as resume.js prompts (no quotes or cmd.exe specials). */
+const REVIVE_PROMPT = 'This session was restarted after it stopped while you were working. Resume any unfinished work: check your background agents and your task list, resume agents that stopped, and continue from where you left off.';
+
+const REVIVE_WINDOW_MS = 10 * 60 * 1000;   // loop guard window
+const REVIVE_MAX = 2;                      // automatic restarts of one tab within the window
+const TYPING_QUIET_MS = 10 * 1000;         // input younger than this counts as the person typing
+
+/**
+ * Was the person typing into the tab? A draft in the prompt, or input within the last few seconds.
+ * @param {{ draft?: boolean, inputAt?: number, now?: number }} o
+ */
+function isTyping({ draft = false, inputAt = 0, now = Date.now() } = {}) {
+  return Boolean(draft) || (Number(inputAt) > 0 && now - Number(inputAt) < TYPING_QUIET_MS);
+}
+
+/**
+ * What to do when a tab's claude exited while the app runs.
+ * hadMark: the tab was mid-turn (or had sub-agents running) at the last poll, so the interrupted mark was set.
+ * exitCode 0 is a deliberate exit (/exit); anything else (non-zero, or killed) is a death.
+ * recent: timestamps of this tab's earlier automatic revives.
+ * The restart happens whenever the work was cut off; the prompt only when the person is not typing (a prompt typed
+ * over their draft would be sent as theirs).
+ * @param {{ hadMark: boolean, exitCode: number|null|undefined, resume?: boolean, resumeWork?: boolean, typing?: boolean,
+ *   recent?: number[], now?: number }} o
+ * @returns {{ revive: boolean, prompt: boolean, reason: string }}
+ */
+function reviveDecision({ hadMark, exitCode, resume = true, resumeWork = true, typing = false, recent = [], now = Date.now() }) {
+  if (!hadMark) return { revive: false, prompt: false, reason: 'idle' };
+  if (resume === false || resumeWork === false) return { revive: false, prompt: false, reason: 'setting-off' };
+  if (exitCode === 0) return { revive: false, prompt: false, reason: 'deliberate-exit' };
+  if (recent.filter((t) => now - t < REVIVE_WINDOW_MS).length >= REVIVE_MAX) return { revive: false, prompt: false, reason: 'loop-guard' };
+  return { revive: true, prompt: !typing, reason: 'died-mid-turn' };
+}
+
+/** The timestamps still inside the loop-guard window, plus this one. @param {number[]} recent @param {number} now */
+function noteRevive(recent, now) {
+  return [...recent.filter((t) => now - t < REVIVE_WINDOW_MS), now];
+}
+
+/**
+ * Tabs that were mid-turn at the last poll but whose process is gone (found after the machine wakes or the screen
+ * unlocks, before the pty's own exit event arrives).
+ * @param {Record<string, string>} marks @param {{ id: string, alive: boolean }[]} tabs
+ */
+function deadBusyTabs(marks, tabs) {
+  return tabs.filter((t) => !t.alive && Object.prototype.hasOwnProperty.call(marks, t.id)).map((t) => t.id);
+}
+
+/**
+ * The prompt for a manual restart (Enter after claude exited): only when that claude died mid-turn and the person is
+ * not typing. Otherwise none, so an idle session restarts quietly.
+ * @param {{ diedBusy: boolean, typing?: boolean }} o @returns {string}
+ */
+function restartPrompt({ diedBusy, typing = false }) {
+  return diedBusy && !typing ? REVIVE_PROMPT : '';
+}
+
+module.exports = { REVIVE_PROMPT, REVIVE_WINDOW_MS, REVIVE_MAX, TYPING_QUIET_MS, isTyping, reviveDecision, noteRevive, deadBusyTabs, restartPrompt };
