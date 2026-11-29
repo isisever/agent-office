@@ -50,9 +50,10 @@ function el(tag, props = {}, ...kids) {
  * @param {{
  *   api: any, t: (key: string, vars?: Record<string, any>) => string, modLabel: string,
  *   hooks: {
+ *     addProject?: () => void,
  *     selectSession: (projectId: string, n: number) => void, newSession: (projectId: string) => void,
  *     closeSession: (projectId: string, n: number) => void,
- *     selectProject: (projectId: string) => void, selectHq: () => void, openBoard: () => void,
+ *     selectProject: (projectId: string) => void, selectHq: () => void, openBoard: (tab?: string) => void,
  *     openOfficeSettings: () => void, sidebar: () => any, showPanel: (selector: string) => boolean,
  *     appInfo: () => { version: string | null, ready: string | null }, installUpdate: () => void, toggle: () => void,
  *     openWhatsNew?: () => void,
@@ -400,6 +401,18 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       closeBtn(g, s),
       g.current && i < 9 ? el('span', { class: 'st-key' }, `${modLabel}${i + 1}`) : null);
   }
+  // v3.185 sessions the person closed: one collapsed line with a count (the open state is remembered on this computer)
+  const CLOSED_KEY = 'ao.studio.closedOpen';
+  const closedOpen = (() => { try { return new Set(JSON.parse(localStorage.getItem(CLOSED_KEY) || '[]')); } catch { return new Set(); } })();
+  const closedSessions = (/** @type {any} */ g) => (Array.isArray(g.closed) ? g.closed : []);
+  function closedBlock(/** @type {any} */ g) {
+    const list = closedSessions(g);
+    const open = closedOpen.has(g.id);
+    const head = el('div', { class: 'st-sub st-closed-head', role: 'button', tabindex: '0', 'aria-expanded': String(open),
+      onclick: () => { if (open) closedOpen.delete(g.id); else closedOpen.add(g.id); try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...closedOpen])); } catch { /* storage off */ } refresh(); } },
+    `${open ? '▾' : '▸'} ${t('studio.closedSessions')} (${list.length})`);
+    return [head, ...(open ? list.map((/** @type {any} */ r) => recentRow(g, r)) : [])];
+  }
   function recentRow(/** @type {any} */ g, /** @type {any} */ r) {
     const key = `rec:${r.sessionId}`;
     return el('div', { class: 'st-row st-session st-recent', title: `${r.title || ''}\n${new Date(r.at).toLocaleString()}`.trim(), onclick: () => { if (renaming?.key !== key) open(g.id, { sessionId: r.sessionId }); },
@@ -435,6 +448,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const kids = !v.expanded ? [] : [
       ...(() => { const names = sessionNames(g.running, t('studio.untitled')); return g.running.map((/** @type {any} */ s, /** @type {number} */ i) => sessionRow(g, s, i, names[i])); })(),
       ...(g.recent.length ? [el('div', { class: 'st-sub' }, t('studio.recent')), ...g.recent.map((/** @type {any} */ r) => recentRow(g, r))] : []),
+      ...(closedSessions(g).length ? closedBlock(g) : []),
     ];
     return el('div', { class: `st-group${g.current ? ' current' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: var(--grp-${color})` } : {}) }, ...(color ? [el('span', { class: 'st-grp-rail', 'aria-hidden': 'true' })] : []), head, budgetBar(g.id), ...kids);
   }
@@ -746,19 +760,34 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     });
     return head;
   }
+  /** Add project: the Office's own addProject() flow (the same as Cmd/Ctrl+O) through the hook; the API call is the fallback. */
+  function addProjectFlow() {
+    if (hooks.addProject) hooks.addProject();
+    else window.agentOffice.projects.add().catch((/** @type {any} */ e) => console.error(e));
+  }
+  /** The Projects heading "+" menu: Add project first, then New group (disabled while a search filter is active). */
+  function projectsAddItems() {
+    return [
+      { label: t('studio.addProject'), onSelect: () => addProjectFlow() },
+      { label: t('studio.newGroup'), disabled: Boolean(query), onSelect: () => { editing = { fresh: true }; draw(); } },
+    ];
+  }
   /** The Projects heading with its "new group" button, the new-group box, and the project cards under group headings. */
   function projectsList(/** @type {any[]} */ groups) {
     const cur = current();
     const target = editing?.projectId ? (view.projects || []).find((/** @type {any} */ p) => p.id === editing?.projectId) : cur;
     const heading = el('div', { class: 'st-head st-head-row' }, el('span', {}, t('studio.projects')),
-      el('button', { class: 'st-add st-newgroup', title: t('studio.newGroup'), disabled: query ? 'disabled' : false, onclick: () => { editing = { fresh: true }; draw(); } }, icon('plus', 14)));
+      el('button', { class: 'st-add st-newgroup', title: t('studio.addMenu'), 'aria-haspopup': 'menu', onclick: (/** @type {MouseEvent} */ e) => {
+        const r = /** @type {HTMLElement} */ (e.currentTarget).getBoundingClientRect();
+        openMenu({ x: r.left, y: r.bottom + 2, items: projectsAddItems() });
+      } }, icon('plus', 14)));
     const rKey = editing?.remoteKey || '';
     const rByKey = Boolean(editing?.byKey);
     const rTarget = rKey ? remoteGroups(view.remotes).find((r) => r.key === rKey) : null;
     const fresh = editing?.fresh ? [el('div', { class: 'st-sect-head st-sect-new' }, nameInput('', t('studio.newGroupPh', { project: rTarget?.name || target?.name || '' }), (v) => { if (rKey) setRemoteGroup(rKey, v, rByKey); else if (target) applyMove(target.id, { group: v }, rByKey); }))] : [];
     const remoteAll = remoteGroups(view.remotes, query);
     const remote = remoteAll.filter((g) => !g.group).map((g) => remoteEl(g));
-    if (!groups.length && !remoteAll.length) return [heading, ...fresh, el('div', { class: 'st-empty' }, el('strong', {}, t('studio.noProjectsTitle')), el('span', {}, t('studio.noProjectsHint')), el('button', { type: 'button', onclick: () => { window.agentOffice.projects.add().catch((e) => console.error(e)); } }, t('studio.noProjectsAdd')))];
+    if (!groups.length && !remoteAll.length) return [heading, ...fresh, el('div', { class: 'st-empty' }, el('strong', {}, t('studio.noProjectsTitle')), el('span', {}, t('studio.noProjectsHint')), el('button', { type: 'button', onclick: () => addProjectFlow() }, t('studio.noProjectsAdd')))];
     const tags = showAccountTags(groups);
     const sections = studioSections([...groups, ...remoteAll.filter((g) => g.group)], view.groupColors);   // v3.183 grouped remote rows sit in their group
     const flat = sections.length === 1 && !sections[0].name;
@@ -813,7 +842,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       el('div', { class: 'st-row st-pin', onclick: () => openBoard('reports') }, icon('report'), el('span', { class: 'st-title' }, t('studio.reports'))),
       // v3.141 the Office's Usage panel (tokens and cost) for the current project
       el('div', { class: 'st-row st-pin', title: t('studio.usageTitle'), onclick: () => hooks.showPanel('#usage-panel') }, icon('coins'), el('span', { class: 'st-title' }, t('studio.usage'))),
-      el('div', { class: 'st-row st-pin', onclick: () => hooks.openBoard() }, icon('clock'), el('span', { class: 'st-title' }, t('studio.routines'))),
+      el('div', { class: 'st-row st-pin', onclick: () => openBoard('routines') }, icon('clock'), el('span', { class: 'st-title' }, t('studio.routines'))),
       el('div', { class: 'st-row st-pin', title: `${modLabel}K`, onclick: () => openPalette() }, icon('command'), el('span', { class: 'st-title' }, t('studio.commands')), el('span', { class: 'st-key' }, `${modLabel}K`)));
     lists.replaceChildren(...projectsList(studioGroups(view.projects, { query, currentId: rview?.active() ? '' : currentId(), ordered: true })));
     if (revealScroll) { const row = lists.querySelector(`[data-project-id="${attrEsc(revealScroll)}"]`); if (row) { revealScroll = ''; /** @type {any} */ (row).scrollIntoView?.({ block: 'nearest' }); } }

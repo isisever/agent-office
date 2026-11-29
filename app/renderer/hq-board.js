@@ -94,6 +94,7 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
   // --- v3.47 Routines: list under the HQ row; the editor and history replace the Board while one is open
   /** @type {any} */ let rv = { routines: [], cfg: { quiet: null, dailyCap: 48 }, runs: [], next: {}, problems: {}, held: [], projects: [], remotes: [] };
   /** @type {string | null} */ let rtSel = null;
+  let rtPage = false;   // Studio: the board area shows the routines list
   let rtTab = 'edit'; let rtOpen = true; let rtBuilt = ''; let rtNote = ''; let boardFilter = ''; let summaryOf = ''; let summaryText = '';
   const friendly = (ms) => {
     if (!Number.isFinite(ms)) return '';
@@ -110,19 +111,28 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
     return last && (last.status === 'attention' || last.status === 'failed') ? 'red' : '';
   }
   function openRoutine(id) { rtSel = id; rtTab = 'edit'; rtBuilt = ''; rtNote = ''; onSelect(); render(); }
+  /** The routine rows plus "New routine": shared by the Office sidebar list and the Studio Routines page. */
+  function routineRows(list) {
+    return [
+      ...list.map((r) => el('div', { class: `rt-row${rtSel === r.id ? ' active' : ''}`, title: rv.problems?.[r.id] || r.name, onclick: () => openRoutine(r.id) },
+        el('span', { class: `rt-dot ${dotOf(r)}` }), el('span', { class: 'rt-name' }, r.name),
+        el('span', { class: 'rt-next' }, r.paused ? t('routines.paused') : rv.problems?.[r.id] || friendly(rv.next?.[r.id])),
+        runsOf(r.id).some((x) => !x.read && x.finishedAt) ? el('span', { class: 'rt-unread' }) : null,
+        el('button', { class: 'sb-gear', title: t('routines.runNow'), onclick: async (e) => { e.stopPropagation(); const o = await api.routines.runNow(r.id); if (o?.view) rv = o.view; render(); } }, '▶'),
+        el('button', { class: 'sb-gear', title: r.paused ? t('routines.resume') : t('routines.pause'), onclick: async (e) => { e.stopPropagation(); rv = await api.routines.setPaused(r.id, !r.paused); render(); } }, r.paused ? '⏵' : '⏸'))),
+      el('div', { class: 'rt-row rt-new', onclick: () => openRoutine('new') }, t('routines.new')),
+      el('div', { class: 'rt-note' }, t('routines.appOpen'))];
+  }
   function renderRoutines() {
     const list = rv.routines || [];
     rtList.replaceChildren(
       el('div', { class: 'rt-head', onclick: () => { rtOpen = !rtOpen; render(); } }, `${rtOpen ? '▾' : '▸'} ${t('routines.title')} (${list.length})`),
-      ...(rtOpen ? [
-        ...list.map((r) => el('div', { class: `rt-row${rtSel === r.id ? ' active' : ''}`, title: rv.problems?.[r.id] || r.name, onclick: () => openRoutine(r.id) },
-          el('span', { class: `rt-dot ${dotOf(r)}` }), el('span', { class: 'rt-name' }, r.name),
-          el('span', { class: 'rt-next' }, r.paused ? t('routines.paused') : rv.problems?.[r.id] || friendly(rv.next?.[r.id])),
-          runsOf(r.id).some((x) => !x.read && x.finishedAt) ? el('span', { class: 'rt-unread' }) : null,
-          el('button', { class: 'sb-gear', title: t('routines.runNow'), onclick: async (e) => { e.stopPropagation(); const o = await api.routines.runNow(r.id); if (o?.view) rv = o.view; render(); } }, '▶'),
-          el('button', { class: 'sb-gear', title: r.paused ? t('routines.resume') : t('routines.pause'), onclick: async (e) => { e.stopPropagation(); rv = await api.routines.setPaused(r.id, !r.paused); render(); } }, r.paused ? '⏵' : '⏸'))),
-        el('div', { class: 'rt-row', onclick: () => openRoutine('new') }, t('routines.new')),
-        el('div', { class: 'rt-note' }, t('routines.appOpen'))] : []));
+      ...(rtOpen ? routineRows(list) : []));
+  }
+  /** Studio has no Office sidebar, so its Routines entry shows the same list (and New routine) in the board area. */
+  function renderRoutinesPage() {
+    rtBuilt = '';
+    board.replaceChildren(el('div', { class: 'hq-board-head' }, t('routines.title')), el('div', { class: 'rt-list rt-page' }, ...routineRows(rv.routines || [])));
   }
   function field(label, input, cls = '') { return el('label', { class: cls }, label, input); }
   function buildEditor(r) {
@@ -330,6 +340,7 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
   function renderBoard() {
     adRefresh();
     if (rtSel && renderRoutine()) return;
+    if (rtPage && api.routines) { renderRoutinesPage(); return; }
     rtBuilt = '';
     if (bv) {
       if (bv.el.parentElement !== board) board.replaceChildren(adBox, bv.el);
@@ -585,6 +596,6 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
     /** v3.131 the board at a tab ('board' or 'reports'): routines' editor closes, the Office view switches to the board. */
     /** v3.135 opens an order's card on the board (the Orders strip). */
     openOrder,
-    showBoard(tab = 'board') { rtSel = null; showOffice = false; bv?.setTab(tab); render(); },
-    setSelected(on) { selected = Boolean(on); if (!selected) rtSel = null; if (selected) api.hq.open?.().then((v) => { if (v) { view = v; render(); } }).catch(() => {}); render(); } };
+    showBoard(tab = 'board') { rtSel = null; rtPage = tab === 'routines'; showOffice = false; bv?.setTab(tab); render(); },
+    setSelected(on) { selected = Boolean(on); if (!selected) { rtSel = null; rtPage = false; } if (selected) api.hq.open?.().then((v) => { if (v) { view = v; render(); } }).catch(() => {}); render(); } };
 }

@@ -36,9 +36,23 @@ export function guardNameInput(input, o) {
   const end = (/** @type {boolean} */ ok) => {
     if (finished) return;
     finished = true;
+    restoreDrag();
     win.removeEventListener('focus', refocus);
     o.finish(ok);
   };
+  // A draggable ancestor (project card head) turns a mouse drag inside the input into a card drag, so text cannot be
+  // selected. Switch the ancestor's dragging off while the input is being edited and restore it when editing ends.
+  /** @type {Array<[HTMLElement, string]>} */
+  const suspended = [];
+  const suspendDrag = () => {
+    for (let n = input.parentElement; n; n = n.parentElement) {
+      if (n.getAttribute('draggable') === 'true' && !suspended.some((x) => x[0] === n)) { suspended.push([n, 'true']); n.setAttribute('draggable', 'false'); }
+    }
+  };
+  const restoreDrag = () => { for (const [n, v] of suspended.splice(0)) n.setAttribute('draggable', v); };
+  input.addEventListener('mousedown', (e) => { e.stopPropagation(); suspendDrag(); });
+  input.addEventListener('focus', suspendDrag);
+  input.addEventListener('dragstart', (e) => { e.preventDefault(); e.stopPropagation(); });
   const refocus = () => { if (!finished && input.isConnected && doc.activeElement !== input) input.focus(); };
   const remember = () => { if (st) { st.draft = input.value; st.start = input.selectionStart ?? undefined; st.end = input.selectionEnd ?? undefined; } };
   input.addEventListener('keydown', (e) => {

@@ -61,3 +61,22 @@ test('guardNameInput: draft/caret restored into a rebuilt input', async () => {
   await tick();
   assert.equal(f.input.value, 'Nam'); assert.deepEqual(sel, [2, 2]);
 });
+
+test('guardNameInput: dragging inside the input does not drag the card; dragging returns after editing', async () => {
+  const f = fake(); const calls = [];
+  const attrs = { draggable: 'true' };
+  const card = { getAttribute: (k) => attrs[k] ?? null, setAttribute: (k, v) => { attrs[k] = v; }, parentElement: null };
+  f.input.parentElement = card;
+  guardNameInput(f.input, { finish: (ok) => calls.push(ok), win: f.win, doc: f.doc });
+  await tick();
+  let stopped = false;
+  f.ls.mousedown({ stopPropagation() { stopped = true; } });
+  assert.equal(stopped, true);
+  assert.equal(attrs.draggable, 'false');   // the card cannot start a drag while editing
+  let prevented = false;
+  f.ls.dragstart({ preventDefault() { prevented = true; }, stopPropagation() {} });
+  assert.equal(prevented, true);
+  f.ls.keydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  assert.equal(attrs.draggable, 'true');    // reordering by drag works again
+  assert.deepEqual(calls, [false]);
+});
