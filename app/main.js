@@ -7729,6 +7729,7 @@ ipcMain.handle('board:setType', (e, id, type) => {
   const r = BM.setType(loadBoardStore(), id, type);
   if (!r.ok) return { ok: false, error: 'gone' };
   saveBoardStore(r.store);
+  pushBoardCards();
   return { ok: true, ...boardView() };
 });
 // board:done(id) → { ok: true, ...view } | { ok: false, error: 'invalid' | 'gone' }: the person closes a card
@@ -7738,6 +7739,7 @@ ipcMain.handle('board:done', (e, id) => {
   const r = BM.markDone(loadBoardStore(), id);
   if (!r.ok) return { ok: false, error: 'gone' };
   saveBoardStore(r.store);
+  pushBoardCards();
   return { ok: true, ...boardView() };
 });
 // --- v3.134 Order templates (src/order-templates.js): kept in state.json (saved atomically), at most 50. Using one only
