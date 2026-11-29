@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     setAccount: (id, accountId) => ipcRenderer.invoke('projects:setAccount', id, accountId),
     setManager: (id, value) => ipcRenderer.invoke('projects:setManager', id, value),   // true | false | null (global setting); { restarted: pty ids } (v3.10)
     setBossModel: (id, value) => ipcRenderer.invoke('projects:setBossModel', id, value), // 'sonnet' | 'opus' | 'haiku' | null (Auto); { restarted: pty ids } (v3.27)
+    runningModel: (id) => ipcRenderer.invoke('projects:runningModel', id), // the model the project's GUI chat runs now ('' if none)
     effectiveModel: (id) => ipcRenderer.invoke('projects:effectiveModel', id), // what Auto runs on: { model, family, source, manager } | null (v3.53)
     setAgentModel: (id, value) => ipcRenderer.invoke('projects:setAgentModel', id, value), // 'sonnet' | 'haiku' | 'opus' | null (Auto); { restarted: pty ids } (v3.14)
     setContextCap: (id, value) => ipcRenderer.invoke('projects:setContextCap', id, value), // 100000 | 150000 | 200000 | 400000 | 1000000 | null (Auto = 200000); { restarted: pty ids } (v3.15, v3.127)

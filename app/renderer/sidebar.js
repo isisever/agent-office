@@ -9,6 +9,7 @@ import { OFFICE_ORDER } from '../src/settings-model.mjs';
 import { economyEffects, meterView, amountText } from '../src/economy-view.mjs';
 import { isBossHere, projectStatus } from '../src/project-status.mjs';
 import { BOSS_MODEL_CHOICES, bossModelChoices, cap, isCustomModelId } from '../src/engine-caps.mjs';
+import { modelName } from '../src/studio-ux.mjs';
 import { showHaikuManagerHint } from '../src/effective-model-hint.mjs';
 import { teamRows, openMemberEditor } from './staff.js';
 import { openRoleWizard } from './role-wizard.js';
@@ -501,6 +502,8 @@ export function mountSidebar(el, on) {
       const model = claudeModelLabel(eff.family) || eff.model;
       const source = t(eff.source === 'env' ? 'sidebar.modelSourceEnv' : eff.source === 'managed' ? 'sidebar.modelSourceManaged' : eff.source === 'project' ? 'sidebar.modelSourceProject' : 'sidebar.modelSourceAccount');
       autoOpt.textContent = t('sidebar.bossModelAutoInherited', { model, source });
+      // the model the chat runs right now wins over the configured one (it may differ after a switch)
+      Promise.resolve(on.runningModel?.(p.id)).then((run) => { if (run) autoOpt.textContent = t('sidebar.bossModelAutoRunning', { model: modelName(run) }); });
       const update = () => { hint.hidden = !showHaikuManagerHint(sel.value, eff); };
       sel.addEventListener('change', update);
       update();

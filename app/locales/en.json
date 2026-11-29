@@ -539,6 +539,7 @@
     "bossModelOpus": "Opus",
     "bossModelHaiku": "Haiku",
     "bossModelAutoInherited": "Auto · {model} ({source})",
+    "bossModelAutoRunning": "Auto · {model} (running now)",
     "modelSourceAccount": "account default",
     "modelSourceProject": "project settings",
     "modelSourceEnv": "ANTHROPIC_MODEL",
@@ -1115,6 +1116,8 @@
       "modelTitle": "Model for the next turns",
       "modeTitle": "Permission mode: what the manager may do without asking",
       "model": {
+        "auto": "Auto · {name}",
+        "running": "Running: {name}",
         "start": "Model as started",
         "default": "Default ({name})",
         "opus": "Opus",
