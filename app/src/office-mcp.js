@@ -5,6 +5,7 @@
 // The app side (createOfficeSocket) maps each token to its tab and answers through `handle`.
 'use strict';
 const fs = require('fs');
+const { renameRetry } = require('./sealed.js');
 const net = require('net');
 const path = require('path');
 const os = require('os');
@@ -302,7 +303,7 @@ function writeServerScript(dir, { file = 'office-mcp.js', ...opts } = {}) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   let same = false;
   try { same = fs.readFileSync(f, 'utf8') === text; } catch { /* not there yet */ }
-  if (!same) { fs.writeFileSync(`${f}.tmp`, text, { mode: 0o600 }); fs.renameSync(`${f}.tmp`, f); }
+  if (!same) { fs.writeFileSync(`${f}.tmp`, text, { mode: 0o600 }); renameRetry(`${f}.tmp`, f); }
   return f;
 }
 

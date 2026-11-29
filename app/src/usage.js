@@ -61,6 +61,7 @@ const WIN_SCRIPT_NAME = 'statusline.js';
 const WIN_SCRIPT = `// Agent Office: leaves Claude Code's status line input (quota included) for the app.
 'use strict';
 const fs = require('fs');
+const { renameRetry } = require('./sealed.js');
 const { spawnSync } = require('child_process');
 const chunks = [];
 process.stdin.on('data', (c) => chunks.push(c));
@@ -71,7 +72,7 @@ process.stdin.on('end', () => {
     const tmp = out + '.' + process.pid;
     try {
       fs.writeFileSync(tmp, input);
-      try { fs.renameSync(tmp, out); } catch { fs.writeFileSync(out, input); fs.rmSync(tmp, { force: true }); }
+      try { renameRetry(tmp, out); } catch { fs.writeFileSync(out, input); fs.rmSync(tmp, { force: true }); }
     } catch {}
   }
   const cmd = process.env.AGENT_OFFICE_STATUSLINE;

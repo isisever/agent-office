@@ -3,6 +3,7 @@
 'use strict';
 const crypto = require('crypto');
 const fs = require('fs');
+const { renameRetry } = require('./sealed.js');
 const path = require('path');
 const { EventEmitter } = require('events');
 const C = require('./link-core.js');
@@ -835,7 +836,7 @@ class Link extends EventEmitter {
     try {
       fs.mkdirSync(path.dirname(this.tasksFile), { recursive: true, mode: 0o700 });
       fs.writeFileSync(`${this.tasksFile}.tmp`, JSON.stringify(keep.map(({ why: _w, ...r }) => r)), { mode: 0o600 });
-      fs.renameSync(`${this.tasksFile}.tmp`, this.tasksFile);
+      renameRetry(`${this.tasksFile}.tmp`, this.tasksFile);
     } catch { /* best effort */ }
   }
   /** A sent task's record (status, why it waits), or null. */
@@ -939,7 +940,7 @@ class Link extends EventEmitter {
     try {
       fs.mkdirSync(path.dirname(this.seenFile), { recursive: true, mode: 0o700 });
       fs.writeFileSync(`${this.seenFile}.tmp`, JSON.stringify(Object.fromEntries(keep.map(([id, s]) => [id, { pub: s.pub, project: s.project, state: s.state, at: s.at, ...(s.reason ? { reason: s.reason } : {}) }]))), { mode: 0o600 });
-      fs.renameSync(`${this.seenFile}.tmp`, this.seenFile);
+      renameRetry(`${this.seenFile}.tmp`, this.seenFile);
     } catch (e) { this.log('tasks-seen not saved:', e?.code || e?.message || e); }
   }
   noteTask(id, pub, project, status, reason) {

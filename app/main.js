@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const P = require('./src/projects.js');
 const MS = require('./src/mcp-servers.js');
 const SEALED = require('./src/sealed.js');
+const { renameRetry } = SEALED;
 const MF = require('./src/mcp-files.js');
 const SF = require('./src/state-file.js');
 const SN = require('./src/session-names.js');
@@ -1084,7 +1085,7 @@ function settingsFile(key, json) {
     fs.mkdirSync(path.dirname(f), { recursive: true });
     // temp + rename: a symlink left at the target is replaced, never written through
     fs.writeFileSync(tmp, json, { flag: 'wx' });
-    fs.renameSync(tmp, f);
+    renameRetry(tmp, f);
     return f;
   } catch (e) {
     try { fs.unlinkSync(tmp); } catch {}
@@ -2819,7 +2820,7 @@ async function hqDispatch(args, { approved = false, excludeId = '', waitingId = 
       if (!r.id || r.status === 'rejected') return hqStatus(waitingId, 'rejected', r.reason || 'failed');
       if (r.id === waitingId) return hqStatus(waitingId, r.status, r.reason);
       saveHqBoard(HQ.renameTask(loadHqBoard(), waitingId, r.id, { status: r.status, ...(r.reason ? { reason: r.reason } : {}) }));
-      try { const a = HQ.taskFile(hqDir(), waitingId, '.'); const b = HQ.taskFile(hqDir(), r.id, '.'); if (a && b) fs.renameSync(path.dirname(a), path.dirname(b)); } catch {}
+      try { const a = HQ.taskFile(hqDir(), waitingId, '.'); const b = HQ.taskFile(hqDir(), r.id, '.'); if (a && b) renameRetry(path.dirname(a), path.dirname(b)); } catch {}
       return;
     }
     if (!r.id || r.status === 'rejected') return;
@@ -2893,7 +2894,7 @@ async function hqDispatch(args, { approved = false, excludeId = '', waitingId = 
     // v3.49 a routine run follows the real id (restart keeps it open by its record)
     if (rrun?.tasks?.includes(heldId)) { rrun.tasks = rrun.tasks.map((x) => (x === heldId ? r.id : x)); saveRt(); }
     saveHqBoard(HQ.renameTask(loadHqBoard(), heldId, r.id, { status: r.status, ...(r.reason ? { reason: r.reason } : {}) }));
-    try { const a = HQ.taskFile(hqDir(), heldId, '.'); const b = HQ.taskFile(hqDir(), r.id, '.'); if (a && b) fs.renameSync(path.dirname(a), path.dirname(b)); } catch {}
+    try { const a = HQ.taskFile(hqDir(), heldId, '.'); const b = HQ.taskFile(hqDir(), r.id, '.'); if (a && b) renameRetry(path.dirname(a), path.dirname(b)); } catch {}
   }, ((own) => () => releaseType(request, own))(BM.typeOf(args.type) || BM.classify(`${args.title || ''} ${task}`).type));   // read at each flush: the person's type of the order applies
   if (!sent) {
     held = true;
@@ -4740,7 +4741,7 @@ function mailAudit(entry) {
   try {
     fs.mkdirSync(mailDir(), { recursive: true, mode: 0o700 });
     const f = path.join(mailDir(), 'audit.log');
-    try { if (fs.statSync(f).size > 1 << 20) fs.renameSync(f, `${f}.1`); } catch { /* new */ }
+    try { if (fs.statSync(f).size > 1 << 20) renameRetry(f, `${f}.1`); } catch { /* new */ }
     fs.appendFileSync(f, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`, { mode: 0o600 });
   } catch { /* the log is best effort */ }
 }

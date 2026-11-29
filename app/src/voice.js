@@ -7,6 +7,7 @@
 const childProcess = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const { renameRetry } = require('./sealed.js');
 const http = require('node:http');
 const net = require('node:net');
 const os = require('node:os');
@@ -124,7 +125,7 @@ function createVoice({ userData, binary, emit, uiLang, settings, deps = {} }) {
           await new Promise((r) => out.end(() => r(undefined)));
         }
         if (got !== m.size || hash.digest('hex') !== m.sha256) throw new Error('checksum');
-        fs.renameSync(part, modelPath(id));
+        renameRetry(part, modelPath(id));
       } catch (e) {
         fs.rmSync(part, { force: true });
         throw e;

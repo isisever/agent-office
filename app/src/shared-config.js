@@ -46,6 +46,7 @@
 // (A project's own transcripts and state follow it when its account changes: project-data.js, contract v3.16.)
 const LEAN = require('./mcp-lean');
 const fs = require('fs');
+const { renameRetry } = require('./sealed.js');
 const path = require('path');
 
 const LINK_DIRS = ['skills', 'agents', 'commands', 'output-styles'];
@@ -615,7 +616,7 @@ function prepareShared({ account, home, cwd, stageRoot, mcpFile, office = null, 
       fs.mkdirSync(path.dirname(mcpFile), { recursive: true });
       const tmp = `${mcpFile}.${process.pid}`;
       fs.writeFileSync(tmp, JSON.stringify({ mcpServers: servers }), { mode: 0o600 });
-      fs.renameSync(tmp, mcpFile);
+      renameRetry(tmp, mcpFile);
       mcpConfig = mcpFile;
     } else fs.rmSync(mcpFile, { force: true });
   } catch {}
