@@ -20,7 +20,8 @@ test('kill plan: taskkill /T /F on Windows, the process group elsewhere', () => 
 test('ao-delegate launcher: sh script everywhere, a .cmd twin only on Windows', () => {
   const mac = OS.delegateLauncherFiles('/a/delegate-cli.js', 'darwin');
   assert.deepEqual(mac.map((f) => f.name), ['ao-delegate']);
-  assert.equal(mac[0].content, '#!/bin/sh\nexec node "/a/delegate-cli.js" "$@"\n');
+  assert.match(mac[0].content, /^#!\/bin\/sh\nELECTRON_RUN_AS_NODE=1 exec '[^']+' '\/a\/delegate-cli\.js' "\$@"\n$/);
+  assert.doesNotMatch(mac[0].content, /exec node/);
   const win = OS.delegateLauncherFiles('C:\\a\\delegate-cli.js', 'win32', 'C:\\App\\Agent Office.exe');
   assert.deepEqual(win.map((f) => f.name), ['ao-delegate', 'ao-delegate.cmd']);
   assert.equal(win[1].content, '@echo off\r\nsetlocal\r\nset "ELECTRON_RUN_AS_NODE=1"\r\n"C:\\App\\Agent Office.exe" "C:\\a\\delegate-cli.js" %*\r\nexit /b %ERRORLEVEL%\r\n');

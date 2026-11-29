@@ -56,6 +56,10 @@ const delegateCmdContent = (cliPath, execPath) => {
   return `@echo off\r\nsetlocal\r\nset "ELECTRON_RUN_AS_NODE=1"\r\n${q(execPath)} ${q(cliPath)} %*\r\nexit /b %ERRORLEVEL%\r\n`;
 };
 
+/** POSIX shim: runs the CLI with the app's own Electron binary as node. Plain `node` is not on PATH in agent shells and
+ *  cannot read a script inside app.asar, which is why 1.1.7's `exec node` shim never worked. */
+const posixShimContent = (cliPath, execPath) => `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec '${String(execPath).replace(/'/g, `'\\''`)}' '${String(cliPath).replace(/'/g, `'\\''`)}' "$@"\n`;
+
 /** The Windows ao-delegate sh script (Git Bash): runs the app exe as node. Paths are single-quoted for sh with forward slashes;
  *  cygpath turns them into /c/... form when it exists. */
 const delegateShWindowsContent = (cliPath, execPath) => {
@@ -66,7 +70,7 @@ const delegateShWindowsContent = (cliPath, execPath) => {
 /** Files that put the `ao-delegate` CLI on PATH: a sh script everywhere, plus a .cmd twin on Windows (which does not run sh scripts).
  *  execPath: the app executable the .cmd runs as node (default: this process's). */
 const delegateLauncherFiles = (cliPath, platform = process.platform, execPath = process.execPath) => {
-  const sh = isWindows(platform) ? delegateShWindowsContent(cliPath, execPath) : `#!/bin/sh\nexec node "${cliPath}" "$@"\n`;
+  const sh = isWindows(platform) ? delegateShWindowsContent(cliPath, execPath) : posixShimContent(cliPath, execPath);
   const files = [{ name: 'ao-delegate', content: sh, mode: 0o755 }];
   if (isWindows(platform)) files.push({ name: 'ao-delegate.cmd', content: delegateCmdContent(cliPath, execPath), mode: 0o755 });
   return files;

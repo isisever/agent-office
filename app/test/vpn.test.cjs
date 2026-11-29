@@ -178,62 +178,146 @@ test('ao-vpn CLI: argument parsing and the exit codes', async () => {
   assert.equal(await CLI.main(['bogus'], env, io), 2);
 });
 
-// ---- FortiClient (Network Extension service driven through scutil)
+// ---- FortiClient (profiles listed from vpn.plist; the app is driven through System Events, status through scutil)
 
 const FORTI_LIST = `Available network connection services in the current set (*=enabled):
 * (Disconnected)   8A1B2C3D-0000-4000-8000-000000000009 VPN (com.fortinet.forticlient.macos.vpn) "VPN"                            [VPN:com.fortinet.forticlient.macos.vpn]
 * (Disconnected)   8A1B2C3D-0000-4000-8000-000000000001 PPP --> L2TP "Work VPN"                    [PPP:L2TP]
 `;
-const fakeNc = (states) => {
+const PROFILES_JSON = JSON.stringify({ Protalya: { AuthInfo: 'SECRET-NEVER-PRINTED', Server: 'vpn.protalya.example:10443' }, 'Tavuk Dünyası': { Server: 'ssl.tavuk.example' }, Almanya: {} });
+const fakeNc = (states, { list = FORTI_LIST, uiFail = false, show = '' } = {}) => {
   const calls = [];
   const execFile = (file, args, o, cb) => {
-    calls.push(args.join(' '));
-    if (args[1] === 'list') return cb(null, FORTI_LIST, '');
+    calls.push(file === '/usr/sbin/scutil' ? args.join(' ') : `${file} ${file.endsWith('osascript') ? args.slice(2).join('|') : args.join(' ')}`);
+    if (file.endsWith('plutil')) return cb(null, PROFILES_JSON, '');
+    if (file.endsWith('osascript')) return uiFail ? cb(new Error('boom'), '', 'execution error') : cb(null, 'ok\n', '');
+    if (args[1] === 'list') return cb(null, list, '');
+    if (args[1] === 'show') return cb(null, show, '');
     if (args[1] === 'status') return cb(null, `${states.shift() || 'Disconnected'}\n`, '');
     cb(null, '', '');
   };
   return { execFile, calls };
 };
+const opts = { sleep: async () => {}, settleMs: 0 };
 
-test('forticlient: listed under its own adapter, scutil keeps the rest', async () => {
-  const { execFile } = fakeNc([]);
-  assert.deepEqual(await V.forticlientAdapter(execFile).list(), ['VPN']);
-  assert.deepEqual(await V.scutilAdapter(execFile).list(), ['Work VPN']);
-  const ids = (await V.createVpn({ adapters: [V.scutilAdapter(execFile), V.forticlientAdapter(execFile)] }).list()).map((p) => p.id);
-  assert.deepEqual(ids, ['scutil:Work VPN', 'forticlient:VPN']);
+test('forticlient: parseFortiProfiles keeps names only, sorted', () => {
+  assert.deepEqual(V.parseFortiProfiles(PROFILES_JSON), ['Almanya', 'Protalya', 'Tavuk Dünyası']);
+  assert.deepEqual(V.parseFortiProfiles('not json'), []);
 });
 
-test('forticlient: up starts the tunnel and succeeds once it goes connecting, then Connected', async () => {
+test('forticlient: profiles are the FortiClient profile names; scutil keeps the rest', async () => {
+  const { execFile } = fakeNc([]);
+  assert.deepEqual(await V.forticlientAdapter(execFile).list(), ['Almanya', 'Protalya', 'Tavuk Dünyası']);
+  assert.deepEqual(await V.scutilAdapter(execFile).list(), ['Work VPN']);
+  const ids = (await V.createVpn({ adapters: [V.scutilAdapter(execFile), V.forticlientAdapter(execFile)] }).list()).map((p) => p.id);
+  assert.deepEqual(ids, ['scutil:Work VPN', 'forticlient:Almanya', 'forticlient:Protalya', 'forticlient:Tavuk Dünyası']);
+});
+
+test('forticlient: no FortiClient service means no profiles', async () => {
+  const { execFile } = fakeNc([], { list: FORTI_LIST.split('\n').filter((l) => !/forticlient/.test(l)).join('\n') });
+  assert.deepEqual(await V.forticlientAdapter(execFile).list(), []);
+});
+
+test('forticlient: up drives the app with the profile as an argument, not scutil start, then polls to Connected', async () => {
   const { execFile, calls } = fakeNc(['Connecting', 'Connecting', 'Connected']);
-  await V.forticlientAdapter(execFile, { sleep: async () => {}, settleMs: 0 }).up('VPN');
-  assert.ok(calls.includes('--nc start VPN'));
-  assert.equal(calls.filter((c) => c.startsWith('--nc status')).length, 3);
+  await V.forticlientAdapter(execFile, opts).up('Protalya');
+  assert.ok(calls.some((c) => c === '/usr/bin/osascript connect|Protalya'));
+  assert.ok(!calls.some((c) => c.includes('start')));
+  assert.equal(calls.filter((c) => c.startsWith('--nc status VPN')).length, 3);
+  assert.ok(!calls.join('\n').includes('SECRET-NEVER-PRINTED'));
+});
+
+test('forticlient: the script gets the name as data, never spliced into the code', () => {
+  assert.ok(!V.FORTI_UI_SCRIPT.includes('Protalya'));
+  assert.match(V.FORTI_UI_SCRIPT, /item 2 of argv/);
 });
 
 test('forticlient: up stuck in connecting times out as a failure', async () => {
   const { execFile } = fakeNc(Array(50).fill('Connecting'));
   const waited = [];
-  await assert.rejects(V.forticlientAdapter(execFile, { sleep: async (ms) => { waited.push(ms); }, settleMs: 1500, tries: 30 }).up('VPN'), /still connecting after 45s/);
+  await assert.rejects(V.forticlientAdapter(execFile, { sleep: async (ms) => { waited.push(ms); }, settleMs: 1500, tries: 30 }).up('Protalya'), /still connecting after 45s/);
   assert.equal(waited.length, 30);
 });
 
-test('forticlient: Disconnected after start is a failure with a clear message', async () => {
+test('forticlient: dropping back to Disconnected after connecting is a failure with a clear message', async () => {
   const { execFile } = fakeNc(['Connecting', 'Disconnected']);
-  await assert.rejects(V.forticlientAdapter(execFile, { sleep: async () => {}, settleMs: 0 }).up('VPN'), /did not start the tunnel/);
+  await assert.rejects(V.forticlientAdapter(execFile, opts).up('Protalya'), /could not bring the tunnel up/);
 });
 
-test('vpn consent: a 1.1.7 scutil:X entry counts for forticlient:X, not the other way round', () => {
-  assert.equal(V.decide({ consent: ['scutil:VPN'], profileId: 'forticlient:VPN', action: 'up' }), 'allow');
-  assert.equal(V.decide({ consent: ['scutil:Other'], profileId: 'forticlient:VPN', action: 'up' }), 'ask');
-  assert.equal(V.decide({ consent: ['forticlient:VPN'], profileId: 'scutil:VPN', action: 'up' }), 'ask');
+test('forticlient: a failing UI script rejects up without polling; accessibility errors get a hint', async () => {
+  const a = fakeNc([], { uiFail: true });
+  await assert.rejects(V.forticlientAdapter(a.execFile, opts).up('Protalya'), /osascript failed/);
+  assert.ok(!a.calls.some((c) => c.startsWith('--nc status')));
 });
 
-test('forticlient: up on an unknown service is refused before start; already connected is a no-op', async () => {
+test('forticlient: up on an unknown profile is refused before the app is touched; already connected is a no-op', async () => {
   const a = fakeNc([]);
-  await assert.rejects(V.forticlientAdapter(a.execFile).up('Nope'), /not found/);
-  assert.ok(!a.calls.some((c) => c.includes('start')));
-  const b = { execFile: (f, args, o, cb) => cb(null, args[1] === 'list' ? FORTI_LIST.replace('(Disconnected)   8A1B2C3D-0000-4000-8000-000000000009', '(Connected)      8A1B2C3D-0000-4000-8000-000000000009') : '', '') };
-  await V.forticlientAdapter(b.execFile).up('VPN');
+  await assert.rejects(V.forticlientAdapter(a.execFile).up('Nope'), /profile not found/);
+  assert.ok(!a.calls.some((c) => c.includes('osascript')));
+  const b = fakeNc([], { list: FORTI_LIST.replace('(Disconnected)   8A1B2C3D-0000-4000-8000-000000000009', '(Connected)      8A1B2C3D-0000-4000-8000-000000000009'), show: 'RemoteAddress : vpn.protalya.example' });
+  await V.forticlientAdapter(b.execFile).up('Protalya');
+  assert.ok(!b.calls.some((c) => c.includes('osascript')));
+});
+
+test('forticlient: down clicks Disconnect in the app, falls back to scutil stop; no-op when already down', async () => {
+  const c = FORTI_LIST.replace('(Disconnected)   8A1B2C3D-0000-4000-8000-000000000009', '(Connected)      8A1B2C3D-0000-4000-8000-000000000009');
+  const a = fakeNc([], { list: c, show: 'RemoteAddress : vpn.protalya.example' });
+  await V.forticlientAdapter(a.execFile).down('Protalya');
+  assert.ok(a.calls.includes('/usr/bin/osascript disconnect|Protalya'));
+  const b = fakeNc([], { list: c, uiFail: true, show: 'RemoteAddress : vpn.protalya.example' });
+  await V.forticlientAdapter(b.execFile).down('Protalya');
+  assert.ok(b.calls.includes('--nc stop VPN'));
+  const d = fakeNc([]);
+  await V.forticlientAdapter(d.execFile).down('Protalya');
+  assert.ok(!d.calls.some((x) => x.includes('osascript') || x.includes('stop')));
+});
+
+const CONNECTED_LIST = FORTI_LIST.replace('(Disconnected)   8A1B2C3D-0000-4000-8000-000000000009', '(Connected)      8A1B2C3D-0000-4000-8000-000000000009');
+const ON_TAVUK = 'RemoteAddress : ssl.tavuk.example';
+
+test('forticlient: active profile is matched by server host; status is per profile', async () => {
+  const a = V.forticlientAdapter(fakeNc(['Connected', 'Connected'], { list: CONNECTED_LIST, show: ON_TAVUK }).execFile);
+  assert.equal(await a.status('Tavuk Dünyası'), 'connected');
+  assert.equal(await a.status('Protalya'), 'disconnected');
+  assert.equal(V.activeFortiProfile(V.parseFortiServers(PROFILES_JSON), 'nothing here'), null);
+  assert.deepEqual(V.parseFortiServers(PROFILES_JSON).Protalya, ['vpn.protalya.example']);
+});
+
+test('forticlient: up(B) while A is connected throws and never touches the app', async () => {
+  const a = fakeNc([], { list: CONNECTED_LIST, show: ON_TAVUK });
+  await assert.rejects(V.forticlientAdapter(a.execFile).up('Protalya'), /connected to another profile \(Tavuk Dünyası\); disconnect it first/);
+  assert.ok(!a.calls.some((c) => c.includes('osascript')));
+  const u = fakeNc([], { list: CONNECTED_LIST, show: '' });
+  await assert.rejects(V.forticlientAdapter(u.execFile).up('Protalya'), /could not be determined/);
+});
+
+test('forticlient: down(B) while A is connected disconnects nothing, including the scutil fallback', async () => {
+  const a = fakeNc([], { list: CONNECTED_LIST, show: ON_TAVUK, uiFail: true });
+  await assert.rejects(V.forticlientAdapter(a.execFile).down('Protalya'), /connected to Tavuk Dünyası, not Protalya/);
+  assert.ok(!a.calls.some((c) => c.includes('osascript') || c.includes('stop')));
+});
+
+test('forticlient: without a host in the service text, the profile this adapter started is the active one', async () => {
+  let list = FORTI_LIST;
+  const { execFile: inner } = fakeNc(['Connecting', 'Connected', 'Connected', 'Connected', 'Connected']);
+  const execFile = (f, args, o, cb) => (args[1] === 'list' ? cb(null, list, '') : inner(f, args, o, cb));
+  const a = V.forticlientAdapter(execFile, opts);
+  await a.up('Protalya');
+  list = CONNECTED_LIST;
+  assert.equal(await a.status('Protalya'), 'connected');
+  assert.equal(await a.status('Almanya'), 'disconnected');
+});
+
+test('vpn consent / mfa: stale forticlient:VPN and scutil:VPN entries are pruned, profile ids kept', () => {
+  assert.deepEqual(V.pruneStaleConsent(['scutil:VPN', 'forticlient:VPN', 'forticlient:Protalya', 'scutil:Work VPN']), ['forticlient:Protalya', 'scutil:Work VPN']);
+  assert.deepEqual(V.pruneStaleMfa({ 'forticlient:VPN': { mode: 'ask' }, 'forticlient:Protalya': { mode: 'none' } }), { 'forticlient:Protalya': { mode: 'none' } });
+});
+
+test('forticlient: ui calls get a long timeout; only real accessibility errors get the hint', async () => {
+  const seen = [];
+  const execFile = (f, args, o, cb) => { seen.push(o.timeout); cb(f.endsWith('osascript') ? new Error('x') : null, args[1] === 'list' ? FORTI_LIST : PROFILES_JSON, 'execution error: Something 1002 ms'); };
+  await assert.rejects(V.forticlientAdapter(execFile, opts).up('Protalya'), (e) => !/Accessibility permission/.test(e.message));
+  assert.ok(seen.includes(120000));
 });
 
 test('forticlient: adaptersFor adds it on darwin only', () => {
