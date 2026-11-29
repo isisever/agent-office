@@ -7,8 +7,8 @@ import { studioKey } from '../src/studio-keys.mjs'
 
 const sidebarSrc = readFileSync(new URL('../renderer/sidebar.js', import.meta.url), 'utf8')
 
-test('sections: the eleven Studio sections, unique, each with an icon and at least one setting', () => {
-  assert.deepEqual(SECTIONS.map((s) => s.id), ['general', 'sessions', 'accounts', 'projects', 'team', 'voice', 'mcp', 'devices', 'hq', 'office', 'about'])
+test('sections: the twelve Studio sections, unique, each with an icon and at least one setting', () => {
+  assert.deepEqual(SECTIONS.map((s) => s.id), ['general', 'sessions', 'accounts', 'projects', 'team', 'voice', 'mcp', 'network', 'devices', 'hq', 'office', 'about'])
   for (const s of SECTIONS) {
     assert.ok(s.icon, s.id)
     assert.ok(settingsOf(s.id).length > 0, `${s.id} has no settings`)
@@ -77,4 +77,18 @@ test('⌘, (Ctrl+, elsewhere) opens Settings in Studio only', () => {
   assert.deepEqual(studioKey({ mac: false, ctrl: true, code: 'Comma' }, 'studio'), { type: 'settings' })
   assert.equal(studioKey({ mac: true, meta: true, code: 'Comma' }, 'office'), null)
   assert.equal(studioKey({ mac: true, meta: true, shift: true, code: 'Comma' }, 'studio'), null)
+})
+
+test('every Studio nav id has a pane: settings, a label, and a renderer case for each custom row; the page only uses the real preload bridge', () => {
+  const studioSrc = readFileSync(new URL('../renderer/studio-settings.js', import.meta.url), 'utf8')
+  const preloadSrc = readFileSync(new URL('../preload.js', import.meta.url), 'utf8')
+  const en = JSON.parse(readFileSync(new URL('../locales/en.json', import.meta.url), 'utf8'))
+  for (const sec of SECTIONS) {
+    assert.ok(settingsOf(sec.id).length > 0, `${sec.id}: no settings`)
+    assert.ok(en.studio?.set?.section?.[sec.id], `${sec.id}: no nav label`)
+  }
+  for (const s of SETTINGS.filter((x) => x.type === 'custom' && !x.officeOnly)) assert.ok(studioSrc.includes(`case '${s.key}'`), `${s.key}: no renderer case`)
+  // the bridge is window.agentOffice (preload); window.api does not exist and made the Network pane throw
+  assert.ok(!/\)\.api\.|window\.api\b/.test(studioSrc), 'studio-settings.js uses window.api')
+  for (const m of studioSrc.matchAll(/agentOffice\.(\w+)\.(\w+)\(/g)) assert.ok(new RegExp(`\\b${m[1]}: \\{[\\s\\S]*?\\b${m[2]}:`).test(preloadSrc), `preload lacks ${m[1]}.${m[2]}`)
 })

@@ -10,10 +10,20 @@
     "sleepWhy_permission": "waiting for your approval",
     "sleepWhy_busy": "it is working",
     "bash": {
-      "run": "Run", "runTip": "Run this in the project folder", "stop": "Stop", "running": "running", "stopped": "stopped", "exit": "exit {code}",
-      "cut": "characters cut", "confirm": "Run this script?", "confirmYes": "Run", "confirmNo": "Cancel",
-      "refused": "Commands cannot run in this chat (headquarters and locked chats are excluded).", "busy": "Too many commands are running; wait or stop one.",
-      "notRunning": "This chat is not running.", "failed": "The command could not start."
+      "run": "Run",
+      "runTip": "Run this in the project folder",
+      "stop": "Stop",
+      "running": "running",
+      "stopped": "stopped",
+      "exit": "exit {code}",
+      "cut": "characters cut",
+      "confirm": "Run this script?",
+      "confirmYes": "Run",
+      "confirmNo": "Cancel",
+      "refused": "Commands cannot run in this chat (headquarters and locked chats are excluded).",
+      "busy": "Too many commands are running; wait or stop one.",
+      "notRunning": "This chat is not running.",
+      "failed": "The command could not start."
     },
     "switchLabel": "Studio",
     "switchTitle": "Studio experience on or off ({key})",
@@ -201,11 +211,27 @@
       "updateReady": "Version {version} is downloaded.",
       "restart": "Restart to update",
       "autoUpdate": "Updates download on their own; a restart button shows when one is ready.",
+      "noVpn": "No VPN has been allowed yet. Agents ask once before connecting one.",
+      "revokeVpn": "Revoke",
+      "authPlaceholder": "otpauth:// link, Google export link or base32 key",
+      "authNone": "No accounts yet. Paste a link or key below.",
+      "authLink": "VPN profile",
+      "authNoLink": "Not linked",
+      "authUnnamed": "Account",
+      "authReveal": "Show code (Touch ID)",
+      "authTouchId": "Require Touch ID",
+      "authDelete": "Delete",
+      "authDeleteAsk": "Delete this account? Its key is removed from the keychain and cannot be recovered.",
+      "authAdd": "Add",
+      "authQrNote": "Keys are stored only in the system keychain and are never shown again. You can import a QR image (a screenshot or photo of an otpauth code or of Google Authenticator's Transfer accounts) or paste an otpauth:// link; the image is read in memory and not kept.",
+      "authQrFile": "Choose QR image",
+      "authQrPaste": "Paste QR from clipboard",
       "checkTools": "Check tools again",
       "voiceOff": "Speech recognition is not included in this build.",
       "officeNote": "These change the Office only; Studio keeps its own look.",
       "section": {
         "general": "General",
+        "network": "Network",
         "sessions": "Sessions",
         "accounts": "Accounts",
         "projects": "Projects",
@@ -216,7 +242,12 @@
         "hq": "HQ & routines",
         "office": "Office",
         "about": "About & updates"
-      }
+      },
+      "vpnMfa": "One-time code",
+      "vpnMfaNone": "No code",
+      "vpnMfaAsk": "Ask me each time",
+      "vpnMfaAuth": "Use authenticator account: {account}",
+      "vpnMfaHelp": "One-time code: \"Ask me each time\" shows a secure code box when the VPN needs a code, and the code goes straight to the VPN client (openfortivpn, openconnect, openvpn). Nothing is stored. The authenticator option keeps the key on this Mac instead. FortiClient-managed VPNs (macOS system profiles) show their own code prompt in FortiClient: Agent Office starts the connection and waits up to 2 minutes for you to enter the code there."
     },
     "team": {
       "me": "Me",
@@ -1054,7 +1085,14 @@
     "personalTitle": "The member's own workspace, for work outside any project (made on first use in Documents/Agent Office)"
   },
   "chat": {
-    "accountFallback": {"switched": "{from} limit → continuing on {to}", "returned": "Back on {to}", "none": "{from} limit. No backup account exists to switch to", "notLoggedIn": "{from} limit. No backup account is logged in", "allLimited": "{from} limit. Every backup account is at its limit; waiting for a reset", "stuck": "{from} limit. Cannot switch accounts right now"},
+    "accountFallback": {
+      "switched": "{from} limit → continuing on {to}",
+      "returned": "Back on {to}",
+      "none": "{from} limit. No backup account exists to switch to",
+      "notLoggedIn": "{from} limit. No backup account is logged in",
+      "allLimited": "{from} limit. Every backup account is at its limit; waiting for a reset",
+      "stuck": "{from} limit. Cannot switch accounts right now"
+    },
     "limitSuperseded": "This account hit its limit; the session continued afterwards",
     "placeholder": "Message… (Enter sends, Shift+Enter: new line)",
     "send": "Send",
@@ -1259,7 +1297,16 @@
     "editTitle": "Put this message back in the input to edit and send it again",
     "copyCode": "Copy code",
     "jumpLatest": "Jump to latest",
-    "context": "Context: {used} of {limit} tokens ({pct}%)"
+    "context": "Context: {used} of {limit} tokens ({pct}%)",
+    "vpn": {
+      "server": "Server: {host}",
+      "config": "Config: {config}",
+      "title": "VPN '{profile}' needs a one-time code",
+      "code": "One-time code",
+      "connect": "Connect",
+      "cancel": "Cancel",
+      "left": "{s} s left. The code goes only to the VPN client; the agent never sees it."
+    }
   },
   "main": {
     "guiTerminalNote": "This tab runs as a chat (chat view). Its terminal is empty; use the Chat button, or Terminal in the chat to continue here.",
@@ -1288,7 +1335,7 @@
     "notifyPermission": "Claude needs your approval",
     "notifyPermissionTool": "Claude needs your approval: {tool}",
     "notifyDone": "Claude finished and is waiting for you.",
-        "apnsPickKey": "Choose the APNs key (.p8)",
+    "apnsPickKey": "Choose the APNs key (.p8)",
     "pushWaiting": "{project} is waiting for you",
     "usageFiveHour": "{pct}% of the 5-hour limit used",
     "usageWeek": "{pct}% of the weekly limit used",
@@ -1507,6 +1554,13 @@
     "hqAskStaff": "HQ wants to give {staff} a task in {project}.",
     "hqAskRemote": "HQ wants to give a task to {project} on {machine}.",
     "hqAskStages": "HQ wants to give {n} staged tasks on this machine. Each stage starts by itself when the one before it has fully reported.",
+    "vpnAsk": "Allow agents to connect VPN '{profile}'?",
+    "vpnAskDetail": "Remembered on this machine. You can revoke it in Settings > Network.",
+    "vpnAskIncluded": "Files the config includes (a \"config\" or \"auth-user-pass\" line) are covered by the approval only for openvpn.",
+    "vpnAllow": "Allow",
+    "vpnDeny": "Deny",
+    "authTouchId": "Show the authenticator code",
+    "authQrNone": "No QR code was found in the image.",
     "hqAskStagesNote": "The full text of every stage is on the Board (waiting cards); you can cancel a waiting stage there.",
     "hqRequestDone": "HQ: a request finished ({n} tasks)",
     "hqOrder_start": "HQ: your order started",
@@ -1529,7 +1583,17 @@
     "whatsNew": "What's New",
     "budgetWarn": "{project}: {pct}% of its token budget used",
     "budgetOver": "{project}: token budget reached",
-    "budgetBody": "HQ tasks and routines into this project wait until you raise the budget or ignore it for today. Your own typing is never blocked."
+    "budgetBody": "HQ tasks and routines into this project wait until you raise the budget or ignore it for today. Your own typing is never blocked.",
+    "vpnNoCode": "This VPN needs no code",
+    "vpnMfaDetail": "Unless you tick the box, Agent Office asks you for the one-time code each time it connects. You can change this per VPN in Settings > Network.",
+    "vpnCodeTitle": "VPN code",
+    "vpnCodeHint": "Enter the one-time code for VPN '{profile}'. It goes straight to the VPN client and is never shown to the agent.",
+    "vpnCodeServer": "Server: {host}",
+    "vpnCodeConfig": "Config: {config}",
+    "vpnCodeLeft": "{s} s left",
+    "vpnAskWhere": "Profile: {id}\nServer: {host}\nConfig: {config}\n\n",
+    "vpnCodeConnect": "Connect",
+    "vpnCodeCancel": "Cancel"
   },
   "auth": {
     "unreadable": "could not read the login status",
@@ -1802,7 +1866,11 @@
     }
   },
   "hq": {
-    "autodev": { "approve": "Approve", "approveTip": "Dispatch this action item to the project's boss", "dismiss": "Dismiss" },
+    "autodev": {
+      "approve": "Approve",
+      "approveTip": "Dispatch this action item to the project's boss",
+      "dismiss": "Dismiss"
+    },
     "name": "HQ",
     "title": "HQ: the manager above your projects (⌘0)",
     "settings": "HQ settings",
@@ -2198,6 +2266,8 @@
       "projectSettings": "Project",
       "teamOpen": "Team members",
       "mcpServers": "MCP servers",
+      "vpnConsents": "VPN access for agents",
+      "authenticator": "Authenticator",
       "skills": "Skills",
       "devices": "Paired devices and phones",
       "usage": "Usage",
@@ -2231,6 +2301,8 @@
       "shareMcp": "Give every session your other projects' and accounts' MCP servers. Off by default: each one adds its tools and instructions to every session and sub-agent.",
       "reloadMcp": "Restart sessions when their MCP servers change.",
       "mcpServers": "Add, edit or remove MCP servers.",
+      "vpnConsents": "VPN connections agents may bring up without asking again.",
+      "authenticator": "Time-based codes (like Google Authenticator) that can be linked to a VPN profile.",
       "skills": "Bundled skill packs for every session.",
       "devices": "Pair other computers and phones with this office.",
       "usage": "Tokens and cost of the current project, by period, model and agent.",

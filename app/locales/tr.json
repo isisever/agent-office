@@ -10,10 +10,20 @@
     "sleepWhy_permission": "onayını bekliyor",
     "sleepWhy_busy": "çalışıyor",
     "bash": {
-      "run": "Çalıştır", "runTip": "Bunu proje klasöründe çalıştır", "stop": "Durdur", "running": "çalışıyor", "stopped": "durduruldu", "exit": "çıkış {code}",
-      "cut": "karakter kesildi", "confirm": "Bu betik çalıştırılsın mı?", "confirmYes": "Çalıştır", "confirmNo": "Vazgeç",
-      "refused": "Bu sohbette komut çalıştırılamaz (merkez ve kilitli sohbetler hariç).", "busy": "Çok fazla komut çalışıyor; bekleyin veya birini durdurun.",
-      "notRunning": "Bu sohbet çalışmıyor.", "failed": "Komut başlatılamadı."
+      "run": "Çalıştır",
+      "runTip": "Bunu proje klasöründe çalıştır",
+      "stop": "Durdur",
+      "running": "çalışıyor",
+      "stopped": "durduruldu",
+      "exit": "çıkış {code}",
+      "cut": "karakter kesildi",
+      "confirm": "Bu betik çalıştırılsın mı?",
+      "confirmYes": "Çalıştır",
+      "confirmNo": "Vazgeç",
+      "refused": "Bu sohbette komut çalıştırılamaz (merkez ve kilitli sohbetler hariç).",
+      "busy": "Çok fazla komut çalışıyor; bekleyin veya birini durdurun.",
+      "notRunning": "Bu sohbet çalışmıyor.",
+      "failed": "Komut başlatılamadı."
     },
     "switchLabel": "Studio",
     "switchTitle": "Studio deneyimini aç veya kapat ({key})",
@@ -201,11 +211,27 @@
       "updateReady": "{version} sürümü indirildi.",
       "restart": "Güncellemek için yeniden başlat",
       "autoUpdate": "Güncellemeler kendiliğinden iner; hazır olunca yeniden başlat düğmesi çıkar.",
+      "noVpn": "Henüz izin verilmiş bir VPN yok. Ajanlar bir VPN açmadan önce bir kez sorar.",
+      "revokeVpn": "Geri al",
+      "authPlaceholder": "otpauth:// bağlantısı, Google dışa aktarma bağlantısı veya base32 anahtar",
+      "authNone": "Henüz hesap yok. Aşağıya bir bağlantı ya da anahtar yapıştırın.",
+      "authLink": "VPN profili",
+      "authNoLink": "Bağlı değil",
+      "authUnnamed": "Hesap",
+      "authReveal": "Kodu göster (Touch ID)",
+      "authTouchId": "Touch ID iste",
+      "authDelete": "Sil",
+      "authDeleteAsk": "Bu hesap silinsin mi? Anahtarı anahtar zincirinden kaldırılır ve geri alınamaz.",
+      "authAdd": "Ekle",
+      "authQrNote": "Anahtarlar yalnız sistem anahtarlığında saklanır ve bir daha gösterilmez. Bir QR görseli (otpauth veya Google Authenticator 'Hesapları aktar' ekran görüntüsü ya da fotoğrafı) içe aktarabilir veya otpauth:// bağlantısı yapıştırabilirsiniz; görsel yalnız bellekte okunur, saklanmaz.",
+      "authQrFile": "QR görseli seç",
+      "authQrPaste": "Panodan QR yapıştır",
       "checkTools": "Araçları yeniden denetle",
       "voiceOff": "Ses tanıma bu sürümde yok.",
       "officeNote": "Bunlar yalnız Ofisi değiştirir; Studio kendi görünümünü korur.",
       "section": {
         "general": "Genel",
+        "network": "Ağ",
         "sessions": "Oturumlar",
         "accounts": "Hesaplar",
         "projects": "Projeler",
@@ -216,7 +242,12 @@
         "hq": "Merkez ve rutinler",
         "office": "Ofis",
         "about": "Hakkında ve güncellemeler"
-      }
+      },
+      "vpnMfa": "Tek kullanımlık kod",
+      "vpnMfaNone": "Kod yok",
+      "vpnMfaAsk": "Her seferinde bana sor",
+      "vpnMfaAuth": "Doğrulayıcı hesabı kullan: {account}",
+      "vpnMfaHelp": "Tek kullanımlık kod: \"Her seferinde bana sor\", VPN kod istediğinde güvenli bir kod kutusu gösterir ve kod doğrudan VPN istemcisine gider (openfortivpn, openconnect, openvpn). Hiçbir şey saklanmaz. Doğrulayıcı seçeneği anahtarı bu Mac'te tutar. FortiClient'ın yönettiği VPN'ler (macOS sistem profilleri) kodu FortiClient'ta kendisi sorar: Agent Office bağlantıyı başlatır ve kodu orada girmeni 2 dakikaya kadar bekler."
     },
     "team": {
       "me": "Ben",
@@ -1044,7 +1075,14 @@
     "personalTitle": "Personelin proje dışı işler için kendi çalışma alanı (ilk kullanımda Belgeler/Agent Office altında açılır)"
   },
   "chat": {
-    "accountFallback": {"switched": "{from} sınırı → {to} ile devam ediliyor", "returned": "{to} hesabına geri dönüldü", "none": "{from} sınırı. Geçilecek yedek hesap yok", "notLoggedIn": "{from} sınırı. Giriş yapılmış yedek hesap yok", "allLimited": "{from} sınırı. Tüm yedek hesaplar sınırda; sıfırlanma bekleniyor", "stuck": "{from} sınırı. Şu an hesap değiştirilemiyor"},
+    "accountFallback": {
+      "switched": "{from} sınırı → {to} ile devam ediliyor",
+      "returned": "{to} hesabına geri dönüldü",
+      "none": "{from} sınırı. Geçilecek yedek hesap yok",
+      "notLoggedIn": "{from} sınırı. Giriş yapılmış yedek hesap yok",
+      "allLimited": "{from} sınırı. Tüm yedek hesaplar sınırda; sıfırlanma bekleniyor",
+      "stuck": "{from} sınırı. Şu an hesap değiştirilemiyor"
+    },
     "limitSuperseded": "Bu hesap sınıra ulaştı; oturum sonrasında devam etti",
     "placeholder": "Mesaj… (Enter gönderir, Shift+Enter: yeni satır)",
     "send": "Gönder",
@@ -1249,7 +1287,16 @@
     "editTitle": "Mesajı düzenleyip yeniden göndermek için girişe geri koy",
     "copyCode": "Kodu kopyala",
     "jumpLatest": "En sona git",
-    "context": "Bağlam: {used} / {limit} token (%{pct})"
+    "context": "Bağlam: {used} / {limit} token (%{pct})",
+    "vpn": {
+      "server": "Sunucu: {host}",
+      "config": "Yapılandırma: {config}",
+      "title": "VPN '{profile}' tek kullanımlık kod istiyor",
+      "code": "Tek kullanımlık kod",
+      "connect": "Bağlan",
+      "cancel": "İptal",
+      "left": "{s} sn kaldı. Kod yalnızca VPN istemcisine gider; ajan görmez."
+    }
   },
   "main": {
     "guiTerminalNote": "Bu sekme sohbet olarak çalışıyor (sohbet görünümü). Terminali boş; Sohbet düğmesini kullan ya da burada devam etmek için sohbetteki Terminal düğmesine bas.",
@@ -1278,7 +1325,7 @@
     "notifyPermission": "Claude onay bekliyor",
     "notifyPermissionTool": "Claude onay bekliyor: {tool}",
     "notifyDone": "Claude işini bitirdi, seni bekliyor.",
-        "apnsPickKey": "APNs anahtarını seç (.p8)",
+    "apnsPickKey": "APNs anahtarını seç (.p8)",
     "pushWaiting": "{project} seni bekliyor",
     "usageFiveHour": "5 saatlik kotanın %{pct}'i kullanıldı",
     "usageWeek": "Haftalık kotanın %{pct}'i kullanıldı",
@@ -1488,6 +1535,13 @@
     "hqAskStaff": "Müdür {staff} adlı personele {project} projesinde görev vermek istiyor.",
     "hqAskRemote": "Müdür {machine} makinesindeki {project} projesine görev vermek istiyor.",
     "hqAskStages": "Müdür bu makinede {n} aşamalı görev vermek istiyor. Her aşama, ondan önceki tam rapor verince kendiliğinden başlar.",
+    "vpnAsk": "Ajanlar '{profile}' VPN bağlantısını kurabilsin mi?",
+    "vpnAskDetail": "Bu makinede hatırlanır. Ayarlar > Ağ bölümünden geri alabilirsin.",
+    "vpnAskIncluded": "Yapılandırmanın içerdiği dosyalar (\"config\" veya \"auth-user-pass\" satırı) onaya yalnızca openvpn için dahildir.",
+    "vpnAllow": "İzin ver",
+    "vpnDeny": "Reddet",
+    "authTouchId": "Doğrulayıcı kodunu göster",
+    "authQrNone": "Görselde QR kodu bulunamadı.",
     "hqAskStagesNote": "Her aşamanın tam metni Panoda (bekleyen kartlar); bekleyen bir aşamayı oradan iptal edebilirsin.",
     "hqRequestDone": "Müdür: bir istek bitti ({n} görev)",
     "hqOrder_start": "Müdür: emriniz başladı",
@@ -1510,7 +1564,17 @@
     "whatsNew": "Neler Yeni",
     "budgetWarn": "{project}: token bütçesinin %{pct}'i kullanıldı",
     "budgetOver": "{project}: token bütçesi doldu",
-    "budgetBody": "Bu projeye HQ görevleri ve rutinler, bütçeyi artırana ya da bugün için yok sayana kadar bekler. Kendi yazdıklarınız hiç engellenmez."
+    "budgetBody": "Bu projeye HQ görevleri ve rutinler, bütçeyi artırana ya da bugün için yok sayana kadar bekler. Kendi yazdıklarınız hiç engellenmez.",
+    "vpnNoCode": "Bu VPN kod istemez",
+    "vpnMfaDetail": "Kutuyu işaretlemezsen Agent Office her bağlanışta tek kullanımlık kodu sana sorar. Bunu Ayarlar > Ağ bölümünden VPN başına değiştirebilirsin.",
+    "vpnCodeTitle": "VPN kodu",
+    "vpnCodeHint": "'{profile}' VPN'i için tek kullanımlık kodu gir. Kod doğrudan VPN istemcisine gider, ajana gösterilmez.",
+    "vpnCodeServer": "Sunucu: {host}",
+    "vpnCodeConfig": "Yapılandırma: {config}",
+    "vpnCodeLeft": "{s} sn kaldı",
+    "vpnAskWhere": "Profil: {id}\nSunucu: {host}\nYapılandırma: {config}\n\n",
+    "vpnCodeConnect": "Bağlan",
+    "vpnCodeCancel": "İptal"
   },
   "auth": {
     "unreadable": "giriş durumu okunamadı",
@@ -1774,7 +1838,11 @@
     }
   },
   "hq": {
-    "autodev": { "approve": "Onayla", "approveTip": "Bu maddeyi projenin patronuna gönder", "dismiss": "Yoksay" },
+    "autodev": {
+      "approve": "Onayla",
+      "approveTip": "Bu maddeyi projenin patronuna gönder",
+      "dismiss": "Yoksay"
+    },
     "name": "Müdür",
     "title": "Müdür: projelerinin üstündeki yönetici (⌘0)",
     "settings": "Müdür ayarları",
@@ -2170,6 +2238,8 @@
       "projectSettings": "Proje",
       "teamOpen": "Ekip üyeleri",
       "mcpServers": "MCP sunucuları",
+      "vpnConsents": "Ajanlar için VPN erişimi",
+      "authenticator": "Doğrulayıcı",
       "skills": "Beceriler",
       "devices": "Eşli cihazlar ve telefonlar",
       "usage": "Kullanım",
@@ -2203,6 +2273,8 @@
       "shareMcp": "Her oturuma diğer projelerinin ve hesaplarının MCP sunucularını ver. Varsayılan olarak kapalı: her sunucu araçlarını ve talimatlarını her oturuma ve alt ajana ekler.",
       "reloadMcp": "MCP sunucuları değişince oturumları yeniden başlat.",
       "mcpServers": "MCP sunucusu ekle, düzenle ya da kaldır.",
+      "vpnConsents": "Ajanların tekrar sormadan açabileceği VPN bağlantıları.",
+      "authenticator": "Google Authenticator gibi zamana bağlı kodlar; bir VPN profiline bağlanabilir.",
       "skills": "Her oturum için hazır beceri paketleri.",
       "devices": "Başka bilgisayarları ve telefonları bu ofisle eşle.",
       "usage": "Geçerli projenin token ve maliyeti; döneme, modele ve ajana göre.",

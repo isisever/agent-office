@@ -2052,3 +2052,5 @@ body.studio.studio-board .hq-orders { display: none; }
 .sd-failed .sd-state, .sd-missing .sd-state, .sd-manual .sd-state { color: var(--err); }
 .sd-log, .sd-link { grid-column: 1 / -1; font-size: 11px; opacity: .75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sd-btn { font: inherit; padding: 4px 12px; cursor: pointer; }
+
+.chat-vpn-code .chat-cancel { cursor: pointer; font: inherit; font-size: 12px; padding: 5px 10px; border-radius: var(--radius); border: 1px solid var(--border); color: var(--text); background: transparent; }

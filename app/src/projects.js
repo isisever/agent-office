@@ -796,7 +796,7 @@ function stateFile(prev, state) {
   const { lastProject, ...rest } = prev && typeof prev === 'object' ? prev : {};
   const out = { ...rest, ...state };
   // v3.183 an emptied map is omitted from the state: say so explicitly, or the old one would come back from the file
-  for (const k of ['remoteGroups', 'groupColors']) if (state && !(k in state)) out[k] = undefined;
+  for (const k of ['remoteGroups', 'groupColors', 'vpnConsent', 'vpnConsentMac', 'vpnMfa', 'vpnMfaMac', 'authenticator', 'authenticatorMac']) if (state && !(k in state)) out[k] = undefined;
   for (const k of ['mcpServers']) if (Array.isArray(out[k])) {
     out[k] = out[k].map(({ id, name, type, url, scope, held }) => ({ id, name, type, url, scope, ...(held ? { held } : {}) }));
   }

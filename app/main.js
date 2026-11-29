@@ -77,6 +77,11 @@ const LC = require('./src/link-core.js');
 const LW = require('./src/link-wire.js');
 const { createCtlQueue, serializeQueue, loadQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
+const VPN = require('./src/vpn.js');
+const VMFA = require('./src/vpn-mfa.js');
+const VSEAL = require('./src/vpn-seal.js');
+const AUTHN = require('./src/authenticator.js');
+const QR = require('./src/qr.js');
 const HQ = require('./src/hq.js');
 const { ctlRetry } = require('./src/ctl-retry.js');
 const HQA = require('./src/hq-answer.js');
@@ -410,6 +415,9 @@ function installDelegateLauncher() {
     fs.mkdirSync(delegateBinDir(), { recursive: true });
     const cli = path.join(__dirname, 'src', 'delegate-cli.js');
     for (const f of OS.delegateLauncherFiles(cli, process.platform, process.execPath)) fs.writeFileSync(path.join(delegateBinDir(), f.name), f.content, { mode: f.mode });
+    // ao-vpn: the same launcher shape for src/vpn-cli.js (the files are named after ao-delegate, so rename them)
+    const vpnCli = path.join(__dirname, 'src', 'vpn-cli.js');
+    for (const f of OS.delegateLauncherFiles(vpnCli, process.platform, process.execPath)) fs.writeFileSync(path.join(delegateBinDir(), f.name.replace(/^ao-delegate/, 'ao-vpn')), f.content, { mode: f.mode });
   } catch (e) { console.error('ao-delegate launcher could not be written:', e.message); }
 }
 /** Write the key-less manifest JSON for a started project's claude delegates. Returns { manifest, file } or null when
@@ -433,6 +441,7 @@ function dropProjectServers(projectId) {
 }
 function removeMcpFile(id) {
   officeSock?.remove(id);   // v3.35 its office_* token stops working with it
+  vpnSock?.remove(id);
   mailSock?.remove(id);     // v3.85 its mail_* token too
   mailRead.delete(id);
   try { fs.rmSync(path.join(mcpDir(), SC.mcpFileName(usageKey(id))), { force: true }); } catch {}
@@ -1542,6 +1551,13 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   delete env[D.DELEGATE_ENV];
   delete env.AGENT_OFFICE_DELEGATE_BIN;
   delete env.AGENT_OFFICE_DELEGATE_MANIFEST;
+  delete env[VPN_SOCKET_ENV]; delete env[VPN_TOKEN_ENV];
+  // ao-vpn: this session's token for the VPN socket, and the launcher folder on PATH (the cmd re-exports it after rc)
+  if (vpnSock) {
+    env[VPN_SOCKET_ENV] = vpnSock.socketFile;
+    env[VPN_TOKEN_ENV] = vpnSock.add(id);
+    if (!env.AGENT_OFFICE_DELEGATE_BIN) env.AGENT_OFFICE_DELEGATE_BIN = delegateBinDir();
+  }
   // v3.56 account delegate: a claude boss with delegates gets the key-less manifest (for the plugin brief), the
   // per-session manifest file for the ao-delegate CLI, and ao-delegate on PATH (the cmd re-exports it after rc).
   if (P.engineOf(project) === 'claude' && P.delegatesOf(project).length) {
@@ -2161,6 +2177,140 @@ function startWithPrompt(id, text) {
   return true;
 }
 
+// --- ao-vpn (src/vpn.js, src/vpn-cli.js): `ao-vpn status|list|up|down` from a session's Bash. The first `up` of a profile asks
+// the person once (a dialog); the approval is kept in state.json (vpnConsent, per machine) until revoked in Settings > Network.
+const VPN_SOCKET_ENV = 'AGENT_OFFICE_VPN_SOCKET';
+const VPN_TOKEN_ENV = 'AGENT_OFFICE_VPN_TOKEN';
+let vpnSock = null;
+// The built-in authenticator (src/authenticator.js): account metadata in state.json (state.authenticator, never a secret), the
+// base32 key only in userData/authenticator/<id>.bin sealed with safeStorage (the OS keychain). No key means no account.
+// Key of the tamper seal (consent, MFA modes, Touch ID flags): random bytes in the same sealed store as the TOTP keys, made on first use.
+const vpnSealKey = () => {
+  try {
+    if (!APNS.canSeal(safeStorage)) return null;
+    const store = MS.tokenStore(path.join(app.getPath('userData'), 'vpn-seal'), safeStorage, SEALED.PURPOSE.TOTP_SECRET);
+    let hex = store.load('key');
+    if (!hex) { hex = require('node:crypto').randomBytes(32).toString('hex'); if (!store.save('key', hex)) return null; }
+    return Buffer.from(hex, 'hex');
+  } catch { return null; }
+};
+const vpnSeal = VSEAL.createSeal(vpnSealKey);
+const authSecrets = () => MS.tokenStore(path.join(app.getPath('userData'), 'authenticator'), safeStorage, SEALED.PURPOSE.TOTP_SECRET);
+const authenticator = AUTHN.createAuthenticator({
+  store: {
+    save: (id, text) => APNS.canSeal(safeStorage) && authSecrets().save(id, text),
+    load: (id) => authSecrets().load(id), remove: (id) => authSecrets().remove(id),
+  },
+  // The account link (vpnProfile) and every Touch ID flag are sealed together: a list whose seal does not hold (edited
+  // state.json) reads as "Touch ID on, unlinked" for every account.
+  getMeta: () => VSEAL.guardMeta(vpnSeal, AUTHN.normalizeMeta(state.authenticator), state.authenticatorMac),
+  setMeta: (list) => {
+    const { authenticator: _a, authenticatorMac: _m, ...rest } = state;
+    const clean = AUTHN.normalizeMeta(list);
+    commit({ ...rest, ...(list.length ? { authenticator: list, authenticatorMac: VSEAL.signMeta(vpnSeal, clean) } : {}) });
+  },
+  verify: async () => {
+    if (process.platform !== 'darwin' || !systemPreferences.canPromptTouchID()) return false;
+    try {
+      await systemPreferences.promptTouchID(T('main.authTouchId'));
+      // The owner is verified: if the seal was lost (new key, edited list), seal the locked list again so the flags can be changed.
+      const re = VSEAL.resealMeta(vpnSeal, AUTHN.normalizeMeta(state.authenticator), state.authenticatorMac);
+      if (re) commit({ ...state, authenticator: re.list, authenticatorMac: re.mac });
+      return true;
+    } catch { return false; }
+  },
+});
+VMFA.sweepTemp(app.getPath('temp'));   // copies left by a crash or a forced quit (they can hold plaintext passwords)
+const vpnCodeAdapters = VMFA.codeAdapters({ which: (b) => VPN.whichIn(b), tmpdir: app.getPath('temp') });
+const vpnApi = VPN.createVpn({ authenticator, extraAdapters: vpnCodeAdapters });
+// Sealed settings (state.vpnConsent / state.vpnMfa): a value whose seal does not hold is ignored (no consent, mode "ask").
+const sealedConsent = () => VSEAL.trusted(vpnSeal, 'consent', VPN.normalizeConsent(state.vpnConsent), state.vpnConsentMac, [], (v) => !v.length);
+const setSealedConsent = (list) => { const { vpnConsent: _v, vpnConsentMac: _m, ...rest } = state; commit(list.length ? { ...rest, vpnConsent: list, vpnConsentMac: vpnSeal.sign('consent', list) } : rest); };
+const sealedMfa = () => VSEAL.trusted(vpnSeal, 'mfa', VMFA.normalizeMfa(state.vpnMfa), state.vpnMfaMac, {}, (v) => !Object.keys(v).length);
+const authMeta = () => VSEAL.guardMeta(vpnSeal, AUTHN.normalizeMeta(state.authenticator), state.authenticatorMac);   // metadata only: list() would read every key from the keychain
+const mfaNow = () => VMFA.syncLink(sealedMfa(), authMeta());
+// MFA: per-profile mode in state.vpnMfa ({ [profileId]: { mode: 'none'|'ask'|'auth', account? } }, no secret). The one-time code is
+// asked in the chat card of the session that ran the command (renderer -> vpn:codeSubmit -> broker -> adapter) or, when no chat
+// shows it, in a small native window. It never reaches the agent, a log, the transcript or settings.
+let vpnCodeWin = null;
+const vpnBroker = VMFA.createCodeBroker({
+  send,
+  closeNative: () => { if (vpnCodeWin && !vpnCodeWin.isDestroyed()) vpnCodeWin.close(); },
+  native: async (req) => {
+    if (vpnCodeWin && !vpnCodeWin.isDestroyed()) vpnCodeWin.close();
+    vpnCodeWin = new BrowserWindow({ width: 400, height: 330, parent: win && !win.isDestroyed() ? win : undefined, modal: Boolean(win), show: false, resizable: false, minimizable: false, title: T('main.vpnCodeTitle'),
+      webPreferences: { preload: path.join(__dirname, 'src', 'vpn-code-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    vpnCodeWin.setMenu?.(null);
+    vpnCodeWin.on('closed', () => { vpnCodeWin = null; vpnBroker.cancel(req.id); });
+    await vpnCodeWin.loadFile(path.join(__dirname, 'renderer', 'vpn-code.html'), { query: { id: req.id, profile: req.profile, title: T('main.vpnCodeTitle'), hint: T('main.vpnCodeHint', { profile: req.profile }), server: req.host ? T('main.vpnCodeServer', { host: req.host }) : '', config: req.config ? T('main.vpnCodeConfig', { config: req.config }) : '', expires: String(req.expiresAt), left: T('main.vpnCodeLeft', { s: '{s}' }), connect: T('main.vpnCodeConnect'), cancel: T('main.vpnCodeCancel') } });
+    vpnCodeWin.show();
+  },
+});
+const setVpnMfa = (id, mode, account = '') => {
+  const { vpnMfa: _m, vpnMfaMac: _mm, ...rest } = state;
+  const next = VMFA.withMode(sealedMfa(), id, mode, account);
+  commit({ ...rest, ...(Object.keys(next).length ? { vpnMfa: next, vpnMfaMac: vpnSeal.sign('mfa', next) } : {}) });
+};
+async function confirmVpn(profile, info = {}) {
+  if (!win || win.isDestroyed()) return false;
+  const r = await dialog.showMessageBox(win, { type: 'question', buttons: [T('main.vpnAllow'), T('main.vpnDeny')], defaultId: 1, cancelId: 1, checkboxLabel: T('main.vpnNoCode'), checkboxChecked: false,
+    message: T('main.vpnAsk', { profile: LC.cleanLine(profile.name, 64) }), detail: `${T('main.vpnAskWhere', { id: LC.cleanLine(profile.id, 100), host: LC.cleanLine(info.host || '-', 120), config: LC.cleanLine(info.config || '-', 200) })}${T('main.vpnAskDetail')}\n${T('main.vpnAskIncluded')}\n\n${T('main.vpnMfaDetail')}` });
+  return r.response === 0 ? { allow: true, mode: r.checkboxChecked ? 'none' : 'ask' } : false;
+}
+async function vpnTool(tab, _tool, args) {
+  const profile = typeof args.profile === 'string' ? args.profile : '';
+  const r = await VPN.runCommand({ action: args.action, profile }, {
+    vpn: vpnApi, ask: confirmVpn,
+    getConsent: sealedConsent,
+    setConsent: setSealedConsent,
+    setMfaMode: (id, mode) => setVpnMfa(id, mode),
+    mfa: (p, info) => VMFA.upWithMfa(p, { vpn: vpnApi, getMfa: mfaNow, broker: vpnBroker, tab }, info),
+  });
+  return r;
+}
+// Only our own windows (the main window and the native code window) may answer a code request.
+const vpnSender = (e) => VMFA.senderAllowed(e && e.sender, [win && !win.isDestroyed() ? win.webContents : null, vpnCodeWin && !vpnCodeWin.isDestroyed() ? vpnCodeWin.webContents : null]);
+ipcMain.handle('vpn:codeShown', (e, id) => vpnSender(e) && vpnBroker.shown(id));
+ipcMain.handle('vpn:codeSubmit', (e, id, code) => vpnSender(e) && vpnBroker.submit(id, code));   // the code is never logged or returned
+ipcMain.handle('vpn:codeCancel', (e, id) => vpnSender(e) && vpnBroker.cancel(id));
+ipcMain.handle('vpn:mfaGet', () => mfaNow());
+// The account's link is the single source of truth for "auth": linking sets the mode (mfaNow derives it), leaving "auth" unlinks.
+ipcMain.handle('vpn:mfaSet', async (_e, id, mode, account) => {
+  id = String(id);
+  if (mode === 'auth' && account) await authenticator.update(String(account), { vpnProfile: id });
+  else for (const a of authMeta()) if (a.vpnProfile === id) await authenticator.update(a.id, { vpnProfile: '' });
+  setVpnMfa(id, String(mode) === 'auth' && account ? 'auth' : String(mode), String(account || ''));
+  return mfaNow();
+});
+ipcMain.handle('auth:list', () => authenticator.list());
+ipcMain.handle('auth:add', (_e, text) => { try { return { ok: true, ...authenticator.add(String(text || '')) }; } catch (e) { return { ok: false, error: e.message }; } });
+// QR import: the image is decoded in memory and dropped; only the decoded text goes to the parser (never logged, never stored).
+const authImportQr = (img) => {
+  const text = QR.decodeNativeImage(img);
+  if (!text) return { ok: false, error: T('main.authQrNone') };
+  return { ok: true, ...authenticator.add(text) };
+};
+ipcMain.handle('auth:qrFile', async () => {
+  try {
+    const pick = await dialog.showOpenDialog(win && !win.isDestroyed() ? win : undefined, { properties: ['openFile'], filters: [{ name: 'Image', extensions: ['png', 'jpg', 'jpeg', 'heic', 'heif', 'webp', 'gif', 'bmp'] }] });
+    if (pick.canceled || !pick.filePaths[0]) return { ok: false, canceled: true };
+    return authImportQr(nativeImage.createFromPath(pick.filePaths[0]));
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('auth:qrClipboard', () => {
+  try { return authImportQr(/** @type {any} */ (clipboard).readImage()); } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('auth:remove', (_e, id) => { authenticator.remove(String(id)); return authenticator.list(); });
+ipcMain.handle('auth:update', async (_e, id, patch) => { try { await authenticator.update(String(id), patch && typeof patch === 'object' ? patch : {}); } catch { /* not authorized: nothing changed */ } return authenticator.list(); });
+ipcMain.handle('auth:code', async (_e, id) => { try { return { ok: true, ...(await authenticator.code(String(id))) }; } catch (e) { return { ok: false, error: e.message }; } });
+ipcMain.handle('auth:profiles', async () => { try { return (await vpnApi.list()).map((p) => p.id); } catch { return []; } });
+ipcMain.handle('vpn:consents', () => VPN.consentIds(sealedConsent()));
+ipcMain.handle('vpn:revoke', (_e, id) => {
+  const list = VPN.revoke(sealedConsent(), String(id));
+  setSealedConsent(list);
+  return VPN.consentIds(list);
+});
+
 // --- v3.35 one boss (src/office-mcp.js): office_machines / office_dispatch / office_reports for the boss tab
 let officeSock = null;
 let officeScript = '';   // the server script written to userData (never run from app.asar)
@@ -2183,6 +2333,12 @@ async function startOffice() {
     if (!(await sock.ready)) { sock.close(); throw new Error('cannot listen'); }
     mailSock = sock;
   } catch (e) { console.error('mail socket:', e.message); }
+  // the ao-vpn socket, next to the office one: consent store, one-time approval dialog and the VPN commands live here
+  if (officeSock) try {
+    const sock = OM.createOfficeSocket({ socketFile: officeSock.socketFile.replace(/office\.sock$|o\.sock$/, (m) => (m === 'o.sock' ? 'v.sock' : 'vpn.sock')).replace(/(\\pipe\\.*)$/, '$1-vpn'), handle: vpnTool, ownDir: ud, names: new Set(['vpn']), hqNames: new Set() });
+    if (!(await sock.ready)) { sock.close(); throw new Error('cannot listen'); }
+    vpnSock = sock;
+  } catch (e) { console.error('vpn socket:', e.message); }
 }
 const dispatchFile = () => path.join(app.getPath('userData'), 'link', 'dispatches.json');
 let dispatches = null;   // id → { id, tab, machine, project, pub, at, status, reason?, report? } (newest 50, 0600)
@@ -8165,7 +8321,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   // in Agent Office for that project, and its token moves to the new store (the old file goes once the new one is saved)
   const mig = MS.migrateConnections(raw.projects, raw.mcpServers);
   const base = P.normalizeState({ ...raw, projects: mig.projects });
-  state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}) };
+  state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}), ...(VPN.normalizeConsent(raw.vpnConsent).length ? { vpnConsent: VPN.normalizeConsent(raw.vpnConsent), ...(typeof raw.vpnConsentMac === 'string' ? { vpnConsentMac: raw.vpnConsentMac.slice(0, 80) } : {}) } : {}), ...(AUTHN.normalizeMeta(raw.authenticator).length ? { authenticator: AUTHN.normalizeMeta(raw.authenticator), ...(typeof raw.authenticatorMac === 'string' ? { authenticatorMac: raw.authenticatorMac.slice(0, 80) } : {}) } : {}), ...(Object.keys(VMFA.normalizeMfa(raw.vpnMfa)).length ? { vpnMfa: VMFA.normalizeMfa(raw.vpnMfa), ...(typeof raw.vpnMfaMac === 'string' ? { vpnMfaMac: raw.vpnMfaMac.slice(0, 80) } : {}) } : {}) };
   state = { ...state, depsAttempt: DEPS.normalizeAttempt(raw.depsAttempt) || undefined };   // first-run setup: a failed attempt turns auto-install off
   state = { ...state, voice: VC.normalizeSettings(raw.voice) };   // v3.119 voice input settings
   for (const id of GS.cleanTermTabs(raw.termTabs, state.projects.flatMap((p) => P.ptyIdsOf(p)))) termTabs.add(id);   // v3.110
@@ -8209,4 +8365,4 @@ if (!isSecondInstance) app.whenReady().then(async () => {
 });
 app.on('activate', () => { if (!win && state) createWindow(); });
 app.on('window-all-closed', () => { killAll(); app.quit(); });
-app.on('before-quit', () => { appQuitting = true; for (const end of [...modelProbes.values()]) end(); killAll(); voice?.stop(); });
+app.on('before-quit', () => { appQuitting = true; for (const end of [...modelProbes.values()]) end(); killAll(); vpnCodeAdapters.killAll(); voice?.stop(); });

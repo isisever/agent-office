@@ -27,13 +27,15 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "electron-updater": "^6.8.9",
-    "node-pty": "^1.1.0",
-    "hyperswarm": "4.17.2"
+    "hyperswarm": "4.17.2",
+    "jsqr": "^1.4.0",
+    "node-pty": "^1.1.0"
   },
   "devDependencies": {
     "electron": "^44.7.0",
     "electron-builder": "^26.15.3",
-    "electron-builder-squirrel-windows": "26.15.3"
+    "electron-builder-squirrel-windows": "26.15.3",
+    "qrcode": "^1.5.4"
   },
   "build": {
     "appId": "io.github.isisever.agentoffice",

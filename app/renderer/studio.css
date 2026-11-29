@@ -1175,3 +1175,12 @@ body.studio #studio-sidebar .st-rollup-waiting { border: 1px solid var(--st-attn
 body.studio #studio-sidebar .st-rollup-done { border: 1px solid var(--st-border-strong); color: var(--st-label); font-weight: 700; }
 body.studio #studio-sidebar .st-rollup-working { color: var(--st-faint); }
 body.studio #studio-sidebar .st-rollup .st-spin { width: 8px; height: 8px; margin: 0; }
+body.studio .chat-vpn-input { font-size: 20px; letter-spacing: 6px; text-align: center; padding: 6px 10px; width: 10em; }
+body.studio .chat-vpn-left { font-size: 12px; opacity: .7; display: block; margin: 6px 0; }
+body.studio .chat-vpn-where { font-size: 12px; color: var(--st-muted); font-family: var(--st-mono); margin: 4px 0 8px; overflow-wrap: anywhere; }
+body.studio .chat-vpn-input { background: var(--st-raised); color: var(--st-text); border: 1px solid var(--st-border-strong); border-radius: var(--st-radius-s); font-family: var(--st-mono); }
+body.studio .chat-vpn-input:focus { outline: none; border-color: var(--st-accent); }
+body.studio .chat-vpn-left { font-variant-numeric: tabular-nums; color: var(--st-muted); opacity: 1; }
+body.studio .chat-vpn-code .chat-send { background: var(--st-accent); color: var(--st-on-accent); border: 0; border-radius: var(--st-radius-s); }
+body.studio .chat-vpn-code .chat-cancel { background: transparent; color: var(--st-text); border: 1px solid var(--st-border-strong); border-radius: var(--st-radius-s); padding: 6px 14px; cursor: pointer; font: inherit; }
+body.studio .chat-vpn-code .chat-cancel:hover { background: var(--st-hover); }
