@@ -115,7 +115,7 @@ function addDraft(outbox, o, newId = () => `d-${crypto.randomBytes(5).toString('
   if (pendingOf(outbox).length >= PENDING_MAX) return { error: 'queue-full' };
   const draft = {
     id: newId(), status: 'pending', account: account.id, from: account.address, ...c.draft,
-    ...(attachments.length ? { attachments: attachments.map((a) => ({ path: a.path, name: a.name, size: a.size })) } : {}),
+    ...(attachments.length ? { attachments: attachments.map((a) => ({ path: a.path, name: a.name, size: a.size, dev: a.dev, ino: a.ino })) } : {}),
     ...(source ? { replyTo: { id: source.id, from: G.cleanLine(source.from, 200), subject: G.cleanLine(source.subject), messageId: source.messageId || '', references: source.references || '', flags: source.flags || [] } } : {}),
     warnings: G.draftWarnings(c.draft, account.address, source),
     ...(tab ? { tab: String(tab).slice(0, 80) } : {}), staffId: staff.id, staffName: staff.name, projectId: project.id, projectName: project.name, createdAt: now,

@@ -49,7 +49,7 @@ test('store keeps only paths; bytes are read at send time', () => {
   const p = put(home, 'docs/r.txt', 5);
   const v = A.validateAttachments([p], { home });
   const r = MST.addDraft({ drafts: [] }, { account: { id: 'm-1', address: 'me@example.com' }, form: { to: ['you@example.com'], subject: 's', body: 'b' }, staff: { id: 's:1', name: 'x' }, project: { id: 'p', name: 'p' }, attachments: v.attachments });
-  assert.deepStrictEqual(Object.keys(r.draft.attachments[0]).sort(), ['name', 'path', 'size']);
+  assert.deepStrictEqual(Object.keys(r.draft.attachments[0]).sort(), ['dev', 'ino', 'name', 'path', 'size']);
   fs.writeFileSync(p, 'HELLO');
   const f = A.readAttachments(r.draft.attachments, { home });
   assert.strictEqual(f.files[0].data.toString(), 'HELLO');
@@ -102,4 +102,34 @@ test('graph: over 3 MB gives a clear error before any request', async () => {
   const f = async (url, o) => { calls.push(`${o.method} ${url}`); const ok = !/\/send$/.test(url); return { ok, status: ok ? 200 : 500, text: async () => '{"id":"D1"}', json: async () => ({ id: 'D1' }) }; };
   await assert.rejects(GRAPH.sendDraft(f, 't', { to: ['a@x.com'], cc: [], subject: 's', body: 'b', attachments: [{ name: 'big.bin', data: Buffer.alloc(4 * 1024 * 1024) }] }), /attachment-too-large/);
   assert.strictEqual(calls.length, 0);
+});
+
+test('finding 4: send refuses a swapped parent symlink and a swapped file (path and dev+ino)', () => {
+  const home = mk();
+  const p = put(home, 'docs/a.txt', 20);
+  const v = A.validateAttachments([p], { home });
+  const stored = MST.addDraft(MST.emptyOutbox(), { account: { id: 'a', address: 'a@example.com' }, form: { to: ['b@example.com'], subject: 's', body: 'b' }, staff: { id: 's', name: 'S' }, project: { id: 'p', name: 'P' }, attachments: v.attachments }).draft.attachments;
+  assert.ok(stored[0].ino !== undefined && stored[0].dev !== undefined);
+  const okRead = A.readAttachments(stored, { home }); assert.strictEqual(okRead.error, undefined); assert.strictEqual(okRead.files.length, 1);
+  // parent folder replaced by a symlink to another folder holding a same-named file: the real path differs
+  fs.mkdirSync(path.join(home, 'other'));
+  put(home, 'other/a.txt', 20);
+  fs.renameSync(path.join(home, 'docs'), path.join(home, 'docs-old'));
+  fs.symlinkSync(path.join(home, 'other'), path.join(home, 'docs'));
+  assert.strictEqual(A.readAttachments(stored, { home }).error, 'attachment-changed');
+  // same path, different file (inode changed)
+  fs.rmSync(path.join(home, 'docs')); fs.renameSync(path.join(home, 'docs-old'), path.join(home, 'docs'));
+  fs.unlinkSync(p); put(home, 'docs/a.txt', 20);
+  const swapped = A.readAttachments(stored, { home });
+  assert.strictEqual(swapped.error, 'attachment-changed');
+});
+test('finding 5: hard links, .envrc, shell history and extra credential folders are refused', () => {
+  const home = mk();
+  const real = put(home, 'docs/note.txt', 5);
+  fs.linkSync(real, path.join(home, 'docs/alias.txt'));
+  assert.strictEqual(A.validateAttachments([path.join(home, 'docs/alias.txt')], { home }).error, 'attachment-blocked');
+  for (const rel of ['docs/.envrc', '.zsh_history', '.bash_history', '.azure/t', '.password-store/x', '.codex/auth.json', '.config/google-chrome/Cookies']) {
+    fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true });
+    assert.strictEqual(A.validateAttachments([put(home, rel)], { home }).error, 'attachment-blocked', rel);
+  }
 });
