@@ -7438,7 +7438,7 @@ const depsExec = (file, args) => new Promise((resolve) => {
 });
 const depsSpawn = (file, args, onData) => new Promise((resolve) => {
   let child;
-  try { child = spawn(file, args, { env: process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { onData(String(e.message || e)); return resolve(-1); }
+  try { child = spawn(file, args, { env: process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); depsChild = child; } catch (e) { onData(String(e.message || e)); return resolve(-1); }
   // eslint-disable-next-line no-control-regex
   const feed = (b) => { const t = String(b).replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop(); if (t) onData(t); };
   child.stdout.on('data', feed); child.stderr.on('data', feed);
@@ -7446,6 +7446,7 @@ const depsSpawn = (file, args, onData) => new Promise((resolve) => {
   child.on('close', (code) => resolve(code === null ? -1 : code));
 });
 let depsRunning = false;
+let depsChild = null;
 async function depsCheck() {
   const platform = process.platform;
   const found = await DEPS.detect(platform, depsExec, {
@@ -7465,7 +7466,7 @@ async function depsInstall() {
     if (hasBrew) for (const st of steps) if (st.file === 'brew') st.file = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'].find(isFile);
     send('deps:event', { status: 'plan', tools: steps.map((st) => st.tool) });
     const res = await DEPS.runPlan(steps, {
-      spawn: depsSpawn, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), openUrl: (u) => { eShell.openExternal(u).catch(() => {}); },
+      spawn: depsSpawn, kill: () => { if (depsChild) killTree(depsChild); }, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), openUrl: (u) => { eShell.openExternal(u).catch(() => {}); },
       redetect: async () => {
         if (platform === 'win32') Object.assign(process.env, await DEPS.refreshWindowsPath(process.env, depsExec));   // the new PATH, no restart
         return (await depsCheck()).found;
@@ -7485,7 +7486,7 @@ async function depsAtStart() {
   try {
     const r = await depsCheck();
     if (!r.missing.length) return;
-    send('deps:needed', { ...r, auto: state.depsAttempt?.ok !== false });
+    send('deps:needed', { ...r, auto: DEPS.autoInstall(state.depsAttempt) });
   } catch (e) { console.error('deps:', e); }
 }
 
@@ -8054,6 +8055,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   const mig = MS.migrateConnections(raw.projects, raw.mcpServers);
   const base = P.normalizeState({ ...raw, projects: mig.projects });
   state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}) };
+  state = { ...state, depsAttempt: DEPS.normalizeAttempt(raw.depsAttempt) || undefined };   // first-run setup: a failed attempt turns auto-install off
   state = { ...state, voice: VC.normalizeSettings(raw.voice) };   // v3.119 voice input settings
   for (const id of GS.cleanTermTabs(raw.termTabs, state.projects.flatMap((p) => P.ptyIdsOf(p)))) termTabs.add(id);   // v3.110
   // v3.83 the staff, cleaned against the projects, accounts and preset roles that exist (written only once used)

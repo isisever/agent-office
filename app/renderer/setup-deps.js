@@ -42,7 +42,7 @@ export function mountSetupDeps({ api, t }) {
         failed() && !busy ? el('button', { type: 'button', class: 'sd-btn', onclick: () => install() }, t('setup.retry')) : '',
         el('button', { type: 'button', class: 'sd-btn', onclick: () => close() }, (busy ? t('setup.background') : t('setup.close')))));
   }
-  const failed = () => Object.values(tools).some((s) => s.status === 'failed' || s.status === 'manual' || s.status === 'missing');
+  const failed = () => Object.values(tools).some((s) => s.status === 'failed' || s.status === 'declined' || s.status === 'timeout' || s.status === 'manual' || s.status === 'missing');
   function close() { back?.remove(); back = null; }
   function show() {
     if (back) return;
@@ -62,6 +62,10 @@ export function mountSetupDeps({ api, t }) {
     busy = true; finished = false; draw();
     const res = await api.deps.install();
     if (res?.busy) return;
+    await settle();
+  }
+  /** The run is over (also when another window or an earlier run finished it): re-check and redraw. */
+  async function settle() {
     busy = false;
     const r = await api.deps.check();
     load(r);
@@ -72,7 +76,7 @@ export function mountSetupDeps({ api, t }) {
 
   api.deps?.onEvent((/** @type {any} */ e) => {
     if (e.status === 'plan') { busy = true; for (const id of e.tools) tools[id] = { status: 'pending', log: '' }; if (e.tools.includes('git')) delete tools.gitbash; show(); draw(); return; }
-    if (e.status === 'finished') return;
+    if (e.status === 'finished') { settle().catch((err) => console.error(err)); return; }
     const key = tools[e.tool] ? e.tool : label(e.tool);
     const cur = tools[key] || (tools[key] = { status: 'pending', log: '' });
     cur.status = e.status === 'done' ? 'ok' : e.status;

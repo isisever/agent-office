@@ -2358,6 +2358,8 @@
       "running": "kuruluyor...",
       "waiting": "sistem kurulumu bekleniyor...",
       "failed": "başarısız",
+      "declined": "izin isteminde iptal edildi; Yeniden dene'ye basıp izin verin",
+      "timeout": "çok uzun sürdü ve durduruldu; Yeniden dene'ye basın",
       "manual": "açılan sayfadan kurun, sonra Yeniden dene'ye basın"
     }
   }

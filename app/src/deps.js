@@ -37,13 +37,17 @@ async function detect(platform, exec, ctx = {}) {
     return out;
   }
   const sh = ctx.shellFile || '/bin/zsh';
-  const which = async (name) => firstLine((await exec(sh, ['-l', '-c', `command -v ${name}`])).stdout);
+  // -l -i like the app's own claude runs: .zshrc/.bashrc PATH edits (nvm, npm-global) apply; rc noise is skipped by taking the last path line
+  const which = async (name) => (await exec(sh, ['-l', '-i', '-c', `command -v ${name}`])).stdout.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('/')).pop() || '';
   // macOS: /usr/bin/git is a stub that opens Apple's installer when the Command Line Tools are missing, so ask xcode-select first
   const clt = (await exec('/usr/bin/xcode-select', ['-p'])).code === 0;
   const brewGit = ['/opt/homebrew/bin/git', '/usr/local/bin/git'].find((f) => exists(f));
   const gitPath = brewGit || (clt ? await which('git') : '');
   entry('git', gitPath, gitPath ? await ver(gitPath) : '', gitPath);
-  const claudePath = (await which('claude')) || [path.join(env.HOME || '', '.local', 'bin', 'claude')].find((f) => env.HOME && exists(f)) || '';
+  const home = env.HOME || '';
+  const claudeKnown = [path.join(home, '.local', 'bin', 'claude'), path.join(home, '.claude', 'local', 'claude'), path.join(home, '.npm-global', 'bin', 'claude'),
+    '/opt/homebrew/bin/claude', '/usr/local/bin/claude'].filter((f) => home || !f.startsWith('/claude'));
+  const claudePath = (await which('claude')) || claudeKnown.find((f) => exists(f)) || '';
   entry('claude', claudePath, claudePath ? await ver(claudePath) : '', claudePath);
   return out;
 }
@@ -66,7 +70,8 @@ function installPlan(platform, missing, opts = {}) {
     if (platform === 'win32') {
       if (tool === 'git') {
         steps.push(opts.hasWinget
-          ? { tool, kind: 'run', label: 'winget install Git.Git', file: 'winget', args: ['install', '--id', 'Git.Git', '-e', ...WINGET_COMMON] }
+          ? { tool, kind: 'run', label: 'winget install Git.Git', file: 'winget', args: ['install', '--id', 'Git.Git', '-e', '--scope', 'user', ...WINGET_COMMON],
+            fallbackArgs: ['install', '--id', 'Git.Git', '-e', '--scope', 'machine', ...WINGET_COMMON] }   // per-user first: no UAC when the package allows it
           : { tool, kind: 'open', label: 'Git for Windows download', url: URLS.git.win32 });
       } else steps.push({ tool, kind: 'run', label: 'Claude Code installer', file: 'powershell', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://claude.ai/install.ps1 | iex'] });
     } else if (tool === 'git') {
@@ -80,11 +85,13 @@ function installPlan(platform, missing, opts = {}) {
 
 /** A winget step that exits with "already installed / no upgrade" is fine; other non-zero codes are failures. */
 const WINGET_OK = new Set([0, 0x8A15002B | 0, 0x8A150010 | 0]);   // 0x8A15002B: no applicable upgrade, 0x8A150010: already installed
+const TIMEOUT_CODE = -2;
+const DECLINED_CODES = new Set([1223, 0x80070643 | 0]);   // ERROR_CANCELLED (UAC or installer dialog declined), fatal install error
 const stepOk = (step, code) => code === 0 || (step.file === 'winget' && WINGET_OK.has(code | 0));
 
 /**
  * Runs the steps in order. `io`: { spawn(file, args, onData) → Promise<code>, redetect() → Promise<found[]>,
- * sleep(ms), onEvent(e), openUrl(url), pollMs?, pollMax? }. Events: { tool, status: 'running'|'waiting'|'done'|'failed'|'manual', log?, step? }.
+ * sleep(ms), onEvent(e), openUrl(url), pollMs?, pollMax? }. Events: { tool, status: 'running'|'waiting'|'done'|'failed'|'declined'|'timeout'|'manual', log?, step? }.
  * A failed step does not stop later, independent tools. → { ok, results: { [tool]: 'done'|'failed'|'manual' } }
  */
 async function runPlan(steps, io) {
@@ -97,8 +104,14 @@ async function runPlan(steps, io) {
   for (const step of steps) {
     ev(step.tool, 'running', { step: step.label });
     if (step.kind === 'open') { io.openUrl?.(step.url); results[step.tool] = 'manual'; ev(step.tool, 'manual', { url: step.url }); continue; }
-    let code;
-    try { code = await io.spawn(step.file, step.args, (log) => ev(step.tool, 'running', { log })); } catch (e) { ev(step.tool, 'running', { log: String(e?.message || e) }); code = -1; }
+    const onLog = (log) => ev(step.tool, 'running', { log });
+    const attempt = async (args) => {
+      let timer;
+      const limit = new Promise((resolve) => { timer = setTimeout(() => { try { io.kill?.(); } catch { /* already gone */ } onLog('timeout'); resolve(TIMEOUT_CODE); }, io.timeoutMs ?? 10 * 60 * 1000); });
+      try { return await Promise.race([io.spawn(step.file, args, onLog), limit]); } catch (e) { onLog(String(e?.message || e)); return -1; } finally { clearTimeout(timer); }
+    };
+    let code = await attempt(step.args);
+    if (!stepOk(step, code) && code !== TIMEOUT_CODE && step.fallbackArgs) { onLog('retrying with machine scope'); code = await attempt(step.fallbackArgs); }
     if (stepOk(step, code) && step.waitFor) {
       ev(step.tool, 'waiting');
       for (let i = 0; i < (io.pollMax ?? 180); i++) {
@@ -109,21 +122,22 @@ async function runPlan(steps, io) {
     }
     const ok = stepOk(step, code) && await present(step.tool);
     results[step.tool] = ok ? 'done' : 'failed';
-    ev(step.tool, ok ? 'done' : 'failed', ok ? {} : { code });
+    ev(step.tool, ok ? 'done' : code === TIMEOUT_CODE ? 'timeout' : DECLINED_CODES.has(code | 0) ? 'declined' : 'failed', ok ? {} : { code });
   }
   return { ok: Object.values(results).every((r) => r === 'done'), results };
 }
 
 // ---- Windows PATH refresh: a freshly installed tool is on the registry PATH, not on this process's PATH.
-const REG_KEYS = [
-  'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment',
-  'HKCU\\Environment',
-];
+// Read through PowerShell with UTF-8 output (reg.exe prints in the OEM code page, which garbles non-ASCII user folders);
+// GetEnvironmentVariable also expands %VARS% from the registry values.
+const PATH_SEPARATOR = '---AO-PATH---';
+const PS_READ_PATH = ['-NoProfile', '-NonInteractive', '-Command',
+  `[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Environment]::GetEnvironmentVariable('Path','Machine'); '${PATH_SEPARATOR}'; [Environment]::GetEnvironmentVariable('Path','User')`];
 
-/** The Path value out of `reg query <key> /v Path` output ('' when absent). */
-function parseRegPath(text) {
-  const m = /^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.*)$/im.exec(String(text || ''));
-  return m ? m[1].trim() : '';
+/** { machine, user } out of the PowerShell output above. */
+function parsePsPaths(text) {
+  const [machine = '', user = ''] = String(text || '').replace(/^\uFEFF/, '').split(PATH_SEPARATOR).map((x) => x.trim());
+  return { machine, user };
 }
 
 const expandVars = (s, env) => s.replace(/%([^%]+)%/g, (all, name) => {
@@ -144,10 +158,17 @@ function mergePath(current, machine, user, env = {}) {
 
 /** A copy of env with PATH refreshed from the registry (Windows). `exec(file, args)` → Promise<{ code, stdout }>. */
 async function refreshWindowsPath(env, exec) {
-  const [machine, user] = await Promise.all(REG_KEYS.map(async (k) => parseRegPath((await exec('reg', ['query', k, '/v', 'Path'])).stdout)));
+  const { machine, user } = parsePsPaths((await exec('powershell', PS_READ_PATH)).stdout);
   if (!machine && !user) return { ...env };
   const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
   return { ...env, [key]: mergePath(env[key] || '', machine, user, env) };
 }
 
-module.exports = { TOOLS, URLS, detect, missingTools, installPlan, runPlan, stepOk, parseRegPath, mergePath, refreshWindowsPath };
+/** The saved attempt { at, ok } from state.json, or null when absent or malformed. */
+function normalizeAttempt(x) {
+  return x && typeof x === 'object' && Number.isFinite(x.at) && typeof x.ok === 'boolean' ? { at: x.at, ok: x.ok } : null;
+}
+/** Install by itself unless the last attempt failed (then the person presses Retry). */
+const autoInstall = (attempt) => attempt?.ok !== false;
+
+module.exports = { TOOLS, URLS, detect, missingTools, installPlan, runPlan, stepOk, parsePsPaths, PS_READ_PATH, mergePath, refreshWindowsPath, normalizeAttempt, autoInstall, TIMEOUT_CODE };

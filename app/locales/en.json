@@ -2386,6 +2386,8 @@
       "running": "installing...",
       "waiting": "waiting for the system installer...",
       "failed": "failed",
+      "declined": "cancelled at the permission prompt; press Retry and allow it",
+      "timeout": "took too long and was stopped; press Retry",
       "manual": "install it from the page that opened, then press Retry"
     }
   }
