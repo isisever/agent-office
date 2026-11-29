@@ -154,7 +154,17 @@ struct OnboardingView: View {
       errorCard(title: String(localized: "Not an Agent Office code"), detail: String(localized: "Scan the pairing QR code shown in Agent Office on your Mac.")) { wrongCode = false }
     } else if !link.networkUp {
       errorCard(title: String(localized: "You're offline"), detail: String(localized: "Connect to the internet or Wi-Fi to pair."), action: nil) {}
+    } else {
+      demoButton
     }
+  }
+
+  private var demoButton: some View {
+    Button { link.enterDemo() } label: {
+      Text("Try the demo").font(.headline).frame(maxWidth: .infinity).padding(.vertical, Space.m)
+    }
+    .buttonStyle(.borderedProminent)
+    .accessibilityIdentifier("tryDemo")
   }
 
   private func errorCard(title: String, detail: String, action: String? = String(localized: "Try again"), onTap: @escaping () -> Void) -> some View {

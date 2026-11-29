@@ -246,10 +246,15 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
   }
   const refresh = () => api.routines?.get().then((v) => { if (v) { rv = v; render(); } }).catch(() => {});
   /** v0.22.57 the buttons of one task by its state (actionsFor in src/board-view.mjs); Continue stays in stageLine. */
+  const pendingActs = new Set();   // task ids with a Retry / Dismiss / Allow in flight: their buttons are disabled
   function taskActions(x) {
     const run = (fn) => async (e) => {
       e.stopPropagation();
-      const v = await fn();
+      if (pendingActs.has(x.id)) return;
+      pendingActs.add(x.id);
+      if (e.currentTarget) e.currentTarget.disabled = true;
+      let v;
+      try { v = await fn(); } finally { pendingActs.delete(x.id); }
       if (v && v.refused) resumeNote = { id: x.id, reason: v.refused }; else if (v) { view = v; resumeNote = null; }
       refresh(); render();
     };

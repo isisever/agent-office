@@ -12,9 +12,11 @@ import { isFreeOption, liveStatus, openOnScreen, screenKey, mustUseTerminal } fr
 import { slashQuery, matchCommands } from '../src/slash-match.mjs';
 import { withReply, quoteExcerpt } from '../src/chat-reply.mjs';
 import { limitFlow } from '../src/chat-superseded.mjs';
+import { findPending } from '../src/chat-pending.mjs';
 import { blocks as mdBlocks } from '../src/chat-md.mjs';
 import { chipInfo, addChips, dropText, withMentions, splitMentions, pickerState, managerOffNote, modelChoices, modeChoices } from '../src/composer.mjs';
 import { icon } from './studio-icons.js';
+import { modePicker } from './mode-picker.js';
 import { parseBang, blockScript, needsConfirm, appendCapped } from '../src/chat-bash.mjs';
 import { contextUsage, shortTokens, defaultModelName } from '../src/studio-ux.mjs';
 import { syncSelect, setProp } from './select-sync.js';
@@ -104,7 +106,10 @@ function textBody(text) {
 export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(), screen, source = null }) {
   const api = window.agentOffice;
   const list = h('div', { class: 'chat-list' });
-  const empty = h('p', { class: 'chat-empty dim' });
+  const emptyTitle = h('p', { class: 'chat-empty-title' });
+  const emptySub = h('p', { class: 'chat-empty-sub' });
+  const emptyChips = h('div', { class: 'chat-empty-chips' });
+  const empty = h('div', { class: 'chat-empty dim' }, emptyTitle, emptySub, emptyChips);
   const bannerText = h('span', {});
   const bannerBtn = h('button', { class: 'chat-banner-btn', onclick: () => onTerminal() });
   const banner = h('div', { class: 'chat-banner' }, bannerText, bannerBtn);
@@ -180,6 +185,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   const modeNote = h('span', { class: 'chat-pick-note' });
   modeNote.hidden = true;
   const pickers = h('span', { class: 'chat-picks chat-studio-only' }, ctxRing, modelSel, modeSel, modeNote);
+  const modeUi = modePicker(modeSel);
   const moreTerm = h('button', { class: 'chat-more-item', type: 'button', role: 'menuitem', onclick: () => { moreMenu.hidden = true; onTerminal(); } }, icon('terminal'), h('span', {}));
   const moreMenu = h('div', { class: 'chat-more-menu', role: 'menu' }, moreTerm);
   moreMenu.hidden = true;
@@ -262,7 +268,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     stop.title = t('chat.gui.stopTitle');
     bannerText.textContent = t('chat.permission');
     bannerBtn.replaceChildren(...termLabel(true));
-    empty.textContent = t('chat.empty');
+    emptyTitle.textContent = t('chat.empty');
+    emptySub.textContent = source ? '' : t('chat.emptyHint');
+    emptyChips.replaceChildren(...(source ? [] : [1, 2, 3].map((n) => h('button', { type: 'button', class: 'chat-empty-chip', onclick: () => { input.value = t(`chat.emptyTry${n}`); input.dispatchEvent(new Event('input')); input.focus(); } }, t(`chat.emptyTry${n}`)))));
     agentBack.textContent = t('chat.agents.back');
     pickBack.textContent = t('chat.agents.back');
     pickTitle.textContent = t('chat.resume.title');
@@ -335,17 +343,23 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     wrap.append(run);
     return wrap;
   }
-  function clear() { list.replaceChildren(); tools.clear(); agentRows.clear(); pending.length = 0; }
+  function clear() { list.replaceChildren(); tools.clear(); agentRows.clear(); pending.length = 0; pendingMeta.length = 0; seenUserKeys.clear(); }
   // messages sent from here, shown at once until the transcript has them (then the transcript's copy replaces them)
   /** @type {HTMLElement[]} */
   const pending = [];
+  /** @type {{ text: string, at: number }[]} parallel to pending: what each echo said and when */
+  const pendingMeta = [];
+  /** keys of the user messages already drawn from the transcript (a re-delivered batch must not draw them twice) */
+  const seenUserKeys = new Set();
+  function dropPending(n) { const i = pending.indexOf(n); if (i >= 0) { pending.splice(i, 1); pendingMeta.splice(i, 1); } }
   function echo(text, imgs = []) {
     const n = h('div', { class: 'chat-msg user pending' }, userBody(text, imgs));
     pending.push(n);
+    pendingMeta.push({ text: String(text), at: Date.now() });
     list.append(n);
     empty.hidden = true;
     list.scrollTop = list.scrollHeight;
-    setTimeout(() => { const i = pending.indexOf(n); if (i >= 0) { pending.splice(i, 1); n.remove(); } }, 120000);
+    setTimeout(() => { if (pending.includes(n)) { dropPending(n); n.remove(); } }, 120000);
   }
   // ---- a message's own buttons (shown on hover): copy its text, reply to it
   async function copyText(text, btn) {
@@ -435,7 +449,15 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     for (const it of items) {
       // v3.121 the echo's image thumbnails move to the transcript's copy (the transcript only knows how many)
       let carry = null;
-      if ((it.kind === 'user' || it.kind === 'command') && pending.length) { const old = pending.shift(); carry = old?.querySelector('.chat-sent-images') || null; old?.remove(); }
+      if (it.kind === 'user' && it.key !== undefined) {
+        if (seenUserKeys.has(String(it.key))) continue;
+        seenUserKeys.add(String(it.key));
+      }
+      if ((it.kind === 'user' || it.kind === 'command') && pending.length) {
+        // by text, not by position: a message queued during a turn reaches the transcript after later ones
+        const at = findPending(pendingMeta, it.text, Date.now());
+        if (at >= 0) { const old = pending[at]; dropPending(old); carry = old.querySelector('.chat-sent-images') || null; old.remove(); }
+      }
       let n = null;
       // one item that cannot be rendered must not drop the rest of the batch: it is shown as plain text
       try { n = item(it); } catch (e) {
@@ -1012,12 +1034,11 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   function drawPickOptions() {
     drawPicks();
   }
-  /** v3.120 the account's reported modes (modeChoices); bypassPermissions is never offered: it only shows the mode of a
-   * session started with skip permissions. A mode with no text of its own shows its name. */
+  /** v3.120 the account's reported modes (modeChoices); bypassPermissions (Full access) is listed first; picking it in a free
+   * chat turns the project's Skip permissions on (confirm dialog, main restarts the idle chat). A mode with no text of its own shows its name. */
   function modeOptions() {
     const label = (/** @type {string} */ m) => (hasText(`chat.pick.mode.${m}`) ? t(`chat.pick.mode.${m}`) : m);
-    return [...modeChoices(gui).map((m) => ({ value: m, label: label(m) })),
-      { value: 'bypassPermissions', label: t('chat.pick.mode.bypassPermissions'), disabled: true, hidden: true }];
+    return modeChoices(gui).map((m) => ({ value: m, label: label(m) }));
   }
   /** v3.120 Studio UX: the model options are the models the session reported (modelChoices). The '' option names the
    * model the default stands for ("Default (Opus 5.5)"), else "Model as started". */
@@ -1053,6 +1074,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     const modeWhy = st.lock === 'bypass' ? (st.modeEnabled ? t('chat.pick.bypassLeave') : t('chat.pick.bypassBusy'))
       : st.lock ? t(`chat.pick.why.${st.lock}`) : st.why === 'busy' ? t('chat.pick.modeLive') : '';
     setProp(modeSel, 'title', `${t('chat.pick.modeTitle')}${modeWhy ? ` · ${modeWhy}` : st.why && !st.lock ? why : ''}`);
+    modeUi.refresh();
     // v3.120 Auto-approve turned off in the Office while this chat runs in auto: say so, never change the mode
     const off = managerOffNote(gui, gui?.settings || picks);
     modeNote.hidden = !st.managerNote && !off;
@@ -1066,8 +1088,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     if (r === 'ok') { picks = { ...picks, [key]: value }; if (gui) gui.settings = { model: '', mode: '', ...(gui.settings || {}), [key]: value }; note(''); }
     else {
       // claude's own error text when it refused; the pickers go back to what runs (drawPicks reads the unchanged state)
+      const busyFull = r === 'busy' && key === 'mode' && value === 'bypassPermissions';
       const detail = typeof r === 'string' && r.startsWith('error:') ? ` (${r.slice(6)})` : '';
-      note(`${t(`chat.pick.failed.${['busy', 'not-running'].includes(r) ? r : 'other'}`)}${detail}`);
+      note(busyFull ? t('chat.pick.fullAccessBusy') : `${t(`chat.pick.failed.${['busy', 'not-running'].includes(r) ? r : 'other'}`)}${detail}`);
     }
     drawPicks(true);
   }
@@ -1187,12 +1210,15 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     if (cmd && !images.length && commands?.some((c) => c.name === cmd && c.ui)) { await runCommand(text.trim()); return; }
     let r;
     const sent = images.slice();
+    // the attachments belong to this message from here on: clear them before the (possibly slow, queued) send so a
+    // second submit while the turn is busy cannot carry them again; a failed send puts them back
+    const sentChips = fileChips;
+    images.length = 0; fileChips = []; drawImages(); drawChips();
     try { r = await api.chat.send(ptyId, out, sent); } catch (e) { console.error(e); r = 'error'; }
+    if (r !== 'ok') { images.unshift(...sent); fileChips = [...sentChips, ...fileChips]; drawImages(); drawChips(); }
     if (r === 'ok') {
       if (studioOn()) echo(out, sent);
       else echo(sent.length ? `${out}${out.trim() ? '\n\n' : ''}${t('chat.images', { count: sent.length })}` : out);
-      images.length = 0; drawImages();
-      fileChips = []; drawChips();   // only after a send that worked: a failed one keeps them
       input.value = '';
       replyTo('');
       fitInput();

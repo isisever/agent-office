@@ -40,7 +40,10 @@ export type Shell = {
 
 // today: ids delivered on that local day; outlives FORGET so the viewer's TODAY count never misses one
 // waiting (contract v2.6): a permission dialog is open for `tool`, since `since`; gone once it is answered
-export type Waiting = { kind: 'permission'; tool: string; since: number }
+// detail: the command (200 chars at most) or file path of the latest request; guard: 'path' = a protected path, 'mail' = a mail-guard ask
+// open: every open request of the session (parallel subagents), oldest first; the top-level fields mirror the latest one
+export type WaitingRequest = { tool: string; since: number; detail?: string; guard?: 'path' | 'mail' }
+export type Waiting = { kind: 'permission'; open?: WaitingRequest[] } & WaitingRequest
 // one delivery of the day (contract v2.9): what the end-of-day summary lists
 export type Delivery = { id: string; type: string; description: string; spawnAt: number; doneAt: number; isOk: boolean; toolCount: number; nudges?: number; denied?: number; repeats?: number; repeatDenied?: number }
 // bossDir (app contract v3.5): the folder the main loop works in this turn, same rules as Worker.dir; left out = the session's own

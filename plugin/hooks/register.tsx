@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
 
-import type { Delivery, OfficeFrame, OfficeStats, Shell, Worker } from '../types'
-import { canAutoApprove } from './auto-approve'
+import type { Delivery, OfficeFrame, OfficeStats, Shell, Waiting, Worker } from '../types'
+import { canAutoApprove, permissionDetail } from './auto-approve'
 import { finishCandidate, finishModeOf, finishPrompt, finishTurnComplete, finishTurnStart, finishVerdict, isWaiting, JUDGE_LABELS } from './finish'
 import {
   BRIEF_TEXT,
@@ -24,7 +24,7 @@ import { appendEntry, directoryProjects, entryOf, JOURNAL_FILE, LOOKBACK_MS, new
 import type { Host, JournalSeen, OfficeProject } from './journal'
 import { inFlightCount, readyText, ReportTracker, taskContext, typedTaskId, writeReport } from './reports'
 import { blockedText, DELEGATES_SECTION_ID, delegatesText, doneText, HQ_SECTION_ID, hqText, parseDelegates, sectionKind } from './hq'
-import { memberText, parseMember, STAFF_SECTION_ID, TEAM_SECTION_ID, TEAM_TEXT } from './staff'
+import { memberText, parseMember, rosterText, ROSTER_SECTION_ID, STAFF_SECTION_ID, TEAM_SECTION_ID, TEAM_TEXT } from './staff'
 import { MAIL_SECTION_ID, MAIL_TEXT, mailGuardDecision } from './mail-guard'
 
 // Claude Code side of Agent Office: writes agent arrivals, tools, deliveries and background shells to
@@ -196,6 +196,10 @@ const FORMAT = 2
 // The boss is a dispatcher who stays free to talk while agents work in the background: it delegates large-input,
 // small-answer work and parallel pieces, does trivial edits itself, and has agents report short (app contract v3.20).
 const MANAGER_SECTION_ID = 'agent-office:manager'
+// Full access (AGENT_OFFICE_FULL_ACCESS=1, set by the app for a project with Skip permissions): the person's direction is
+// the approval for all local, reversible work, so the manager never stops to ask for it
+const FULL_ACCESS_BULLET = `
+- Full access is on for this project: the person's direction counts as approval for all local, reversible work (git init, local commits, branches, builds, tests, installing dev dependencies, file edits). Never stop to ask for those; just do them. Ask once, before acting, only for irreversible outward-facing actions: publishing, deploying, pushing to a shared remote, releasing, deleting the person's data, spending money.`
 const MANAGER_TEMPLATE = `# Manager mode (Agent Office)
 
 You are the manager in Agent Office: a dispatcher who hands the work to agents and stays available to the person. Your agents are subagents you start with the Agent tool; they work in the background (set run_in_background if your Agent tool has it) while the person watches them at their desks, and you are told when each one finishes. The person can only talk to you between your turns, so keep your own turns short.
@@ -228,8 +232,8 @@ const STUDIO_BULLET = `
 - In Studio (a chat the person drives from the app or a phone) your messages from the person only reach you between tool calls, so you never run Bash yourself, and no build, test, git, archive or upload command either, not even a short one: dispatch an agent in the background for every command (run_in_background) and stay free to read new messages. Reading files and answering are fine. Act on the person's new orders before you look at an agent's result.`
 
 /** The manager brief; pinned: the model every subagent is forced to (CLAUDE_CODE_SUBAGENT_MODEL_FORCE), else ''. */
-function managerText(pinned = '', studio = false): string {
-  return MANAGER_TEMPLATE.replace('{{MODEL}}', pinned ? modelPinned(pinned) : MODEL_AUTO).replace('{{STUDIO}}', studio ? STUDIO_BULLET : '')
+function managerText(pinned = '', studio = false, fullAccess = false): string {
+  return MANAGER_TEMPLATE.replace('{{MODEL}}', pinned ? modelPinned(pinned) : MODEL_AUTO).replace('{{STUDIO}}', (studio ? STUDIO_BULLET : '') + (fullAccess ? FULL_ACCESS_BULLET : ''))
 }
 
 const FORCE_OFF = new Set(['', '0', 'false', 'no', 'off'])
@@ -786,10 +790,24 @@ async function setStats($: EngineInterface, change: (s: OfficeStats) => OfficeSt
   await publish($)
 }
 
+// every open request of a waiting record (a record from an older plugin has the one it names)
+const openOf = (w: Waiting) => w.open ?? [{ tool: w.tool, since: w.since, ...(w.detail ? { detail: w.detail } : {}), ...(w.guard ? { guard: w.guard } : {}) }]
+
 // the permission dialog for `tool` (any tool when left out) was answered: the session no longer waits on the person
-async function clearWaiting($: EngineInterface, tool?: string) {
-  if (!stats.waiting || (tool !== undefined && stats.waiting.tool !== tool)) return
-  await setStats($, ({ waiting: _, ...rest }) => rest)
+async function clearWaiting($: EngineInterface, tool?: string, input?: unknown) {
+  const waiting = stats.waiting
+  if (!waiting) return
+  if (tool === undefined) return void (await setStats($, ({ waiting: _, ...rest }) => rest))
+  // one tool call answered closes the oldest request with the same tool AND the same detail; a call that never
+  // opened a dialog matches nothing and closes nothing
+  const open = openOf(waiting)
+  const detail = permissionDetail(tool, input).detail
+  const at = open.findIndex(r => r.tool === tool && (r.detail ?? '') === detail)
+  if (at < 0) return
+  const left = open.filter((_, i) => i !== at)
+  const last = left[left.length - 1]
+  if (!last) return void (await setStats($, ({ waiting: _, ...rest }) => rest))
+  await setStats($, s => ({ ...s, waiting: { kind: 'permission', ...last, open: left } }))
 }
 
 async function markDone($: EngineInterface, ids: Set<string>, isOk: boolean) {
@@ -1517,7 +1535,7 @@ export const register: Register = on => {
     if (kind === 'hq' && !sections.some(section => section.id === HQ_SECTION_ID)) sections.push({ id: HQ_SECTION_ID, text: hqText((await $.env.get('AGENT_OFFICE_ASK')) === '1'), scope: 'session' as const })
     if (kind === 'manager' && !sections.some(section => section.id === MANAGER_SECTION_ID)) {
       const pinned = pinnedModel(await $.env.get('CLAUDE_CODE_SUBAGENT_MODEL_FORCE'), await $.env.get('CLAUDE_CODE_SUBAGENT_MODEL'))
-      sections.push({ id: MANAGER_SECTION_ID, text: managerText(pinned, (await $.env.get('AGENT_OFFICE_STUDIO')) === '1'), scope: 'session' as const })
+      sections.push({ id: MANAGER_SECTION_ID, text: managerText(pinned, (await $.env.get('AGENT_OFFICE_STUDIO')) === '1', (await $.env.get('AGENT_OFFICE_FULL_ACCESS')) === '1'), scope: 'session' as const })
     }
     // team (v3.83): HQ's team section and a desk's member section, each keyed on its own env var
     if (kind === 'hq' && (await $.env.get('AGENT_OFFICE_TEAM')) === '1' && !sections.some(section => section.id === TEAM_SECTION_ID))
@@ -1526,6 +1544,12 @@ export const register: Register = on => {
     if (memberFile && !sections.some(section => section.id === STAFF_SECTION_ID)) {
       const m = parseMember(await $.fs.read(memberFile).catch(() => ''))
       if (m) sections.push({ id: STAFF_SECTION_ID, text: memberText(m), scope: 'session' as const })
+    }
+    // the team roster for an ordinary project's manager (AGENT_OFFICE_ROSTER, team mode)
+    const rosterFile = !e.traits.includes('teammate') && !memberFile && kind !== 'hq' ? await $.env.get('AGENT_OFFICE_ROSTER') : undefined
+    if (rosterFile && !sections.some(section => section.id === ROSTER_SECTION_ID)) {
+      const text = rosterText(await $.fs.read(rosterFile).catch(() => ''))
+      if (text) sections.push({ id: ROSTER_SECTION_ID, text, scope: 'session' as const })
     }
     // account delegates (v3.56): keyed only on AGENT_OFFICE_DELEGATES, independent of the manager flag
     if (!e.traits.includes('teammate') && !sections.some(section => section.id === DELEGATES_SECTION_ID)) {
@@ -1655,7 +1679,7 @@ export const register: Register = on => {
     if (e.tool !== 'Bash' && e.tool !== 'Monitor' && e.tool !== 'TaskStop') {
       const answered = await run(e)
       // allowed and run, or denied: its permission dialog is closed (a failure here must not rerun the tool)
-      await clearWaiting($, e.tool).catch(() => undefined)
+      await clearWaiting($, e.tool, e).catch(() => undefined)
       const answer = reminder ? reminder(answered) : isNudging ? withNudge(answered) : answered
       return !e.agentId && AGENT_TOOLS.includes(e.tool) ? withStopNote(answer) : answer
     }
@@ -1663,7 +1687,7 @@ export const register: Register = on => {
     const done = await run(e)
     // the tool has run: a failure from here on must not reach .catch, which would run it again
     try {
-      await clearWaiting($, e.tool)
+      await clearWaiting($, e.tool, e)
       if (e.tool === 'TaskStop') {
         // a stopped task: TaskStop's result names it (task_id), its input too (task_id, deprecated shell_id)
         const result = 'result' in done && !done.isError ? (done.result as Record<string, unknown> | undefined) : undefined
@@ -1775,7 +1799,12 @@ export const register: Register = on => {
       const answer = await next(e)
       return answer.decision ? answer : { ...answer, decision: { behavior: 'allow' } }
     }
-    await setStats($, s => ({ ...s, waiting: { kind: 'permission', tool, since: Date.now() } }))
+    // what the phone may be shown and how many dialogs are open: parallel subagents each open their own
+    const { detail, protectedPath } = permissionDetail(tool, e.tool_input)
+    const mail = (await isMailSession($)) && mailGuardDecision(tool, typeof e.permission_mode === 'string' ? e.permission_mode : undefined, guardLang) !== undefined
+    const guard = mail ? 'mail' as const : protectedPath ? 'path' as const : undefined
+    const request = { tool, since: Date.now(), ...(detail ? { detail } : {}), ...(guard ? { guard } : {}) }
+    await setStats($, s => ({ ...s, waiting: { kind: 'permission', ...request, open: [...(s.waiting ? openOf(s.waiting) : []), request] } }))
 
     return next(e)
   }).catch(($, e, next) => next(e))

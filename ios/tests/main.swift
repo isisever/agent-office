@@ -1,0 +1,40 @@
+// Run: swiftc ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
+import Foundation
+
+var failures = 0
+func check(_ name: String, _ got: TranscriptState, _ committed: String, _ partial: String) {
+  if got.committed != committed || got.partial != partial {
+    failures += 1
+    print("FAIL \(name): got (\(got.committed) | \(got.partial)) want (\(committed) | \(partial))")
+  } else { print("ok   \(name)") }
+}
+let m = TranscriptMerge.mergeTranscript
+
+check("first partial", m("", "", "merhaba", false), "", "merhaba")
+check("growing partial", m("", "merhaba", "merhaba nasılsın", false), "", "merhaba nasılsın")
+check("revision keeps segment", m("", "hello wold", "hello world", false), "", "hello world")
+check("typed prefix kept", m("note:", "", "buy milk", false), "note:", "buy milk")
+check("reset after pause appends", m("", "merhaba nasılsın", "bugün hava", false), "merhaba nasılsın", "bugün hava")
+check("shrunk partial that restarts", m("a", "uzun bir cümle", "yeni", false), "a uzun bir cümle", "yeni")
+check("empty partial keeps text", m("", "merhaba", "", false), "", "merhaba")
+check("final commits", m("", "merhaba", "merhaba dünya", true), "merhaba dünya", "")
+check("final after reset commits both", m("", "ilk cümle", "ikinci", true), "ilk cümle ikinci", "")
+check("segment after final", m("ilk", "", "ikinci", false), "ilk", "ikinci")
+check("empty final no-op", m("x", "", "", true), "x", "")
+check("display joins", m("a", "", "b", false), "a", "b")
+if m("a", "b", "zzz", false).display != "a b zzz" { failures += 1; print("FAIL display") }
+func checkSections(_ name: String, _ got: [ProjectSection], _ want: [ProjectSection]) {
+  if got != want { failures += 1; print("FAIL \(name): got \(got) want \(want)") } else { print("ok   \(name)") }
+}
+let rows: [(id: String, group: String?)] = [("a", "Work"), ("b", nil), ("c", "play"), ("d", "Work"), ("e", "")]
+let gs = [ProjectGroup(name: "play", color: "red"), ProjectGroup(name: "Work", color: "blue")]
+checkSections("grouped: ungrouped first, desktop group order", ProjectGrouping.sections(rows: rows, groups: gs),
+  [ProjectSection(name: "", color: "", ids: ["b", "e"]), ProjectSection(name: "play", color: "red", ids: ["c"]), ProjectSection(name: "Work", color: "blue", ids: ["a", "d"])])
+checkSections("older desktop: flat list", ProjectGrouping.sections(rows: rows, groups: []),
+  [ProjectSection(name: "", color: "", ids: ["a", "b", "c", "d", "e"])])
+checkSections("empty", ProjectGrouping.sections(rows: [], groups: gs), [])
+checkSections("unknown group falls to ungrouped", ProjectGrouping.sections(rows: [("x", "ghost")], groups: gs), [ProjectSection(name: "", color: "", ids: ["x"])])
+let tr = [ProjectGroup(name: "İş", color: ""), ProjectGroup(name: "IOS", color: ""), ProjectGroup(name: "ışık", color: "")]
+checkSections("Turkish letters match exactly", ProjectGrouping.sections(rows: [("1", "İş"), ("2", "IOS"), ("3", "ışık"), ("4", "iş")], groups: tr),
+  [ProjectSection(name: "", color: "", ids: ["4"]), ProjectSection(name: "İş", color: "", ids: ["1"]), ProjectSection(name: "IOS", color: "", ids: ["2"]), ProjectSection(name: "ışık", color: "", ids: ["3"])])
+exit(failures == 0 ? 0 : 1)

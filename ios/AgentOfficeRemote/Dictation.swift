@@ -72,7 +72,8 @@ final class Dictation: ObservableObject {
     guard recognizer.isAvailable else {
       message = String(localized: "Dictation isn't available for this language right now.") + " (\(locale.identifier))"; return
     }
-    let base = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    // Everything already in the draft is the committed prefix; segments are appended to it, never replaced.
+    var state = TranscriptState(committed: text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines), partial: "")
     let req = SFSpeechAudioBufferRecognitionRequest()
     req.shouldReportPartialResults = true
     req.taskHint = .dictation
@@ -95,11 +96,12 @@ final class Dictation: ObservableObject {
       DispatchQueue.main.async {
         guard let self, self.generation == gen, self.isListening else { return }
         if let result {
-          let spoken = result.bestTranscription.formattedString
-          text.wrappedValue = base.isEmpty ? spoken : base + " " + spoken
+          state = TranscriptMerge.mergeTranscript(committed: state.committed, previousPartial: state.partial,
+                                                  newPartial: result.bestTranscription.formattedString, isFinal: result.isFinal)
+          text.wrappedValue = state.display
         }
         if let error, self.isListening {
-          let heard = result?.bestTranscription.formattedString.isEmpty == false
+          let heard = result?.bestTranscription.formattedString.isEmpty == false || !state.partial.isEmpty
           let ns = error as NSError
           // Routine endings (no speech detected, cancelled, request cancelled) are not failures.
           let routine = (ns.domain == "kAFAssistantErrorDomain" && [203, 216, 209, 1110, 1101].contains(ns.code))

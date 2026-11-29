@@ -667,7 +667,7 @@ class Link extends EventEmitter {
     if (m.project.includes(':')) return end('unknown-project');   // a project's main tab only: never a desk or an extra tab
     if (this.sessOf(d.pub).length >= C.SESS_PER_DEVICE) return end('limit');
     this.sessOut.set(key, { key, pub: d.pub, device: d.name, id: m.id, project: m.project, conn, seq: 0, keptAt: now, queue: [], cool: null });
-    this.emit('sess-open', { key, device: d, id: m.id, project: m.project, refuse: (reason) => this.endSess(key, reason, 'refused') });
+    this.emit('sess-open', { key, device: d, id: m.id, project: m.project, ...(m.sid ? { sid: m.sid } : {}), refuse: (reason) => this.endSess(key, reason, 'refused') });
     this.emit('change');
   }
   /** Items (already link-safe: chat.js linkItems) for a live subscription: cut into frames and sent in order, at most
@@ -715,7 +715,7 @@ class Link extends EventEmitter {
   }
   // the reading side
   /** Asks a device for one of its projects' sessions. → { ok: true, id } | { ok: false, reason } ('no-cap': an older app there). */
-  openSess(pub, project) {
+  openSess(pub, project, sid) {
     const conn = this.conns.get(pub);
     if (!C.trusted(this.devices, this.secrets, pub)) return { ok: false, reason: 'removed' };
     if (!conn) return { ok: false, reason: 'offline' };
@@ -725,7 +725,7 @@ class Link extends EventEmitter {
     while (mine.length >= C.SESS_PER_DEVICE) this.closeSess(mine.shift()[0]);   // the oldest view gives way
     const id = crypto.randomBytes(8).toString('hex');
     this.sessIn.set(id, { pub, project: String(project) });
-    this.write(conn, { t: 'sess-open', id, project: String(project) });
+    this.write(conn, { t: 'sess-open', id, project: String(project), ...(sid && /^[A-Za-z0-9_.:-]{1,64}$/.test(String(sid)) ? { sid: String(sid) } : {}) });   // v3.182 a listed session of that project
     return { ok: true, id };
   }
   keepSess(id) {
@@ -1099,15 +1099,15 @@ class Link extends EventEmitter {
       this.emit('ctl-reports', { device: d, id: m.id, limit: m.limit, reply });
     } else if (m.t === 'ctl-board' && !m.items) {   // v3.181 cap 'ctl3'
       if (!this.ctl3(d.pub)) return onInvalid();
-      const reply = (items) => { const line = W.validateCtl({ t: 'ctl-board', id: m.id, items: (items || []).slice(0, m.limit) }); if (line && !conn.destroyed) this.write(conn, line); };
-      if (!this.queryLimiter.take(d.pub)) return reply([]);
+      const reply = (items, limited = false) => { const line = W.validateCtl({ t: 'ctl-board', id: m.id, items: (items || []).slice(0, m.limit), ...(limited ? { limited: true } : {}) }); if (line && !conn.destroyed) this.write(conn, line); };
+      if (!this.queryLimiter.take(d.pub)) return reply([], true);   // limited: true tells the phone to keep its list
       if (!this.listenerCount('ctl-board')) return reply([]);
       this.emit('ctl-board', { device: d, id: m.id, limit: m.limit, reply });
     } else if (m.t === 'ctl-send' || m.t === 'ctl-answer' || m.t === 'ctl-stop') {   // v3.178 cap 'ctl2': a phone drives any project
       if (!this.ctl2(d.pub)) return onInvalid();
       const op = m.t.slice(4);
       const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op, status, ...(reason ? { reason } : {}) }); };
-      if (m.project.includes(':')) return ack('rejected', 'unknown-project');
+      if (m.project.includes(':') && m.t !== 'ctl-answer') return ack('rejected', 'unknown-project');
       if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');   // 16 burst, one per 2 s after
       let arg = null;
       if (m.t === 'ctl-send') {
@@ -1156,9 +1156,9 @@ class Link extends EventEmitter {
     this.flushCtl();
   }
   ctlView() {
-    const snap = this.snap || { projects: [], workers: [], delivered: 0 };
+    const snap = this.snap || { projects: [], workers: [], delivered: 0, groups: [] };
     return W.cleanCtlView({ name: this.name, delivered: snap.delivered || 0, hq: { status: this.ctlHq },
-      projects: (snap.projects || []).map((p) => ({ id: p.id, name: p.name, engine: p.engine, status: p.status, working: p.working, sessions: p.sessions || 0, attention: p.attention, ...(p.tool ? { tool: p.tool } : {}) })) });
+      projects: (snap.projects || []).map((p) => ({ id: p.id, name: p.name, engine: p.engine, status: p.status, working: p.working, sessions: p.sessions || 0, attention: p.attention, ...(p.tool ? { tool: p.tool } : {}), ...(p.group ? { group: p.group } : {}) })), groups: snap.groups });
   }
   /** Sends the controller view to every phone whose copy is stale, and one ctl-event per project whose status changed. */
   /** v3.178 the host's open approvals/questions as [{ project, ask }]: each ctl2 phone gets ctl-ask for a new one and ctl-ask-clear for one gone. */

@@ -56,7 +56,7 @@ test('pickerState: terminal tabs and busy chats cannot switch; values are checke
   assert.equal(pickerState({ live: { busy: false }, asks: [], ended: { code: 0 } }).why, 'terminal');
   assert.deepEqual(pickerState({ live: { busy: true }, asks: [] }, { model: 'opus' }), { enabled: false, model: 'opus', mode: 'default', why: 'busy', ...base, modeEnabled: true });
   assert.equal(pickerState({ live: { busy: false }, asks: [{ id: 'a' }] }).why, 'busy');
-  assert.deepEqual(pickerState({ live: { busy: false }, asks: [] }, { model: 'gpt', mode: 'bypassPermissions' }), { enabled: true, model: '', mode: 'default', why: '', lock: '', modeEnabled: true, managerNote: false });
+  assert.deepEqual(pickerState({ live: { busy: false }, asks: [] }, { model: 'gpt', mode: 'bypassPermissions' }), { enabled: true, model: '', mode: 'bypassPermissions', why: '', lock: '', modeEnabled: true, managerNote: false });
   assert.deepEqual(pickerState({ live: { busy: false }, asks: [] }, { model: 'haiku', mode: 'plan' }), { enabled: true, model: 'haiku', mode: 'plan', why: '', lock: '', modeEnabled: true, managerNote: false });
 });
 
@@ -75,7 +75,7 @@ test('v3.121 pickerState: a skip-permissions session shows bypassPermissions and
   assert.equal(modeChangeable('desk', false), false);
   const R = fs.readFileSync(new URL('../renderer/chat.js', import.meta.url), 'utf8');
   assert.match(R, /setProp\(modeSel, 'disabled', !st\.modeEnabled\);/);
-  assert.match(R, /\{ value: 'bypassPermissions', label: t\('chat\.pick\.mode\.bypassPermissions'\), disabled: true, hidden: true \}/, 'listed only to show it, never to pick it');
+  assert.doesNotMatch(R, /value: 'bypassPermissions'[^}]*(disabled|hidden): true/, 'Full access is a normal pick (modeChoices lists it first), not a hidden display-only option');
 });
 
 test('v3.121 addChips: drop order kept, same path once, folders stay one chip', () => {
@@ -110,9 +110,9 @@ test('modelChoices: the session reported models, else the fixed aliases; pickerS
 });
 
 test('v3.120 mode picker: the account\'s modes, Auto selected when the session reports it, the manager note otherwise', () => {
-  const gui = { live: { busy: false }, asks: [], modes: ['auto', 'default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'], autoApprove: true };
-  assert.deepEqual(C.modeChoices(gui), ['auto', 'default', 'acceptEdits', 'plan', 'dontAsk']);
-  assert.deepEqual(C.modeChoices({}), ['auto', 'default', 'acceptEdits', 'plan']);
+  const gui = { live: { busy: false }, asks: [], modes: ['bypassPermissions', 'auto', 'acceptEdits', 'default', 'plan', 'dontAsk'], autoApprove: true };   // main lists them in picker order: Full access first, dontAsk last
+  assert.deepEqual(C.modeChoices(gui), ['bypassPermissions', 'auto', 'acceptEdits', 'default', 'plan', 'dontAsk']);
+  assert.deepEqual(C.modeChoices({}), ['bypassPermissions', 'auto', 'acceptEdits', 'default', 'plan']);
   let st = pickerState(gui, { mode: 'auto' });
   assert.equal(st.mode, 'auto');
   assert.equal(st.managerNote, false);

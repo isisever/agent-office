@@ -115,10 +115,10 @@ const initLine = (requestId) => `${JSON.stringify({ type: 'control_request', req
 const MODE_RE = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
 const MAX_MODES = 20;
 /** What a session may pick when its account reported no list: the old list plus auto. */
-const FALLBACK_MODES = Object.freeze(['auto', 'default', 'acceptEdits', 'plan']);
+const FALLBACK_MODES = Object.freeze(['auto', 'acceptEdits', 'default', 'plan']);
 /** The pickers' order; a reported mode not named here follows in the reported order. */
-const MODE_ORDER = ['auto', 'default', 'acceptEdits', 'plan'];
-/** Never offered: it only shows (locked) the mode of a session started with skip permissions. */
+const MODE_ORDER = ['bypassPermissions', 'auto', 'acceptEdits', 'default', 'plan', 'dontAsk'];
+/** Full access: offered first in the pickers, but a session cannot switch into it (the project's Skip permissions + a restart do). */
 const LOCKED_MODE = 'bypassPermissions';
 const PROBE_MODE = '__ao_probe__';
 /** The modes this app knows; an unknown name in claude's report is never offered (LOCKED_MODE is known, never offered). */
@@ -146,10 +146,10 @@ function parseModes(src) {
   return out;
 }
 
-/** The modes a picker offers: the reported list (or FALLBACK_MODES) without bypassPermissions, in MODE_ORDER first. */
+/** The modes a picker offers: Full access (bypassPermissions) first, then the reported list (or FALLBACK_MODES) in MODE_ORDER. */
 function pickerModes(reported) {
   const list = Array.isArray(reported) && reported.length ? reported : FALLBACK_MODES;
-  const shown = list.filter((m) => typeof m === 'string' && m !== LOCKED_MODE);
+  const shown = [LOCKED_MODE, ...list.filter((m) => typeof m === 'string' && m !== LOCKED_MODE)];
   const rank = (/** @type {string} */ m) => (MODE_ORDER.includes(m) ? MODE_ORDER.indexOf(m) : MODE_ORDER.length);
   return shown.map((m, i) => ({ m, i })).sort((a, b) => rank(a.m) - rank(b.m) || a.i - b.i).map((x) => x.m);
 }

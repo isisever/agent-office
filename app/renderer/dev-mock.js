@@ -168,6 +168,7 @@ let resumeSetting = true;
 let resumeWorkSetting = true;
 let managerSetting = true;
 let shareMcpSetting = false;
+let fullAccessDefaultSetting = false;
 let reloadMcpSetting = true;
 let fallbackSetting = true;
 let sleepSetting = 30;
@@ -252,7 +253,7 @@ let keepAwakeSetting = 'working';
 // "Resume unfinished work" (v3.8): the first click finds two projects with unfinished work (?unfinished=0: none);
 // a stopped one starts, as main starts a lazy tab with --resume
 let mockUnfinished = q.get('unfinished') !== '0';
-const prefsNow = () => ({ resume: resumeSetting, resumeWork: resumeWorkSetting, theme: themeSetting, look: lookSetting, mode: modeSetting, manager: managerSetting, shareMcp: shareMcpSetting, reloadMcp: reloadMcpSetting, fallback: fallbackSetting, sleepMinutes: sleepSetting, keepAwake: keepAwakeSetting, ...engineRows, chatView: chatViewSetting, office3d: office3dSetting, teamMode: teamSetting, experience: experienceSetting });
+const prefsNow = () => ({ resume: resumeSetting, resumeWork: resumeWorkSetting, theme: themeSetting, look: lookSetting, mode: modeSetting, manager: managerSetting, shareMcp: shareMcpSetting, fullAccessDefault: fullAccessDefaultSetting, reloadMcp: reloadMcpSetting, fallback: fallbackSetting, sleepMinutes: sleepSetting, keepAwake: keepAwakeSetting, ...engineRows, chatView: chatViewSetting, office3d: office3dSetting, teamMode: teamSetting, experience: experienceSetting });
 const engineRows = { showAgyAccount: null, showCmdAccount: null, showOcAccount: null }; // v3.30
 
 window.agentOffice = {
@@ -276,6 +277,7 @@ window.agentOffice = {
       changed();
     },
     setActive: async (id) => { activeId = id; changed(); },
+    rename: async (id, name) => { const p = /** @type {any} */ (projects.find((x) => x.id === id)); const n = String(name || '').trim(); if (p && n && n.length <= 80) p.name = n; changed(); return { ok: Boolean(p) }; },
     setGroup: async (id, group) => { const p = /** @type {any} */ (projects.find((x) => x.id === id)); if (p) { if (group) p.group = group; else delete p.group; } changed(); return { ok: Boolean(p) }; },
     openFolder: async () => true,
     menu: async () => {},
@@ -713,6 +715,7 @@ window.agentOffice = {
       if (typeof p?.resumeWork === 'boolean') resumeWorkSetting = p.resumeWork;
       if (typeof p?.manager === 'boolean') managerSetting = p.manager;
       if (typeof p?.shareMcp === 'boolean') shareMcpSetting = p.shareMcp;
+      if (typeof p?.fullAccessDefault === 'boolean') fullAccessDefaultSetting = p.fullAccessDefault;
       if (typeof p?.reloadMcp === 'boolean') reloadMcpSetting = p.reloadMcp;
       if (typeof p?.fallback === 'boolean') fallbackSetting = p.fallback;
       if (typeof p?.chatView === 'boolean') chatViewSetting = p.chatView;

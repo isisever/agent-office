@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('agentOffice', {
     add: () => ipcRenderer.invoke('projects:add'),
     remove: (id) => ipcRenderer.invoke('projects:remove', id),
     move: (id, order, group) => ipcRenderer.invoke('projects:move', id, order, group),   // v3.142 Studio drag and drop: new id order + the project's group → { ok }
+    setRemoteGroup: (key, group) => ipcRenderer.invoke('projects:setRemoteGroup', key, group),   // v3.183 remote project (machine:project key) into a group ('' = none) → { ok }
+    setGroupColor: (name, colorId) => ipcRenderer.invoke('projects:setGroupColor', name, colorId),   // v3.182 '' = no color → { ok }
     renameGroup: (from, to) => ipcRenderer.invoke('projects:renameGroup', from, to),     // v3.142 '' as `to` ungroups → { ok }
     setGroup: (id, group) => ipcRenderer.invoke('projects:setGroup', id, group),   // v3.86 the PROJECTS list's group ('' = none)
     setActive: (id) => ipcRenderer.invoke('projects:setActive', id),
@@ -44,6 +46,8 @@ contextBridge.exposeInMainWorld('agentOffice', {
     openFolder: (id) => ipcRenderer.invoke('projects:openFolder', id),   // opens the project's folder in the file manager → boolean
     menu: (id) => ipcRenderer.invoke('projects:menu', id),   // right click: native menu (move the session to another computer, v3.4)
     onChange: listen('projects:changed'),
+    rename: (id, name) => ipcRenderer.invoke('projects:rename', id, name),   // v3.200 the display name only (1-80 chars)
+    onRenameStart: listen('projects:renameStart'),   // the classic sidebar's native menu → inline name box
   },
   skillPacks: {   // contract v3.45: bundled skill packs (Claude Code only)
     list: (projectId) => ipcRenderer.invoke('skillPacks:list', projectId),   // { packs: [{ id, name, license, skills, defaultOn, paidApi, managerOff, repo, sha, on, project, active, owned, ownedSkills }] }
@@ -243,7 +247,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     remove: (id) => ipcRenderer.invoke('link:remove', id),
     setAllowHandoff: (id, on) => ipcRenderer.invoke('link:setAllowHandoff', id, on),   // v3.29
     setAllowAccounts: (id, on) => ipcRenderer.invoke('link:setAllowAccounts', id, on), // v3.31: later account sign-in
-    sessOpen: (id, project) => ipcRenderer.invoke('link:sessOpen', id, project),       // v3.100 → { ok, id?, reason? }
+    sessOpen: (id, project, sid) => ipcRenderer.invoke('link:sessOpen', id, project, sid),       // v3.100 → { ok, id?, reason? }
     sessKeep: (sessId) => ipcRenderer.invoke('link:sessKeep', sessId),
     sessClose: (sessId) => ipcRenderer.invoke('link:sessClose', sessId),
     onSess: listen('link:sess'),   // { id, pub, project, seq, items, reset } | { id, pub, project, reason, end: true }
@@ -275,9 +279,9 @@ contextBridge.exposeInMainWorld('agentOffice', {
     report: (id) => ipcRenderer.invoke('hq:report', id),
     remoteOp: (key, op) => ipcRenderer.invoke('hq:remoteOp', key, op),
     cancel: (id) => ipcRenderer.invoke('hq:cancel', id),
-    resume: (id) => ipcRenderer.invoke('hq:resume', id),
+    resume: (id) => ipcRenderer.invoke('hq:resume', id),   // v3.92 Continue on a blocked stage
     retry: (id) => ipcRenderer.invoke('hq:retry', id),   // v0.22.57 send a lost/failed/expired task again
-    dismiss: (id) => ipcRenderer.invoke('hq:dismiss', id),   // v0.22.57 mark it handled   // v3.92 Continue on a blocked stage
+    dismiss: (id) => ipcRenderer.invoke('hq:dismiss', id),   // v0.22.57 mark it handled
     onBoard: listen('hq:board'),
   },
   // v3.134 order templates: list, save, remove; fromOrder gives an order card's text, type and targets (fills nothing)

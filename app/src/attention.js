@@ -16,20 +16,28 @@
 /**
   * prev: { busy: Map<id, boolean>, waits: Map<id, string>, done: Set<id> } (empty on the first call)
   * projects: state.projects; office: readOffice(...).projects (by name); seenId: the looked-at project or null
+ * opts: { now, settleMs } settleMs > 0 holds a project that just went quiet busy for that long (main passes SETTLE_MS).
  * → { state, attention: Map<id, 'permission' | 'done'>, events: [{ kind, id, tool? }] }
  */
-function nextAttention(prev, projects, office, seenId, aliases = null) {
+function nextAttention(prev, projects, office, seenId, aliases = null, { now = Date.now(), settleMs = 0 } = {}) {
   const byName = mergeAliases(office, aliases);
-  const state = { busy: new Map(), waits: new Map(), done: new Set() };
+  const state = { busy: new Map(), waits: new Map(), done: new Set(), idle: new Map(), pending: false };
   const attention = new Map();
   const events = [];
   for (const proj of projects) {
     const p = byName.get(proj.name);
     const isSeen = proj.id === seenId;
-    // busy = the boss works or any of its agents (running subagents) still does
-    const busy = Boolean(p?.isBossBusy) || (p?.working || 0) > 0;
-    const wait = p?.waiting ? `${p.waiting.tool}@${p.waiting.since}` : '';
+    // busy = the boss works, any of its agents (running subagents) or a background shell still does
+    const rawBusy = Boolean(p?.isBossBusy) || (p?.working || 0) > 0 || (p?.shells || 0) > 0;
+    // The last agent or shell finishing ends the turn's work for a moment before the engine wakes the boss with the
+    // task notification (the next turn starts a beat later). That gap is not the person's turn: the project stays busy
+    // for settleMs after it went quiet, and 'done' fires only when it is still quiet then.
     const wasBusy = prev.busy.get(proj.id);
+    let idleAt = rawBusy ? undefined : prev.idle?.get(proj.id);
+    if (!rawBusy && idleAt === undefined && wasBusy) idleAt = now;
+    const busy = rawBusy || (idleAt !== undefined && now - idleAt < settleMs);
+    if (busy && !rawBusy) { state.idle.set(proj.id, idleAt); state.pending = true; }
+    const wait = p?.waiting ? `${p.waiting.tool}@${p.waiting.since}` : '';
     const prevWait = prev.waits.get(proj.id);
     let done = prev.done.has(proj.id) && !busy && !isSeen;
     // the first read (no previous state) produces no notifications
@@ -38,10 +46,9 @@ function nextAttention(prev, projects, office, seenId, aliases = null) {
       done = true;
       events.push({ kind: 'done', id: proj.id });
     }
-    if (p) {
-      state.busy.set(proj.id, busy);
-      state.waits.set(proj.id, wait);
-    }
+    // busy is recorded even when the entry vanished mid-settle, so the settle window can still end in 'done'
+    if (p || busy) state.busy.set(proj.id, busy);
+    if (p) state.waits.set(proj.id, wait);
     if (done) state.done.add(proj.id);
     if (wait) attention.set(proj.id, 'permission');
     else if (done) attention.set(proj.id, 'done');
@@ -60,6 +67,7 @@ function mergeAliases(office, aliases) {
     byName.set(name, {
       ...old,
       working: (old.working || 0) + (p.working || 0),
+      shells: (old.shells || 0) + (p.shells || 0),
       delivered: (old.delivered || 0) + (p.delivered || 0),
       isBossBusy: Boolean(old.isBossBusy || p.isBossBusy),
       waiting: waits[0] || null,
@@ -68,7 +76,10 @@ function mergeAliases(office, aliases) {
   return byName;
 }
 
-const emptyAttention = () => ({ busy: new Map(), waits: new Map(), done: new Set() });
+const emptyAttention = () => ({ busy: new Map(), waits: new Map(), done: new Set(), idle: new Map(), pending: false });
+
+/** How long a project that went quiet stays busy before it counts as done (the boss's next turn follows a task notification). */
+const SETTLE_MS = 6000;
 
 // Quota warning thresholds (percent); the highest one is announced once.
 const LEVELS = [95, 80];
@@ -111,4 +122,4 @@ function withWaits(office, waits) {
   return out;
 }
 
-module.exports = { nextAttention, mergeAliases, withWaits, emptyAttention, usageAlerts, LEVELS };
+module.exports = { nextAttention, mergeAliases, withWaits, emptyAttention, usageAlerts, LEVELS, SETTLE_MS };

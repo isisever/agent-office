@@ -53,6 +53,7 @@ struct Project: Identifiable, Equatable {
   var sessions: Int
   var attention: String?      // permission | done
   var tool: String?
+  var group: String? = nil    // the desktop's group name; nil when ungrouped or an older desktop
 }
 
 /// One row of the HQ "Needs you" strip: a lost or blocked HQ task, or a project waiting for an approval.
@@ -122,6 +123,26 @@ struct Ask: Identifiable, Equatable {
   var detail: String?
   var options: [AskOption]
   var at: Int
+  var place: String? = nil             // "Project · Desk" the ask comes from
+  var questions: [AskQuestion] = []    // every question of an AskUserQuestion (empty for an older desktop)
+  var terminal: Bool = false           // a terminal tab's prompt: only a permission can be answered from here
+  var allow: Bool = true               // false: deny-only (several dialogs open, a protected path, a mail guard or an unknown command): approve on the Mac
+}
+
+/// One option of a question, with the agent's explanation.
+struct AskChoice: Equatable {
+  let index: Int
+  let label: String
+  let detail: String
+}
+
+/// One question of an AskUserQuestion.
+struct AskQuestion: Equatable {
+  let index: Int
+  let text: String
+  let header: String
+  let multi: Bool
+  let choices: [AskChoice]
 }
 
 /// What one open desktop session has streamed so far.
@@ -155,6 +176,7 @@ final class WorkletModel: ObservableObject {
   @Published private(set) var paired: PairedDesktop?
   @Published private(set) var pairError: String?
   @Published private(set) var projects: [Project] = []
+  @Published private(set) var groups: [ProjectGroup] = []              // desktop group order with colors; empty on an older desktop
   @Published private(set) var hasView = false
   @Published private(set) var macOutdated = false                       // the Mac has no ctl2: project screens cannot work
   @Published private(set) var hqStatus: String?
@@ -183,8 +205,18 @@ final class WorkletModel: ObservableObject {
   private var pollTask: Task<Void, Never>?
   private var watched: [String: Int] = [:]                // project id -> last ctl-proj request time (ms)
   @Published var board: [NeedsItem] = []
-  @Published var dismissedNeeds: Set<String> = []
-  private var isDemo = false
+  /// Rows the person dismissed on this phone, kept across launches (newest 200 ids).
+  @Published var dismissedNeeds: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "dismissedNeeds") ?? [])
+  private var dismissedOrder: [String] = UserDefaults.standard.stringArray(forKey: "dismissedNeeds") ?? []
+  private func rememberDismissed(_ id: String) {
+    dismissedNeeds.insert(id)
+    dismissedOrder.removeAll { $0 == id }
+    dismissedOrder.append(id)
+    if dismissedOrder.count > 200 { dismissedOrder.removeFirst(dismissedOrder.count - 200); dismissedNeeds = Set(dismissedOrder) }
+    UserDefaults.standard.set(dismissedOrder, forKey: "dismissedNeeds")
+  }
+  /// True while the built-in sample office is shown (Try the demo button or the `-uiDemo` launch argument).
+  @Published private(set) var isDemo = false
   private var keepTask: Task<Void, Never>?
   private var reportsStamp = 0
   private let monitor = NWPathMonitor()
@@ -252,6 +284,26 @@ final class WorkletModel: ObservableObject {
     send(["t": "pair", "url": text])
   }
 
+  /// Shows the fake sample office. Only offered while unpaired, so nothing real is replaced.
+  func enterDemo() {
+    guard paired == nil else { return }
+    isDemo = true
+    pairError = nil
+    loadDemo("office")
+  }
+
+  /// Leaves the sample office and returns to the pairing screen.
+  func exitDemo() {
+    guard isDemo else { return }
+    isDemo = false
+    paired = nil
+    resetData()
+    board = []; macOutdated = false
+    pairError = nil
+    state = "unpaired"
+    if worklet != nil { send(["t": "forget"]) }
+  }
+
   func cancelPairing() { pairError = nil; send(["t": "forget"]) }
 
   func unpair() {
@@ -305,10 +357,19 @@ final class WorkletModel: ObservableObject {
   func retryTask(_ item: NeedsItem) {
     guard let task = item.task else { return }
     sendHq("Retry task #\(task): \(item.title)")
-    dismissedNeeds.insert(item.id)
+    rememberDismissed(item.id)
   }
 
-  func dismissNeeds(_ item: NeedsItem) { dismissedNeeds.insert(item.id) }
+  /// The row label key for a wire state (each state has its own label; an unknown one reads as lost).
+  static func needsReason(_ state: String?) -> String {
+    switch state {
+    case "needs-approval": return "approval"
+    case "awaiting-consent", "blocked", "expired", "rejected", "failed", "lost": return state ?? "lost"
+    default: return "lost"
+    }
+  }
+
+  func dismissNeeds(_ item: NeedsItem) { rememberDismissed(item.id) }
 
   func retry(_ id: String) {
     guard let i = outbox.firstIndex(where: { $0.id == id }) else { return }
@@ -462,6 +523,11 @@ final class WorkletModel: ObservableObject {
     request(PendingAck(op: "answer", project: ask.project, askId: ask.id), ["t": "ctl-answer", "project": ask.project, "askId": ask.id, "answer": answer], busyKey: "answer:\(ask.id)")
   }
 
+  /// Asks of a project screen: its own plus those of its desk tabs (their ids are "<project>:<n>").
+  func asksFor(_ project: String) -> [Ask] {
+    (asks[project] ?? []) + asks.filter { $0.key.hasPrefix(project + ":") }.sorted { $0.key < $1.key }.flatMap { $0.value }
+  }
+
   func stop(_ project: String) {
     guard isOnline else { return }
     request(PendingAck(op: "stop", project: project), ["t": "ctl-stop", "project": project], busyKey: "stop:\(project)")
@@ -515,6 +581,7 @@ final class WorkletModel: ObservableObject {
   }
 
   private func receive(_ chunk: Data) {
+    if isDemo { return }   // the sample office never mixes with live worklet state
     pending.append(chunk)
     while let nl = pending.firstIndex(of: 0x0A) {
       let line = pending[pending.startIndex..<nl]
@@ -565,6 +632,10 @@ final class WorkletModel: ObservableObject {
     case "ctl-view":
       guard let view = msg["view"] as? [String: Any] else { return }
       projects = (view["projects"] as? [[String: Any]] ?? []).compactMap(Self.project)
+      groups = (view["groups"] as? [[String: Any]] ?? []).compactMap { g in
+        guard let n = g["name"] as? String, !n.isEmpty else { return nil }
+        return ProjectGroup(name: n, color: g["color"] as? String ?? "")
+      }
       hqStatus = (view["hq"] as? [String: Any])?["status"] as? String
       delivered = view["delivered"] as? Int ?? 0
       if let n = view["name"] as? String, var p = paired, p.name != n { p.name = n; paired = p }
@@ -594,10 +665,11 @@ final class WorkletModel: ObservableObject {
     case "ctl-board":
       // v3.181 wire `ctl-board` (cap ctl3): one row per HQ task waiting on the user.
       guard let list = msg["items"] as? [[String: Any]] else { return }
+      if msg["limited"] as? Bool == true { return }   // the desktop rate-limited this ask: keep the previous list
       board = list.compactMap { r in
         guard let task = r["task"] as? String else { return nil }
         return NeedsItem(id: "t" + task, title: r["title"] as? String ?? task, project: r["project"] as? String ?? "",
-                         reason: r["state"] as? String == "failed" ? "failed" : "lost", at: r["at"] as? Int ?? 0, task: task,
+                         reason: Self.needsReason(r["state"] as? String), at: r["at"] as? Int ?? 0, task: task,
                          canRetry: (r["actions"] as? [String])?.contains("retry") ?? true)
       }
     case "ctl-reports":
@@ -674,18 +746,26 @@ final class WorkletModel: ObservableObject {
       guard let k = o["key"] as? String else { return nil }
       return AskOption(key: k, label: o["label"] as? String ?? k)
     }
-    return Ask(id: id, project: project, kind: d["kind"] as? String ?? "permission", tool: d["tool"] as? String, detail: d["detail"] as? String, options: opts, at: d["at"] as? Int ?? 0)
+    let questions = (d["questions"] as? [[String: Any]] ?? []).enumerated().compactMap { (qi, q) -> AskQuestion? in
+      guard let text = q["q"] as? String else { return nil }
+      let choices = (q["options"] as? [[String: Any]] ?? []).enumerated().compactMap { (oi, o) -> AskChoice? in
+        guard let label = o["label"] as? String else { return nil }
+        return AskChoice(index: o["i"] as? Int ?? oi, label: label, detail: o["desc"] as? String ?? "")
+      }
+      return AskQuestion(index: q["i"] as? Int ?? qi, text: text, header: q["header"] as? String ?? "", multi: q["multi"] as? Bool ?? false, choices: choices)
+    }
+    return Ask(id: id, project: project, kind: d["kind"] as? String ?? "permission", tool: d["tool"] as? String, detail: d["detail"] as? String, options: opts, at: d["at"] as? Int ?? 0, place: d["where"] as? String, questions: questions, terminal: d["terminal"] as? Bool ?? false, allow: d["allow"] as? Bool ?? true)
   }
 
   private static func project(_ p: [String: Any]) -> Project? {
     guard let id = p["id"] as? String, let status = p["status"] as? String else { return nil }
     return Project(id: id, name: p["name"] as? String ?? "?", engine: p["engine"] as? String ?? "claude", status: status,
                    working: p["working"] as? Int ?? 0, sessions: p["sessions"] as? Int ?? 0,
-                   attention: p["attention"] as? String, tool: p["tool"] as? String)
+                   attention: p["attention"] as? String, tool: p["tool"] as? String, group: p["group"] as? String)
   }
 
   private func resetData() {
-    projects = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; busy = []
+    projects = []; groups = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; busy = []
     outbox = []; reports = []; reportsLoaded = false; openIds = [:]; wanted = [:]; watched = [:]; pendingAcks = [:]
     keepTask?.cancel(); keepTask = nil
   }

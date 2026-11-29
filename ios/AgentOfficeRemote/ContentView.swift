@@ -73,6 +73,24 @@ struct OfflineBanner: View {
 
 // MARK: - Office
 
+/// A group heading in the Office list: the desktop's group color as a dot, the name and the project count.
+struct GroupHeader: View {
+  let name: String
+  let color: String
+  let count: Int
+  var body: some View {
+    HStack(spacing: Space.s) {
+      if let c = Theme.groupColor(color) { Circle().fill(c).frame(width: 9, height: 9) }
+      Text(name).font(.footnote.weight(.semibold)).foregroundColor(Theme.muted).lineLimit(1)
+      Text("\(count)").font(.footnote.monospacedDigit()).foregroundColor(Theme.faint)
+      Spacer()
+    }
+    .padding(.top, Space.s).padding(.horizontal, Space.xs)
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.isHeader)
+  }
+}
+
 struct OfficeView: View {
   @ObservedObject var link: WorkletModel
   // Demo/screenshot hook: launch with `-uiProject YES` (or `-uiSession YES`) to open the first project that needs approval.
@@ -81,6 +99,11 @@ struct OfficeView: View {
   private var sorted: [Project] {
     let rank = ["approval": 0, "working": 1, "idle": 2]
     return link.projects.sorted { (rank[$0.status] ?? 3, $0.name) < (rank[$1.status] ?? 3, $1.name) }
+  }
+
+  /// Sections in the desktop's order (ungrouped first); one flat section when the desktop sends no groups.
+  private var sections: [ProjectSection] {
+    ProjectGrouping.sections(rows: sorted.map { ($0.id, $0.group) }, groups: link.groups)
   }
 
   var body: some View {
@@ -93,8 +116,13 @@ struct OfficeView: View {
             if link.projects.isEmpty {
               EmptyState(icon: "tray", title: "No projects yet", detail: "Projects you open in Agent Office show up here.")
             } else {
-              ForEach(sorted) { p in
-                NavigationLink { ProjectView(link: link, projectId: p.id) } label: { ProjectCard(project: p) }.buttonStyle(.plain)
+              ForEach(sections, id: \.name) { s in
+                if !s.name.isEmpty { GroupHeader(name: s.name, color: s.color, count: s.ids.count) }
+                ForEach(s.ids, id: \.self) { id in
+                  if let p = link.projects.first(where: { $0.id == id }) {
+                    NavigationLink { ProjectView(link: link, projectId: p.id) } label: { ProjectCard(project: p) }.buttonStyle(.plain)
+                  }
+                }
               }
             }
           } else if link.isOnline || link.state == "connecting" || link.state == "starting" {
@@ -211,6 +239,16 @@ struct HQView: View {
             if !link.isOnline { OfflineBanner(text: "Offline. Orders can't be sent right now.").padding(.bottom, Space.s) }
             if link.hqItems.isEmpty && link.outbox.isEmpty && link.sessionEnded == nil {
               EmptyState(icon: "bubble.left.and.bubble.right", title: "Talk to HQ", detail: "Send an order and follow HQ's replies here.")
+              VStack(spacing: Space.s) {
+                Button { focused = true } label: { Label("Send first order", systemImage: "paperplane.fill").font(.subheadline.weight(.semibold)) }
+                  .buttonStyle(.borderedProminent).tint(Theme.accent)
+                ForEach(["Give me a status of every project", "What needs my attention?"], id: \.self) { example in
+                  Button { draft = String(localized: String.LocalizationValue(example)); focused = true } label: {
+                    Text(String(localized: String.LocalizationValue(example))).font(.footnote).padding(.horizontal, Space.m).padding(.vertical, 6)
+                      .background(Theme.card, in: Capsule()).overlay(Capsule().stroke(Theme.stroke))
+                  }.buttonStyle(.plain)
+                }
+              }
             }
             ForEach(link.hqItems) { item in ItemRow(item: item, failed: item.toolId.flatMap { link.toolResults[$0] } ?? false, done: item.toolId.map { link.toolResults[$0] != nil } ?? false) }
             ForEach(link.outbox) { m in OutRow(message: m, retry: { link.retry(m.id) }, discard: { link.discard(m.id) }) }
@@ -457,9 +495,15 @@ struct SettingsView: View {
           row("Name", link.paired?.name ?? "-")
           HStack { Text("Connection"); Spacer(); ConnectionBadge(state: link.state) }
         }
-        Section {
-          Button("Unpair this Mac", role: .destructive) { confirm = true }
-        } footer: { Text("Removes the pairing from this iPhone. Scan a new QR code to pair again.") }
+        if link.isDemo {
+          Section {
+            Button("Exit demo", role: .destructive) { link.exitDemo() }
+          } footer: { Text("This is sample data, not your Mac. Exit the demo to pair with a real Mac.") }
+        } else {
+          Section {
+            Button("Unpair this Mac", role: .destructive) { confirm = true }
+          } footer: { Text("Removes the pairing from this iPhone. Scan a new QR code to pair again.") }
+        }
         Section("About") {
           row("Version", version)
           NavigationLink("Diagnostics") { DiagnosticsView(link: link) }
@@ -509,6 +553,10 @@ struct NeedsYouStrip: View {
     switch i.reason {
     case "approval": return "Waiting for your approval"
     case "failed": return "Failed"
+    case "blocked": return "Blocked"
+    case "expired": return "Expired"
+    case "rejected": return "Rejected"
+    case "awaiting-consent": return "Waiting for consent"
     default: return "Lost"
     }
   }

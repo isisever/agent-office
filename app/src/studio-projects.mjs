@@ -14,11 +14,14 @@ export function showAccountTags(groups) {
 }
 
 /**
- * The view of one project row: whether its sessions are listed, how many sessions it has, and whether any is running.
+ * The view of one project row: whether its sessions are listed, how many sessions it has, and what needs attention.
  * While a filter is typed every project with matches is expanded so the matching sessions are visible.
+ * `needsYou` = the manager's permission prompt or any waiting session; `busy` = a turn runs and nothing waits;
+ * `doneUnseen` = the manager finished and the person has not looked yet.
  * @param {{ id: string, running?: any[], recent?: any[], attention?: string | null }} g a studioGroups() entry
  * @param {{ closed?: Set<string>, query?: string }} [o]
- * @returns {{ expanded: boolean, expandable: boolean, count: number, live: boolean, busy: boolean }}
+ * @returns {{ expanded: boolean, expandable: boolean, count: number, live: boolean, busy: boolean, needsYou: boolean,
+ *   waitingCount: number, doneUnseen: boolean }}
  */
 export function projectRowView(g, { closed = new Set(), query = '' } = {}) {
   const running = Array.isArray(g.running) ? g.running : [];
@@ -26,11 +29,54 @@ export function projectRowView(g, { closed = new Set(), query = '' } = {}) {
   const count = running.length + recent.length;
   const expandable = count > 0;
   const expanded = expandable && (Boolean(String(query).trim()) || !closed.has(g.id));
+  const waitingCount = running.filter((s) => s && s.waiting).length;
+  const needsYou = g.attention === 'permission' || waitingCount > 0;
   return {
     expanded, expandable, count,
     live: running.some((s) => s && s.isRunning),
-    busy: running.some((s) => s && (s.busy || s.waiting)),
+    busy: running.some((s) => s && s.busy && !s.waiting),
+    needsYou,
+    waitingCount: waitingCount || (g.attention === 'permission' ? 1 : 0),
+    doneUnseen: g.attention === 'done',
   };
+}
+
+/**
+ * What a project head shows. One state at most, by priority: needs you > running > done-unseen > nothing.
+ * 'needs' = framed head (collapsed, or no waiting session is visible); 'needs-child' = expanded with the waiting session
+ * listed (the session is framed, the head only gets a left accent bar); 'working' = spinner; 'done' = bold name + check.
+ * @param {ReturnType<typeof projectRowView>} v @param {{ running?: any[] }} g
+ * @returns {'needs' | 'needs-child' | 'working' | 'done' | ''}
+ */
+export function projectHeadState(v, g) {
+  if (v.needsYou) {
+    const childVisible = v.expanded && (Array.isArray(g.running) ? g.running : []).some((s) => s && s.waiting);
+    return childVisible ? 'needs-child' : 'needs';
+  }
+  if (v.busy) return 'working';
+  if (v.doneUnseen) return 'done';
+  return '';
+}
+
+/**
+ * A local session row's state, by priority: needs you > running > asleep > ''. An idle open process shows nothing.
+ * @param {{ waiting?: boolean, busy?: boolean, isAsleep?: boolean }} s
+ * @returns {'needs' | 'working' | 'asleep' | ''}
+ */
+export function sessionRowState(s) {
+  if (s && s.waiting) return 'needs';
+  if (s && s.busy) return 'working';
+  if (s && s.isAsleep) return 'asleep';
+  return '';
+}
+
+/**
+ * The project ids whose needs-you state just turned on (false -> true), for the one polite live-region announcement.
+ * @param {Set<string>} before ids that needed you at the previous draw @param {Set<string>} now ids that need you now
+ * @returns {string[]}
+ */
+export function newlyNeedingYou(before, now) {
+  return [...now].filter((id) => !before.has(id));
 }
 
 /**

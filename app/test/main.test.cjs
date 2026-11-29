@@ -1147,7 +1147,7 @@ test('nextAttention: worktree oturumu (eşlenen ad) projesinin onayı ve bitişi
     { name: 'shop', working: 1, delivered: 2, isBossBusy: false, waiting: { tool: 'Edit', since: 9 } },
     { name: 'shop-wt-2', working: 2, delivered: 1, isBossBusy: true, waiting: { tool: 'Bash', since: 3 } },
   ], aliases);
-  assert.deepEqual(m.get('shop'), { name: 'shop', working: 3, delivered: 3, isBossBusy: true, waiting: { tool: 'Bash', since: 3 } });
+  assert.deepEqual(m.get('shop'), { name: 'shop', working: 3, delivered: 3, isBossBusy: true, waiting: { tool: 'Bash', since: 3 }, shells: 0 });
 });
 
 test('diller: locales/*.json bulunur, adları kendi dilinde; sistem dili dosyası olan koda çözülür', async () => {
@@ -4163,7 +4163,7 @@ test('müdür modeli: kenar çubuğunda her motorda, Ajan modelinden önce (v3.2
   assert.doesNotMatch(sb, /claude \? (account|manager|bossModel|agentModel|contextCap|savings|backup)Select\(p\) : null/, 'no control is hidden for another engine (v3.36)');
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   assert.match(main, /R\.claudeArgs\(\[\.\.\.P\.bossModelArgs\(project\)/);
-  assert.match(main, /projects:setBossModel[\s\S]{0,300}restartIdle\(p\)/);
+  assert.match(main, /projects:setBossModel[\s\S]{0,300}applyBossModelLive\(p\)/);
   for (const lang of ['en', 'tr']) {
     const j = JSON.parse(fs.readFileSync(path.join(__dirname, `../locales/${lang}.json`), 'utf8')).sidebar;
     for (const k of ['bossModel', 'bossModelTitle', 'bossModelAuto', 'bossModelSonnet', 'bossModelOpus', 'bossModelHaiku']) assert.ok(j[k], `${lang}.${k}`);
@@ -5128,4 +5128,72 @@ test('ttlCache reuses a value within the ttl and recomputes after it', () => {
   assert.equal(c.get('b', f), 2);
   t += 2; assert.equal(c.get('a', f), 3);
   assert.equal(calls, 3);
+});
+
+test('nextAttention: the project entry vanishing mid-settle still ends in one done', () => {
+  const projects = [{ id: 'a', name: 'alpha' }];
+  const off = (o) => [{ name: 'alpha', working: 0, shells: 0, delivered: 0, isBossBusy: false, waiting: null, ...o }];
+  const opts = (now) => ({ now, settleMs: 6000 });
+  let r = N.nextAttention(N.emptyAttention(), projects, off({ working: 1 }), null, null, opts(1000));
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(2000));   // quiet, settling
+  r = N.nextAttention(r.state, projects, [], null, null, opts(3000));        // entry gone mid-settle
+  assert.deepEqual(r.events, []);
+  assert.equal(r.state.busy.get('a'), true, 'busy is still recorded without an entry');
+  r = N.nextAttention(r.state, projects, [], null, null, opts(9000));        // settle window over
+  assert.deepEqual(r.events, [{ kind: 'done', id: 'a' }]);
+});
+
+test('nextAttention: an approval during the settle window shows at once and no done follows; the window ending fires done once', () => {
+  const projects = [{ id: 'a', name: 'alpha' }];
+  const off = (o) => [{ name: 'alpha', working: 0, shells: 0, delivered: 0, isBossBusy: false, waiting: null, ...o }];
+  const opts = (now) => ({ now, settleMs: 6000 });
+  let r = N.nextAttention(N.emptyAttention(), projects, off({ working: 1 }), null, null, opts(1000));
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(2000));   // settling
+  r = N.nextAttention(r.state, projects, off({ waiting: { tool: 'Bash', since: 5 } }), null, null, opts(3000));
+  assert.deepEqual([...r.attention], [['a', 'permission']], 'shown immediately');
+  assert.deepEqual(r.events.map((e) => e.kind), ['permission'], 'a permission event, no done, while a prompt is open');
+  r = N.nextAttention(r.state, projects, off({ waiting: { tool: 'Bash', since: 5 } }), null, null, opts(20000));
+  assert.deepEqual(r.events, [], 'no done for that window');
+  assert.deepEqual([...r.attention], [['a', 'permission']]);
+  // a fresh settle window ending fires done exactly once
+  r = N.nextAttention(N.emptyAttention(), projects, off({ isBossBusy: true }), null, null, opts(1000));
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(2000));
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(7000));
+  assert.deepEqual(r.events, [], 'still inside the window');
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(8500));
+  assert.deepEqual(r.events, [{ kind: 'done', id: 'a' }]);
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(30000));
+  assert.deepEqual(r.events, [], 'not fired again');
+});
+
+test('nextAttention: a finished subagent or shell does not make the project wait for the person while the boss resumes', () => {
+  const projects = [{ id: 'a', name: 'alpha' }];
+  const off = (o) => [{ name: 'alpha', working: 0, shells: 0, delivered: 0, isBossBusy: false, waiting: null, ...o }];
+  const opts = (now) => ({ now, settleMs: 6000 });
+  // false case 1: the last agent finishes, the boss's next turn starts a moment later: never 'done'
+  let r = N.nextAttention(N.emptyAttention(), projects, off({ working: 1 }), null, null, opts(1000));
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(2000));
+  assert.deepEqual(r.events, []);
+  assert.deepEqual([...r.attention], []);
+  assert.equal(r.state.pending, true);
+  r = N.nextAttention(r.state, projects, off({ isBossBusy: true }), null, null, opts(3000));
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(9000));   // the resumed turn ended for real
+  assert.deepEqual(r.events, [], 'the quiet period restarts when the resumed turn ends');
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(16000));
+  assert.deepEqual(r.events, [{ kind: 'done', id: 'a' }]);
+  // false case 2: the boss's turn ended but a background shell still runs: busy, not waiting
+  r = N.nextAttention(N.emptyAttention(), projects, off({ isBossBusy: true }), null, null, opts(1000));
+  r = N.nextAttention(r.state, projects, off({ shells: 1 }), null, null, opts(60000));
+  assert.deepEqual(r.events, []);
+  assert.deepEqual([...r.attention], []);
+  // true case: nothing runs and the quiet period passed: one 'done', the marker stays
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(61000));
+  assert.deepEqual(r.events, []);
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(68000));
+  assert.deepEqual(r.events, [{ kind: 'done', id: 'a' }]);
+  assert.deepEqual([...r.attention], [['a', 'done']]);
+  // an open approval is never held back by the quiet period
+  r = N.nextAttention(N.emptyAttention(), projects, off({ isBossBusy: true }), null, null, opts(1000));
+  r = N.nextAttention(r.state, projects, off({ waiting: { tool: 'Bash', since: 5 } }), null, null, opts(1500));
+  assert.deepEqual([...r.attention], [['a', 'permission']]);
 });

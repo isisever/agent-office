@@ -3,17 +3,31 @@
 // what the device link allows (read-only session view, send a command, start/wake/sleep/stop/restart where the peer
 // allows managing); everything local (settings, Finder, new session, drag, close) is not offered.
 
-const LIVE_STATUS = ['working', 'waiting', 'approval'];
-
 /** @param {any} v @param {number} max */
 const line = (v, max) => (typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, max) : '');
+
+/**
+ * The sessions a peer lists under a project (snapshot `tabs`, contract v3.182) as rows for the session renderer.
+ * An older peer sends none: the row then shows the count-only view as before.
+ * @param {any} tabs @returns {{ sessionId: string, remoteSid: string, title: string, label: string, busy: boolean, waiting: boolean, remote: true }[]}
+ */
+export function remoteSessions(tabs) {
+  /** @type {{ sessionId: string, remoteSid: string, title: string, label: string, busy: boolean, waiting: boolean, remote: true }[]} */
+  const out = [];
+  for (const t of Array.isArray(tabs) ? tabs : []) {
+    if (out.length >= 20) break;
+    if (!t || typeof t.sid !== 'string' || !t.sid) continue;
+    out.push({ sessionId: t.sid, remoteSid: t.sid, title: line(t.label, 60), label: '', busy: t.status === 'working', waiting: t.status === 'approval', remote: /** @type {true} */ (true) });
+  }
+  return out;
+}
 
 /**
  * One list entry for a remote project row (main's HQ.remoteRows entry).
  * @param {any} r
  * @returns {{ id: string, key: string, pub: string, projectId: string, name: string, machine: string, account: string, remote: true,
  *   online: boolean, dim: boolean, state: string, status: string, engine: string, asOf: number, buttons: string[],
- *   canView: boolean, canSend: boolean, running: never[], recent: never[], attention: null, group: string } | null}
+ *   canView: boolean, canSend: boolean, running: ReturnType<typeof remoteSessions>, recent: never[], attention: null, group: string } | null}
  */
 export function remoteGroup(r) {
   if (!r || typeof r !== 'object' || typeof r.key !== 'string' || !r.key || typeof r.pub !== 'string' || !r.pub || typeof r.id !== 'string') return null;
@@ -28,7 +42,7 @@ export function remoteGroup(r) {
     buttons: online && Array.isArray(r.buttons) ? r.buttons.filter((b) => typeof b === 'string') : [],
     canView: online && claude,   // the session view (sess-open) needs the peer online and a Claude project
     canSend: online && claude,   // the command box (link send) is Claude only, as in HQ's board
-    running: [], recent: [], attention: null, group: '',
+    running: remoteSessions(r.tabs), recent: [], attention: null, group: typeof r.group === 'string' ? line(r.group, 40) : '',
   };
 }
 
@@ -53,14 +67,17 @@ export function remoteGroups(rows, query = '') {
 export const machineTag = (/** @type {{ machine?: string }} */ g) => (g && g.machine) || '';
 
 /**
- * The row's dot: 'live' (working / waiting / approval on an online machine), 'asleep', or '' (stopped, idle or offline).
+ * A remote row's state: 'needs' (waiting / approval on an online machine), 'working' (spinner), 'asleep' (moon), or ''
+ * (stopped, idle or offline).
  * @param {{ online: boolean, state: string, status: string }} g
+ * @returns {'needs' | 'working' | 'asleep' | ''}
  */
-export function remoteDot(g) {
+export function remoteState(g) {
   if (!g.online) return '';
   if (g.state === 'asleep') return 'asleep';
   if (g.state === 'stopped') return '';
-  return LIVE_STATUS.includes(g.status) ? 'live' : '';
+  if (g.status === 'waiting' || g.status === 'approval') return 'needs';
+  return g.status === 'working' ? 'working' : '';
 }
 
 /**
@@ -68,3 +85,21 @@ export function remoteDot(g) {
  * @param {{ remote?: boolean } | null} g
  */
 export const localActionAllowed = (g) => !(g && g.remote);
+
+/** Icon and locale key of each row action (the same compact icon buttons on local and remote project rows). */
+const ROW_OPS = {
+  start: { icon: 'play', key: 'machines.op.start' },
+  wake: { icon: 'play', key: 'machines.op.wake' },
+  sleep: { icon: 'moon', key: 'machines.op.sleep' },
+  restart: { icon: 'restart', key: 'hq.restart' },
+  stop: { icon: 'stop', key: 'machines.op.stop' },
+};
+
+/**
+ * The icon buttons of a remote row: one per allowed op, in the peer's order; unknown ops are dropped.
+ * @param {{ buttons?: string[] }} g
+ * @returns {{ op: string, icon: string, key: string }[]}
+ */
+export function rowOpButtons(g) {
+  return (Array.isArray(g?.buttons) ? g.buttons : []).filter((b) => Object.hasOwn(ROW_OPS, b)).map((b) => ({ op: b, ...ROW_OPS[b] }));
+}

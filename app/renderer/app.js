@@ -13,9 +13,10 @@ import { modLabel, isModKey, keyOf, isMac, platform as osPlatform } from './plat
 import { mountStudio } from './studio.js';
 import { icon } from './studio-icons.js';
 import { mountKeepAwake } from './keep-awake-button.js';
+import { mountQuotaMenu } from './quota-menu.js';
 import { mountEconomy } from './economy-button.js';
 import { mountBudgetBanner } from './budget-banner.js';
-import { startStep, startFailure } from '../src/studio-ux.mjs';
+import { startStep, startFailure, fullAccessDefaultChoice } from '../src/studio-ux.mjs';
 import { deskTarget, deskSend } from '../src/studio-team.mjs';
 import { studioKey, otherExperience, experienceSwitch } from '../src/studio-keys.mjs';
 import { chatShownFor, chatButtonFor } from '../src/chat-view.mjs';
@@ -24,6 +25,7 @@ import { normalizeLook, normalizeMode, effectiveMode, chromeFor, terminalTheme }
 import { tildePath, windowTitle } from '../src/layout.mjs';
 import { promptReady } from '../src/tui-menu.mjs';
 import { initVoice } from './voice.js';
+import { confirmFullAccess } from './mode-picker.js';
 import { mountWhatsNew, splitAction } from './whats-new.js';
 
 // Fake window.agentOffice to see the layout in a plain browser (outside Electron).
@@ -51,6 +53,7 @@ let projects = [];
 let activeId = null;
 let status = [];
 let accounts = [];
+let quotaMenu = null;   // title-bar quota chip (quota-menu.js)
 let theme = DEFAULT_THEME;
 let focusName; // project last reported to the office
 const panes = new Map(); // pty id (projectId or `<projectId>:<n>`) -> { el, hint, term }
@@ -388,6 +391,10 @@ function syncChat() {
 }
 
 /** v3.80 the chat view setting from main's prefs (startup and the settings checkbox). */
+function applyFullAccessDefault(p) {
+  sidebar?.setFullAccessDefault?.(p?.fullAccessDefault);
+  studio?.setFullAccessDefault?.(p?.fullAccessDefault);
+}
 function applyChatView(p) {
   chatView = p?.chatView === true;
   // v3.110 the tabs kept in the terminal across an app restart (main's state.json), once at startup
@@ -528,13 +535,19 @@ async function addTab(projectId, mode) {
  * the prompt is sent, so a prompt never runs with a mode or model other than the one chosen. plan.reuseN: the tab an
  * earlier failed start of the same project created (used again instead of a second tab while it is still open).
  * → { ok, n, failed?: { step: 'tab' | 'model' | 'mode' | 'prompt', why, detail } }
- * @param {string} projectId @param {{ tabMode: 'same' | 'worktree', settings: [string, string][], reuseN?: number }} plan @param {string} text
+ * @param {string} projectId @param {{ tabMode: 'same' | 'worktree', settings: [string, string][], fullAccess?: boolean, reuseN?: number }} plan @param {string} text
  */
 async function startStudioSession(projectId, plan, text) {
   leaveBoard();
   selectProject(projectId);
   const p = projects.find((x) => x.id === projectId);
   const reuse = plan.reuseN && p && tabsOf(p).some((x) => x.n === plan.reuseN) ? plan.reuseN : 0;
+  // Full access: the project's Skip permissions first (main restarts idle tabs), so the new tab is born in bypass
+  if (plan.fullAccess) {
+    const skip = await api.projects.setSkipPermissions?.(projectId, true).catch(() => null);
+    if (!skip) return { ok: false, n: 0, failed: { step: 'mode', why: 'other', detail: '' } };
+    for (const id of skip.restarted || []) panes.get(id)?.term.reset({ restarting: true });
+  }
   const n = reuse || await addTab(projectId, plan.tabMode);
   if (!n) return { ok: false, n: 0, failed: { step: 'tab', why: 'other', detail: '' } };
   if (reuse) selectTab(projectId, n);
@@ -649,6 +662,7 @@ function applyProjects(s) {
 function setAccounts(list) {
   accounts = Array.isArray(list) ? list : [];
   login?.setAccounts(accounts);
+  quotaMenu?.sync();
   render();
 }
 
@@ -957,6 +971,7 @@ sidebar = mountSidebar($('sidebar'), {
   openFolder: (p) => api.projects.openFolder?.(p.id).catch((e) => console.error(e)),
   projectMenu: (p) => api.projects.menu?.(p.id).catch((e) => console.error(e)),
   setGroup: (id, group) => api.projects.setGroup?.(id, group).catch((e) => console.error(e)),   // v3.86
+  renameProject: (id, name) => api.projects.rename?.(id, name).then((r) => { if (r?.error === 'duplicate') window.alert(t('studio.renameTaken')); }).catch((e) => console.error(e)),   // v3.200
   setAccount,
   setProjectManager,
   setBossModel,
@@ -1002,6 +1017,12 @@ sidebar = mountSidebar($('sidebar'), {
   setResumeWork: (on) => api.prefs?.set({ resumeWork: on }).then((p) => sidebar.setResumeWork(p?.resumeWork)).catch((e) => console.error(e)),
   setManager: (on) => api.prefs?.set({ manager: on }).then((p) => sidebar.setManager(p?.manager)).catch((e) => console.error(e)),
   setShareMcp: (on) => api.prefs?.set({ shareMcp: on }).then((p) => sidebar.setShareMcp(p?.shareMcp)).catch((e) => console.error(e)),
+  setFullAccessDefault: async (on) => {
+    // turning it ON asks once (the same Full access confirm as the mode picker); a refusal puts the switch back
+    const v = await fullAccessDefaultChoice(on, confirmFullAccess);
+    if (v === null) { sidebar.setFullAccessDefault(false); return; }
+    return api.prefs?.set({ fullAccessDefault: v }).then((p) => applyFullAccessDefault(p)).catch((e) => console.error(e));
+  },
   setReloadMcp: (on) => api.prefs?.set({ reloadMcp: on }).then((p) => sidebar.setReloadMcp(p?.reloadMcp)).catch((e) => console.error(e)),
   setExperience: (v) => setExperience(v === 'studio' ? 'studio' : 'office'),   // v3.120
   setChatView: (on) => api.prefs?.set({ chatView: on }).then(applyChatView).catch((e) => console.error(e)),   // v3.80
@@ -1013,6 +1034,7 @@ sidebar = mountSidebar($('sidebar'), {
     reload: () => loadStaff(),
     remove: (id) => api.staff.remove(id).then((r) => { loadStaff(); return r; }).catch(() => ({ ok: false, error: 'failed' })),
     openDesk: (projectId, staffId) => openDesk(projectId, staffId),
+    openAll: () => { if (!studioOn) return false; studio?.openTeam('members', 'all'); return true; },   // Studio: the Team page with everyone
     openPersonal: (staffId) => openDesk('', staffId),   // v3.83 amendment: the member's personal workspace
     setParallel: (projectId, on) => api.staff.setParallel(projectId, on).catch((e) => console.error(e)),
     // v3.84 the role library and the wizard
@@ -1202,6 +1224,7 @@ const prefsReady = api.prefs?.get().then((p) => {
   sidebar.setManager(p?.manager);
   sidebar.setShareMcp(p?.shareMcp);
   sidebar.setReloadMcp(p?.reloadMcp);
+  applyFullAccessDefault(p);
   applyChatView(p);
   applyExperience(p);
   applyOffice3d(p);
@@ -1455,6 +1478,7 @@ api.language?.onChange?.(applyLanguage);
 applyLanguage(initialLang);
 
 api.projects.onChange(applyProjects);
+api.projects.onRenameStart?.((id) => sidebar.startRename?.(String(id)));
 api.accounts.onChange?.(setAccounts);
 // Backup account at the usage limit (v3.17): main moved the project (its terminals start over in the same
 // conversations) or found no account to move to; the notice shows over each of its terminals.
@@ -1535,6 +1559,18 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   isMac,
 } });
 mountKeepAwake({ button: $('keep-awake'), t, control: () => sidebar?.settingControl('keepAwake') || null });
+// account quotas in the title bar: the same account list as the accounts panel (usage included)
+quotaMenu = mountQuotaMenu({
+  button: $('quota-menu'), t,
+  accounts: () => accounts.map((/** @type {any} */ a) => ({ ...a, label: a.id === 'default' ? t('sidebar.defaultLabel') : a.label })),
+  activeAccountId: () => {
+    const id = (studioOn && studio?.currentProject?.()) || activeId;
+    const p = projects.find((/** @type {any} */ x) => x.id === id);
+    return p ? (p.accountId || 'default') : null;
+  },
+  refresh: () => refreshAccounts(),
+  openAccounts: () => { if (studioOn && studio) studioCommands(studio.currentProject() || '').find((c) => c.id === 'accounts')?.run(); else sidebar?.openSettings(); },
+});
 // v3.133 the leaf next to it: the global economy switch (the same checkbox as Settings), and the budget banner
 mountEconomy({ button: $('economy'), t, control: () => sidebar?.settingControl('economy') || null });
 mountBudgetBanner({ api, t, names: () => new Map((sidebar?.projectList?.() || []).map((/** @type {any} */ p) => [p.id, p.name])) });

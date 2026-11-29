@@ -8,6 +8,7 @@ const { DEFAULT_ID, normalizeAccounts, SAVINGS_LEVELS, SAVINGS_DEFAULT, AGENT_MO
 const { withSkillPacks } = require('./skill-packs.js');
 const { withDelegates, delegatesValue } = require('./delegate.js');
 const HQ = require('./hq.js');
+const PG = require('./group-colors.js');
 const ROUT = require('./routines.js');
 const { customRoleFile } = require('./staff.js');
 
@@ -80,21 +81,49 @@ function normalizeState(raw, { id = newId } = {}) {
     projects.push({ id: id(), dir: r.lastProject, name: projectName(r.lastProject), accountId: DEFAULT_ID });
   }
   const activeId = projects.some((p) => p.id === r.activeId) ? r.activeId : (projects[0]?.id ?? null);
-  return { projects, accounts, activeId };
+  const gc = PG.pruneGroupColors({ projects, remoteGroups: cleanRemoteGroups(r.remoteGroups), groupColors: PG.cleanGroupColors(r.groupColors) }).groupColors;   // v3.182
+  const rg = cleanRemoteGroups(r.remoteGroups);   // v3.183
+  return { projects, accounts, activeId, ...(rg && Object.keys(rg).length ? { remoteGroups: rg } : {}), ...(gc && Object.keys(gc).length ? { groupColors: gc } : {}) };
 }
 
 // --- v3.86 project groups: a name the person gives, one line, ≤ 40 characters (the same rule as project-groups.mjs)
 // eslint-disable-next-line no-control-regex
 const cleanGroup = (g) => (typeof g === 'string' ? g.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) : '');
 const withGroup = (g) => (cleanGroup(g) ? { group: cleanGroup(g) } : {});
+/** v3.183 a cleaned remoteGroups map: `<machine id>:<remote project id>` (the HQ remote key, never a display name) -> group name. */
+const REMOTE_KEY = /^[0-9a-f]{16,128}:[A-Za-z0-9_.-]{1,64}$/;
+function cleanRemoteGroups(raw) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw)) if (REMOTE_KEY.test(k) && cleanGroup(v)) out[k] = cleanGroup(v);
+  return out;
+}
+/** v3.183 a remote project (by its remote key) put into a group ('' or not a name: ungrouped). Invalid keys change nothing. */
+function setRemoteGroup(state, key, group) {
+  if (typeof key !== 'string' || !REMOTE_KEY.test(key)) return state;
+  const g = cleanGroup(group);
+  const { remoteGroups: _old, ...rest } = state;
+  const next = { ...cleanRemoteGroups(state.remoteGroups) };
+  if (g) next[key] = g; else delete next[key];
+  return PG.pruneGroupColors({ ...rest, ...(Object.keys(next).length ? { remoteGroups: next } : {}) });
+}
+/** v3.183 state without the remote group memberships of ONE machine (`pub`), run only when that machine is forgotten; the same object when it had none. */
+function dropMachineGroups(state, pub) {
+  const cur = cleanRemoteGroups(state.remoteGroups);
+  const next = Object.fromEntries(Object.entries(cur).filter(([k]) => k.slice(0, k.indexOf(':')) !== pub));
+  if (Object.keys(next).length === Object.keys(cur).length) return state;
+  const { remoteGroups: _old, ...rest } = state;
+  return PG.pruneGroupColors({ ...rest, ...(Object.keys(next).length ? { remoteGroups: next } : {}) });
+}
 /** The project's group set ('' or anything not a name: no group). */
 function setGroup(state, id, group) {
   const g = cleanGroup(group);
-  return { ...state, projects: state.projects.map((p) => {
+  return PG.pruneGroupColors({ ...state, projects: state.projects.map((p) => {
     if (p.id !== id) return p;
     const { group: _old, ...rest } = p;
     return g ? { ...rest, group: g } : rest;
-  }) };
+  }) });
 }
 
 /** v3.142 the projects in the given id order (the named ones fill their own slots in that order; the others stay where they are; unknown ids are ignored). */
@@ -104,17 +133,37 @@ function reorderProjects(state, ids) {
   let i = 0;
   return { ...state, projects: state.projects.map((p) => (rank.has(p.id) ? named[i++] : p)) };   // the others (HQ) keep their place
 }
+/** v3.200 a project's display name: one trimmed line, 1 to 80 characters ('' when the input is not usable). Never the folder. */
+const NAME_MAX = 80;
+// eslint-disable-next-line no-control-regex
+const cleanName = (n) => (typeof n === 'string' ? n.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() : '');
+/** True when another project already has this display name (trimmed, case and Turkish letters ignored). */
+function nameTaken(state, id, name) {
+  const key = (s) => cleanName(s).toLocaleLowerCase('tr');
+  const k = key(name);
+  return state.projects.some((p) => p.id !== id && key(p.name) === k);
+}
+/** Renames the project's label only (dir and id stay); an empty, too long, unknown or already used name returns the same state. */
+function renameProject(state, id, name) {
+  const n = cleanName(name);
+  if (!n || n.length > NAME_MAX || !state.projects.some((p) => p.id === id)) return state;
+  if (nameTaken(state, id, n)) return state;
+  return { ...state, projects: state.projects.map((p) => (p.id === id ? { ...p, name: n } : p)) };
+}
+
 /** v3.142 every project in group `from` (case and Turkish letters ignored) moves to group `to` ('' = no group: ungroup). */
 function renameGroup(state, from, to) {
   const key = (g) => cleanGroup(g).toLocaleLowerCase('tr');
   const k = key(from);
   if (!k) return state;
   const g = cleanGroup(to);
-  return { ...state, projects: state.projects.map((p) => {
+  const rg = Object.fromEntries(Object.entries(cleanRemoteGroups(state.remoteGroups)).flatMap(([rk, v]) => (key(v) !== k ? [[rk, v]] : g ? [[rk, g]] : [])));   // v3.183 remote members move along
+  const { remoteGroups: _oldRg, ...base } = state;
+  return PG.pruneGroupColors(PG.moveGroupColor({ ...base, ...(Object.keys(rg).length ? { remoteGroups: rg } : {}), projects: state.projects.map((p) => {
     if (key(p.group) !== k) return p;
     const { group: _old, ...rest } = p;
     return g ? { ...rest, group: g } : rest;
-  }) };
+  }) }, from, g));
 }
 
 // --- tabs (contract v3.0)
@@ -289,11 +338,11 @@ const findProject = (state, id) => state.projects.find((p) => p.id === id) || nu
 const findByDir = (state, dir) => state.projects.find((p) => p.dir === dir) || null;
 
 // If the folder is in the list it is only activated; otherwise it is added and activated.
-function addProject(state, dir, { id = newId, accountId = DEFAULT_ID, now = Date.now } = {}) {
+function addProject(state, dir, { id = newId, accountId = DEFAULT_ID, now = Date.now, skipPermissions = false } = {}) {
   const old = findByDir(state, dir);
   if (old) return { state: { ...state, activeId: old.id }, project: old, isNew: false };
   const acc = state.accounts.some((a) => a.id === accountId) ? accountId : DEFAULT_ID;
-  const project = { id: id(), dir, name: projectName(dir), accountId: acc, addedAt: now() };
+  const project = { id: id(), dir, name: projectName(dir), accountId: acc, addedAt: now(), ...withSkipPermissions(skipPermissions) };
   return { state: { ...state, projects: [...state.projects, project], activeId: project.id }, project, isNew: true };
 }
 
@@ -304,7 +353,7 @@ function removeProject(state, id) {
   const projects = state.projects.filter((p) => p.id !== id);
   let activeId = state.activeId;
   if (activeId === id) activeId = (projects[i] || projects[i - 1])?.id ?? null;
-  return { ...state, projects, activeId };
+  return PG.pruneGroupColors({ ...state, projects, activeId });
 }
 
 function setActive(state, id) {
@@ -738,6 +787,8 @@ const forRenderer = (projects) => projects.map((p) => ({ ...p }));
 function stateFile(prev, state) {
   const { lastProject, ...rest } = prev && typeof prev === 'object' ? prev : {};
   const out = { ...rest, ...state };
+  // v3.183 an emptied map is omitted from the state: say so explicitly, or the old one would come back from the file
+  for (const k of ['remoteGroups', 'groupColors']) if (state && !(k in state)) out[k] = undefined;
   for (const k of ['mcpServers']) if (Array.isArray(out[k])) {
     out[k] = out[k].map(({ id, name, type, url, scope, held }) => ({ id, name, type, url, scope, ...(held ? { held } : {}) }));
   }
@@ -777,7 +828,7 @@ module.exports = {
   historyDir,
   MAIN_TAB, normalizeTabs, tabsOf, tabPtyId, parsePtyId, ptyIdsOf, allPtyIdsOf, tabDir, resolvePty, followsProjectAccount,
   nextTabNumber, worktreeRoot, worktreeBranch, worktreeDir, addTab, removeTab, sessionAliases, projectPlaces,
-  setParallel, desksOf, deskOf, setDeskSession, setGroup, reorderProjects, renameGroup,
+  setParallel, desksOf, deskOf, setDeskSession, setGroup, setRemoteGroup, dropMachineGroups, cleanRemoteGroups, setGroupColor: PG.setGroupColor, reorderProjects, renameGroup, renameProject, nameTaken, cleanName, NAME_MAX,
   newId, projectName, findProject, setHqDir, hqProject, isHqId,
   /** state.hq (v3.46) normalized next to the rest */
   normalizeState: (raw, o) => ({ ...normalizeState(raw, o), hq: HQ.normalizeHq(raw?.hq), routines: ROUT.normalizeRoutines(raw?.routines), routinesCfg: ROUT.normalizeCfg(raw?.routinesCfg) }), findByDir,

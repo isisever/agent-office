@@ -578,3 +578,130 @@ test('v3.126 createKeyedLock: one run per key at a time, different keys concurre
   await assert.rejects(lock('k', async () => { throw new Error('git'); }));
   assert.equal(await lock('k', async () => 'next'), 'next');
 });
+
+test('teamRoster: members that may work in the project, each with its own brief file; capped', () => {
+  const defs = [{ id: 'qa', name: { en: 'QA Engineer' }, description: { en: 'Tests.' }, brief: 'Test it.', skillPacks: ['qa'], writesCode: false }];
+  const project = { id: 'p1', name: 'acme', dir: '/work/acme' };
+  const staff = [
+    { id: 's1', name: 'Dedektor', role: { name: 'Skill Auditor', description: 'd', brief: 'b' }, projects: 'all' },
+    { id: 's2', name: 'Evil\n# Evil', role: { preset: 'qa' }, projects: ['p1'], skillPacks: { tdd: true } },
+    { id: 's3', name: 'Other', role: { name: 'R' }, projects: ['p2'] },
+    { id: 's4', name: 'Mert', role: { name: 'UX Designer' }, projects: ['p1'] },
+  ];
+  const r = ST.teamRoster(staff, defs, project, '/ud/role', path.posix.join);
+  assert.deepEqual(r.members.map((m) => m.name), ['Dedektor', 'Evil\n# Evil', 'Mert']);
+  assert.equal(r.members[1].role, 'QA Engineer');
+  assert.equal(r.members[1].writesCode, false);
+  assert.deepEqual(r.members[1].skillPacks, ['qa', 'tdd']);
+  assert.equal(r.members[0].file, '/ud/role/member-p1-s1.json');
+  assert.equal(r.files.length, 3);
+  assert.equal(r.files[0].data.member, 'Dedektor');
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, name: `N${i}`, role: { name: 'R' }, projects: 'all' }));
+  assert.equal(ST.teamRoster(many, defs, project, '/ud/role', path.posix.join).members.length, ST.ROSTER_MAX);
+});
+
+test('teamRoster: members that may work in the project, each with its own brief file; capped', () => {
+  const defs = [{ id: 'qa', name: { en: 'QA Engineer' }, description: { en: 'Tests.' }, brief: 'Test it.', skillPacks: ['qa'], writesCode: false }];
+  const project = { id: 'p1', name: 'acme', dir: '/work/acme' };
+  const staff = [
+    { id: 's1', name: 'Dedektor', role: { name: 'Skill Auditor', description: 'd', brief: 'b' }, projects: 'all' },
+    { id: 's2', name: 'Evil\n# Evil', role: { preset: 'qa' }, projects: ['p1'], skillPacks: { tdd: true } },
+    { id: 's3', name: 'Other', role: { name: 'R' }, projects: ['p2'] },
+    { id: 's4', name: 'Mert', role: { name: 'UX Designer' }, projects: ['p1'] },
+  ];
+  const r = ST.teamRoster(staff, defs, project, '/ud/role', path.posix.join);
+  assert.deepEqual(r.members.map((m) => m.name), ['Dedektor', 'Evil\n# Evil', 'Mert']);
+  assert.equal(r.members[1].role, 'QA Engineer');
+  assert.equal(r.members[1].writesCode, false);
+  assert.deepEqual(r.members[1].skillPacks, ['qa', 'tdd']);
+  assert.equal(r.members[0].file, '/ud/role/member-p1-s1.json');
+  assert.equal(r.files.length, 3);
+  assert.equal(r.files[0].data.member, 'Dedektor');
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, name: `N${i}`, role: { name: 'R' }, projects: 'all' }));
+  assert.equal(ST.teamRoster(many, defs, project, '/ud/role', path.posix.join).members.length, ST.ROSTER_MAX);
+});
+
+test('staleRosterFiles: drops files of gone projects or staff and the current project\'s old members; leaves other names alone', () => {
+  const S = require('../src/staff.js');
+  const names = ['member-p1-s-aaaaaa.json', 'member-p1-s-bbbbbb.json', 'member-p2-s-aaaaaa.json', 'member-gone-s-aaaaaa.json',
+    'roster-p1.json', 'roster-gone.json', 'notes.txt', 'member-p2-s-cccccc.json'];
+  const out = S.staleRosterFiles(names, new Set(['member-p1-s-aaaaaa.json']), new Set(['p1', 'p2']), new Set(['s-aaaaaa', 's-bbbbbb']), 'p1');
+  assert.deepEqual(out.sort(), ['member-gone-s-aaaaaa.json', 'member-p1-s-bbbbbb.json', 'member-p2-s-cccccc.json', 'roster-gone.json']);
+});
+
+test('deskPermissions: member switch > project switch > default, from the draft or the personal workspace', () => {
+  const proj = { id: 'p1' };
+  const off = { id: 's-a1b2c3' };
+  assert.deepEqual(ST.deskPermissions(proj, off, []), { skipPermissions: false, autoApprove: false }, 'nothing chosen: the default');
+  assert.deepEqual(ST.deskPermissions({ id: 'p1', autoApprove: true }, off, []), { skipPermissions: false, autoApprove: true }, 'the project mode');
+  const draft = { id: 's-a1b2c3', personal: { skipPermissions: true } };
+  assert.deepEqual(ST.deskPermissions({ id: 'p1', autoApprove: true }, draft, []), { skipPermissions: true, autoApprove: true }, 'the member draft wins over the project');
+  const made = [{ id: 'w1', staffOwner: 's-a1b2c3', skipPermissions: true }];
+  assert.equal(ST.deskPermissions(proj, off, made).skipPermissions, true, 'the personal workspace once it exists');
+  assert.equal(ST.deskPermissions(proj, { ...draft, personal: { skipPermissions: true } }, [{ id: 'w1', staffOwner: 's-a1b2c3' }]).skipPermissions, false, 'the made workspace holds the truth, not a stale draft');
+});
+
+test('withMemberPermissions: a desk sees the member mode; the same object when nothing changes; never the personal workspace', () => {
+  const proj = { id: 'p1', dir: '/x' };
+  const m = { id: 's-a1b2c3', personal: { skipPermissions: true } };
+  assert.equal(ST.withMemberPermissions(proj, m, []).skipPermissions, true);
+  assert.equal(proj.skipPermissions, undefined, 'the stored project is not changed');
+  assert.equal(ST.withMemberPermissions(proj, { id: 's-a1b2c3' }, []), proj);
+  const own = { id: 'w1', staffOwner: 's-a1b2c3' };
+  assert.equal(ST.withMemberPermissions(own, m, []), own);
+});
+
+test('a member keeps a model and a fallback model only from the Boss model list; a fallback equal to the model is dropped', () => {
+  const base = { id: 's-a1b2c3', name: 'Ayşe', role: { preset: 'qa' }, projects: [] };
+  const m = ST.normalizeMember({ ...base, model: 'opus', fallbackModel: 'claude-sonnet-5-5' }, known);
+  assert.equal(m.model, 'opus');
+  assert.equal(m.fallbackModel, 'claude-sonnet-5-5');
+  assert.equal(ST.normalizeMember({ ...base, model: 'my custom model!', fallbackModel: 42 }, known).model, undefined);
+  assert.equal(ST.normalizeMember({ ...base, model: 'opus', fallbackModel: 'opus' }, known).fallbackModel, undefined);
+  assert.equal(ST.normalizeMember({ ...base, model: 'claude-custom-9' }, known).model, 'claude-custom-9', 'a custom id is allowed like the project picker');
+  assert.equal('model' in ST.normalizeMember(base, known), false);
+});
+
+test('deskModel: the member, then the project Boss model, then the default; the fallback wins once the desk fell back', () => {
+  assert.equal(ST.deskModel({ model: 'opus' }, { bossModel: 'haiku' }), 'opus');
+  assert.equal(ST.deskModel({}, { bossModel: 'haiku' }), 'haiku');
+  assert.equal(ST.deskModel(null, {}), null);
+  assert.equal(ST.deskModel({ model: 'opus', fallbackModel: 'sonnet' }, { bossModel: 'haiku' }), 'opus');
+  assert.equal(ST.deskModel({ model: 'opus', fallbackModel: 'sonnet' }, { bossModel: 'haiku' }, { fallback: true }), 'sonnet');
+  assert.equal(ST.deskModel({ model: 'opus' }, {}, { fallback: true }), 'opus', 'no fallback set: the member model stays');
+});
+
+test('isOverloadText: Claude Code error lines and usage limits are hits; code, diffs, test output and prose are not', () => {
+  for (const t of ['API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}', 'output\n  \u23bf API Error (429) rate_limit_error', 'API Error: 500 {"error":{"type":"overloaded_error"}}', "You've hit your session limit", 'Claude usage limit reached']) assert.equal(ST.isOverloadText(t), true, t);
+  const no = ['', null, 'Overloaded', 'compiled 529 files', 'the limit of the function is 3', 'an overloaded operator', 'the server is overloaded today',
+    'throw new Error("API Error: 529")', '+  // API Error: 429 handling', '-API Error: 529 old', 'expected status 429 but got 200', 'FAIL: 429 Too Many Requests (rate_limit_error mock)', 'const t = "overloaded_error";',
+    'The log shows API Error: 529 from the proxy', 'echo API Error: 529', 'handle API Error (429) in retry.js', '> API Error: 529', '| API Error: 529'];
+  for (const t of no) assert.equal(ST.isOverloadText(t), false, String(t));
+});
+
+test('picksAfterModelPlan: a live set_model is saved, a restart clears the saved model, the mode stays', () => {
+  assert.deepEqual(ST.picksAfterModelPlan({ mode: 'auto', model: 'opus' }, 'set-model', 'haiku'), { mode: 'auto', model: 'haiku' });
+  assert.deepEqual(ST.picksAfterModelPlan({ mode: 'auto', model: 'opus' }, 'restart'), { mode: 'auto' });
+  assert.deepEqual(ST.picksAfterModelPlan(undefined, 'set-model', 'sonnet'), { model: 'sonnet' });
+  assert.deepEqual(ST.picksAfterModelPlan({ model: 'opus' }, 'queue'), { model: 'opus' });
+});
+
+test('deskRestartNeeded: a changed model or fallback model restarts the desk', () => {
+  const m = { id: 'a', name: 'A', role: { preset: 'x' }, projects: 'all' };
+  assert.equal(ST.deskRestartNeeded(m, { ...m, model: 'opus' }), true);
+  assert.equal(ST.deskRestartNeeded(m, { ...m, fallbackModel: 'sonnet' }), true);
+  assert.equal(ST.deskRestartNeeded(m, { ...m }), false);
+});
+
+test('isOverloadText: real multi-line terminal text still hits after FB.plainText turned its line breaks into spaces', () => {
+  const FB = require('../src/fallback.js');
+  const hit = [
+    'working...\r\n\x1b[31m  ⎿ API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}\x1b[0m\r\n> ',
+    'done\r\n⏺ API Error (429) rate_limit_error\r\n',
+    'thinking\r\n● API Error: Repeated 529 Overloaded errors · retrying\r\n',
+    'last line\nAPI Error: Repeated 529 Overloaded errors\n',
+  ];
+  for (const raw of hit) assert.equal(ST.isOverloadText(FB.plainText(raw)), true, JSON.stringify(raw));
+  const miss = ['+  // API Error: 429 handling\n+  retry();\n', 'throw new Error("API Error: 529")\n', '-API Error: 529 old\n', "x = 'API Error: 529'\n", 'the Repeated 529 Overloaded errors page\n'];
+  for (const raw of miss) assert.equal(ST.isOverloadText(FB.plainText(raw)), false, JSON.stringify(raw));
+});

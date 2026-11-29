@@ -4,6 +4,7 @@
 import { hasText, locale, onLang, t } from './i18n.js';
 import { modLabel, platform } from './platform.js';
 import { voiceSettingsRows, voiceControls } from './voice.js';
+import { guardNameInput } from '../src/inline-name.mjs';
 import { OFFICE_ORDER } from '../src/settings-model.mjs';
 import { economyEffects, meterView, amountText } from '../src/economy-view.mjs';
 import { isBossHere, projectStatus } from '../src/project-status.mjs';
@@ -150,6 +151,7 @@ export function mountSidebar(el, on) {
   // v3.83 team: the TEAM panel (staff kept in Agent Office, renderer/staff.js); off = no panel
   let team = { teamMode: false, staff: [], presets: [] };
   let desks = [];   // v3.83 main's desk states
+  let showAllTeam = false;   // the Office (no Team page): the "All (N)" link lists everyone in the sidebar
   const teamLabel = h('span', {});
   const teamBox = h('input', { type: 'checkbox', class: 'sb-check', onchange: (e) => on.team?.setMode(e.target.checked) });
   const teamRow = h('label', { class: 'sb-botcolor sb-langrow' }, teamLabel, teamBox);
@@ -162,6 +164,9 @@ export function mountSidebar(el, on) {
   const shareMcpBox = h('input', { type: 'checkbox', class: 'sb-check', onchange: (e) => on.setShareMcp?.(e.target.checked) });
   const shareMcpRow = h('label', { class: 'sb-botcolor sb-langrow' }, shareMcpLabel, shareMcpBox);
   // an idle running session whose MCP servers changed restarts in its conversation (contract v3.11)
+  const fullAccessDefaultLabel = h('span', {});
+  const fullAccessDefaultBox = h('input', { type: 'checkbox', class: 'sb-check', onchange: (e) => on.setFullAccessDefault?.(e.target.checked) });
+  const fullAccessDefaultRow = h('label', { class: 'sb-botcolor sb-langrow' }, fullAccessDefaultLabel, fullAccessDefaultBox);
   const reloadMcpLabel = h('span', {});
   const reloadMcpBox = h('input', { type: 'checkbox', class: 'sb-check', onchange: (e) => on.setReloadMcp?.(e.target.checked) });
   const reloadMcpRow = h('label', { class: 'sb-botcolor sb-langrow' }, reloadMcpLabel, reloadMcpBox);
@@ -267,6 +272,8 @@ export function mountSidebar(el, on) {
     managerRow.title = t('sidebar.managerTitle');
     shareMcpLabel.textContent = t('sidebar.shareMcp');
     shareMcpRow.title = t('sidebar.shareMcpTitle');
+    fullAccessDefaultLabel.textContent = t('sidebar.fullAccessDefault');
+    fullAccessDefaultRow.title = t('sidebar.fullAccessDefaultTitle');
     reloadMcpLabel.textContent = t('sidebar.reloadMcp');
     reloadMcpRow.title = t('sidebar.reloadMcpTitle');
     experienceLabel.textContent = t('sidebar.experience');
@@ -1100,7 +1107,7 @@ export function mountSidebar(el, on) {
     if (panelEl) panelEl.hidden = !team.teamMode;
     teamBox.checked = team.teamMode;
     if (!team.teamMode) return;
-    teamList.replaceChildren(...teamRows({ h, t, lang: locale(), staff: team.staff, presets: team.presets, projects, accounts, labelOf, onEdit: (m) => editMember(m), desks, onDesk: (pid, sid) => on.team?.openDesk(pid, sid), onPersonal: (sid) => on.team?.openPersonal?.(sid) }));
+    teamList.replaceChildren(...teamRows({ h, t, lang: locale(), staff: team.staff, presets: team.presets, projects, accounts, labelOf, onEdit: (m) => editMember(m), scopeProject: showAllTeam ? undefined : activeId || '', onAll: () => { if (!on.team?.openAll?.()) { showAllTeam = true; renderTeam(); } }, desks, onDesk: (pid, sid) => on.team?.openDesk(pid, sid), onPersonal: (sid) => on.team?.openPersonal?.(sid) }));
   }
   const listPacks = () => Promise.resolve(on.skillPacks?.list(null)).then((r) => r?.packs || []);
   /**
@@ -1151,9 +1158,9 @@ export function mountSidebar(el, on) {
 
   /** The global popup (contract v3.42): the rows that used to sit under ACCOUNTS; each change applies at once. */
   // v3.122 each row by its key in the settings model (src/settings-model.mjs); Studio's Settings page drives the same controls
-  const officeRows = { resume: resumeRow, resumeWork: resumeWorkRow, manager: managerRow, team: teamRow, shareMcp: shareMcpRow, reloadMcp: reloadMcpRow, fallback: fallbackRow, sleep: sleepRow, economy: economyRow, keepAwake: keepAwakeRow, lang: langRow, look: lookRow, mode: modeRow, office3d: office3dRow, experience: experienceRow, chatView: chatViewRow, theme: themeRow, bot: botRow };
+  const officeRows = { resume: resumeRow, resumeWork: resumeWorkRow, manager: managerRow, team: teamRow, shareMcp: shareMcpRow, fullAccessDefault: fullAccessDefaultRow, reloadMcp: reloadMcpRow, fallback: fallbackRow, sleep: sleepRow, economy: economyRow, keepAwake: keepAwakeRow, lang: langRow, look: lookRow, mode: modeRow, office3d: office3dRow, experience: experienceRow, chatView: chatViewRow, theme: themeRow, bot: botRow };
   /** @type {Record<string, [HTMLElement, HTMLInputElement | HTMLSelectElement]>} each row's label and its control */
-  const officeControls = { resume: [resumeLabel, resumeBox], resumeWork: [resumeWorkLabel, resumeWorkBox], manager: [managerLabel, managerBox], team: [teamLabel, teamBox], shareMcp: [shareMcpLabel, shareMcpBox], reloadMcp: [reloadMcpLabel, reloadMcpBox], fallback: [fallbackLabel, fallbackBox], sleep: [sleepLabel, sleepSelect], economy: [economyLabel, economyBox], keepAwake: [keepAwakeLabel, keepAwakeSelect], lang: [langLabel, langSelect], look: [lookLabel, lookSelect], mode: [modeLabel, modeSelect], office3d: [office3dLabel, office3dBox], experience: [experienceLabel, experienceSelect], chatView: [chatViewLabel, chatViewBox], theme: [themeLabel, themeSelect], bot: [botLabel, botInput] };
+  const officeControls = { resume: [resumeLabel, resumeBox], resumeWork: [resumeWorkLabel, resumeWorkBox], manager: [managerLabel, managerBox], team: [teamLabel, teamBox], shareMcp: [shareMcpLabel, shareMcpBox], fullAccessDefault: [fullAccessDefaultLabel, fullAccessDefaultBox], reloadMcp: [reloadMcpLabel, reloadMcpBox], fallback: [fallbackLabel, fallbackBox], sleep: [sleepLabel, sleepSelect], economy: [economyLabel, economyBox], keepAwake: [keepAwakeLabel, keepAwakeSelect], lang: [langLabel, langSelect], look: [lookLabel, lookSelect], mode: [modeLabel, modeSelect], office3d: [office3dLabel, office3dBox], experience: [experienceLabel, experienceSelect], chatView: [chatViewLabel, chatViewBox], theme: [themeLabel, themeSelect], bot: [botLabel, botInput] };
   function openSettings() {
     openModal(t('sidebar.settings'),
       [...OFFICE_ORDER.flatMap((k) => (k === 'voice' ? voiceSettingsRows() : k === 'skills' ? [skillsSection()] : [officeRows[k]])), aboutRow],   // v3.123 About last
@@ -1164,6 +1171,28 @@ export function mountSidebar(el, on) {
   /** @type {Set<string>} */
   const closedGroups = (() => { try { return new Set(JSON.parse(localStorage.getItem('ao.closedGroups') || '[]')); } catch { return new Set(); } })();
   const saveClosedGroups = () => { try { localStorage.setItem('ao.closedGroups', JSON.stringify([...closedGroups])); } catch { /* storage off */ } };
+  /** @type {{ draft?: string, start?: number, end?: number }} */
+  let renameDraft = {};   // the open name box's text and caret, kept across redraws
+  /** @type {string} */
+  let renamingId = '';   // v3.200 the project whose name box is open (classic right-click → Rename)
+  function nameBox(p) {
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      renamingId = '';
+      renameDraft = {};
+      const v = input.value.trim();
+      if (ok && v && v !== p.name) on.renameProject?.(p.id, v);
+      renderProjects();
+    };
+    const input = h('input', {
+      class: 'sb-input sb-rename', value: p.name, maxLength: 80, 'aria-label': t('sidebar.rename'),
+      onclick: (e) => e.stopPropagation(),
+    });
+    guardNameInput(input, { finish, state: renameDraft });
+    return input;
+  }
   function renderProjects() {
     const rowOf = (p, i) => {
       const s = stats.get(p.name);
@@ -1184,7 +1213,7 @@ export function mountSidebar(el, on) {
         oncontextmenu: (e) => { e.preventDefault(); on.projectMenu?.(p); },
       },
         h('span', { class: 'sb-dot' + (live ? ' live' : sleeping ? ' asleep' : ''), title: dotTitle }),
-        h('span', { class: 'sb-name' }, p.name),
+        renamingId === p.id ? nameBox(p) : h('span', { class: 'sb-name' }, p.name),
         h('span', { class: 'sb-icons' },
           attn.get(p.id) === 'permission'
             ? h('span', { class: 'sb-attn permission', title: t('sidebar.attnPermission') }, '✋')
@@ -1237,14 +1266,8 @@ export function mountSidebar(el, on) {
     const finish = (val) => { if (finished) return; finished = true; editing = null; done(val); renderAccounts(); };
     const input = h('input', {
       class: 'sb-input', value: initial, maxLength: 40, placeholder: t('sidebar.accountName'),
-      onkeydown: (e) => {
-        e.stopPropagation();
-        if (e.key === 'Enter') finish(input.value.trim());
-        else if (e.key === 'Escape') finish('');
-      },
-      onblur: () => finish(input.value.trim()),
     });
-    requestAnimationFrame(() => { input.focus(); input.select(); });
+    guardNameInput(input, { finish: (ok) => finish(ok ? input.value.trim() : '') });
     return input;
   }
 
@@ -1535,6 +1558,12 @@ export function mountSidebar(el, on) {
   });
 
   return {
+    /** v3.200 opens the inline name box on a project row (the native right-click menu's Rename). */
+    startRename(/** @type {string} */ id) {
+      if (!projects.some((/** @type {any} */ x) => x.id === id)) return;
+      renamingId = id; renameDraft = {};
+      renderProjects();
+    },
     /** The general settings popup (v3.42); its ⚙ button sits in the title bar (app.js). */
     openSettings,
     /** v3.120 Studio's ⌘K palette: a project's settings popup (the row's ⚙), by id; false when there is no such project. */
@@ -1667,6 +1696,7 @@ export function mountSidebar(el, on) {
     },
     /** "Share MCP servers between projects" setting (v3.9). */
     setShareMcp(on) { shareMcpBox.checked = on !== false; },
+    setFullAccessDefault(on) { fullAccessDefaultBox.checked = on === true; },
     /** "Reload sessions when MCP changes" setting (v3.11). */
     setReloadMcp(on) { reloadMcpBox.checked = on !== false; },
     /** "Chat view" setting (v3.80; off unless set). */

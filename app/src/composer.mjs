@@ -3,13 +3,14 @@
 
 /** The models a GUI chat can switch to mid-session ('' = the one the session started with). */
 export const MODEL_OPTIONS = ['', 'opus', 'sonnet', 'haiku'];
-/** Claude Code's permission modes a GUI chat can switch to; bypass is left out (it needs a start flag). */
-// v3.120 the fallback when the account reported no list (main's gui.modes: model-list.js pickerModes, never bypassPermissions)
-export const MODE_OPTIONS = ['auto', 'default', 'acceptEdits', 'plan'];
+/** Claude Code's permission modes a GUI chat's picker lists, most autonomy first. bypassPermissions (Full access) cannot be
+ * switched into mid-session: picking it turns the project's Skip permissions on and restarts the idle chat (main chat:setting). */
+// the fallback when the account reported no list (main's gui.modes: model-list.js pickerModes)
+export const MODE_OPTIONS = ['bypassPermissions', 'auto', 'acceptEdits', 'default', 'plan'];
 
 /** v3.120 the permission modes a chat's picker offers: the account's reported list (gui.modes), else MODE_OPTIONS. */
 export function modeChoices(gui) {
-  const list = Array.isArray(gui?.modes) ? gui.modes.filter((m) => typeof m === 'string' && m && m !== 'bypassPermissions') : [];
+  const list = Array.isArray(gui?.modes) ? gui.modes.filter((m) => typeof m === 'string' && m) : [];
   return list.length ? list : MODE_OPTIONS;
 }
 

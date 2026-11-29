@@ -1037,6 +1037,61 @@ test('a permission dialog marks the session waiting until its tool is answered, 
   expect(stateOf(writes).stats.isBossBusy).toBe(false)
 })
 
+test('a permission dialog records a short detail, a protected-path guard and every open request', async ($, on) => {
+  const { writes } = setUp(on, { HOME: '/home/tester' })
+  answerTurns(on)
+  on('tool.call', () => ({ result: 'ok' }) as never)
+  on('classic.PermissionRequest', () => ({}) as never)
+
+  await $.session.start(start)
+  await $.turn.start({ text: 'hello', turnId: 'turn-1' })
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: `echo ${'x'.repeat(300)}` } })
+  let waiting = stateOf(writes).stats.waiting
+  expect(waiting?.detail?.length).toBe(200)
+  expect(waiting?.guard).toBe(undefined)
+  expect(waiting?.open?.length).toBe(1)
+
+  // a parallel subagent's dialog: both stay open, the protected path is flagged
+  await $.classic.PermissionRequest({ tool_name: 'Edit', tool_input: { file_path: '/home/tester/.claude/settings.json' } })
+  waiting = stateOf(writes).stats.waiting
+  expect(waiting?.open?.map(r => r.tool)).toEqual(['Bash', 'Edit'])
+  expect(waiting?.detail).toBe('/home/tester/.claude/settings.json')
+  expect(waiting?.guard).toBe('path')
+
+  // one answered tool closes only its own request
+  await $.tool.call({ tool: 'Bash', command: `echo ${'x'.repeat(300)}` } as never)
+  waiting = stateOf(writes).stats.waiting
+  expect(waiting?.open?.map(r => r.tool)).toEqual(['Edit'])
+  expect(waiting?.tool).toBe('Edit')
+  await $.tool.call({ tool: 'Edit', file_path: '/home/tester/.claude/settings.json' } as never)
+  expect(stateOf(writes).stats.waiting).toBe(undefined)
+
+  await $.classic.PermissionRequest({ tool_name: 'Read', tool_input: { file_path: '/tmp/a.txt' } })
+  expect(stateOf(writes).stats.waiting?.detail).toBe('/tmp/a.txt')
+  await completeTurn($, 'aborted')
+  expect(stateOf(writes).stats.waiting).toBe(undefined)
+})
+
+test('an unrelated call of the same tool does not close another dialog', async ($, on) => {
+  const { writes } = setUp(on, { HOME: '/home/tester' })
+  answerTurns(on)
+  on('tool.call', () => ({ result: 'ok' }) as never)
+  on('classic.PermissionRequest', () => ({}) as never)
+
+  await $.session.start(start)
+  await $.turn.start({ text: 'hello', turnId: 'turn-1' })
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'rm -rf x' } })
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'ls' } })
+  // an allowed Bash call that never opened a dialog finishes: both stay open
+  await $.tool.call({ tool: 'Bash', command: 'pwd' } as never)
+  let waiting = stateOf(writes).stats.waiting
+  expect(waiting?.open?.map(r => r.detail)).toEqual(['rm -rf x', 'ls'])
+  // the exact call closes only its own request
+  await $.tool.call({ tool: 'Bash', command: 'rm -rf x' } as never)
+  waiting = stateOf(writes).stats.waiting
+  expect(waiting?.open?.map(r => r.detail)).toEqual(['ls'])
+})
+
 // auto-approve (app contract v3.71): the project's switch answers the dialog, so nothing waits
 test('auto-approve answers a permission request with allow and marks nothing waiting', async ($, on) => {
   const { writes } = setUp(on, { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_AUTO_APPROVE: '1' })
@@ -1254,6 +1309,23 @@ test('with AGENT_OFFICE_STUDIO=1 the manager brief gains exactly that bullet and
   expect(studio).toContain('dispatch an agent in the background for every command (run_in_background) and stay free to read new messages.')
   expect(studio.replace(/\n- In Studio[^\n]*/, '')).toContain('- Report honestly what you verified and what you did not.\n\nThe person')
   expect((await $.prompt.compose(mainLoop)).sections[1]?.text).toBe(studio)
+})
+
+test('the manager brief carries the Full access rule iff AGENT_OFFICE_FULL_ACCESS=1', async ($, on) => {
+  const base = { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_MANAGER: '1' }
+  setUpCompose(on, base)
+  const off = (await $.prompt.compose(mainLoop)).sections[1]?.text ?? ''
+  expect(off).not.toContain('Full access is on')
+  expect(off).toContain('Stop only for what genuinely needs the person')
+})
+
+test('Full access adds the local-work approval rule and keeps the rest of the brief', async ($, on) => {
+  setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_MANAGER: '1', AGENT_OFFICE_FULL_ACCESS: '1' })
+  const text = (await $.prompt.compose(mainLoop)).sections[1]?.text ?? ''
+  expect(text).toContain("the person's direction counts as approval for all local, reversible work (git init, local commits, branches, builds, tests")
+  expect(text).toContain('Never stop to ask for those')
+  expect(text).toContain('Ask once, before acting, only for irreversible outward-facing actions')
+  expect(text).toContain('Stop only for what genuinely needs the person')
 })
 
 // a model set without forcing it is only the default for agents started without one: the boss still picks

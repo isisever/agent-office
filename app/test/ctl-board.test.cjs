@@ -84,7 +84,7 @@ test('link: ctl-board needs the phone to say ctl3; replies come from the host ha
   for (let i = 0; i < 14; i++) l.handleCtl(conn, dev, { t: 'ctl-board', id: `c${i}` });
   assert.equal(sent.pop().items.length > 0, true);
   l.handleCtl(conn, dev, { t: 'ctl-board', id: 'late' });
-  assert.deepEqual(sent.pop(), { t: 'ctl-board', id: 'late', items: [] });
+  assert.deepEqual(sent.pop(), { t: 'ctl-board', id: 'late', items: [], limited: true });
 });
 
 test('iOS controller gates ctl-board on ctl3, main.js wires the handler, the phone sends the request', () => {

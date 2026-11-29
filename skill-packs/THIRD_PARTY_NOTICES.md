@@ -11,12 +11,12 @@ Agent Office bundles the following Claude Code skill packs, each copied unmodifi
 ## ui-ux-pro-max (ui-ux-pro-max)
 - Source: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill at `d14efff8ed1faa4187f004f79926f428c8074ec7`
 - Licence: MIT (ui-styling: Apache-2.0; fonts: SIL OFL 1.1); files: `LICENSE` (plus per-skill `LICENSE.txt` and font `*-OFL.txt` files)
-- Skills (7): banner-design, brand, design, design-system, slides, ui-styling, ui-ux-pro-max
+- Skills (4): design, design-system, ui-styling, ui-ux-pro-max
 
 ## superpowers (superpowers)
 - Source: https://github.com/obra/superpowers at `2ce8aa15d05bd57213e6f746f953aafb7ded7a8b`
 - Licence: MIT; files: `LICENSE`
-- Skills (14): brainstorming, diagnosing-superpowers, dispatching-parallel-agents, executing-plans, finishing-a-development-branch, receiving-code-review, requesting-code-review, subagent-driven-development, systematic-debugging, test-driven-development, using-git-worktrees, verification-before-completion, writing-plans, writing-skills
+- Skills (13): brainstorming, diagnosing-superpowers, dispatching-parallel-agents, executing-plans, finishing-a-development-branch, receiving-code-review, requesting-code-review, subagent-driven-development, systematic-debugging, test-driven-development, using-git-worktrees, verification-before-completion, writing-plans
 - Not shipped: `hooks/` and the `using-superpowers` bootstrap skill; modified (manifest patch): `brainstorming/SKILL.md` description
 
 ## skill-creator (skill-creator)
@@ -33,7 +33,7 @@ Agent Office bundles the following Claude Code skill packs, each copied unmodifi
 ## anthropic-skills (example-skills)
 - Source: https://github.com/anthropics/skills at `dbd4588f9e1033efb41dad4bef2f7947c8993d44`
 - Licence: Apache-2.0 (fonts: SIL OFL 1.1); files: `LICENSE.txt`, `THIRD_PARTY_NOTICES.md` (plus per-skill `LICENSE.txt` and font `*-OFL.txt` files)
-- Skills (11): algorithmic-art, brand-guidelines, canvas-design, claude-api, frontend-design, internal-comms, mcp-builder, slack-gif-creator, theme-factory, web-artifacts-builder, webapp-testing
+- Skills (9): algorithmic-art, brand-guidelines, canvas-design, internal-comms, mcp-builder, slack-gif-creator, theme-factory, web-artifacts-builder, webapp-testing
 
 ## caveman (caveman)
 - Source: https://github.com/JuliusBrussee/caveman at `1f951fb4ad40ba63302c6e7f987147e034d599d9`

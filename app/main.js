@@ -20,12 +20,14 @@ const L = require('./src/locales.js');
 const UP = require('./src/updates.js');
 const M = require('./src/memory.js');
 const Z = require('./src/sleep.js');
+const TA = require('./src/term-asks.js');
 const PO = require('./src/project-op.js');
 const TR = require('./src/transfer.js');
 const TIO = require('./src/transfer-io.js');
 const CHAT = require('./src/chat.js');
 const GS = require('./src/gui-session.js');   // v3.108 GUI chat: the SDK protocol
 const GP = require('./src/gui-proc.js');
+const LM = require('./src/live-model.js');
 const ML = require('./src/model-list.js');   // v3.120 Studio UX: the models each account can use
 const TW = require('./src/task-watch.js');
 const SC = require('./src/shared-config.js');
@@ -64,6 +66,7 @@ const CA = require('./src/cmd-auth.js');
 const OCA = require('./src/oc-auth.js');
 const LH = require('./src/link-host.js');
 const LC = require('./src/link-core.js');
+const LW = require('./src/link-wire.js');
 const { createCtlQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
 const HQ = require('./src/hq.js');
@@ -198,11 +201,15 @@ function notify(title, body, projectId) {
   });
   n.show();
 }
+let attnSettle = null;
 function updateAttention() {
   pushCtlAsks();   // v3.178 phones see an ask appear or go
   if (!lastOffice) return;
-  const r = N.nextAttention(attnState, state.projects, N.withWaits(lastOffice, guiWaits()), seenId(), sessionAliases());
+  const r = N.nextAttention(attnState, state.projects, N.withWaits(lastOffice, guiWaits()), seenId(), sessionAliases(), { settleMs: N.SETTLE_MS });
   attnState = r.state;
+  // a project that just went quiet is held busy for a moment (attention.js SETTLE_MS): look again once it is over
+  clearTimeout(attnSettle);
+  if (r.state.pending) attnSettle = setTimeout(() => { try { updateAttention(); } catch {} }, N.SETTLE_MS + 200);
   for (const ev of r.events) {
     const p = P.findProject(state, ev.id);
     if (!p) continue;
@@ -506,7 +513,7 @@ function syncKeepAwake(busy = keepAwakeBusy) {
   try { keepAwakeId = powerSaveBlocker.start('prevent-app-suspension'); } catch (e) { console.error('keep awake:', e.message); }
 }
 const endKeepAwake = () => { keepAwakeOver = true; stopKeepAwake(); };
-app.on('will-quit', endKeepAwake);
+app.on('will-quit', () => { clearTimeout(attnSettle); endKeepAwake(); });
 app.on('quit', endKeepAwake);
 /** Routine runs in progress (typed or running; one that waits for its turn or for consent keeps nothing awake). */
 function routineRunsBusy() {
@@ -516,6 +523,7 @@ function routineRunsBusy() {
 // Every running tab: is its claude mid-turn? (Claude Code's pid file status, else the office file's isBossBusy.)
 function checkTurns() {
   if (quitting || !state) return;
+  if (pendingModel.size) flushPendingModels();
   let next = marks();
   let working = 0;   // v3.78: tabs mid-turn
   const home = app.getPath('home');
@@ -1331,7 +1339,9 @@ function guiTab(id, r, { studio = state.experience === 'studio' } = {}) {
   return GS.guiEligible({ chatView: state.chatView === true, studio, terminal: termTabs.has(id) || cmdTabs.has(id), engine: P.engineOf(r.project), hq: Boolean(r.project.hq), shell: Boolean(r.tab?.shell), platform: process.platform });
 }
 /** A GUI tab's permission request: true when the app answers it (Auto-approve, v3.71 rules); else it waits for the person. */
+const guiMailGuard = new Set();   // GUI tabs whose project has the mail guard: their permission asks are deny-only from a phone
 function guiAsk(id, ask, input, { autoApprove, mailGuard }) {
+  if (mailGuard) guiMailGuard.add(id); else guiMailGuard.delete(id);
   // v3.162 a mode the person picked (ask permission, plan, accept edits) is respected: the manager answers only in auto
   autoApprove = STU.managerAnswers({ autoApprove, mode: terms.get(id)?.settings?.().mode || '' });
   if (GS.autoAllows({ tool: ask.tool, input, autoApprove, mailGuard, canAutoApprove: AA ? AA.canAutoApprove : null })) return true;
@@ -1369,7 +1379,19 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   if (isAgy(r.project)) return startAgy(id, r, { resume, prompt });
   if (isCmd(r.project)) return startCommandCode(id, r, { resume, prompt });
   if (isOc(r.project)) return startOpenCode(id, r, { resume, prompt });
-  const { project, tab, dir: cwd } = r;
+  const { tab, dir: cwd } = r;
+  // a staff desk runs with the member's own permission switches first, the project's after them (ST.deskPermissions)
+  // and with the member's own model first (ST.deskModel: member, else the project's Boss model; the fallback model once
+  // the desk hit an overload or a limit); reopen, wake, restart and HQ starts all come through here
+  if (!resume) deskFellBack.delete(id);
+  const deskView = (p) => {
+    if (!tab?.staffId) return p;
+    const member = memberById(tab.staffId);
+    const v = ST.withMemberPermissions(p, member, state.projects);
+    const model = ST.deskModel(member, p, { fallback: deskFellBack.has(id) });
+    return model === (p.bossModel || null) || p.staffOwner ? v : { ...v, bossModel: model || undefined };
+  };
+  const project = deskView(r.project);
   const account = A.accountOf(state, project);
   const { configDir } = account;
   if (configDir) try { fs.mkdirSync(configDir, { recursive: true }); } catch {}
@@ -1453,6 +1475,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     manager: P.managerOf(state, project), agentModel: P.agentModelOf(project), contextCap: P.contextCapOf(ecoProject(project)),
     savings: P.savingsOf(ecoProject(project)),   // v3.133 economy fills the cap and Savings the project left at the default
     autoApprove: !project.hq && P.autoApproveOf(project), // v3.71: never the HQ session
+    fullAccess: P.skipPermissionsArgs(project).length > 0,   // Full access: the manager brief needs no approval for local work
   });
   delete env.AGENT_OFFICE_STATUSLINE;
   delete env.AGENT_OFFICE_DIRECTORY;
@@ -1465,11 +1488,14 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // v3.83 team: a desk's session gets its member's role section (AGENT_OFFICE_ROLE, a 0600 file); HQ the team section
   delete env.AGENT_OFFICE_ROLE;
   delete env.AGENT_OFFICE_TEAM;
+  delete env.AGENT_OFFICE_ROSTER;
   delete env.AGENT_OFFICE_INITIATIVE;   // the pre-v3.103 name: never passed on
   delete env.AGENT_OFFICE_ASK;
   const roleFile = tab?.staffId ? writeDeskRole(id, project, tab.staffId) : null;
   if (roleFile) env.AGENT_OFFICE_ROLE = roleFile;
   if (project.hq && teamOn()) env.AGENT_OFFICE_TEAM = '1';
+  // the manager of an ordinary project sees its teammates: rebuilt at every session start, so staff changes apply to new sessions
+  if (!project.hq && !tab?.staffId && teamOn()) { const rf = writeRoster(project); if (rf) env.AGENT_OFFICE_ROSTER = rf; }
   if (project.hq && state.hq?.askBeforeDispatch === true) env.AGENT_OFFICE_ASK = '1';   // v3.103 HQ gets the asking brief (default: it carries the request through)
   delete env.AGENT_OFFICE_MAIL_GUARD;
   if (mailMcp) {
@@ -1508,9 +1534,9 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       env.AGENT_OFFICE_STUDIO = '1';
       // v3.149 every GUI chat starts in auto mode (v3.120: Auto-approve projects only; never HQ, a desk, a guarded or a skip session)
       const startMode = STU.guiStartModeArgs({ gui: true, autoApprove: P.autoApproveOf(project), hq: Boolean(project.hq), modes: reportedModesOf(project),
-        lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || Boolean(r.tab?.staffId) || guarded !== settings }) });
+        lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }) });
       // v3.162 a restart (idle restart, account move, resume) keeps what the person picked in the pickers
-      const kept = STU.restartPickArgs({ picks: guiPicks.get(id), modes: reportedModesOf(project), lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || Boolean(r.tab?.staffId) || guarded !== settings }), models: ML.modelValues(ML.cachedModels(readModelCache(), ML.accountKey(configDir))) });
+      const kept = STU.restartPickArgs({ picks: guiPicks.get(id), modes: reportedModesOf(project), lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }), models: ML.modelValues(ML.cachedModels(readModelCache(), ML.accountKey(configDir))) });
       const guiArgv = [...GS.guiArgs(guiPrompt ? args.slice(0, -1) : args), ...(kept.mode.length ? kept.mode : startMode), ...kept.model];
       // v3.161 Windows: claude starts directly (its .cmd shim through cmd.exe), piped, no console window; no login shell there
       const winGui = IS_WIN ? windowsClaude(guiArgv, env) : null;
@@ -1519,7 +1545,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
         cwd: isDir(cwd) ? cwd : app.getPath('home'),
         env,
         spawnExtra: winGui ? { windowsHide: true, windowsVerbatimArguments: Boolean(winGui.verbatim) } : {},
-      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(P.findProject(state, project.id) || project), mailGuard: Boolean(mailMcp) }),
+      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(deskView(P.findProject(state, project.id) || project)), mailGuard: Boolean(mailMcp) }),
         onModels: (models) => noteModels(configDir, models) });
       if (!t.pid) throw new Error('claude did not start');
       // v3.151 an account with no cached modes starts in the default mode: probe it, noteModes then switches this chat to auto
@@ -1541,7 +1567,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   if (!project.hq && (P.skipPermissionsOf(project) || P.autoApproveOf(project))) promptless.add(id); else promptless.delete(id);
   if (P.skipPermissionsArgs(project).length > 0) skipStarted.add(id); else skipStarted.delete(id);
   // v3.121 a mail desk, a staff desk or a session with extra permission rules keeps its mode; skip permissions is shown
-  guiModeLock.set(id, STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || Boolean(r.tab?.staffId) || guarded !== settings }));
+  guiModeLock.set(id, STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }));
   // v3.116 inputAt: when something was last typed into the tab (a start prompt counts), for guiRecent
   activity.set(id, { at: startedAt, draft: false, inputAt: prompt ? startedAt : 0 });
   mcpPrint.set(id, { started: print, current: print });
@@ -1970,7 +1996,10 @@ function unfinishedTabs() {
 }
 /** v3.47 an HQ keystroke held during a routine prompt's paste→Enter: minted and drafted as if typed now. */
 /** v3.77: what was sent to the tab (FB.inputAfter): an Enter, or text the terminal will echo. */
+/** The last time an Esc key was typed into each tab by this app (the person or a phone's deny): a prompt record older than it may be an interrupted turn. */
+const lastEscAt = new Map();
 function noteInput(id, d) {
+  if (d === '\x1b') lastEscAt.set(id, Date.now());
   const w = ptyLimit.get(id);
   if (w) w.input = FB.inputAfter(w.input, d, Date.now(), lastSid.get(id) || null);
 }
@@ -2658,13 +2687,13 @@ async function hqFanOut(args) {
 // v3.91 consentGiven: an approved call whose consent is known (a first stage of a consented chain, a held card the
 // person allowed); its row is stamped `consented`
 // v3.99 noDialog: a stage for a paired machine that went without a dialog (the chain's rule decided): the person is told when it is sent
-async function hqDispatch(args, { approved = false, excludeId = '', waitingId = '', sentByInitiative = false, consentGiven = false, noDialog = false, fromQueue = /** @type {any} */ (null) } = {}) {
+async function hqDispatch(args, { approved = false, excludeId = '', waitingId = '', sentByInitiative = false, consentGiven = false, noDialog = false, keepRequest = false, fromQueue = /** @type {any} */ (null) } = {}) {
   if (args?.targets !== undefined) return hqFanOut(args);   // v3.132 never a fan-out past its per-target path
   const capBoard = () => { const b = loadHqBoard(); return excludeId ? { ...b, tasks: b.tasks.filter((t) => t.id !== excludeId) } : b; };
   // only ids the minter issued; else the current one; else the one capped 'adhoc' bucket. An approved held task keeps
   // the request it was held under (v3.47: no re-resolve).
   const ask = state.hq?.askBeforeDispatch === true;   // v3.103 the consent dialog is off unless the person turned this on
-  const request = approved ? String(args.request || HQ.ADHOC) : HQ.resolveRequest(hqMinter, typeof args.request === 'string' ? args.request : '', { ask });
+  const request = approved || keepRequest ? String(args.request || HQ.ADHOC) : HQ.resolveRequest(hqMinter, typeof args.request === 'string' ? args.request : '', { ask });
   const board = capBoard();   // an approved held task does not count against itself
   const cap = HQ.capReason(board, request, hqOrders().queuedIds(), { order: !ask && hqOrderOpen(request) });
   // v3.130 an open order: the excess waits in the order queue (a released item over the caps again stays where it is)
@@ -3229,16 +3258,12 @@ ipcMain.handle('hq:dismiss', (_e, id) => {
 ipcMain.handle('hq:retry', async (_e, id) => {
   if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ...hqView(), refused: 'not-retryable' };
   if (!stateWritable) return { ...hqView(), refused: 'read-only' };
-  let md = ''; try { const f = HQ.taskFile(hqDir(), id, 'brief.md'); md = f ? fs.readFileSync(f, 'utf8') : ''; } catch {}
-  const plan = HQ.retryPlan(loadHqBoard(), id, md, { maxOpen: HQ.MAX_OPEN });
-  if (!plan.ok) return { ...hqView(), refused: plan.error };
-  try {
-    const r = await hqDispatch(plan.args);
-    if (!r || !r.id || r.status === 'rejected') return { ...hqView(), refused: r?.reason || 'failed' };
-    const d = HQ.dismissTask(loadHqBoard(), id);
-    if (d.ok) saveHqBoard(d.board);
-  } catch (e) { console.error('hq retry:', e.message); return { ...hqView(), refused: 'failed' }; }
-  return hqView();
+  const r = await HQ.retryTask({
+    load: loadHqBoard, save: saveHqBoard, maxOpen: HQ.MAX_OPEN,
+    brief: (tid) => { const f = HQ.taskFile(hqDir(), tid, 'brief.md'); return f ? fs.readFileSync(f, 'utf8') : ''; },
+    dispatch: (args) => hqDispatch(args, { keepRequest: true }),
+  }, id);
+  return r.ok ? hqView() : { ...hqView(), refused: r.refused };
 });
 ipcMain.handle('hq:openFolder', () => eShell.openPath(hqDir()));
 ipcMain.handle('hq:report', (_e, id) => { const f = HQ.taskFile(hqDir(), String(id), 'report.md'); try { return f ? fs.readFileSync(f, 'utf8') : ''; } catch { return ''; } });
@@ -3679,6 +3704,7 @@ function startLink() {
       return m ? { id: String(id), name: `${r.project.name} · ${m.name}`, engine: P.engineOf(r.project) } : null;
     },
     tabState: linkTabState,
+    onForget: (id) => { const next = P.dropMachineGroups(state, String(id)); if (next !== state) { commit(next); broadcast(); } },   // v3.183 only an explicit forget drops that machine's group memberships
     asleep: (id) => asleep.has(id), attentionOf: (id) => attention.get(id) || '',   // v3.48 task-status for a device's task
     hqDesk: (id) => hqDesks.has(String(id)),   // v3.126
     deskLock: (id) => deskLockOf(String(id)),   // v3.126 the project's lock holds on the start and restart paths too
@@ -3792,7 +3818,7 @@ function handoffDeps() {
     adopt({ dir, settings, sessionIds, accountId }) {
       // addProject returns the project already at dir (with its own account) when there is one; the transcripts were
       // written under that same account by target(), so --resume finds them
-      const r = P.addProject(state, dir, accountId ? { accountId } : {});
+      const r = P.addProject(state, dir, { ...(accountId ? { accountId } : {}) });
       let next = { ...r.state, projects: r.state.projects.map((x) => (x.id === r.project.id ? { ...x, ...settings } : x)) };
       next = { ...next, ...P.normalizeState(next) };
       next = { ...next, mcpServers: MS.adoptHeld(next.mcpServers || [], r.project.dir, r.project.id) }; // v3.44 its servers again
@@ -4027,11 +4053,32 @@ const retryAt = new Map();   // projectId → FB.retryEntry: a plan with nowhere
 const stuckShown = new Set();   // projects whose chat strip says "could not switch"
 const stuckSaid = new Set();  // "<project>|<account>|<reason>|<until>": a "no backup" notice already shown
 let returnTick = 0;
+// A staff desk whose member has a fallback model: an overload or limit error in its output switches it to that model once
+// per error episode (until a fresh start), through the project model's live path (queued while a turn runs).
+const deskFellBack = new Set();   // pty ids already switched to the member's fallback model
+const deskTail = new Map();       // pty id -> the last output text (an error message can arrive in pieces)
+function watchDeskOverload(id, d, limitHit = false) {
+  if (deskFellBack.has(id)) return;
+  if (limitHit) { deskTail.delete(id); return; }   // the account switch wins: one limit message never also switches the model
+  const r = P.resolvePty(state, id);
+  const member = r?.tab?.staffId ? memberById(r.tab.staffId) : null;
+  if (!member?.fallbackModel) return;
+  const text = `${deskTail.get(id) || ''}${FB.plainText(d)}`.slice(-400);
+  deskTail.set(id, text);
+  if (!ST.isOverloadText(text)) return;
+  deskTail.delete(id);
+  deskFellBack.add(id);
+  const how = modelPlanOf(id, r.project);
+  console.log(`staff desk ${id}: overload or limit, switching ${member.name} to ${member.fallbackModel} (${how?.plan || 'next start'})`);
+  if (!how) return;
+  if (how.plan === 'queue') pendingModel.add(id); else applyModelTo(id, r.project, how);
+}
 /** The tab's output: usage-limit words after the first seconds of its start are a hint (FB.scanPty). */
 function watchLimit(id, d, startedAt) {
   const w = ptyLimit.get(id);
+  const r = w ? FB.scanPty(w.scan, d) : null;
+  watchDeskOverload(id, d, Boolean(r?.hit));
   if (!w) return;
-  const r = FB.scanPty(w.scan, d);
   w.scan = r.scan;
   if (!r.hit) return;
   const now = Date.now();
@@ -4328,6 +4375,18 @@ function liveStatusOf(id) {
   } catch { return undefined; }
 }
 const liveStatusCache = R.ttlCache(2000);
+/** v3.182 the running GUI tabs of a project that have a session: { id, sid, label }. Desk tabs are labelled by their branch. */
+function liveTabEntries(projectId) {
+  const out = [];
+  for (const [id, t] of terms) {
+    if (id !== projectId && !id.startsWith(`${projectId}:`)) continue;
+    const sid = validSid(t?.gui ? t.sessionId?.() : '');
+    if (!sid) continue;
+    const branch = id === projectId ? '' : P.resolvePty(state, id)?.tab?.worktree?.branch;
+    out.push({ id, sid, label: id === projectId ? 'Main' : (typeof branch === 'string' && branch ? branch.slice(0, 60) : `#${id.slice(projectId.length + 1)}`) });
+  }
+  return out;
+}
 /** Phone Office list: per project the busiest tab state and how many tabs are open (hook files may not exist for every account). */
 function liveTabsOf(projectId) {
   let tabs = 0, live;
@@ -4337,7 +4396,12 @@ function liveTabsOf(projectId) {
     const l = liveStatusCache.get(id, () => liveStatusOf(id));
     if (l === 'approval' || (l === 'working' && live !== 'approval')) live = l;
   }
-  return { tabs, live };
+  // v3.182 the running tabs that have a session: what a peer lists under the project
+  const tabList = liveTabEntries(projectId).map((e) => {
+    const l = liveStatusCache.get(e.id, () => liveStatusOf(e.id));
+    return { sid: e.sid, label: e.label, status: l === 'approval' || l === 'working' ? l : 'idle' };
+  });
+  return { tabs, live, tabList };
 }
 let usagePoll = null;
 let tokenPoll = null;
@@ -4366,14 +4430,14 @@ function startPolling() {
       lastOffice = d.projects;
       updateAttention();
       runningAgents = (d.workers || []).filter((w) => !w.doneAt).length;
-      linkHost?.publish(state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p), ...liveTabsOf(p.id) })), d, attention);
+      linkHost?.publish(state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p), group: p.group || '', listed: !p.staffOwner && !p.hq, ...liveTabsOf(p.id) })), d, attention, state.groupColors || {});
     } catch (e) { console.error('readOffice:', e.message); }
   }, 500);
 }
 
 // A folder already in the list is only activated (its claude starts if it is stopped).
 function addDir(dir) {
-  const r = P.addProject(state, dir);
+  const r = P.addProject(state, dir, newProjectOpts());
   // v3.44 the folder of a project handed off from here: the servers held for it are its own again
   commit({ ...r.state, mcpServers: MS.adoptHeld(r.state.mcpServers || [], r.project.dir, r.project.id) });
   if (!terms.has(r.project.id)) startPty(r.project.id);
@@ -4512,11 +4576,23 @@ ipcMain.handle('mcp:remove', (_e, sid) => {
 });
 
 // Opens the project's folder in the file manager; only a folder of a listed project.
-ipcMain.handle('projects:openFolder', async (_e, id) => {
+/** Opens a listed project's folder in the file manager (id → known project only). Shows an error box on failure; resolves to a boolean. */
+async function openProjectFolder(id) {
   const p = P.findProject(state, id);
-  if (!p || !isDir(p.dir)) return false;
-  return (await eShell.openPath(p.dir)) === ''; // '' = opened, else an error text
-});
+  if (!p) return false;
+  const r = await OS.openFolder(p.dir, { shell: eShell, isDir });
+  if (!r.ok && win) dialog.showErrorBox(T(`main.${OS.fileManagerLabelKey() === 'finder' ? 'showInFinder' : OS.fileManagerLabelKey() === 'explorer' ? 'showInExplorer' : 'openFolderLinux'}`), T('main.folderOpenFailed', { dir: p.dir, reason: r.error }));
+  return r.ok;
+}
+ipcMain.handle('projects:openFolder', (_e, id) => openProjectFolder(id));
+/** The project context menu's file-manager entry: the label follows the OS; a missing folder shows an error box. */
+function showFolderItem(p) {
+  const labels = { finder: T('main.showInFinder'), explorer: T('main.showInExplorer'), folder: T('main.openFolderLinux') };
+  return {
+    label: labels[OS.fileManagerLabelKey()],
+    click: () => { openProjectFolder(p.id); },
+  };
+}
 
 // Removing a project closes all its tabs; worktree folders are left untouched (like the project folder).
 // --- team: staff (contract v3.83, src/staff.js). The preset roles ship in roles/ (extraResources). With state.teamMode
@@ -4531,6 +4607,15 @@ const staffKnown = () => ({
   toolIds: appServers().map((s) => s.id), mailIds: (state.mailAccounts || []).map((a) => a.id),
 });
 ipcMain.handle('staff:list', () => ({ teamMode: state.teamMode === true, presets: presetRoles(), departments: ST.DEPARTMENTS, staff: state.staff || [] }));
+/** A member's idle project desks restart in their conversation; busy ones pick the change up at their next start. */
+function restartMemberDesks(memberId) {
+  for (const p of state.projects) for (const t of P.desksOf(p)) {
+    if (t.staffId !== memberId) continue;
+    const pid = `${p.id}:${t.n}`;
+    const sid = terms.has(pid) ? idleSession(pid) : '';
+    if (sid) startPty(pid, { sessionId: sid, resume: true });
+  }
+}
 ipcMain.handle('staff:save', (_e, form) => {
   if (!stateWritable) return { ok: false, error: 'state' };
   const before = (state.staff || []).find((m) => m.id === form?.id);
@@ -4539,12 +4624,7 @@ ipcMain.handle('staff:save', (_e, form) => {
   commit({ ...state, staff: r.staff });
   // the member's role, packs, account, tools or projects changed: its idle desks restart in their conversation (new
   // role file and packs at start); busy ones get them at their next start. v3.124: a department label alone restarts nothing
-  if (ST.deskRestartNeeded(before, r.member)) for (const p of state.projects) for (const t of P.desksOf(p)) {
-    if (t.staffId !== r.member.id) continue;
-    const pid = `${p.id}:${t.n}`;
-    const sid = terms.has(pid) ? idleSession(pid) : '';
-    if (sid) startPty(pid, { sessionId: sid, resume: true });
-  }
+  if (ST.deskRestartNeeded(before, r.member)) restartMemberDesks(r.member.id);
   return { ok: true, member: r.member };
 });
 ipcMain.handle('staff:remove', (_e, id) => {
@@ -4671,7 +4751,7 @@ const mailIdsOf = (m) => (Array.isArray(m?.mail) ? m.mail.filter((id) => mailAcc
 
 /** The mail server for a desk's tab, or null: a Claude Code desk, its member given accounts, the project not skipping permissions. */
 function mailServerFor(id, project, tab) {
-  if (!tab?.staffId || !mailSock || !mailScript || P.engineOf(project) !== 'claude' || project.skipPermissions === true) return null;
+  if (!tab?.staffId || !mailSock || !mailScript || P.engineOf(project) !== 'claude' || P.skipPermissionsOf(ST.withMemberPermissions(project, memberById(tab.staffId), state.projects))) return null;
   if (!mailIdsOf(memberById(tab.staffId)).length) return null;
   const token = mailSock.add(id);
   return { [MMCP.SERVER_NAME]: MMCP.serverConfig({ socket: mailSock.socketFile, token, script: mailScript }) };
@@ -4939,6 +5019,27 @@ function writeDeskRole(id, project, staffId) {
     return f;
   } catch (e) { console.error('desk role:', e.message); return null; }
 }
+/** Writes the team roster (0600) and each member's brief file for `project` → the roster path, or null (nobody may work here). */
+function writeRoster(project) {
+  try {
+    const real = P.findProject(state, project.id) || project;
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(real.id))) return null;   // the id is part of file names
+    const roster = ST.teamRoster(state.staff, presetRoles(), real, deskRoleDir());
+    if (!roster.members.length) return null;
+    fs.mkdirSync(deskRoleDir(), { recursive: true, mode: 0o700 });
+    for (const f of roster.files) SF.writeAtomic(f.path, JSON.stringify(f.data));
+    // drop the member-/roster- files of staff or projects that no longer exist (only this folder, only these name patterns)
+    const keep = new Set(roster.files.map((x) => path.basename(x.path)));
+    const ids = new Set(state.projects.map((p) => String(p.id)));
+    const staffIds = new Set((state.staff || []).map((m) => String(m.id)));
+    for (const name of ST.staleRosterFiles(fs.readdirSync(deskRoleDir()), keep, ids, staffIds, real.id)) {
+      try { fs.rmSync(path.join(deskRoleDir(), name), { force: true }); } catch {}
+    }
+    const f = path.join(deskRoleDir(), `roster-${real.id}.json`);
+    SF.writeAtomic(f, JSON.stringify({ format: roster.format, members: roster.members }));
+    return f;
+  } catch (e) { console.error('team roster:', e.message); return null; }
+}
 /**
  * v3.94 a staff desk of a project that runs on another account than the project's gets the PROJECT account's
  * user-level rules in its `--settings` JSON: only `permissions.allow` / `deny` / `ask` of that account's settings.json
@@ -5037,7 +5138,7 @@ function ensurePersonal(m) {
   // before, but the person sees Claude Code's trust dialog for it
   const appMade = PD.appMadeFolder(dir, Boolean(made));
   const active = state.activeId;
-  const r = P.addProject(state, dir, m.accountId ? { accountId: m.accountId } : {});
+  const r = P.addProject(state, dir, { ...(m.accountId ? { accountId: m.accountId } : {}) });
   commit({ ...r.state, activeId: active ?? r.state.activeId, projects: r.state.projects.map((p) => (p.id === r.project.id ? { ...p, staffOwner: m.id, ...(appMade ? { appMade: true } : {}) } : p)) });
   // v3.88 the permission switches the person chose in the member's popup before the workspace existed: applied with
   // the project's own setters, then gone from the member (off when never chosen)
@@ -5204,8 +5305,66 @@ ipcMain.handle('projects:setBossModel', (_e, id, value) => {
   if (next === state) return { restarted: [] };
   commit(next);
   const p = P.findProject(state, id);
-  return { restarted: p ? restartIdle(p) : [] };
+  return p ? applyBossModelLive(p) : { restarted: [], live: [], queued: [] };
 });
+// The boss model of a project reaches its running tabs (v1.0 UX): an idle chat switches with set_model, an idle terminal
+// tab restarts on its session (restartIdle), a busy tab is queued and gets it when its turn ends (flushPendingModels).
+const pendingModel = new Set();   // pty ids waiting for the end of their turn
+const pendingFails = new Map();   // pty id -> consecutive checks whose session could not be read
+function wantModelOf(pid, p) {   // what the tab should run on: a staff desk's own (or fallback) model, else the project's
+  const r = P.resolvePty(state, pid);
+  const member = r?.tab?.staffId && !p.staffOwner ? memberById(r.tab.staffId) : null;
+  return LM.chatModelValue(member ? ST.deskModel(member, p, { fallback: deskFellBack.has(pid) }) : p.bossModel);
+}
+function modelPlanOf(pid, p) {
+  const t = terms.get(pid);
+  if (!t || P.engineOf(p) !== 'claude') return null;   // not running: its next start carries --model
+  const gui = Boolean(t.gui && typeof t.setting === 'function');
+  const busy = gui ? Boolean(t.live().busy || t.asks().length) || !idleSession(pid) : !idleSession(pid);
+  const want = wantModelOf(pid, p);
+  return { t, gui, plan: LM.liveModelPlan({ gui, busy, listed: !gui || ML.allowedModel(t.models?.(), want) }) };
+}
+function applyModelTo(pid, p, how) {
+  if (how.plan === 'set-model') {
+    const want = wantModelOf(pid, p);
+    Promise.resolve(how.t.setting('model', want)).then((r) => {
+      if (r !== 'ok') console.error('boss model:', r);
+      else guiPicks.set(pid, ST.picksAfterModelPlan(guiPicks.get(pid), 'set-model', want));   // a restart keeps the new model
+    }).catch(() => {});
+    return 'live';
+  }
+  if (guiPicks.has(pid)) guiPicks.set(pid, ST.picksAfterModelPlan(guiPicks.get(pid), 'restart'));   // the new --model must not be overridden
+  const sid = idleSession(pid);
+  if (!sid) return 'queued';
+  startPty(pid, { sessionId: sid, resume: true });
+  return 'restarted';
+}
+function applyBossModelLive(p) {
+  const out = { restarted: [], live: [], queued: [] };
+  for (const pid of P.ptyIdsOf(p)) {
+    const how = modelPlanOf(pid, p);
+    if (!how) continue;
+    const r = how.plan === 'queue' ? 'queued' : applyModelTo(pid, p, how);
+    if (r === 'queued') { pendingModel.add(pid); out.queued.push(pid); } else { pendingModel.delete(pid); out[r === 'live' ? 'live' : 'restarted'].push(pid); }
+  }
+  return out;
+}
+function flushPendingModels() {
+  for (const pid of [...pendingModel]) {
+    const r = P.resolvePty(state, pid);
+    const how = r && modelPlanOf(pid, r.project);
+    if (!how) { pendingModel.delete(pid); continue; }
+    if (how.plan === 'queue') {
+      // a tab whose session cannot be read is dropped after a few checks instead of being re-checked forever
+      const fails = idleState(pid).why === 'session' ? (pendingFails.get(pid) || 0) + 1 : 0;
+      if (fails > 10) { pendingModel.delete(pid); pendingFails.delete(pid); } else if (fails) pendingFails.set(pid, fails); else pendingFails.delete(pid);
+      continue;
+    }
+    pendingFails.delete(pid);
+    pendingModel.delete(pid);
+    applyModelTo(pid, r.project, how);   // like guiSwitchIdle: the tab restarts itself
+  }
+}
 // What Auto really runs on (contract v3.53): ANTHROPIC_MODEL, else the project's or the account's settings.json `model`
 // (`/model` saves it there). Read each time the settings popup asks; Claude engine only. null = Claude Code's default.
 ipcMain.handle('projects:effectiveModel', async (_e, id) => {
@@ -5336,12 +5495,18 @@ ipcMain.handle('projects:setShareMcp', (_e, target, value) => {
   const p = P.findProject(state, id);
   return { restarted: p && P.engineOf(p) === 'claude' ? restartIdle(p) : [] };
 });
+/** A personal workspace's permission switch reaches the member's idle project desks (they start with it, ST.deskPermissions). */
+function restartDesksOfPersonal(target, p) {
+  const sid = ST.personalTarget(target) || p?.staffOwner || '';
+  if (sid) restartMemberDesks(sid);
+}
 ipcMain.handle('projects:setAutoApprove', (_e, target, value) => {
   const { next, id } = personalSetting(target, (s, pid) => P.setProjectAutoApprove(s, pid, value === true));
   if (next === state) return { restarted: [] };
   autoApproveEpoch++;   // v3.120 chat:setting's late set-Auto checks it (STU.autoApproveAfterSet)
   commit(next);
   const p = P.findProject(state, id);
+  restartDesksOfPersonal(target, p);
   return { restarted: p && P.engineOf(p) === 'claude' ? restartIdle(p) : [] };
 });
 // Skip permissions (contract v3.72): true starts the project's Claude Code tabs with --dangerously-skip-permissions.
@@ -5351,6 +5516,7 @@ function setSkipPermissionsOf(target, value) {
   if (next === state) return { restarted: [] };
   commit(next);
   const p = P.findProject(state, id);
+  restartDesksOfPersonal(target, p);
   return { restarted: p && P.engineOf(p) === 'claude' ? restartIdle(p) : [] };
 }
 ipcMain.handle('projects:setSkipPermissions', (_e, target, value) => setSkipPermissionsOf(target, value));
@@ -5631,6 +5797,9 @@ function dropTab(project, n) {
   killPty(id);
   asleep.delete(id);
   sizes.delete(id);
+  for (const m of [deskFellBack, pendingModel]) m.delete(id);
+  for (const m of [deskTail, pendingFails, guiPicks, activity]) m.delete(id);
+  guiMailGuard.delete(id);
   attachedFiles.forget(id);   // v3.121 a closed tab's attached paths go with it
   try { fs.rmSync(path.join(usageRoot(), project.accountId, `${usageKey(id)}.json`), { force: true }); } catch {}
   commit(P.removeTab(state, project.id, n));
@@ -5957,8 +6126,26 @@ ipcMain.handle('projects:move', (_e, id, order, group) => {
   broadcast();
   return { ok: true };
 });
+// v3.200 rename a project's display name (the label only; the folder is never touched)
+ipcMain.handle('projects:rename', (_e, id, name) => {
+  const next = P.renameProject(state, String(id), name);
+  if (next === state) return { ok: false, ...(P.nameTaken(state, String(id), P.cleanName(name)) ? { error: 'duplicate' } : {}) };
+  commit(next);
+  broadcast();
+  return { ok: true };
+});
 ipcMain.handle('projects:renameGroup', (_e, from, to) => {
   commit(P.renameGroup(state, String(from || ''), to));
+  broadcast();
+  return { ok: true };
+});
+ipcMain.handle('projects:setRemoteGroup', (_e, key, group) => {   // v3.183 a remote project's group, keyed by machine id + remote project id
+  commit(P.setRemoteGroup(state, String(key || ''), group));
+  broadcast();
+  return { ok: true };
+});
+ipcMain.handle('projects:setGroupColor', (_e, name, colorId) => {
+  commit(P.setGroupColor(state, String(name || ''), String(colorId || '')));
   broadcast();
   return { ok: true };
 });
@@ -5968,6 +6155,8 @@ ipcMain.handle('projects:menu', (_e, id) => {
   const groups = [...new Set(state.projects.filter((x) => !x.staffOwner && x.group).map((x) => x.group))].sort((a, b) => a.localeCompare(b, 'tr'));
   const setGroup = (g) => { commit(P.setGroup(state, p.id, g)); broadcast(); };
   Menu.buildFromTemplate([
+    { label: T('main.renameProject'), click: () => send('projects:renameStart', p.id) },
+    { type: 'separator' },
     {
       label: T('main.moveToGroup'),
       submenu: [
@@ -5977,6 +6166,8 @@ ipcMain.handle('projects:menu', (_e, id) => {
         ...(p.group ? [{ label: T('main.removeFromGroup', { group: p.group }), click: () => setGroup('') }] : []),
       ],
     },
+    { type: 'separator' },
+    showFolderItem(p),
     { type: 'separator' },
     { label: T('main.moveSession'), enabled: P.engineOf(p) === 'claude', click: () => exportSession(p.id) },
     ...handoffMenu(p),
@@ -6045,9 +6236,12 @@ function linkHqSessionOf() {
 }
 /**
  * v3.100 the transcript a paired device may read (src/link-host.js, "Allow reading sessions from this device"): a
- * project's MAIN tab only → { file } | { reason }. Never HQ's session, a staff desk, an extra tab or a personal workspace.
+ * project's main session by default → { file } | { reason }. Never HQ's session, a staff desk or a personal workspace.
+ * A requested `sid`: a controller (the phone's project screen) may name any past session of the project folder; a peer
+ * only a live tab of that project (main, extra or desk), read from that tab's own folder. Anything else → unknown-session
+ * for a controller, the main session for a peer.
  */
-function linkSessionOf(id, sid) {
+function linkSessionOf(id, sid, controller = false) {
   id = String(id);
   const p = state.projects.find((x) => x.id === id);
   if (!p || p.hq || p.staffOwner || id === HQ.HQ_ID) return { reason: 'unknown-project' };
@@ -6056,9 +6250,18 @@ function linkSessionOf(id, sid) {
   if (P.engineOf(p) !== 'claude') return { reason: 'engine' };
   const { configDir } = A.accountOf(state, p);
   if (sid != null) {   // v3.178 a recent session picked on the phone's project screen
-    if (!validSid(sid)) return { reason: 'unknown-session' };
-    const f = TIO.findTranscript(r.dir, sid, configDir, app.getPath('home'))?.file;
-    return f ? { file: f } : { reason: 'unknown-session' };
+    if (controller) {   // v3.178 a past session of this project's folder, never searched elsewhere
+      const cf = validSid(sid) ? TIO.findTranscriptIn(r.dir, sid, configDir, app.getPath('home'))?.file : null;
+      return cf ? { file: cf } : { reason: 'unknown-session' };
+    }
+    // a peer may only name a live tab of this project, read from that tab's own folder (no global lookup)
+    const live = liveTabEntries(id).map((e) => {
+      const rr = P.resolvePty(state, e.id);
+      return rr ? { sid: e.sid, dir: rr.dir, configDir: A.accountOf(state, rr.project).configDir } : null;
+    }).filter(Boolean);
+    const f = validSid(sid) ? TIO.peerTranscript(live, sid, app.getPath('home'))?.file : null;
+    if (f) return { file: f };
+    return { reason: 'unknown-session' };   // a tab that closed: the read ends instead of jumping to the main session
   }
   const msid = chatSession(id, r, configDir);
   if (!msid) return { reason: 'no-session' };
@@ -6450,7 +6653,7 @@ ipcMain.handle('studio:models', (_e, projectId) => {
   probeModels(configDir);   // only when a list is missing and no probe runs or failed lately (ML.probeDue)
   const gui = guiTab('', { project: p, tab: null }, { studio: true });
   const modeLock = STU.modeLock({ skip: P.skipPermissionsArgs(p).length > 0 });
-  return { ...ML.startModels(readModelCache(), key, modelProbes.has(key)), gui, modeLock, modes: modesOf(p), autoApprove: !p.hq && P.autoApproveOf(p) };
+  return { ...ML.startModels(readModelCache(), key, modelProbes.has(key)), gui, modeLock, modes: modesOf(p), autoApprove: !p.hq && P.autoApproveOf(p), noFullAccessDefault: Boolean(p.staffOwner || p.mailMcp) };   // member workspaces and mail-guarded projects never get the app-wide Full access default
 });
 function guiInfo(id) {
   const t = terms.get(id);
@@ -6492,6 +6695,25 @@ ipcMain.handle('chat:setting', async (e, id, key, value) => {
     if (!ML.allowedMode(modesOf(project), String(value ?? ''))) return 'bad';
     guiPicks.set(String(id), { ...(guiPicks.get(String(id)) || {}), mode: String(value ?? '') });
     setSkipPermissionsOf(project.id, false);
+    return 'ok';
+  }
+  if (STU.entersBypass(lock, String(key), String(value ?? ''))) {
+    // Full access: Claude Code cannot switch into bypass mid-session, so (mirror of leavesBypass) the project's Skip
+    // permissions turns on (the Settings checkbox's own path, project-wide) and this idle chat restarts on its session
+    const found = P.resolvePty(state, String(id));
+    const project = found?.project || null;
+    if (!project || project.hq || P.engineOf(project) !== 'claude') return 'locked';
+    if (t.live().busy || t.asks().length || !idleSession(String(id))) return 'busy';
+    const kept = { ...(guiPicks.get(String(id)) || {}) };
+    delete kept.mode;   // the restart carries --dangerously-skip-permissions; a kept mode pick must not be re-applied
+    guiPicks.set(String(id), kept);
+    const turnedOn = setSkipPermissionsOf(project.id, true);
+    // Skip permissions may already be on (another chat of the project): nothing restarted, so restart this chat itself
+    if (!turnedOn.restarted.includes(String(id))) {
+      const sid = idleSession(String(id));
+      if (!sid) return 'busy';
+      startPty(String(id), { sessionId: sid, resume: true });
+    }
     return 'ok';
   }
   if (!STU.settingAllowed(lock, String(key))) return 'locked';
@@ -6595,16 +6817,41 @@ function liveSids() {
   for (const how of asleep.values()) { const s = validSid(how?.sessionId); if (s) out.add(s); }   // v3.118 a sleeping tab resumes its session on wake
   return out;
 }
-/** v3.178 a phone's open approvals as [{ project, ask }] for the link (ctl-ask / ctl-ask-clear): options of a question are its first question's labels. */
+const ctlWhere = (p) => [p.project.name, p.tab ? (memberById(p.tab.staffId)?.name || p.tab.name || `Tab ${p.tab.n}`) : ''].filter(Boolean).join(' · ');
+/** A terminal tab's prompt state, read fresh: { sid, status } from Claude's pid file, waiting from the plugin's session record. */
+function termLive(p, t, id) {
+  try { process.kill(t.pid, 0); } catch (e) { if (e.code !== 'EPERM') return { sid: null, status: null, waiting: null }; }   // a dead claude: a stale pid file must not take keys
+  const claude = readJson(Z.claudePidFile(A.accountOf(state, p.project).configDir, app.getPath('home'), t.pid));
+  const sid = validSid(claude?.sessionId);
+  let waiting = sid ? office()?.readSession(sid)?.stats?.waiting : null;
+  if (waiting && !(Number(waiting.since) > (lastEscAt.get(id) || 0))) waiting = null;   // Esc after the prompt opened: the turn was interrupted
+  return { sid, status: claude?.status, waiting };
+}
+/** A phone's answer to a terminal tab's permission prompt: the key goes into the pty only while the same prompt is still open. */
+function ctlTermAnswer(id, askId, answer, r, t) {
+  const plan = TA.planTermAnswer(askId, answer, P.engineOf(r.project) === 'claude' ? termLive(r, t, id) : null, HQ.redact);
+  if (!plan.ok) return plan.reason;
+  for (const k of plan.keys) { t.write(k); noteInput(id, k); }
+  setTimeout(() => { try { if (lastOffice) updateAttention(); pushCtlAsks(); } catch {} }, 1200);   // the hook clears the prompt a moment later
+  return 'ok';
+}
+/** v3.178 a phone's open approvals as [{ project, ask }] for the link (ctl-ask / ctl-ask-clear): every question of an AskUserQuestion goes along (LW.buildCtlAsk); HQ, personal workspaces and desk tabs included. */
 function ctlAskList() {
   const out = [];
   for (const [id, t] of terms) {
-    if (!t.gui) continue;
     const p = P.resolvePty(state, id);
-    if (!p || p.tab || p.project.hq || p.project.staffOwner || id === HQ.HQ_ID) continue;   // v3.178 like linkSessionOf: never HQ or a personal workspace
+    if (!p) continue;
+    if (!t.gui) {   // a terminal tab at a permission prompt (hook + pid file): listed, marked terminal
+      const a = P.engineOf(p.project) === 'claude' ? TA.termAskOf(termLive(p, t, id), HQ.redact) : null;
+      const ask = a && LW.buildCtlAsk(a, ctlWhere(p), HQ.redact);
+      if (ask) out.push({ project: id, ask });
+      continue;
+    }
+    // v3.190 HQ, personal workspaces and desk tabs are listed too, labeled with where they run
+    const where = ctlWhere(p);
     for (const a of t.asks()) {
-      const options = a.kind === 'question' ? (a.questions?.[0]?.options || []).slice(0, 8).map((o, i) => ({ key: String(i), label: String(o?.label || o || '').slice(0, 40) })).filter((o) => o.label) : [];
-      out.push({ project: id, ask: { askId: a.id, kind: a.kind, at: Number(a.since) || 0, tool: String(a.name || a.tool || '').slice(0, 60), detail: LC.cleanLine(HQ.redact(String(a.detail || '')), 300), ...(options.length ? { options } : {}) } });
+      const ask = LW.buildCtlAsk(guiMailGuard.has(id) && a.kind === 'permission' ? { ...a, allow: false } : a, where, HQ.redact);
+      if (ask) out.push({ project: id, ask });
     }
   }
   return out;
@@ -6626,8 +6873,9 @@ function pushCtlAsks() {
 function ctlOp(op, id, { text, askId, answer, late }) {
   id = String(id);
   const r = P.resolvePty(state, id);
-  if (!r || r.tab || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID) return 'unknown-project';   // HQ goes only through ctl-hq; a personal workspace is never remote
-  if (P.engineOf(r.project) !== 'claude') return 'engine';
+  // v3.190 an ANSWER may target any chat session (HQ, a personal workspace, a desk tab): the ask itself says where it runs
+  if (!r || (op !== 'answer' && (r.tab || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID))) return 'unknown-project';   // HQ goes only through ctl-hq; a personal workspace is never remote
+  if (op !== 'answer' && P.engineOf(r.project) !== 'claude') return 'engine';
   const t = terms.get(id);
   if (op === 'send') return ctlQueue.submit(id, text, late);   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
   return ctlOpNow(op, id, { askId, answer }, r, t);
@@ -6669,14 +6917,22 @@ function ctlHqNow(text) {
   return r === 'queued' ? 'ok' : r === 'busy' ? 'wait' : r;
 }
 function ctlOpNow(op, id, { askId, answer }, r, t) {
+  if (t && !t.gui && op === 'answer' && handoffLocked(id)) return 'locked';
+  if (t && !t.gui && op === 'answer') return ctlTermAnswer(id, askId, answer, r, t);
   if (!t?.gui) return 'not-running';
   if (op === 'stop') return t.interrupt() ? 'ok' : 'not-running';
   if (handoffLocked(id)) return 'locked';
   const ask = t.asks().find((a) => a.id === askId);
   if (!ask) return 'stale';
+  if (answer.decision === 'allow' && ask.kind === 'permission' && guiMailGuard.has(id)) return 'not-allowed';   // a mail-guarded send is approved on the Mac
   let a;
   if (answer.decision) a = { allow: answer.decision === 'allow' };
-  else if (answer.option != null) {   // a choice is for a question only
+  else if (answer.answers) {   // v3.190 per-question selections (+ "Other" text): the shape the desktop card passes
+    if (ask.kind !== 'question') return 'not-allowed';
+    const answers = LW.ctlAnswersOf(ask, answer.answers);
+    if (!answers) return 'failed';
+    a = { allow: true, answers };
+  } else if (answer.option != null) {   // a choice is for a question only
     if (ask.kind !== 'question') return 'not-allowed';
     const q = ask.questions?.[0];
     const label = q?.options?.[Number(answer.option)]?.label ?? q?.options?.[Number(answer.option)];
@@ -6991,11 +7247,11 @@ async function createWindow() {
 
   // The folder from the command line is added/activated; if there are no projects, ask for a folder.
   const arg = argProject();
-  if (arg) commit(P.addProject(state, arg).state);
+  if (arg) commit(P.addProject(state, arg, newProjectOpts()).state);
   for (const f of sessionFileArgs(process.argv.slice(app.isPackaged ? 1 : 2))) if (!pendingImports.includes(f)) pendingImports.push(f);
   if (!state.projects.length && !pendingImports.length) {
     const dir = await pickFolder();
-    if (dir) commit(P.addProject(state, dir).state);
+    if (dir) commit(P.addProject(state, dir, newProjectOpts()).state);
   }
 
   // If the pty starts before the renderer sets up its size and listeners, output is lost; wait for the load.
@@ -7120,6 +7376,8 @@ function buildMenu() {
 // manager = the boss delegates to agents (plugin manager mode, AGENT_OFFICE_MANAGER), for sessions started afterwards;
 // sleepMinutes = end idle background claudes after this long (0 = off, see src/sleep.js);
 // resumeWork = at startup, tabs interrupted mid-turn carry on by themselves (needs resume; see src/resume.js);
+// fullAccessDefault = new projects start in Full access (skipPermissions); off unless set, and unset is not written
+const newProjectOpts = () => (state.fullAccessDefault === true ? { skipPermissions: true } : {});
 // shareMcp = each session also gets the other office projects' MCP servers (contract v3.9), for sessions started afterwards;
 // reloadMcp = an idle running tab whose MCP servers changed restarts in its session (contract v3.11);
 // fallback = a project at the usage limit moves to its backup account and back after the reset (contract v3.17);
@@ -7129,7 +7387,7 @@ function buildMenu() {
 // office3d = the office drawn in 3D (contract v3.81); off unless set, and unset is not written
 // teamMode = the TEAM panel (contract v3.83); off unless set, and unset is not written
 const themeSetting = (v) => (TH ? TH.normalizeThemeSetting(v) : 'auto');
-const prefs = () => ({ resume: state.resume !== false, resumeWork: state.resumeWork !== false, theme: themeSetting(state.theme), ...appearance(), manager: state.manager !== false, shareMcp: state.shareMcp === true, reloadMcp: state.reloadMcp !== false, fallback: state.fallback !== false, sleepMinutes: sleepMinutes(), economy: state.economy === true, keepAwake: keepAwakePref(), showAgyAccount: typeof state.showAgyAccount === 'boolean' ? state.showAgyAccount : null, showCmdAccount: typeof state.showCmdAccount === 'boolean' ? state.showCmdAccount : null, showOcAccount: typeof state.showOcAccount === 'boolean' ? state.showOcAccount : null, chatView: state.chatView === true, experience: STU.normalizeExperience(state.experience), termTabs: [...termTabs], office3d: state.office3d === true, teamMode: state.teamMode === true });
+const prefs = () => ({ resume: state.resume !== false, resumeWork: state.resumeWork !== false, theme: themeSetting(state.theme), ...appearance(), manager: state.manager !== false, shareMcp: state.shareMcp === true, reloadMcp: state.reloadMcp !== false, fallback: state.fallback !== false, sleepMinutes: sleepMinutes(), economy: state.economy === true, keepAwake: keepAwakePref(), showAgyAccount: typeof state.showAgyAccount === 'boolean' ? state.showAgyAccount : null, showCmdAccount: typeof state.showCmdAccount === 'boolean' ? state.showCmdAccount : null, showOcAccount: typeof state.showOcAccount === 'boolean' ? state.showOcAccount : null, chatView: state.chatView === true, experience: STU.normalizeExperience(state.experience), termTabs: [...termTabs], office3d: state.office3d === true, teamMode: state.teamMode === true, fullAccessDefault: state.fullAccessDefault === true });
 // --- voice input (contract v3.119): audio stays in memory in src/voice.js and never leaves the machine
 /** @type {ReturnType<typeof createVoice> | null} */
 let voice = null;
@@ -7245,10 +7503,11 @@ ipcMain.handle('studio:sessions', (e) => {
   if (!fromWin(e)) return null;
   const projects = state.projects.filter((p) => !p.hq).map((p) => ({ id: p.id, name: p.name, group: p.group || '', dir: p.dir, engine: P.engineOf(p), tabs: P.tabsOf(p) }));
   return {
+    groupColors: state.groupColors || {},   // v3.182 per-group color ids (state.groupColors)
     experience: STU.normalizeExperience(state.experience),
     user: studioUser(P.findProject(state, state.activeId)),
     // v3.153 paired machines' projects (live while online, last known when offline): the Projects list shows them as rows
-    remotes: HQ.remoteRows(peerCache(), liveRemotes()),
+    remotes: HQ.remoteRows(peerCache(), liveRemotes()).map((r) => ({ ...r, group: (state.remoteGroups || {})[r.key] || '' })),   // v3.183 group by remote key
     projects: STU.listSessions({ projects, status: snapshot().status, recent: studioRecentWithHistory(), activeId: state.activeId, staff: state.staff || [], accountOf: studioAccountLabel, homeOf: studioHomeLabel, infoOf: studioTabInfo, names: SN.normalizeNames(state.sessionNames) }),
   };
 });
@@ -7381,14 +7640,15 @@ function boardCardsTick(now = Date.now()) {
   const disp = loadDispatches();
   for (const t of loadHqBoard().tasks) {
     if (t.machine !== 'self' || !t.request || !t.startedAt) continue;
-    const ent = s.orders[t.request]?.usage?.[t.id];
+    const ukey = t.request === HQ.ADHOC ? `adhoc:${t.id}` : t.request;   // an ad-hoc task is its own card (o:adhoc:<id>)
+    const ent = s.orders[ukey]?.usage?.[t.id];
     const final = HQ.TERMINAL.has(t.status);
     if (ent?.f === 1 || (final && !ent && now - (t.finishedAt || 0) > 120000)) continue;
     const pid = disp.get(t.id)?.into;
     const r = pid && terms.has(pid) ? P.resolvePty(state, pid) : null;
     const sid = r ? STU.validSessionId(studioTabInfo(pid)?.sessionId) : '';
     const tok = sid ? BM.tokensFromStatus(readJson(path.join(usageRoot(), A.accountOf(state, r.project).id, `${usageKey(pid)}.json`)), sid) : null;
-    s = BM.sampleUsage(s, t.request, t.id, sid ? { sid, tokens: tok?.tokens || 0, usd: tok?.usd || 0 } : null, { fresh: Boolean(t.staff) && !ent, final });
+    s = BM.sampleUsage(s, ukey, t.id, sid ? { sid, tokens: tok?.tokens || 0, usd: tok?.usd || 0 } : null, { fresh: Boolean(t.staff) && !ent, final });
   }
   s = boardRequestsTick(s, now);
   s = BM.detachGone(s, new Set(terms.keys()), now);   // a card whose tab is gone (closed, app quit) goes to Review
@@ -7421,7 +7681,7 @@ function boardRequestsTick(/** @type {any} */ s, now = Date.now()) {
 }
 const boardView = () => ({ ...BM.boardCards(loadHqBoard(), loadBoardStore()), types: BM.TYPES });
 /** A card id the board shows now (an order of board.json or a stored chat). */
-const boardCardKnown = (id) => (id.startsWith('o:') ? loadHqBoard().requests.some((r) => r.id === id.slice(2)) : loadBoardStore().chats.some((c) => c.id === id));
+const boardCardKnown = (id) => BM.cardKnown(loadHqBoard(), loadBoardStore(), id);
 // board:cards() → { columns: [{ id, cards: [card ids] }], cards: [Card], types } | null
 ipcMain.handle('board:cards', (e) => (fromWin(e) ? boardView() : null));
 // board:setType(id, 'bugfix' | 'hotfix' | 'feature') → { ok: true, ...view } | { ok: false, error: 'invalid' | 'gone' }
@@ -7508,6 +7768,7 @@ ipcMain.handle('prefs:set', (_e, p) => {
   if (vx.leftStudio) for (const [pid, t] of terms) if (t.gui) studioStarted.add(pid);   // leaving Studio moves nothing back
   if (vx.switchIdle) guiSwitchIdle();
   if (p && typeof p.office3d === 'boolean' && p.office3d !== prefs().office3d) commit({ ...state, office3d: p.office3d });   // v3.81 3D office (the renderer switches)
+  if (p && typeof p.fullAccessDefault === 'boolean' && p.fullAccessDefault !== prefs().fullAccessDefault) commit({ ...state, ...(p.fullAccessDefault ? { fullAccessDefault: true } : { fullAccessDefault: undefined }) });   // v3.x new projects and chats start in Full access
   if (p && typeof p.teamMode === 'boolean' && p.teamMode !== prefs().teamMode) commit({ ...state, teamMode: p.teamMode });   // v3.83 the TEAM panel
   for (const k of ['showAgyAccount', 'showCmdAccount', 'showOcAccount']) if (p && typeof p[k] === 'boolean' && p[k] !== prefs()[k]) commit({ ...state, [k]: p[k] });
   if (p && typeof p.theme === 'string' && themeSetting(p.theme) !== prefs().theme) commit({ ...state, theme: themeSetting(p.theme) });
@@ -7586,7 +7847,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   // in Agent Office for that project, and its token moves to the new store (the old file goes once the new one is saved)
   const mig = MS.migrateConnections(raw.projects, raw.mcpServers);
   const base = P.normalizeState({ ...raw, projects: mig.projects });
-  state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}) };
+  state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}) };
   state = { ...state, voice: VC.normalizeSettings(raw.voice) };   // v3.119 voice input settings
   for (const id of GS.cleanTermTabs(raw.termTabs, state.projects.flatMap((p) => P.ptyIdsOf(p)))) termTabs.add(id);   // v3.110
   // v3.83 the staff, cleaned against the projects, accounts and preset roles that exist (written only once used)

@@ -127,3 +127,16 @@
 "Dismiss" = "Kapat";
 "Failed" = "Başarısız";
 "Lost" = "Kayıp";
+"Blocked" = "Engellendi";
+"Expired" = "Süresi doldu";
+"Rejected" = "Reddedildi";
+"Waiting for consent" = "Onay bekliyor";
+"Send first order" = "İlk emri gönder";
+"Give me a status of every project" = "Her projenin durumunu ver";
+"What needs my attention?" = "Benden ne bekleniyor?";
+"Other" = "Diğer";
+"Answer on the Mac" = "Mac'te yanıtla";
+"Approve on the Mac" = "Mac'te onayla";
+"Try the demo" = "Demoyu dene";
+"Exit demo" = "Demodan çık";
+"This is sample data, not your Mac. Exit the demo to pair with a real Mac." = "Bunlar örnek verilerdir, Mac'in değil. Gerçek bir Mac ile eşleşmek için demodan çık.";
