@@ -8,6 +8,7 @@ const { DEFAULT_ID, normalizeAccounts, SAVINGS_LEVELS, SAVINGS_DEFAULT, AGENT_MO
 const { withSkillPacks } = require('./skill-packs.js');
 const { withDelegates, delegatesValue } = require('./delegate.js');
 const HQ = require('./hq.js');
+const PG = require('./group-colors.js');
 const ROUT = require('./routines.js');
 const { customRoleFile } = require('./staff.js');
 
@@ -79,7 +80,8 @@ function normalizeState(raw, { id = newId } = {}) {
     projects.push({ id: id(), dir: r.lastProject, name: projectName(r.lastProject), accountId: DEFAULT_ID });
   }
   const activeId = projects.some((p) => p.id === r.activeId) ? r.activeId : (projects[0]?.id ?? null);
-  return { projects, accounts, activeId };
+  const gc = PG.pruneGroupColors({ projects, groupColors: PG.cleanGroupColors(r.groupColors) }).groupColors;   // v3.182
+  return { projects, accounts, activeId, ...(gc && Object.keys(gc).length ? { groupColors: gc } : {}) };
 }
 
 // --- v3.86 project groups: a name the person gives, one line, ≤ 40 characters (the same rule as project-groups.mjs)
@@ -89,11 +91,11 @@ const withGroup = (g) => (cleanGroup(g) ? { group: cleanGroup(g) } : {});
 /** The project's group set ('' or anything not a name: no group). */
 function setGroup(state, id, group) {
   const g = cleanGroup(group);
-  return { ...state, projects: state.projects.map((p) => {
+  return PG.pruneGroupColors({ ...state, projects: state.projects.map((p) => {
     if (p.id !== id) return p;
     const { group: _old, ...rest } = p;
     return g ? { ...rest, group: g } : rest;
-  }) };
+  }) });
 }
 
 /** v3.142 the projects in the given id order (the named ones fill their own slots in that order; the others stay where they are; unknown ids are ignored). */
@@ -127,11 +129,11 @@ function renameGroup(state, from, to) {
   const k = key(from);
   if (!k) return state;
   const g = cleanGroup(to);
-  return { ...state, projects: state.projects.map((p) => {
+  return PG.pruneGroupColors(PG.moveGroupColor({ ...state, projects: state.projects.map((p) => {
     if (key(p.group) !== k) return p;
     const { group: _old, ...rest } = p;
     return g ? { ...rest, group: g } : rest;
-  }) };
+  }) }, from, g));
 }
 
 // --- tabs (contract v3.0)
@@ -321,7 +323,7 @@ function removeProject(state, id) {
   const projects = state.projects.filter((p) => p.id !== id);
   let activeId = state.activeId;
   if (activeId === id) activeId = (projects[i] || projects[i - 1])?.id ?? null;
-  return { ...state, projects, activeId };
+  return PG.pruneGroupColors({ ...state, projects, activeId });
 }
 
 function setActive(state, id) {
@@ -782,7 +784,7 @@ module.exports = {
   historyDir,
   MAIN_TAB, normalizeTabs, tabsOf, tabPtyId, parsePtyId, ptyIdsOf, allPtyIdsOf, tabDir, resolvePty, followsProjectAccount,
   nextTabNumber, worktreeRoot, worktreeBranch, worktreeDir, addTab, removeTab, sessionAliases, projectPlaces,
-  setParallel, desksOf, deskOf, setDeskSession, setGroup, reorderProjects, renameGroup, renameProject, nameTaken, cleanName, NAME_MAX,
+  setParallel, desksOf, deskOf, setDeskSession, setGroup, setGroupColor: PG.setGroupColor, reorderProjects, renameGroup, renameProject, nameTaken, cleanName, NAME_MAX,
   newId, projectName, findProject, setHqDir, hqProject, isHqId,
   /** state.hq (v3.46) normalized next to the rest */
   normalizeState: (raw, o) => ({ ...normalizeState(raw, o), hq: HQ.normalizeHq(raw?.hq), routines: ROUT.normalizeRoutines(raw?.routines), routinesCfg: ROUT.normalizeCfg(raw?.routinesCfg) }), findByDir,

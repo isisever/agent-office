@@ -7,6 +7,8 @@
 
 import { studioGroups, currentProjectId, filterPalette, expandProject, sessionNames, canCloseSession } from '../src/studio-view.mjs';
 import { showAccountTags, projectRowView, projectHeadState, sessionRowState, newlyNeedingYou, escClearsFilter, projectClickTarget } from '../src/studio-projects.mjs';
+import { trackNeedsFade } from '../src/project-groups.mjs';
+import { GROUP_COLORS } from '../src/project-groups.mjs';
 import { studioSections, planMove, dropSide, groupNameOf, GROUP_MAX } from '../src/studio-order.mjs';
 import { icon } from './studio-icons.js';
 import { modePicker } from './mode-picker.js';
@@ -395,13 +397,13 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       titleEl(key, r.title || t('studio.untitled'), r.sessionId, ''), r.at ? el('span', { class: 'st-time' }, rel(r.at)) : null);
   }
   /** v3.150 One flat project row: caret, name (wraps), small account tag, state, session count, hover "+". Sessions only while expanded. */
-  function groupEl(/** @type {any} */ g, /** @type {boolean} */ tags) {
+  function groupEl(/** @type {any} */ g, /** @type {boolean} */ tags, /** @type {string} */ color = '') {
     const v = projectRowView(g, { closed, query });
     const toggle = () => { if (closed.has(g.id)) closed.delete(g.id); else closed.add(g.id); saveClosed(); draw(); };
     const hs = projectHeadState(v, g);
     const stateText = hs === 'needs' || hs === 'needs-child' ? (v.waitingCount > 1 ? t('studio.waitingCount', { n: String(v.waitingCount) }) : t('studio.waitingShort')) : hs === 'working' ? t('studio.working') : hs === 'done' ? t('studio.doneUnseen') : '';
     const sub = [tags && g.account ? g.account : '', v.count && !v.expanded ? t('studio.sessionsSub', { n: String(v.count) }) : ''].filter(Boolean).join(' · ');
-    const head = el('div', { class: `st-group-head st-proj${g.active ? ' active' : ''}${g.current ? ' current' : ''}${hs === 'needs' ? ' st-needs' : ''}${hs === 'needs-child' ? ' st-needs-child' : ''}${hs === 'done' ? ' st-done' : ''}`, title: g.name,
+    const head = el('div', { class: `st-group-head st-proj${g.active ? ' active' : ''}${g.current ? ' current' : ''}${hs === 'needs' ? ' st-needs' : ''}${hs === 'needs' && fadeNow.has(g.id) ? ' st-needs-new' : ''}${hs === 'needs-child' ? ' st-needs-child' : ''}${hs === 'done' ? ' st-done' : ''}`, title: g.name,
       ...(stateText ? { 'aria-label': rowAria(g.name, stateText) } : {}) },
       v.expandable
         ? el('button', { class: 'st-caret', 'aria-expanded': String(v.expanded), title: g.name, onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); toggle(); } }, icon('chevron', 12))
@@ -412,12 +414,13 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       hs === 'done' ? el('span', { class: 'st-check', role: 'img', 'aria-label': t('studio.doneUnseen'), title: t('studio.doneUnseen') }, icon('check', 12)) : null,
       hs === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': t('studio.working') }) : null,
       hs === 'needs' ? needsLabel(stateText, t('studio.waiting')) : null,
+      hs === 'needs-child' && v.expanded ? needsLabel(t('studio.waitingCount', { n: String(v.waitingCount) }), t('studio.waiting')) : null,
       el('button', { class: 'st-add', title: `${t('studio.newSession')} · ${g.name}`, onclick: () => newSession({ projectId: g.id }) }, icon('plus', 14)));
     const kids = !v.expanded ? [] : [
       ...(() => { const names = sessionNames(g.running, t('studio.untitled')); return g.running.map((/** @type {any} */ s, /** @type {number} */ i) => sessionRow(g, s, i, names[i])); })(),
       ...(g.recent.length ? [el('div', { class: 'st-sub' }, t('studio.recent')), ...g.recent.map((/** @type {any} */ r) => recentRow(g, r))] : []),
     ];
-    return el('div', { class: `st-group${g.current ? ' current' : ''}` }, head, budgetBar(g.id), ...kids);
+    return el('div', { class: `st-group${g.current ? ' current' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: var(--grp-${color})` } : {}) }, ...(color ? [el('span', { class: 'st-grp-rail', 'aria-hidden': 'true' })] : []), head, budgetBar(g.id), ...kids);
   }
 
   // ---- v3.153 paired machines' projects as rows of the Projects list: same row shape, a small machine tag, dimmed while
@@ -449,7 +452,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     };
     if (rview?.isOpen(g.key) && rview.sync({ key: g.key, online: g.online, canSend: g.canSend, status: g.status || 'idle' })) setTimeout(select, 0);   // the machine came back: reopen live
     const toggle = () => { if (remoteOpen.has(g.key)) remoteOpen.delete(g.key); else remoteOpen.add(g.key); draw(); };
-    const head = el('div', { class: `st-group-head st-proj st-remote${rview?.isOpen(g.key) ? ' current' : ''}${g.dim ? ' st-dim' : ''}${rst === 'needs' ? ' st-needs' : ''}`, ...(rText ? { 'aria-label': rowAria(g.name, rText) } : {}), title: g.dim ? `${g.name} · ${t('studio.remote.offline', { machine: g.machine })}` : `${g.name} · ${t('studio.remote.runsOn', { machine: g.machine })}` },
+    const head = el('div', { class: `st-group-head st-proj st-remote${rview?.isOpen(g.key) ? ' current' : ''}${g.dim ? ' st-dim' : ''}${rst === 'needs' ? ' st-needs' : ''}${rst === 'needs' && fadeNow.has(`r:${g.key}`) ? ' st-needs-new' : ''}`, ...(rText ? { 'aria-label': rowAria(g.name, rText) } : {}), title: g.dim ? `${g.name} · ${t('studio.remote.offline', { machine: g.machine })}` : `${g.name} · ${t('studio.remote.runsOn', { machine: g.machine })}` },
       el('button', { class: 'st-caret', 'aria-expanded': String(open), title: g.name, onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); toggle(); } }, icon('chevron', 12)),
       el('span', { class: 'st-proj-text', onclick: select },
         el('span', { class: 'st-project' }, g.name),
@@ -587,16 +590,53 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     setTimeout(() => { input.focus(); input.select(); }, 0);
     return input;
   }
-  /** A group heading: collapse, rename (double click), ungroup; a project dropped on it goes to the end of the group. */
-  function sectionHead(/** @type {{ name: string, items: any[] }} */ sec) {
+  /** v3.182 A group's right-click menu: rename, color (8 swatches or none), ungroup. */
+  function groupMenu(/** @type {{ name: string, color: string }} */ sec, /** @type {number} */ x, /** @type {number} */ y, /** @type {HTMLElement | null} */ back) {
+    document.querySelector('.st-ctx')?.remove();
+    const row = (/** @type {Node[]} */ kids, /** @type {() => void} */ run, /** @type {Record<string, string>} */ extra = {}) => el('div', { class: 'st-ctx-row', tabindex: '-1', ...extra, onclick: () => { close(); run(); } }, ...kids);
+    const colorRow = (/** @type {string} */ id) => row(
+      [id ? el('span', { class: 'st-grp-tag', style: `--grp: var(--grp-${id})`, 'aria-hidden': 'true' }) : el('span', { class: 'st-grp-tag st-grp-none', 'aria-hidden': 'true' }), el('span', {}, id ? t(`studio.groupColor_${id}`) : t('studio.groupColorNone')), sec.color === id || (!id && !sec.color) ? el('span', { class: 'st-ctx-check' }, '✓') : null].filter(Boolean),
+      () => { api.projects?.setGroupColor?.(sec.name, id)?.then?.(refresh); }, { role: 'menuitemradio', 'aria-checked': String(sec.color === id || (!id && !sec.color)) });
+    const menuEl = el('div', { class: 'st-ctx', role: 'menu', style: `left:${x}px;top:${y}px` },
+      row([t('studio.groupRename')], () => { editing = { name: sec.name }; draw(); }, { role: 'menuitem' }),
+      el('div', { class: 'st-ctx-title' }, t('studio.groupMenuColor')),
+      ...GROUP_COLORS.map(colorRow), colorRow(''),
+      row([t('studio.ungroup')], () => { closedSect.delete(sec.name); api.projects?.renameGroup?.(sec.name, '')?.then?.(refresh); }, { role: 'menuitem' }));
+    const off = (/** @type {Event} */ e) => { if (e.target instanceof Node && menuEl.contains(e.target)) return; close(); };
+    function close() { menuEl.remove(); document.removeEventListener('mousedown', off, true); back?.focus(); }
+    menuEl.addEventListener('keydown', (e) => {
+      const rows = /** @type {HTMLElement[]} */ ([...menuEl.querySelectorAll('.st-ctx-row')]);
+      const i = rows.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); rows[(i + 1) % rows.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); rows[(i - 1 + rows.length) % rows.length].focus(); }
+      else if (e.key === 'Enter' && i >= 0) { e.preventDefault(); rows[i].click(); }
+    });
+    document.body.append(menuEl);
+    document.addEventListener('mousedown', off, true);
+    /** @type {HTMLElement | undefined} */ (menuEl.querySelector('.st-ctx-row'))?.focus();
+  }
+  /** A group heading: collapse, rename (double click), color + ungroup (right click); a project dropped on it goes to the end of the group. */
+  function sectionHead(/** @type {{ name: string, items: any[], color: string }} */ sec) {
     const shut = !query && Boolean(sec.name) && closedSect.has(sec.name);
-    const head = el('div', { class: 'st-sect-head', 'data-group': sec.name },
-      sec.name ? el('button', { class: 'st-caret', 'aria-expanded': String(!shut), title: t('sidebar.groupToggle'), onclick: () => { if (closedSect.has(sec.name)) closedSect.delete(sec.name); else closedSect.add(sec.name); saveClosedSect(); draw(); } }, icon('chevron', 12)) : null,
+    const colorName = sec.color ? t(`studio.groupColor_${sec.color}`) : '';
+    const caret = sec.name ? el('button', { class: 'st-caret', 'aria-expanded': String(!shut), 'aria-haspopup': 'menu',
+      'aria-label': t('studio.groupHeadAria', { name: sec.name, n: String(sec.items.length), color: colorName ? t('studio.groupHeadColor', { color: colorName }) : '' }),
+      title: t('sidebar.groupToggle'), onclick: () => { if (closedSect.has(sec.name)) closedSect.delete(sec.name); else closedSect.add(sec.name); saveClosedSect(); draw(); } }, icon('chevron', 12)) : null;
+    const head = el('div', { class: 'st-sect-head', 'data-group': sec.name, ...(sec.color ? { style: `--grp: var(--grp-${sec.color})` } : {}) },
+      caret,
+      sec.color ? el('span', { class: 'st-grp-tag', 'aria-hidden': 'true' }) : null,
       editing && editing.name === sec.name && sec.name
         ? nameInput(sec.name, sec.name, (v) => { if (closedSect.delete(sec.name)) { closedSect.add(v); saveClosedSect(); } api.projects?.renameGroup?.(sec.name, v)?.then?.(refresh); })
         : el('span', { class: 'st-sect-name', title: sec.name ? t('studio.renameGroup') : '', ondblclick: () => { if (sec.name) { editing = { name: sec.name }; draw(); } } }, sec.name || t('studio.ungrouped')),
-      sec.items.length ? el('span', { class: 'st-sect-count' }, String(sec.items.length)) : null,
+      sec.items.length ? el('span', { class: 'st-sect-count', ...(sec.name ? { title: t('studio.groupCountTitle', { n: String(sec.items.length) }) } : {}) }, String(sec.items.length)) : null,
       sec.name ? el('button', { class: 'st-add st-ungroup', title: t('studio.ungroup'), onclick: () => { closedSect.delete(sec.name); api.projects?.renameGroup?.(sec.name, '')?.then?.(refresh); } }, icon('plus', 14)) : null);
+    if (sec.name) {
+      head.addEventListener('contextmenu', (e) => { e.preventDefault(); groupMenu(sec, e.clientX, e.clientY, caret); });
+      caret?.addEventListener('keydown', (e) => {
+        if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); const r = caret.getBoundingClientRect(); groupMenu(sec, r.left, r.bottom, caret); }
+      });
+    }
     head.addEventListener('dragover', (e) => { if (!dragId) return; e.preventDefault(); clearMarks(); head.classList.add('st-drop-into'); });
     head.addEventListener('dragleave', () => head.classList.remove('st-drop-into'));
     head.addEventListener('drop', (e) => { if (!dragId) return; e.preventDefault(); const id = dragId; dragId = ''; clearMarks(); applyMove(id, { group: sec.name }); });
@@ -612,12 +652,12 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const remote = remoteGroups(view.remotes, query).map((g) => remoteEl(g));
     if (!groups.length && !remote.length) return [heading, ...fresh, el('div', { class: 'st-empty' }, el('strong', {}, t('studio.noProjectsTitle')), el('span', {}, t('studio.noProjectsHint')), el('button', { type: 'button', onclick: () => { window.agentOffice.projects.add().catch((e) => console.error(e)); } }, t('studio.noProjectsAdd')))];
     const tags = showAccountTags(groups);
-    const sections = studioSections(groups);
+    const sections = studioSections(groups, view.groupColors);
     const flat = sections.length === 1 && !sections[0].name;
     return [heading, ...fresh, ...sections.flatMap((sec) => {
-      const cards = (!query && sec.name && closedSect.has(sec.name)) ? [] : sec.items.map((g) => withDrag(groupEl(g, tags), g));
+      const cards = (!query && sec.name && closedSect.has(sec.name)) ? [] : sec.items.map((g) => withDrag(groupEl(g, tags, sec.color), g));
       return flat ? cards : [sectionHead(sec), ...cards];
-    }), ...(remote.length && !flat ? [el('div', { class: 'st-sect-head' }, el('span', { class: 'st-sect-name' }, t('studio.remote.heading')))] : []), ...remote];
+    }), ...(remote.length && !flat ? [el('div', { class: 'st-sect-head st-sect-fixed' }, el('span', { class: 'st-sect-name' }, t('studio.remote.heading')))] : []), ...remote];
   }
   // One polite live region: a project that newly needs you is announced once (false -> true), never repeated per refresh.
   const live = el('div', { class: 'st-sr-live', 'aria-live': 'polite', role: 'status' });
@@ -631,8 +671,19 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     }
     needsBefore = now;
   }
+  // The needs-you tint fades in only when a row newly needs you (trackNeedsFade), not on every redraw of the sidebar.
+  let needsSeen = /** @type {Map<string, number>} */ (new Map());
+  let fadeNow = /** @type {Set<string>} */ (new Set());
+  function trackFade() {
+    const ids = [...(view.projects || []).filter((/** @type {any} */ p) => projectRowView(p).needsYou).map((/** @type {any} */ p) => p.id),
+      ...remoteGroups(view.remotes, query).filter((r) => remoteState(r) === 'needs').map((r) => `r:${r.key}`)];
+    const r = trackNeedsFade(needsSeen, ids, Date.now());
+    needsSeen = r.seen;
+    fadeNow = r.fresh;
+  }
   function draw() {
     if (!on || dragId) return;
+    trackFade();
     newLabel.textContent = t('studio.newSession');
     newBtn.title = `${t('studio.newSession')} (${modLabel}N · ${t('studio.worktreeKey')} ${hooks.isMac ? '⌘⇧N' : 'Ctrl+Shift+Alt+N'})`;
     search.placeholder = t('studio.search');
@@ -648,7 +699,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     // paired machines: read-only (a remote target is send-as-task plus a read-only view, from HQ's board)
     machines.replaceChildren(...(devices.length ? [el('div', { class: 'st-head' }, t('studio.machines')),
       ...devices.map((d) => el('div', { class: `st-row st-device${d.online ? '' : ' st-dim'}`, title: d.online ? t('studio.online') : t('studio.offline') },
-        icon('device'), el('span', { class: 'st-title' }, d.name)))] : []));
+        icon('device'), el('span', { class: 'st-title' }, d.name), d.online ? el('span', { class: 'st-online' }, t('studio.online')) : null))] : []));
     announceNeeds();
     drawTeam();
     // the footer: the current project's Claude account (main's user is the active project's; a picked project's label)

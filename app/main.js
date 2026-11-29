@@ -6051,6 +6051,11 @@ ipcMain.handle('projects:renameGroup', (_e, from, to) => {
   broadcast();
   return { ok: true };
 });
+ipcMain.handle('projects:setGroupColor', (_e, name, colorId) => {
+  commit(P.setGroupColor(state, String(name || ''), String(colorId || '')));
+  broadcast();
+  return { ok: true };
+});
 ipcMain.handle('projects:menu', (_e, id) => {
   const p = P.findProject(state, id);
   if (!p || !win) return;
@@ -7391,6 +7396,7 @@ ipcMain.handle('studio:sessions', (e) => {
   if (!fromWin(e)) return null;
   const projects = state.projects.filter((p) => !p.hq).map((p) => ({ id: p.id, name: p.name, group: p.group || '', dir: p.dir, engine: P.engineOf(p), tabs: P.tabsOf(p) }));
   return {
+    groupColors: state.groupColors || {},   // v3.182 per-group color ids (state.groupColors)
     experience: STU.normalizeExperience(state.experience),
     user: studioUser(P.findProject(state, state.activeId)),
     // v3.153 paired machines' projects (live while online, last known when offline): the Projects list shows them as rows

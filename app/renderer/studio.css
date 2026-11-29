@@ -34,6 +34,8 @@ body.studio {
   --st-text: #29261f;
   --st-muted: #75716a;
   --st-faint: #a19c93;
+  --st-label: #5f5b54;       /* readable group labels (5.8:1 on side) */
+  --grp-red: #b3261e; --grp-orange: #a64b12; --grp-yellow: #856000; --grp-green: #2f7a3a; --grp-teal: #00756a; --grp-blue: #2a5db0; --grp-purple: #6b44b0; --grp-pink: #ad2f68;
   --st-border: rgba(41, 38, 31, .11);
   --st-border-strong: rgba(41, 38, 31, .2);
   --st-hover: rgba(41, 38, 31, .055);
@@ -100,6 +102,8 @@ body.studio {
   --st-text: #ece9e2;
   --st-muted: #a8a399;
   --st-faint: #7a766e;
+  --st-label: #a8a399;
+  --grp-red: #f28b82; --grp-orange: #f2a066; --grp-yellow: #e3bd4f; --grp-green: #7cc487; --grp-teal: #5cc6b6; --grp-blue: #86aef0; --grp-purple: #b79cf0; --grp-pink: #f08cba;
   --st-border: rgba(236, 233, 226, .1);
   --st-border-strong: rgba(236, 233, 226, .2);
   --st-hover: rgba(236, 233, 226, .055);
@@ -502,7 +506,8 @@ body.studio .st-spin { width: 10px; height: 10px; flex: none; border-radius: 50%
 @media (prefers-reduced-motion: reduce) { body.studio .st-spin { animation: none; border-color: var(--st-accent); } }
 body.studio .st-wait { flex: none; padding: 1px 7px; border-radius: 999px; background: transparent; border: 1px solid var(--st-attn-line); color: var(--st-attn-ink); font: 600 10.5px/1.5 var(--st-font); white-space: nowrap; }
 /* Needs-you frame: inset so layout never shifts; stays on top of hover/selected backgrounds */
-body.studio #studio-sidebar .st-needs { box-shadow: inset 0 0 0 1.5px var(--st-attn-line); background: var(--st-attn-tint); animation: st-attn-in .6s ease-out; }
+body.studio #studio-sidebar .st-needs { box-shadow: inset 0 0 0 1.5px var(--st-attn-line); background: var(--st-attn-tint); }
+body.studio #studio-sidebar .st-needs.st-needs-new { animation: st-attn-in .6s ease-out; }
 body.studio #studio-sidebar .st-needs:hover, body.studio #studio-sidebar .st-needs.active { background: linear-gradient(var(--st-attn-tint), var(--st-attn-tint)), var(--st-select); }
 body.studio #studio-sidebar .st-needs-child { box-shadow: inset 3px 0 0 var(--st-attn-line); }
 body.studio #studio-sidebar .st-done .st-project { font-weight: 600; }
@@ -512,7 +517,7 @@ body.studio #studio-sidebar .st-asleep .st-title { color: var(--st-muted); }
 body.studio .st-sr-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 body.studio.st-chat-needs #terminal { box-shadow: inset 0 0 0 2px var(--st-attn-line); }
 @keyframes st-attn-in { from { background-color: transparent; } }
-@media (prefers-reduced-motion: reduce) { body.studio #studio-sidebar .st-needs { animation: none; } }
+@media (prefers-reduced-motion: reduce) { body.studio #studio-sidebar .st-needs.st-needs-new { animation: none; } }
 body.studio #studio-sidebar .st-time { flex: none; margin-left: auto; color: var(--st-faint); font: 400 11px/1 var(--st-font); }
 body.studio #studio-sidebar .st-session:hover .st-time { visibility: hidden; }   /* keeps its width: hover must never reflow the title */
 body.studio #studio-sidebar .st-group.compact .st-group-head { cursor: pointer; gap: 8px; }
@@ -972,7 +977,24 @@ body.studio #studio-sidebar .st-group-head:focus-visible, body.studio #studio-si
 body.studio #studio-sidebar .st-group .st-session { padding-left: 28px; }
 body.studio #studio-sidebar .st-group .st-session .st-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.3; padding: 3px 0; }
 /* group headings are light section labels */
-body.studio #studio-sidebar .st-sect-head { font-weight: 500; font-size: 11px; color: var(--st-faint); text-transform: none; background: none; }
+body.studio #studio-sidebar .st-sect-head { font-weight: 600; font-size: 12px; line-height: 1.2; color: var(--st-text); text-transform: none; letter-spacing: 0; background: none; }
+body.studio #studio-sidebar .st-sect-head .st-caret { color: var(--st-label); }
+body.studio #studio-sidebar .st-sect-count { color: var(--st-label); font-weight: 500; }
+body.studio #studio-sidebar .st-sect-fixed { padding-left: 8px; }
+/* v3.182 group color: a tag after the caret and a 2px rail in the gutter beside member projects (decoration only) */
+body.studio #studio-sidebar .st-grp-tag { flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--grp); }
+body.studio .st-ctx .st-grp-tag { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--grp); margin-right: 8px; }
+body.studio .st-ctx .st-grp-none { background: transparent; box-shadow: inset 0 0 0 1.5px var(--st-label); }
+body.studio .st-ctx .st-ctx-row { display: flex; align-items: center; }
+body.studio .st-ctx .st-ctx-row:focus-visible { outline: 2px solid var(--st-accent); outline-offset: -2px; }
+body.studio .st-ctx .st-ctx-check { margin-left: auto; padding-left: 8px; }
+body.studio #studio-sidebar .st-in-grp { position: relative; }
+body.studio #studio-sidebar .st-grp-rail { position: absolute; left: -5px; top: 2px; bottom: 2px; width: 2px; border-radius: 1px; background: var(--grp); pointer-events: none; }
+body.studio #studio-sidebar .st-online { flex: none; margin-left: auto; color: var(--st-label); font: 500 10.5px/1.5 var(--st-font); }
+@media (forced-colors: active) {
+  body.studio #studio-sidebar .st-grp-tag, body.studio .st-ctx .st-grp-tag { background: CanvasText; forced-color-adjust: none; }
+  body.studio #studio-sidebar .st-grp-rail { background: CanvasText; forced-color-adjust: none; }
+}
 
 /* ---- v3.152 Office panels in Studio's theme: Usage, Machines and any .agent-panel card opened from Studio ---- */
 body.studio .agent-panel, body.studio .machines-panel { font-family: var(--st-font); color: var(--st-text); background: var(--st-raised); }
