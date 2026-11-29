@@ -129,6 +129,8 @@ function launchArgs({ dir, mcpConfig = '', server = 'agent-office', strict = tru
  * managed project's servers. De-duplicated by name: a project server whose name is taken by a different definition is
  * namespaced `<project>__<name>`; an identical definition is kept once. Pure; returns { mcpServers, names }.
  * `userServers`: {name: def}; `projectServers`: [{ project: string, servers: {name: def} }].
+ * @param {{ office?: any, userServers?: any, projectServers?: any[] }} [input]
+ * @param {string} [name]
  */
 function buildMcpServers({ office, userServers = null, projectServers = [] } = {}, name = 'agent-office') {
   const out = {};

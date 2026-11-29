@@ -751,7 +751,7 @@ test('v3.121 chat:setting: only from the window; a skip-permissions or desk sess
   assert.match(h, /^ipcMain\.handle\('chat:setting', async \(e, id, key, value\) => \{\n\s+if \(!fromWin\(e\)\) return 'bad';/);
   assert.match(MAIN, /STU\.leavesBypass\(lock, String\(key\), String\(value \?\? ''\)\)[\s\S]{0,900}setSkipPermissionsOf\(project\.id, false\)/, 'leaving bypass uses the Settings checkbox store');
   assert.match(MAIN, /if \(!STU\.settingAllowed\(lock, String\(key\)\)\) return 'locked';/);
-  assert.match(MAIN, /guiModeLock\.set\(id, STU\.modeLock\(\{ skip: P\.skipPermissionsArgs\(project\)\.length > 0, desk: Boolean\(mailMcp\) \|\| \(Boolean\(r\.tab\?\.staffId\) && !P\.skipPermissionsOf\(project\)\) \|\| guarded !== settings \}\)\);/);
+  assert.match(MAIN, /guiModeLock\.set\(id, STU\.modeLock\(\{ skip: P\.skipPermissionsArgs\(project\)\.length > 0, desk: mailGuarded \|\| \(Boolean\(r\.tab\?\.staffId\) && !P\.skipPermissionsOf\(project\)\) \|\| guarded0 !== settings \}\)\);/);
   assert.match(MAIN, /modeLock: guiModeLock\.get\(id\) \|\| ''/, 'the chat learns the lock with its GUI info');
 });
 
