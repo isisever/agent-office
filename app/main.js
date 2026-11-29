@@ -20,6 +20,8 @@ const OS = require('./src/platform.js');
 const KILL_TREE = require('./src/kill-tree.js');
 const PG = require('./src/pty-guard.js');
 const L = require('./src/locales.js');
+const PP = require('./src/phone-push.js');
+const APNS = require('./src/apns-direct.js');
 const UP = require('./src/updates.js');
 const M = require('./src/memory.js');
 const Z = require('./src/sleep.js');
@@ -65,6 +67,7 @@ const D = require('./src/delegate.js');
 const AW = require('./src/agy-watch.js');
 const CS = require('./src/cmd-spool.js');
 const CU = require('./src/claude-update.js');
+const DEPS = require('./src/deps.js');
 const AG = require('./src/agy-auth.js');
 const CA = require('./src/cmd-auth.js');
 const OCA = require('./src/oc-auth.js');
@@ -203,7 +206,7 @@ function notify(title, body, projectId) {
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
-    if (projectId && P.findProject(state, projectId)) commit(P.setActive(state, projectId));
+    if (projectId && P.findProject(state, projectId)) { commit(P.setActive(state, projectId)); send('studio:reveal-project', projectId); }
   });
   n.show();
 }
@@ -219,6 +222,7 @@ function updateAttention() {
   for (const ev of r.events) {
     const p = P.findProject(state, ev.id);
     if (!p) continue;
+    try { phonePush.notifyWait({ id: p.id, name: p.name }); } catch { /* push is best effort */ }   // phones that are not connected-and-foreground
     notify(p.name, ev.kind === 'permission' ? (ev.tool ? T('main.notifyPermissionTool', { tool: ev.tool }) : T('main.notifyPermission')) : T('main.notifyDone'), p.id);
     // Windows: the taskbar button flashes until the window is focused
     if (IS_WIN && win && !win.isDestroyed() && !win.isFocused()) win.flashFrame(true);
@@ -3730,12 +3734,33 @@ function machineData() {
   return { res: r.res, catalog };
 }
 let machineTimer = null;
+// --- phone push (src/phone-push.js): the relay URL is the setting pushRelayUrl (empty = off); {pushId, pushSecret} per phone
+// are kept encrypted in userData/push-secrets, like the other link secrets
+const pushStore = () => MS.tokenStore(path.join(app.getPath('userData'), 'push-secrets'), safeStorage, SEALED.PURPOSE.PUSH_SECRET);
+// Direct APNs mode (src/apns-direct.js): the person's own .p8 key, sealed with safeStorage in userData/apns-key (never plaintext, never in
+// state.json, never logged, never sent to the renderer); the ids and topic are plain settings.
+const apnsKeyStore = () => MS.tokenStore(path.join(app.getPath('userData'), 'apns-key'), APNS.strictSafeStorage(safeStorage), SEALED.PURPOSE.APNS_KEY);
+const apnsKeySet = () => { try { return apnsKeyStore().has('key'); } catch { return false; } };
+const apnsDirect = APNS.createApnsDirect({
+  keyPresent: apnsKeySet,
+  keyText: () => APNS.decodeKey(apnsKeyStore().load('key') || ''),
+  keyId: () => state.apnsKeyId || '', teamId: () => state.apnsTeamId || '', topic: () => state.apnsTopic || '',
+  log: (...a) => console.warn('[push]', ...a),
+});
+const phonePush = PP.createPhonePush({
+  direct: apnsDirect,
+  relayUrl: () => state.pushRelayUrl || '',
+  body: (name) => T('main.pushWaiting', { project: name }),
+  store: { load: (id) => pushStore().load(id), save: (id, s) => pushStore().save(id, s), remove: (id) => pushStore().remove(id), ids: () => pushStore().ids() },
+  isConnected: (pub) => Boolean(linkHost?.link()?.ctlConns?.has(pub)),
+  log: (...a) => console.warn('[push]', ...a),
+});
 function startLink() {
   clearInterval(machineTimer);
   machineTimer = setInterval(() => { try { const m = machineData(); linkHost?.publishMachine(m.res, m.catalog, relayAccounts()); } catch (e) { console.error('link res:', e.message); } }, 10000);
   machineTimer.unref?.();
   linkHost = LH.setupLink({
-    app, safeStorage, ipcMain, send, T,
+    app, safeStorage, ipcMain, send, T, push: phonePush,
     notify: (title, body) => notify(title, body, null),
     projects: () => state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p) })),
     // v3.83 HQ's task for a staff member goes to the member's desk tab: the queue knows it by its tab id (local only)
@@ -4827,7 +4852,7 @@ async function m365Token(a) {
   if (!refreshToken) throw new Error('no-secret');
   const t = await GRAPH.refresh(fetch, { clientId: a.clientId, tenant: a.tenant, refreshToken });
   // never in clear (as mail:save): without the keychain the rotated token is not written and the stored one is kept
-  if (t.refreshToken !== refreshToken && safeStorage.isEncryptionAvailable()) mailSecrets().save(a.id, t.refreshToken);
+  if (t.refreshToken !== refreshToken && APNS.canSeal(safeStorage)) mailSecrets().save(a.id, t.refreshToken);
   mailToken.set(a.id, { accessToken: t.accessToken, expiresAt: t.expiresAt });
   return t.accessToken;
 }
@@ -4950,7 +4975,7 @@ function mailCommitAccounts(list) {
 ipcMain.handle('mail:save', async (_e, f) => {
   if (!stateWritable) return { ok: false, error: 'state' };
   if (f?.provider === 'm365') return { ok: false, error: 'provider' };
-  if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'no-keychain' };
+  if (!APNS.canSeal(safeStorage)) return { ok: false, error: 'no-keychain' };
   const r = MST.accountFromForm(mailAccounts(), f || {});
   if (r.error) return { ok: false, error: r.error };
   let account = r.account;
@@ -4986,7 +5011,7 @@ ipcMain.handle('mail:test', async (_e, id) => {
 let m365Flow = null;   // { cancelled }
 ipcMain.handle('mail:m365Start', async (_e, f) => {
   if (!stateWritable) return { ok: false, error: 'state' };
-  if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'no-keychain' };
+  if (!APNS.canSeal(safeStorage)) return { ok: false, error: 'no-keychain' };
   if (!GRAPH.validClient(f?.clientId) || !GRAPH.validTenant(f?.tenant || 'common')) return { ok: false, error: 'client' };
   if (m365Flow) m365Flow.cancelled = true;
   const flow = { cancelled: false };
@@ -7353,7 +7378,7 @@ async function createWindow() {
   // If the pty starts before the renderer sets up its size and listeners, output is lost; wait for the load.
   // log only: a renderer that dies (crash, OOM, killed) leaves a trace in the console, behaviour unchanged
   win.webContents.on('render-process-gone', (_e, details) => { console.error('[agent-office] render-process-gone:', details?.reason, 'exitCode', details?.exitCode); });
-  win.webContents.on('did-finish-load', () => { isLoaded = true; startMissing(); flushImports(); });
+  win.webContents.on('did-finish-load', () => { isLoaded = true; startMissing(); flushImports(); setTimeout(depsAtStart, 1500); });
   await win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   startPolling();
 }
@@ -7427,6 +7452,68 @@ ipcMain.handle('update:state', () => ({ version: app.getVersion(), ready: update
 const whatsNewDir = () => path.join(__dirname, 'whats-new');
 /** @type {string[]} */
 let whatsNewPending = [];
+// ---- First-run setup: detect the tools the app needs (claude, git, Git Bash on Windows) and install what is missing
+// (src/deps.js). The check is cheap and runs on every start; installers run only for missing tools, automatically the
+// first time and after that only on the person's Retry (state.depsAttempt records a failed attempt).
+const depsExec = (file, args) => new Promise((resolve) => {
+  try {
+    execFile(file, args, { timeout: 30000, windowsHide: true, maxBuffer: 1 << 20, env: process.env }, (err, stdout) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: String(stdout || '') }));
+  } catch { resolve({ code: 1, stdout: '' }); }
+});
+const depsSpawn = (file, args, onData) => new Promise((resolve) => {
+  let child;
+  try { child = spawn(file, args, { env: process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); depsChild = child; } catch (e) { onData(String(e.message || e)); return resolve(-1); }
+  // eslint-disable-next-line no-control-regex
+  const feed = (b) => { const t = String(b).replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop(); if (t) onData(t); };
+  child.stdout.on('data', feed); child.stderr.on('data', feed);
+  child.on('error', (e) => { onData(String(e.message || e)); resolve(-1); });
+  child.on('close', (code) => resolve(code === null ? -1 : code));
+});
+let depsRunning = false;
+let depsChild = null;
+async function depsCheck() {
+  const platform = process.platform;
+  const found = await DEPS.detect(platform, depsExec, {
+    env: process.env, exists: isFile, findClaude: OS.findClaude, findGitBash: OS.findGitBash, shellFile: shell(),
+  });
+  return { platform, found, missing: DEPS.missingTools(found), running: depsRunning };
+}
+async function depsInstall() {
+  if (depsRunning) return { ok: false, busy: true };
+  depsRunning = true;
+  try {
+    const { platform, missing } = await depsCheck();
+    if (!missing.length) return { ok: true, results: {} };
+    const hasBrew = platform === 'darwin' && ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'].some(isFile);
+    const hasWinget = platform === 'win32' && (await depsExec('where.exe', ['winget'])).code === 0;
+    const steps = DEPS.installPlan(platform, missing, { hasBrew, hasWinget });
+    if (hasBrew) for (const st of steps) if (st.file === 'brew') st.file = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'].find(isFile);
+    send('deps:event', { status: 'plan', tools: steps.map((st) => st.tool) });
+    const res = await DEPS.runPlan(steps, {
+      spawn: depsSpawn, kill: () => { if (depsChild) killTree(depsChild); }, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), openUrl: (u) => { eShell.openExternal(u).catch(() => {}); },
+      redetect: async () => {
+        if (platform === 'win32') Object.assign(process.env, await DEPS.refreshWindowsPath(process.env, depsExec));   // the new PATH, no restart
+        return (await depsCheck()).found;
+      },
+      onEvent: (e) => send('deps:event', e),
+    });
+    state = { ...state, depsAttempt: { at: Date.now(), ok: res.ok } };
+    saveState();
+    send('deps:event', { status: 'finished', ok: res.ok, results: res.results });
+    return res;
+  } finally { depsRunning = false; }
+}
+ipcMain.handle('deps:check', () => depsCheck());
+ipcMain.handle('deps:install', () => depsInstall());
+/** At start: tell the window when something is missing; it installs by itself unless the last attempt failed. */
+async function depsAtStart() {
+  try {
+    const r = await depsCheck();
+    if (!r.missing.length) return;
+    send('deps:needed', { ...r, auto: DEPS.autoInstall(state.depsAttempt) });
+  } catch (e) { console.error('deps:', e); }
+}
+
 ipcMain.handle('whatsNew:pending', () => {
   const versions = whatsNewPending;
   whatsNewPending = [];
@@ -7527,7 +7614,7 @@ const newProjectOpts = () => (state.fullAccessDefault === true ? { skipPermissio
 // office3d = the office drawn in 3D (contract v3.81); off unless set, and unset is not written
 // teamMode = the TEAM panel (contract v3.83); off unless set, and unset is not written
 const themeSetting = (v) => (TH ? TH.normalizeThemeSetting(v) : 'auto');
-const prefs = () => ({ resume: state.resume !== false, resumeWork: state.resumeWork !== false, theme: themeSetting(state.theme), ...appearance(), manager: state.manager !== false, shareMcp: state.shareMcp === true, reloadMcp: state.reloadMcp !== false, fallback: state.fallback !== false, sleepMinutes: sleepMinutes(), economy: state.economy === true, keepAwake: keepAwakePref(), showAgyAccount: typeof state.showAgyAccount === 'boolean' ? state.showAgyAccount : null, showCmdAccount: typeof state.showCmdAccount === 'boolean' ? state.showCmdAccount : null, showOcAccount: typeof state.showOcAccount === 'boolean' ? state.showOcAccount : null, chatView: state.chatView === true, experience: STU.normalizeExperience(state.experience), termTabs: [...termTabs], office3d: state.office3d === true, teamMode: state.teamMode === true, fullAccessDefault: state.fullAccessDefault === true });
+const prefs = () => ({ resume: state.resume !== false, resumeWork: state.resumeWork !== false, theme: themeSetting(state.theme), ...appearance(), manager: state.manager !== false, shareMcp: state.shareMcp === true, reloadMcp: state.reloadMcp !== false, fallback: state.fallback !== false, sleepMinutes: sleepMinutes(), economy: state.economy === true, keepAwake: keepAwakePref(), showAgyAccount: typeof state.showAgyAccount === 'boolean' ? state.showAgyAccount : null, showCmdAccount: typeof state.showCmdAccount === 'boolean' ? state.showCmdAccount : null, showOcAccount: typeof state.showOcAccount === 'boolean' ? state.showOcAccount : null, chatView: state.chatView === true, experience: STU.normalizeExperience(state.experience), termTabs: [...termTabs], office3d: state.office3d === true, teamMode: state.teamMode === true, fullAccessDefault: state.fullAccessDefault === true, pushRelayUrl: PP.normalizeRelayUrl(state.pushRelayUrl), apnsKeyId: state.apnsKeyId || '', apnsTeamId: state.apnsTeamId || '', apnsTopic: state.apnsTopic || '', apnsKeySet: apnsKeySet() });
 // --- voice input (contract v3.119): audio stays in memory in src/voice.js and never leaves the machine
 /** @type {ReturnType<typeof createVoice> | null} */
 let voice = null;
@@ -7891,7 +7978,23 @@ ipcMain.handle('board:report', (e, range, groupBy) => {
   return BM.report(BM.boardCards(loadHqBoard(), loadBoardStore()).cards, { from, to, groupBy });
 });
 
+// Direct APNs key: the main process reads the picked .p8, checks it is an EC P-256 key and seals it; the renderer only learns ok / keySet.
+ipcMain.handle('push:chooseKey', async () => {
+  if (!APNS.canSeal(safeStorage)) return { ok: false, error: 'no-keychain', keySet: apnsKeySet() };   // never store the key unencrypted (also not with the basic_text backend)
+  const r = await dialog.showOpenDialog(win, { title: T('main.apnsPickKey'), properties: ['openFile'], filters: [{ name: 'APNs key', extensions: ['p8'] }] });
+  if (r.canceled || !r.filePaths[0]) return { ok: false, error: 'canceled', keySet: apnsKeySet() };
+  const text = APNS.readKeyFile(r.filePaths[0]);   // a regular file only, at most 4 KB
+  if (!APNS.parseP8(text)) return { ok: false, error: 'bad-key', keySet: apnsKeySet() };
+  if (!APNS.canSeal(safeStorage)) return { ok: false, error: 'no-keychain', keySet: apnsKeySet() };   // re-checked after the dialog: the keychain may have changed meanwhile
+  const saved = apnsKeyStore().save('key', APNS.encodeKey(text));
+  apnsDirect.reset();
+  return { ok: saved !== false, error: saved === false ? 'save-failed' : '', keySet: apnsKeySet() };
+});
+ipcMain.handle('push:removeKey', () => { try { apnsKeyStore().remove('key'); } catch { /* none */ } apnsDirect.reset(); return { ok: true, keySet: apnsKeySet() }; });
 ipcMain.handle('prefs:set', (_e, p) => {
+  const apnsPatch = APNS.settingChanges(p, state);   // direct APNs settings: empty clears, a malformed value is reported back and not saved
+  if (Object.keys(apnsPatch.changes).length) { commit({ ...state, ...apnsPatch.changes }); apnsDirect.reset(); }
+  if (p && typeof p.pushRelayUrl === 'string') { const u = PP.normalizeRelayUrl(p.pushRelayUrl); if (u !== PP.normalizeRelayUrl(state.pushRelayUrl)) commit({ ...state, pushRelayUrl: u }); }   // phone push: empty = off
   if (p && typeof p.resume === 'boolean' && p.resume !== prefs().resume) commit({ ...state, resume: p.resume });
   if (p && typeof p.resumeWork === 'boolean' && p.resumeWork !== prefs().resumeWork) commit({ ...state, resumeWork: p.resumeWork });
   if (p && typeof p.manager === 'boolean' && p.manager !== prefs().manager) commit({ ...state, manager: p.manager });
@@ -7929,7 +8032,7 @@ ipcMain.handle('prefs:set', (_e, p) => {
   }
   // keep computer awake (v3.78): applied at once (Off releases the block now, Always takes it now)
   if (p && KA.KEEP_AWAKE_CHOICES.includes(p.keepAwake) && p.keepAwake !== prefs().keepAwake) { commit({ ...state, keepAwake: p.keepAwake }); syncKeepAwake(); }
-  return prefs();
+  return { ...prefs(), apnsInvalid: apnsPatch.invalid };
 });
 
 // --- language
@@ -7992,6 +8095,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   const mig = MS.migrateConnections(raw.projects, raw.mcpServers);
   const base = P.normalizeState({ ...raw, projects: mig.projects });
   state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}) };
+  state = { ...state, depsAttempt: DEPS.normalizeAttempt(raw.depsAttempt) || undefined };   // first-run setup: a failed attempt turns auto-install off
   state = { ...state, voice: VC.normalizeSettings(raw.voice) };   // v3.119 voice input settings
   for (const id of GS.cleanTermTabs(raw.termTabs, state.projects.flatMap((p) => P.ptyIdsOf(p)))) termTabs.add(id);   // v3.110
   // v3.83 the staff, cleaned against the projects, accounts and preset roles that exist (written only once used)

@@ -27,6 +27,7 @@ import { promptReady } from '../src/tui-menu.mjs';
 import { initVoice } from './voice.js';
 import { confirmFullAccess } from './mode-picker.js';
 import { mountWhatsNew, splitAction } from './whats-new.js';
+import { mountSetupDeps } from './setup-deps.js';
 
 // Fake window.agentOffice to see the layout in a plain browser (outside Electron).
 if (!window.agentOffice) await import('./dev-mock.js');
@@ -1535,6 +1536,7 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   closeFloat: (sel) => { if (sel === '#usage-panel') usagePanel?.hide(); else if (sel === '#machines-panel') machines?.hide(); },
   appInfo: () => ({ version: appVersion, ready: updateVersion }),
   openWhatsNew: () => openWhatsNew(),   // v3.123 Studio Settings → About
+  openSetup: () => setupDeps.open(),     // Studio Settings → About → Check tools again
   openDesk: (projectId, staffId) => { leaveBoard(); return openDesk(projectId, staffId); },
   // v3.122 the start screen's Who?: the Office's desk-start path, then the prompt in exactly that desk's session
   // (never the active one): a bounded retry while its chat starts, 'ok' required, any other answer is a failure
@@ -1692,6 +1694,7 @@ const whatsNewActions = {
   'open-team-page': () => { if (experience !== 'studio') setExperience('studio'); studio?.openTeam('roles'); return '#studio-team .st-team-tabs'; },
   'focus-composer': () => { if (!studio?.focusStart()) focusActive(); return ''; },
 };
+const setupDeps = mountSetupDeps({ api, t });
 const whatsNew = mountWhatsNew({
   t,
   lang: getLang,

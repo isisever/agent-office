@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     openFolder: (id) => ipcRenderer.invoke('projects:openFolder', id),   // opens the project's folder in the file manager → boolean
     menu: (id) => ipcRenderer.invoke('projects:menu', id),   // right click: native menu (move the session to another computer, v3.4)
     onChange: listen('projects:changed'),
+    onReveal: listen('studio:reveal-project'),   // a clicked notification: the project id to bring into view in the Studio list
     rename: (id, name) => ipcRenderer.invoke('projects:rename', id, name),   // v3.200 the display name only (1-80 chars)
     onRenameStart: listen('projects:renameStart'),   // the classic sidebar's native menu → inline name box
   },
@@ -193,6 +194,12 @@ contextBridge.exposeInMainWorld('agentOffice', {
   },
   pathForFile: (file) => webUtils.getPathForFile(file),
   // v3.123 What's new after an update: [{ version, items }] newest first (items as in app/whats-new/<version>.json)
+  deps: {   // first-run setup: { platform, found: [{ id, found, version, path }], missing: [id] }
+    check: () => ipcRenderer.invoke('deps:check'),
+    install: () => ipcRenderer.invoke('deps:install'),   // → { ok, results } | { ok: false, busy }; progress comes as onEvent
+    onNeeded: listen('deps:needed'),                     // at start when something is missing (+ auto: install without asking)
+    onEvent: listen('deps:event'),                       // { tool?, status: plan|running|waiting|done|failed|manual|finished, log?, step?, url? }
+  },
   whatsNew: {
     pending: () => ipcRenderer.invoke('whatsNew:pending'),   // what this start shows, once; [] afterwards
     all: () => ipcRenderer.invoke('whatsNew:all'),           // every version up to the running one
@@ -213,6 +220,10 @@ contextBridge.exposeInMainWorld('agentOffice', {
     cancel: (id) => ipcRenderer.send('voice:cancel', id),
     downloadModel: (id) => ipcRenderer.invoke('voice:downloadModel', id),   // → { ok } | { ok: false, error }
     onProgress: listen('voice:progress'),                           // { phase: 'download', model, got, total } | 'downloaded' | 'starting' | 'transcribing' | 'idle'
+  },
+  push: {
+    chooseKey: () => ipcRenderer.invoke('push:chooseKey'),   // { ok, error, keySet }: the main process reads and seals the .p8; its text never reaches the renderer
+    removeKey: () => ipcRenderer.invoke('push:removeKey'),   // { ok, keySet }
   },
   prefs: {
     get: () => ipcRenderer.invoke('prefs:get'),         // { resume: boolean, resumeWork: boolean, theme: 'auto' | name, look: 'pixel' | 'claude', mode: 'system' | 'light' | 'dark', manager: boolean, shareMcp: boolean, reloadMcp: boolean, fallback: boolean, sleepMinutes: 0 | 15 | 30 | 60, keepAwake: 'off' | 'working' | 'always', showAgyAccount: boolean | null, showCmdAccount: boolean | null, showOcAccount: boolean | null, office3d: boolean, teamMode: boolean } (theme: v3.1, manager: v3.2, sleepMinutes: v3.3, resumeWork: v3.7, shareMcp: v3.9, reloadMcp: v3.11, fallback: v3.17, showAgyAccount/showCmdAccount: v3.30, showOcAccount: v3.40, look/mode: v3.74, chatView: v3.80, office3d: v3.81, teamMode: v3.83, keepAwake: v3.78)
@@ -247,6 +258,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     setPaused: (id, on) => ipcRenderer.invoke('link:setPaused', id, on),   // v3.101 the one control per device: nothing is accepted from a paused one
     remove: (id) => ipcRenderer.invoke('link:remove', id),
     setAllowHandoff: (id, on) => ipcRenderer.invoke('link:setAllowHandoff', id, on),   // v3.29
+    setPush: (id, on) => ipcRenderer.invoke('link:setPush', id, on),   // phone push: per-phone toggle
     setAllowAccounts: (id, on) => ipcRenderer.invoke('link:setAllowAccounts', id, on), // v3.31: later account sign-in
     sessOpen: (id, project, sid) => ipcRenderer.invoke('link:sessOpen', id, project, sid),       // v3.100 → { ok, id?, reason? }
     sessKeep: (sessId) => ipcRenderer.invoke('link:sessKeep', sessId),

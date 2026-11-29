@@ -1,0 +1,41 @@
+{
+  "version": "1.1.2",
+  "items": [
+    {
+      "id": "first-run-setup",
+      "experience": "both",
+      "title": {
+        "en": "First-run setup installs what is missing",
+        "tr": "İlk çalıştırma kurulumu eksikleri yükler"
+      },
+      "body": {
+        "en": "On macOS and Windows, Agent Office now installs a missing Claude Code and Git (including Git Bash) for you on first run.",
+        "tr": "macOS ve Windows'ta Agent Office, ilk çalıştırmada eksik Claude Code ve Git'i (Git Bash dahil) sizin için otomatik kurar."
+      }
+    },
+    {
+      "id": "phone-push",
+      "experience": "both",
+      "title": {
+        "en": "Push notifications on your phone",
+        "tr": "Telefonunuza anlık bildirimler"
+      },
+      "body": {
+        "en": "The iOS app can get push notifications through your own APNs key in Settings, or through an optional self-hosted Cloudflare relay.",
+        "tr": "iOS uygulaması, Ayarlar'daki kendi APNs anahtarınız veya isteğe bağlı kendi barındırdığınız Cloudflare rölesi üzerinden anlık bildirim alabilir."
+      }
+    },
+    {
+      "id": "sidebar-rollup",
+      "experience": "both",
+      "title": {
+        "en": "Collapsed sidebar groups show a status roll-up",
+        "tr": "Daraltılmış kenar çubuğu grupları durum özeti gösterir"
+      },
+      "body": {
+        "en": "A collapsed Studio group shows a waiting, done or working badge, and clicking a notification reveals its project in the sidebar.",
+        "tr": "Daraltılmış bir Studio grubu bekliyor, bitti veya çalışıyor rozeti gösterir; bildirime tıklamak projeyi kenar çubuğunda görünür kılar."
+      }
+    }
+  ]
+}

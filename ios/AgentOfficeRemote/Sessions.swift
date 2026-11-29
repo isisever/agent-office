@@ -56,6 +56,7 @@ struct ProjectView: View {
       }
       .padding(.horizontal, Space.l).padding(.bottom, Space.xl)
     }
+    .dismissKeyboardOnTapOutside()
     .background(Theme.background)
     .refreshable { await link.refreshProject(projectId) }
     .navigationTitle(project?.name ?? "")
@@ -256,6 +257,7 @@ struct SessionView: View {
   let sid: String?
   let title: String
   @State private var draft = ""
+  @State private var composerReset = ComposerReset()
   @StateObject private var dictation = Dictation()
   @State private var followMain = false   // a send goes to the main tab, so the reply is read from its session
   @FocusState private var focused: Bool
@@ -302,7 +304,7 @@ struct SessionView: View {
         }
         .padding(.horizontal, Space.l).padding(.top, Space.s)
       }
-      .scrollDismissesKeyboardIfAvailable()
+      .dismissKeyboardOnTapOutside()
       .onChange(of: stream.items.count) { _ in withAnimation { proxy.scrollTo("end") } }
       .onChange(of: link.asksFor(projectId).count) { _ in withAnimation { proxy.scrollTo("end") } }
       .onAppear { proxy.scrollTo("end") }
@@ -357,7 +359,8 @@ struct SessionView: View {
   private var composer: some View {
     HStack(alignment: .bottom, spacing: Space.s) {
       TextField("Message this project", text: $draft, axis: .vertical)
-        .lineLimit(1...5).focused($focused)
+        .lineLimit(1...5).focused($focused).id(composerReset.token)
+        .onChange(of: draft) { new in ComposerReset.filter($composerReset, draft: $draft, new: new) }
         .padding(.horizontal, Space.m).padding(.vertical, 10)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous).stroke(Theme.stroke))
@@ -366,7 +369,9 @@ struct SessionView: View {
         if sid != nil && !followMain {   // an older session is picked: the reply lands in the main session
           link.unwatch(projectId, sid: sid); followMain = true; link.watch(projectId, sid: nil)
         }
-        dictation.stop(); link.sendToProject(projectId, draft); draft = ""
+        let text = draft
+        dictation.stop(); link.sendToProject(projectId, text)
+        ComposerReset.clear($composerReset, draft: $draft, focused: $focused, sent: text)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
       } label: {
         Group {

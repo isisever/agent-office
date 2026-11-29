@@ -46,6 +46,7 @@ targets:
       path: AgentOfficeRemote/AgentOfficeRemote.entitlements
       properties:
         com.apple.developer.kernel.extended-virtual-addressing: true
+        aps-environment: development
     dependencies:
       - package: BareKit
         product: BareKit
