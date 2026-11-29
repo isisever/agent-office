@@ -250,7 +250,6 @@
         "about": "Hakkında ve güncellemeler"
       },
       "vpnMfa": "Tek kullanımlık kod",
-      "vpnMfaAppend": "Kodu parolanın sonuna ekle",
       "vpnMfaNone": "Kod yok",
       "vpnMfaAsk": "Her seferinde bana sor",
       "vpnMfaAuth": "Doğrulayıcı hesabı kullan: {account}",

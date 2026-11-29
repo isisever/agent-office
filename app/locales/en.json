@@ -250,7 +250,6 @@
         "about": "About & updates"
       },
       "vpnMfa": "One-time code",
-      "vpnMfaAppend": "Append the code to the password",
       "vpnMfaNone": "No code",
       "vpnMfaAsk": "Ask me each time",
       "vpnMfaAuth": "Use authenticator account: {account}",
