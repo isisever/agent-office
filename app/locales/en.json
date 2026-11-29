@@ -531,7 +531,7 @@
     "projectFilesTitle": "Let Agent Office add its files to this project: the manager brief, a worker agent on the agent model, a check-before-done gate and the project's own approved MCP servers (Antigravity: .agents/, Command Code: .commandcode/agents/). Kept out of git with .git/info/exclude; turning it off removes exactly these files.",
     "autoApprove": "Auto-approve",
     "autoApproveTitle": "Auto-approve permission prompts: Agent Office answers Claude Code's permission dialogs with yes for this project, for the boss and its agents. Clearly destructive commands (sudo, rm -r on / or ~, git push --force, git reset --hard, git clean -f, disk tools, a download piped into a shell) and questions to you still ask, as do edits to Claude's own settings files. Tasks from your other machines are refused while this is on. Off by default. Applies from the next tab start; idle tabs restart right away.",
-    "skipPermissions": "Skip permissions",
+    "skipPermissions": "Full access (skip all permission prompts)",
     "skipPermissionsTitle": "Skip permissions: starts this project's Claude Code with --dangerously-skip-permissions (bypass mode). Permission prompts are skipped, destructive commands included (Auto-approve still asks for those), and the agents it starts inherit that. Only your own deny and ask rules and the removal of a critical path (rm on / or ~) still stop. Claude Code asks you to accept a warning the first time. With this on, Auto-approve has next to nothing left to answer. Tasks from your other machines are refused while this is on. Off by default. Applies from the next tab start; idle tabs restart right away.",
     "contextCap": "Context cap",
     "contextCapTitle": "How large this project's conversations may grow before Claude summarizes them (auto-compact), for the boss and its agents. Every step re-reads the whole conversation, so a lower cap means Claude summarizes earlier, each step re-reads less and the work costs less. The trade-off: details of earlier work are kept only as a summary. Auto is 200K; Full uses the model's whole window (1M tokens on a 1M model). Applies when the project's Claude starts next (idle tabs restart now).",
@@ -1085,7 +1085,7 @@
     "fileRemove": "Remove this file",
     "pick": {
       "modelTitle": "Model for the next turns",
-      "modeTitle": "Permission mode for the next turns",
+      "modeTitle": "Permission mode: what the manager may do without asking",
       "model": {
         "start": "Model as started",
         "default": "Default ({name})",
@@ -1094,13 +1094,45 @@
         "haiku": "Haiku"
       },
       "mode": {
-        "auto": "Auto",
-        "default": "Ask permissions",
-        "acceptEdits": "Accept edits",
-        "plan": "Plan mode",
-        "bypassPermissions": "Bypass permissions",
-        "dontAsk": "Don't ask"
+        "bypassPermissions": "Full access",
+        "auto": "Auto (safety check)",
+        "acceptEdits": "Edits only",
+        "default": "Ask every time",
+        "plan": "Plan only",
+        "dontAsk": "Pre-approved tools only"
       },
+      "modeChip": {
+        "bypassPermissions": "Full access",
+        "auto": "Auto",
+        "acceptEdits": "Edits only",
+        "default": "Ask",
+        "plan": "Plan",
+        "dontAsk": "Allowed only"
+      },
+      "modeInfo": {
+        "bypassPermissions": "Everything runs without asking, for the manager and its agents. Only your deny rules and rm on / or ~ are stopped.",
+        "auto": "Everything runs without asking, but a safety check blocks risky steps like force push, curl|bash or deploys. The manager answers what is still asked.",
+        "acceptEdits": "File edits and file commands (mkdir, mv, cp, rm) in the project run without asking. Other shell commands and anything outside the project ask you.",
+        "default": "Reading files runs without asking. Every edit, shell command and web access asks you first.",
+        "plan": "Claude only reads and writes a plan. Nothing is changed until you approve the plan.",
+        "dontAsk": "Never asks; anything not on your allow list is refused. Shell commands are usually refused too."
+      },
+      "modeInfoState": {
+        "bypassPermissions": "Agents inherit this.",
+        "dontAsk": "Blocked tools fail silently; switch to Auto to let the manager work."
+      },
+      "fullAccessConfirm": {
+        "title": "Turn on Full access?",
+        "body": "Nothing will ask for permission any more: the manager and its agents run every tool without prompts. This applies to the whole project, not just this chat. Tasks from your other machines are refused while it is on. If this chat is idle it restarts to apply it.",
+        "ok": "Turn on Full access",
+        "cancel": "Cancel"
+      },
+      "modeInfoLabel": "About {mode}",
+      "recommended": "recommended",
+      "advanced": "Advanced",
+      "fullAccessBusy": "Wait until the turn is done before turning on Full access.",
+      "fullAccessOn": "Full access is on: the manager and its agents act without asking.",
+      "fullAccessWarn": "Full access is on",
       "why": {
         "terminal": "only in a running GUI chat (use /model in the terminal)",
         "busy": "wait until the turn is done",

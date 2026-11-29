@@ -309,6 +309,15 @@ function leavesBypass(lock, key, value) {
 }
 
 /**
+ * Full access picked in a chat that is not held ('' lock): the mirror of leavesBypass. The app turns the project's Skip
+ * permissions on and restarts the idle chat on its session (Claude Code cannot switch into bypass mid-session).
+ * @returns {boolean}
+ */
+function entersBypass(lock, key, value) {
+  return !lock && key === 'mode' && value === 'bypassPermissions';
+}
+
+/**
  * v3.156 a GUI chat's session id for the sidebar: the running claude's, else the one it was started to resume (a chat
  * restarted by a backup-account switch reports none until its first message, which showed "New session").
  */
@@ -340,6 +349,7 @@ function restartPickArgs({ picks = null, modes = [], lock = '', models = [] } = 
   return out;
 }
 module.exports = {
+  entersBypass,
   managerAnswers, restartPickArgs,
   guiSessionId, mergeRecent,
   EXPERIENCES, ASLEEP_CLOSE_MS, RECENT_MAX, RECENT_PER_PROJECT,

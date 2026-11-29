@@ -16,6 +16,7 @@ import { findPending } from '../src/chat-pending.mjs';
 import { blocks as mdBlocks } from '../src/chat-md.mjs';
 import { chipInfo, addChips, dropText, withMentions, splitMentions, pickerState, managerOffNote, modelChoices, modeChoices } from '../src/composer.mjs';
 import { icon } from './studio-icons.js';
+import { modePicker } from './mode-picker.js';
 import { parseBang, blockScript, needsConfirm, appendCapped } from '../src/chat-bash.mjs';
 import { contextUsage, shortTokens, defaultModelName } from '../src/studio-ux.mjs';
 import { syncSelect, setProp } from './select-sync.js';
@@ -184,6 +185,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   const modeNote = h('span', { class: 'chat-pick-note' });
   modeNote.hidden = true;
   const pickers = h('span', { class: 'chat-picks chat-studio-only' }, ctxRing, modelSel, modeSel, modeNote);
+  const modeUi = modePicker(modeSel);
   const moreTerm = h('button', { class: 'chat-more-item', type: 'button', role: 'menuitem', onclick: () => { moreMenu.hidden = true; onTerminal(); } }, icon('terminal'), h('span', {}));
   const moreMenu = h('div', { class: 'chat-more-menu', role: 'menu' }, moreTerm);
   moreMenu.hidden = true;
@@ -1032,12 +1034,11 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   function drawPickOptions() {
     drawPicks();
   }
-  /** v3.120 the account's reported modes (modeChoices); bypassPermissions is never offered: it only shows the mode of a
-   * session started with skip permissions. A mode with no text of its own shows its name. */
+  /** v3.120 the account's reported modes (modeChoices); bypassPermissions (Full access) is listed first; picking it in a free
+   * chat turns the project's Skip permissions on (confirm dialog, main restarts the idle chat). A mode with no text of its own shows its name. */
   function modeOptions() {
     const label = (/** @type {string} */ m) => (hasText(`chat.pick.mode.${m}`) ? t(`chat.pick.mode.${m}`) : m);
-    return [...modeChoices(gui).map((m) => ({ value: m, label: label(m) })),
-      { value: 'bypassPermissions', label: t('chat.pick.mode.bypassPermissions'), disabled: true, hidden: true }];
+    return modeChoices(gui).map((m) => ({ value: m, label: label(m) }));
   }
   /** v3.120 Studio UX: the model options are the models the session reported (modelChoices). The '' option names the
    * model the default stands for ("Default (Opus 5.5)"), else "Model as started". */
@@ -1073,6 +1074,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     const modeWhy = st.lock === 'bypass' ? (st.modeEnabled ? t('chat.pick.bypassLeave') : t('chat.pick.bypassBusy'))
       : st.lock ? t(`chat.pick.why.${st.lock}`) : st.why === 'busy' ? t('chat.pick.modeLive') : '';
     setProp(modeSel, 'title', `${t('chat.pick.modeTitle')}${modeWhy ? ` · ${modeWhy}` : st.why && !st.lock ? why : ''}`);
+    modeUi.refresh();
     // v3.120 Auto-approve turned off in the Office while this chat runs in auto: say so, never change the mode
     const off = managerOffNote(gui, gui?.settings || picks);
     modeNote.hidden = !st.managerNote && !off;
@@ -1086,8 +1088,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     if (r === 'ok') { picks = { ...picks, [key]: value }; if (gui) gui.settings = { model: '', mode: '', ...(gui.settings || {}), [key]: value }; note(''); }
     else {
       // claude's own error text when it refused; the pickers go back to what runs (drawPicks reads the unchanged state)
+      const busyFull = r === 'busy' && key === 'mode' && value === 'bypassPermissions';
       const detail = typeof r === 'string' && r.startsWith('error:') ? ` (${r.slice(6)})` : '';
-      note(`${t(`chat.pick.failed.${['busy', 'not-running'].includes(r) ? r : 'other'}`)}${detail}`);
+      note(busyFull ? t('chat.pick.fullAccessBusy') : `${t(`chat.pick.failed.${['busy', 'not-running'].includes(r) ? r : 'other'}`)}${detail}`);
     }
     drawPicks(true);
   }

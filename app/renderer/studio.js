@@ -9,6 +9,7 @@ import { studioGroups, currentProjectId, filterPalette, expandProject, sessionNa
 import { showAccountTags, projectRowView, escClearsFilter, projectClickTarget } from '../src/studio-projects.mjs';
 import { studioSections, planMove, dropSide, groupNameOf, GROUP_MAX } from '../src/studio-order.mjs';
 import { icon } from './studio-icons.js';
+import { modePicker } from './mode-picker.js';
 import { meterView, amountText } from '../src/economy-view.mjs';
 import { mountSettingsPage } from './studio-settings.js';
 import { mountTeamPage } from './studio-team.js';
@@ -112,6 +113,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     el('div', { class: 'st-start-row' },
       startProject, startWho, startAccount, el('label', { class: 'st-start-wt' }, startWorktree, startWtLabel),
       el('span', { class: 'st-start-gap' }), startModel, startMode, startSend));
+  const startModeUi = modePicker(startMode);
   const start = el('div', { id: 'studio-start', hidden: true }, greeting, startForm, startNote);
   startText.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendStart(); }
@@ -678,11 +680,12 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const modeText = (/** @type {string} */ m) => (hasText(`chat.pick.mode.${m}`) ? t(`chat.pick.mode.${m}`) : m);
     const modeLabel = (/** @type {string} */ m) => (m ? modeText(m) : can.shownMode ? modeText(can.shownMode) : t('studio.start.modeDefault'));
     // v3.120 the account's reported modes (studio:models caps.modes), else START_MODES; Auto also turns on the project's Auto-approve
-    const modes = Array.isArray(caps?.modes) && caps.modes.length ? ['', ...caps.modes.filter((/** @type {string} */ m) => m !== 'bypassPermissions')] : START_MODES;
+    const modes = Array.isArray(caps?.modes) && caps.modes.length ? ['', ...caps.modes] : START_MODES;
     syncSelect(startMode, (can.mode ? modes : ['']).map((m) => ({ value: m, label: modeLabel(m) })), dv);
     setProp(startMode, 'disabled', !can.mode);
     setProp(startMode, 'hidden', !can.model && !can.lock);
     setProp(startMode, 'title', `${t('chat.pick.modeTitle')}${can.lock ? ` · ${t(`chat.pick.why.${can.lock}`)}` : caps?.autoApprove ? ` · ${t('chat.pick.managerNoteTitle')}` : ''}`);
+    startModeUi.refresh();
     startText.placeholder = t('studio.start.placeholder');
     startSend.title = `${t('studio.start.send')} (Enter)`;
     startSend.setAttribute('aria-label', t('studio.start.send'));
