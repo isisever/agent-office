@@ -220,6 +220,7 @@ struct ProjectCard: View {
 struct HQView: View {
   @ObservedObject var link: WorkletModel
   @State private var draft = ""
+  @State private var composerReset = ComposerReset()
   @StateObject private var dictation = Dictation()
   @FocusState private var focused: Bool
 
@@ -276,13 +277,16 @@ struct HQView: View {
   private var composer: some View {
     HStack(alignment: .bottom, spacing: Space.s) {
       TextField("Message HQ", text: $draft, axis: .vertical)
-        .lineLimit(1...5).focused($focused)
+        .lineLimit(1...5).focused($focused).id(composerReset.token)
+        .onChange(of: draft) { new in ComposerReset.filter($composerReset, draft: $draft, new: new) }
         .padding(.horizontal, Space.m).padding(.vertical, 10)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous).stroke(Theme.stroke))
       DictationButton(text: $draft, dictation: dictation)
       Button {
-        dictation.stop(); link.sendHq(draft); draft = ""
+        let text = draft
+        dictation.stop(); link.sendHq(text)
+        ComposerReset.clear($composerReset, draft: $draft, focused: $focused, sent: text)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
       } label: {
         Image(systemName: "arrow.up").font(.headline.weight(.bold))
@@ -298,6 +302,37 @@ struct HQView: View {
   }
 
   private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}
+
+/// Keeps a message composer clear after sending. Keyboard dictation leaves marked (uncommitted) text in the
+/// underlying text view, and its finalization can re-insert the phrase after the binding was reset, so a plain
+/// `draft = ""` leaves the sent text in the field. Clearing recreates the field (dropping marked text), clears again
+/// on the next runloop, and ignores a late insert that equals the text just sent.
+struct ComposerReset {
+  var token = 0          // bump to recreate the text field with `.id(token)`
+  var lastSent = ""      // trimmed text that was just sent; a late dictation insert of it is dropped
+
+  static func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+  /// Call right after handing `sent` to the transport.
+  static func clear(_ reset: Binding<ComposerReset>, draft: Binding<String>, focused: FocusState<Bool>.Binding, sent: String) {
+    let wasFocused = focused.wrappedValue
+    reset.wrappedValue.lastSent = trimmed(sent)
+    reset.wrappedValue.token += 1
+    draft.wrappedValue = ""
+    focused.wrappedValue = false          // ends the dictation session and commits marked text
+    DispatchQueue.main.async {
+      draft.wrappedValue = ""
+      if wasFocused { focused.wrappedValue = true }   // keep the keyboard open
+    }
+  }
+
+  /// Call from `.onChange(of: draft)`.
+  static func filter(_ reset: Binding<ComposerReset>, draft: Binding<String>, new: String) {
+    let last = reset.wrappedValue.lastSent
+    if last.isEmpty || new.isEmpty { return }
+    if trimmed(new) == last { draft.wrappedValue = "" } else { reset.wrappedValue.lastSent = "" }
+  }
 }
 
 extension View {
