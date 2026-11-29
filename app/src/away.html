@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Agent Office</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #555; font: 13px -apple-system, system-ui, sans-serif; cursor: none; overflow: hidden; user-select: none; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 6vh; box-sizing: border-box; }
+  #box { text-align: center; }
+  button, input { cursor: default; font: inherit; background: #111; color: #777; border: 1px solid #222; border-radius: 6px; padding: 6px 14px; margin: 8px 4px 0; }
+  input { width: 110px; text-align: center; display: none; }
+  #msg { height: 16px; margin-top: 6px; color: #844; }
+</style>
+<div id="box">
+  <div>Agent Office &mdash; controlled from phone</div>
+  <div><input id="pin" type="password" maxlength="64" autocomplete="off" placeholder="PIN"><button id="go">Unlock</button></div>
+  <div id="msg"></div>
+</div>
+<script>
+  const pin = document.getElementById('pin'), msg = document.getElementById('msg');
+  const q = new URLSearchParams(location.search);
+  const needPin = q.get('touchId') !== '1';
+  if (needPin) pin.style.display = 'inline-block';
+  async function go() {
+    const r = await window.away.unlock(needPin ? pin.value : '');
+    pin.value = '';
+    if (!r.ok) msg.textContent = r.reason === 'paused' ? 'Too many attempts, wait a moment' : r.reason === 'cancelled' ? '' : 'Could not unlock';
+  }
+  document.getElementById('go').addEventListener('click', go);
+  pin.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  document.addEventListener('mousemove', () => { document.body.style.cursor = 'none'; });
+</script>

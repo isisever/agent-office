@@ -128,8 +128,8 @@ const CTL_SESSIONS = 30;
 const CTL_ASK_OPTIONS = 8;
 const CTL_ASK_KINDS = ['permission', 'question', 'plan'];
 const CTL_ACK = ['queued', 'done', 'rejected'];
-const CTL_ACK_OPS = ['send', 'answer', 'stop', 'retry'];
-const CTL_ACK_REASONS = ['unknown-project', 'engine', 'not-running', 'busy', 'locked', 'stale', 'too-large', 'empty', 'rate-limited', 'failed', 'not-allowed', 'not-retryable', 'has-after', 'request-gone', 'open-cap', 'read-only', 'no-brief'];
+const CTL_ACK_OPS = ['send', 'answer', 'stop', 'retry', 'away'];
+const CTL_ACK_REASONS = ['unknown-project', 'engine', 'not-running', 'busy', 'locked', 'stale', 'too-large', 'empty', 'rate-limited', 'failed', 'not-allowed', 'not-retryable', 'has-after', 'request-gone', 'open-cap', 'read-only', 'no-brief', 'no-unlock'];
 const CTL_PROJ_ERRORS = ['unknown-project', 'engine', 'rate-limited'];
 const ENGINES = ['claude', 'agy', 'commandcode', 'opencode'];
 
@@ -337,6 +337,10 @@ function validateCtl(m) {
       return isId(m.id) && isId(m.project) ? { t: 'ctl-stop', id: m.id, project: m.project } : null;
     case 'ctl-retry':       // phone → desktop: retry one HQ task (task = its board id)
       return isId(m.id) && typeof m.task === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(m.task) ? { t: 'ctl-retry', id: m.id, task: m.task } : null;
+    case 'ctl-away':        // phone → desktop: Away mode on/off (answered by a ctl-ack with op 'away')
+      return isId(m.id) && typeof m.on === 'boolean' ? { t: 'ctl-away', id: m.id, on: m.on } : null;
+    case 'ctl-away-state':  // desktop → phone: Away mode now (on hello and on every change)
+      return typeof m.on === 'boolean' && isInt(m.at) ? { t: 'ctl-away-state', on: m.on, at: m.at } : null;
     case 'ctl-ack':         // desktop → phone: the result of ctl-send / ctl-answer / ctl-stop
       return isId(m.id) && CTL_ACK_OPS.includes(m.op) && CTL_ACK.includes(m.status) && (m.reason == null || CTL_ACK_REASONS.includes(m.reason))
         ? { t: 'ctl-ack', id: m.id, op: m.op, status: m.status, ...(m.reason ? { reason: m.reason } : {}), ...(m.waiting === true ? { waiting: true } : {}) } : null;

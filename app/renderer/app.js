@@ -15,6 +15,7 @@ import { icon } from './studio-icons.js';
 import { mountKeepAwake } from './keep-awake-button.js';
 import { mountQuotaMenu } from './quota-menu.js';
 import { mountEconomy } from './economy-button.js';
+import { mountAwayButton } from './away-ui.js';
 import { mountBudgetBanner } from './budget-banner.js';
 import { startStep, startFailure, fullAccessDefaultChoice } from '../src/studio-ux.mjs';
 import { deskTarget, deskSend, staffInScope } from '../src/studio-team.mjs';
@@ -1582,6 +1583,7 @@ quotaMenu = mountQuotaMenu({
   openAccounts: () => { if (studioOn && studio) studioCommands(studio.currentProject() || '').find((c) => c.id === 'accounts')?.run(); else sidebar?.openSettings(); },
 });
 // v3.133 the leaf next to it: the global economy switch (the same checkbox as Settings), and the budget banner
+mountAwayButton({ button: $('away-mode'), t });
 mountEconomy({ button: $('economy'), t, control: () => sidebar?.settingControl('economy') || null });
 mountBudgetBanner({ api, t, names: () => new Map((sidebar?.projectList?.() || []).map((/** @type {any} */ p) => [p.id, p.name])) });
 /**

@@ -2305,7 +2305,8 @@
       "hq": "Merkez",
       "routines": "Raporlar ve rutinler",
       "version": "Sürüm",
-      "templates": "Emir şablonları"
+      "templates": "Emir şablonları",
+      "away": "Uzak mod"
     },
     "desc": {
       "lang": "Tüm uygulamanın dili.",
@@ -2346,7 +2347,8 @@
       "bot": "Ofis robotlarının gövde rengi.",
       "version": "Çalışan Agent Office sürümü.",
       "economy": "Daha az token: 150K bağlam, Sonnet ajanlar, Tasarruf Sıkı, paylaşılan MCP yok, daha uzun boşta uyku. Bir proje bunu değiştirebilir.",
-      "templates": "Kayıtlı HQ emirleri: yeniden adlandırın ya da silin. HQ yazma kutusundan veya ⌘K ile kullanın."
+      "templates": "Kayıtlı HQ emirleri: yeniden adlandırın ya da silin. HQ yazma kutusundan veya ⌘K ile kullanın.",
+      "away": "Ekran kararır, oturumlar çalışmaya devam eder. Telefondan ya da Touch ID veya PIN ile açarsın."
     }
   },
   "board": {
@@ -2514,5 +2516,27 @@
       "timeout": "çok uzun sürdü ve durduruldu; Yeniden dene'ye basın",
       "manual": "açılan sayfadan kurun, sonra Yeniden dene'ye basın"
     }
+  },
+  "away": {
+    "stateOn": "Uzak mod açık.",
+    "stateOff": "Uzak mod kapalı.",
+    "enableNow": "Şimdi aç",
+    "disableNow": "Kapat",
+    "touchIdYes": "Bu Mac'te Touch ID kullanılabilir.",
+    "touchIdNo": "Bu Mac'te Touch ID yok.",
+    "needUnlock": "Önce bir açma PIN'i belirle (Touch ID yok), yoksa Uzak mod açılamaz.",
+    "setPin": "Açma PIN'i belirle",
+    "changePin": "PIN'i değiştir",
+    "removePin": "PIN'i kaldır",
+    "pinNew": "PIN (4-8 rakam)",
+    "pinAgain": "PIN'i tekrarla",
+    "pinFormat": "PIN 4 ile 8 rakam olmalı.",
+    "pinMismatch": "İki PIN aynı değil.",
+    "pinSaved": "PIN kaydedildi.",
+    "pinRemoved": "PIN kaldırıldı.",
+    "failed": "Uzak mod değiştirilemedi.",
+    "unavailable": "Bu sürümde yok.",
+    "buttonOn": "Uzak mod açık. Kapatmak için tıkla.",
+    "buttonOff": "Uzak mod: ekran kararır, oturumlar çalışır; telefondan ya da Touch ID/PIN ile açarsın."
   }
 }
