@@ -111,7 +111,7 @@ function card(c, m) {
  *   openModal: Function, closeModal: Function, save: (form: any) => Promise<any>, remove: (id: string) => Promise<any>, listPacks?: () => Promise<any[]>,
  *   listTools?: () => Promise<any[]>, openWizard?: () => void, removeRole?: (id: string) => Promise<any>, initialPreset?: string,
  *   mailAccounts?: { id: string, label: string, address: string }[],
- *   personal?: any, hasBadFields?: Function, reload?: Function, bindSave?: Function }} c
+ *   defaultProject?: string, personal?: any, hasBadFields?: Function, reload?: Function, bindSave?: Function }} c
  */
 export function openMemberEditor(c) {
   const { h, t } = c;
@@ -247,7 +247,7 @@ export function openMemberEditor(c) {
   const model = modelSelect(m?.model || '');
   const fallbackModel = modelSelect(m?.fallbackModel || '');
   const all = h('input', { type: 'checkbox', checked: m?.projects === 'all', onchange: () => { for (const b of boxes) b.disabled = all.checked; } });
-  const picked = new Set(Array.isArray(m?.projects) ? m.projects : []);
+  const picked = new Set(Array.isArray(m?.projects) ? m.projects : !m && c.defaultProject ? [c.defaultProject] : []);   // a new member made inside a project starts scoped to it
   const boxes = c.projects.map((p) => h('input', { type: 'checkbox', value: p.id, checked: picked.has(p.id), disabled: m?.projects === 'all' }));
   const scope = h('div', { class: 'sb-scope' },
     h('label', { class: 'sb-scope-all' }, all, ' ', t('staff.allProjects')),
