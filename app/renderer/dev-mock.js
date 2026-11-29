@@ -314,6 +314,11 @@ window.agentOffice = {
       if (p) { if (ids && ids.length) p.delegates = ids; else delete p.delegates; changed(); }
     },
     setSkillPacks: async () => ({ restarted: [] }), // v3.45
+    setAutoDevelop: async (id, value) => {
+      const p = /** @type {any} */ (projects.find((x) => x.id === id));
+      if (p) { if (typeof value === 'boolean') p.autoDevelop = value; else delete p.autoDevelop; changed(); }
+      return { ok: true };
+    },
     setSkipPermissions: async (id, value) => { // v3.72
       const p = /** @type {any} */ (projects.find((x) => x.id === id));
       if (p) { if (value === true) p.skipPermissions = true; else delete p.skipPermissions; changed(); }
@@ -1038,6 +1043,12 @@ if (q.has('remotes')) {
   }
   const hok = () => Promise.resolve(structuredClone(hv));
   const cancel = (id) => { const t = hv.board.tasks.find((x) => x.id === id); if (t && t.status === 'waiting') Object.assign(t, { status: 'rejected', reason: 'cancelled' }); return hok(); };
+  let adItems = [{ id: 'ad1', projectId: 'mock', text: 'Delete the unused legacy export module', state: 'waiting' }, { id: 'ad2', projectId: 'mock', text: 'Publish the release notes', state: 'waiting' }];
+  window.agentOffice.autodev = {
+    waiting: () => Promise.resolve(adItems.map((i) => ({ ...i }))),
+    approve: (id) => { const had = adItems.some((i) => i.id === id); adItems = adItems.filter((i) => i.id !== id); return Promise.resolve({ ok: had }); },
+    dismiss: (id) => { const had = adItems.some((i) => i.id === id); adItems = adItems.filter((i) => i.id !== id); return Promise.resolve({ ok: had }); },
+  };
   window.agentOffice.hq = { get: hok, open: hok, setSettings: hok, cancel, resume: hok, onBoard: listeners().add, remoteOp: () => Promise.resolve({ ok: true }), openFolder: () => {} };
   // ?routines: the routine list and editor (v3.47), with the staff a project routine may name (v3.83 amendment)
   if (q.has('routines')) {

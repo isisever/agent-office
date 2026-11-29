@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     setBudget: (id, value) => ipcRenderer.invoke('projects:setBudget', id, value), // { daily?, weekly?, unit: 'tokens' | 'usd' } | null; { ok, budget } (v3.133)
     budgetAct: (id, action) => ipcRenderer.invoke('budget:act', id, action), // 'raise' | 'ignore' (today); { ok, budget } (v3.133)
     setAutoApprove: (id, value) => ipcRenderer.invoke('projects:setAutoApprove', id, value), // true | false; { restarted: pty ids } (v3.71)
+    setAutoDevelop: (id, value) => ipcRenderer.invoke('projects:setAutoDevelop', id, value), // true | false | null (default)
     setSkipPermissions: (id, value) => ipcRenderer.invoke('projects:setSkipPermissions', id, value), // true | false; { restarted: pty ids } (v3.72)
     openFolder: (id) => ipcRenderer.invoke('projects:openFolder', id),   // opens the project's folder in the file manager → boolean
     menu: (id) => ipcRenderer.invoke('projects:menu', id),   // right click: native menu (move the session to another computer, v3.4)
@@ -265,6 +266,11 @@ contextBridge.exposeInMainWorld('agentOffice', {
     onChange: listen('link:changed'),
   },
   // v3.46 HQ: board, settings, report text (data), remote rows' manage actions
+  autodev: {
+    waiting: () => ipcRenderer.invoke('autodev:waiting'),
+    approve: (id) => ipcRenderer.invoke('autodev:approve', id),
+    dismiss: (id) => ipcRenderer.invoke('autodev:dismiss', id),
+  },
   hq: {
     get: () => ipcRenderer.invoke('hq:get'),
     setSettings: (patch) => ipcRenderer.invoke('hq:setSettings', patch),

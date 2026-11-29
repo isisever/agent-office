@@ -791,6 +791,14 @@ async function setSkipPermissions(projectId, value) {
   } catch (e) { console.error(e); }
 }
 
+/** Auto-develop teammate action items: true | false. */
+async function setAutoDevelop(projectId, value) {
+  try {
+    await api.projects.setAutoDevelop?.(projectId, value);
+    applyProjects(await api.projects.list());
+  } catch (e) { console.error(e); }
+}
+
 /** v3.133 economy override ('inherit' | 'on' | 'off') and token budget; main restarts the idle tabs. */
 async function setProjectEconomy(projectId, value) {
   try {
@@ -976,6 +984,7 @@ sidebar = mountSidebar($('sidebar'), {
   setProjectEconomy,
   setBudget,
   setSkipPermissions,
+  setAutoDevelop,
   setContextCap,
   setSavings,
   setEngine,

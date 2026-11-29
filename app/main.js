@@ -72,6 +72,7 @@ const OM = require('./src/office-mcp.js');
 const HQ = require('./src/hq.js');
 const { ctlRetry } = require('./src/ctl-retry.js');
 const HQA = require('./src/hq-answer.js');
+const TMA = require('./src/teammate-actions.js');
 const HO = require('./src/hq-order.js');
 const CH = require('./src/hq-chain.js');
 const DR = require('./src/desk-rules.js');
@@ -2551,6 +2552,7 @@ function hqOnReport(id, report) {
     if (f && task) { fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 }); SF.writeAtomic(f, JSON.stringify(report)); SF.writeAtomic(HQ.taskFile(hqDir(), id, 'report.md'), HQ.reportMd(task, report)); }
   } catch (e) { console.error('hq report:', e.message); }
   saveHqBoard(board);
+  if (typeof autodevOnReport === 'function') autodevOnReport(task, report, HQ.taskFile(hqDir(), id, 'report.md'));   // teammate action items (src/teammate-actions.js)
   if (!P.isHqId(loadDispatches().get(id)?.tab)) hqRequestsDone(done);   // HQ's own dispatches: onOfficeReport writes the rows
   return done;
 }
@@ -5543,6 +5545,65 @@ function setSkipPermissionsOf(target, value) {
   return { restarted: p && P.engineOf(p) === 'claude' ? restartIdle(p) : [] };
 }
 ipcMain.handle('projects:setSkipPermissions', (_e, target, value) => setSkipPermissionsOf(target, value));
+// Teammate action items (src/teammate-actions.js). Per-project toggle: true | false | null (default: on only with bypass).
+ipcMain.handle('projects:setAutoDevelop', (_e, target, value) => {
+  const { next } = personalSetting(target, (s, pid) => P.setProjectAutoDevelop(s, pid, value));
+  if (next !== state) commit(next);
+  return { ok: true };
+});
+const actionItemsFile = () => path.join(hqDir(), 'action-items.json');
+function loadActionItems() { try { const a = JSON.parse(fs.readFileSync(actionItemsFile(), 'utf8')); return Array.isArray(a) ? TMA.recoverSending(a).slice(-200) : []; } catch { return []; } }
+function saveActionItems(list) { try { fs.mkdirSync(hqDir(), { recursive: true }); fs.writeFileSync(actionItemsFile(), JSON.stringify(TMA.pruneItems(list, (loadHqBoard().tasks || []).map((t) => t.id)), null, 1)); } catch (e) { console.error('action items:', e.message); } }
+async function sendActionItem(item, project) {
+  // Only the explicit Approve dispatches; the order goes to the project's manager (no staff routing) and the person already consented.
+  return hqDispatch({ project: project.name, title: item.text.slice(0, 80), task: TMA.orderTask(item), type: 'feature' }, { approved: true, consentGiven: true });
+}
+/** Called with a finished teammate report: plans its action items and queues ALL of them as waiting. Nothing is dispatched here;
+ *  only the person's Approve (autodev:approve) sends an order, so no dialog or task appears unasked. */
+async function ingestTeammateReport({ projectId, staffId = '', reportPath = '', markdown = '' }) {
+  const project = P.findProject(state, projectId);
+  if (!project || project.hq) return [];
+  if (!TMA.autoDevelopOf(project)) return [];   // off by default: the feature is opt-in per project
+  const items = TMA.planItems({ markdown, project, staffId, reportPath });
+  const keep = items.map((it) => ({ ...it, id: `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`, projectId, at: Date.now(), state: 'waiting' }));
+  if (keep.length) saveActionItems([...loadActionItems(), ...keep]);
+  return keep;
+}
+const autodevSeenFile = () => path.join(hqDir(), 'autodev-seen.json');
+/** Hook: a staff (teammate) task's report is known (hqOnReport). Server-side, once per report; never for HQ or for tasks this feature dispatched. */
+function autodevOnReport(task, report, mdFile) {
+  try {
+    if (!task || !task.staff || !report || report.partial) return;
+    const project = (task.projectId && P.findProject(state, task.projectId)) || byName(state.projects, task.project);
+    if (!project || project.hq) return;
+    if (loadActionItems().some((i) => i.taskId === task.id)) return;   // a task made from an action item: no chain reaction
+    let mtimeMs = 0; try { mtimeMs = fs.statSync(mdFile).mtimeMs; } catch { /* no file: the text hash decides */ }
+    const markdown = String(report.summary || '');
+    let seen = []; try { seen = JSON.parse(fs.readFileSync(autodevSeenFile(), 'utf8')); } catch { /* first report */ }
+    const r = TMA.markSeen(seen, TMA.reportKey({ reportPath: mdFile, mtimeMs, markdown }));
+    if (!r.fresh) return;
+    fs.mkdirSync(hqDir(), { recursive: true }); fs.writeFileSync(autodevSeenFile(), JSON.stringify(r.seen));
+    ingestTeammateReport({ projectId: project.id, staffId: task.staffId || '', reportPath: mdFile, markdown }).catch((e) => console.error('autodev:', e.message));
+  } catch (e) { console.error('autodev:', e.message); }
+}
+ipcMain.handle('autodev:ingest', (_e, args) => ingestTeammateReport(args || {}));
+ipcMain.handle('autodev:waiting', () => loadActionItems().filter((i) => i.state === 'waiting'));
+ipcMain.handle('autodev:approve', async (_e, id) => {
+  const claim = TMA.claimItem(loadActionItems(), id);   // 'waiting' -> 'sending' before any await: a second approve finds nothing
+  if (!claim.item) return { ok: false };
+  saveActionItems(claim.list);
+  const settle = (patch) => saveActionItems(loadActionItems().map((i) => (i.id === id ? { ...i, ...patch } : i)));
+  const project = P.findProject(state, claim.item.projectId);
+  const r = project ? await sendActionItem(claim.item, project).catch(() => null) : null;
+  if (!r || r.status === 'rejected') { settle({ state: 'waiting' }); return { ok: false }; }
+  settle({ ...(r.id ? { taskId: r.id } : {}), state: 'sent' });
+  return { ok: true };
+});
+ipcMain.handle('autodev:dismiss', (_e, id) => {
+  const r = TMA.dismissItem(loadActionItems(), id);
+  if (r.removed) saveActionItems(r.list);
+  return { ok: r.removed };
+});
 // Account delegates (contract v3.56): the account ids the project's claude boss may delegate to (never its own).
 // Applies at the next session start (the manifest + key files are prepared then); idle claude tabs restart to pick it up.
 ipcMain.handle('projects:setDelegates', (_e, projectId, ids) => {

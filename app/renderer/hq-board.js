@@ -303,16 +303,41 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
     openChat: (card) => openChat?.(card),
     onBack,
   }) : null;
+  // Teammate action items waiting for approval (autodev): item text is data, put in with textContent.
+  let adItems = [];
+  const adBusy = new Set();
+  const adBox = el('div', { class: 'hq-autodev' });
+  async function adRefresh() {
+    try { adItems = (await api.autodev?.waiting?.()) || []; } catch { adItems = []; }
+    renderAutodev();
+  }
+  function renderAutodev() {
+    adBox.replaceChildren();
+    adBox.hidden = !adItems.length;
+    if (!adItems.length) return;
+    adBox.append(el('h3', {}, t('hq.col.needs')));
+    for (const it of adItems) {
+      const text = el('span', { class: 'hq-autodev-text' });
+      text.textContent = String(it.text || '');
+      const pending = adBusy.has(it.id);
+      const act = (fn) => async () => { if (adBusy.has(it.id)) return; adBusy.add(it.id); renderAutodev(); try { await fn(it.id); } catch { /* the list is reloaded below */ } adBusy.delete(it.id); adRefresh(); };
+      const approve = el('button', { class: 'hq-link', title: t('hq.autodev.approveTip'), onclick: act((id) => api.autodev.approve(id)) }, t('hq.autodev.approve'));
+      const dismiss = el('button', { class: 'hq-link', onclick: act((id) => api.autodev.dismiss(id)) }, t('hq.autodev.dismiss'));
+      approve.disabled = pending; dismiss.disabled = pending;
+      adBox.append(el('div', { class: 'hq-autodev-item' }, text, approve, dismiss));
+    }
+  }
   function renderBoard() {
+    adRefresh();
     if (rtSel && renderRoutine()) return;
     rtBuilt = '';
     if (bv) {
-      if (bv.el.parentElement !== board) board.replaceChildren(bv.el);
+      if (bv.el.parentElement !== board) board.replaceChildren(adBox, bv.el);
       bv.render();
       return;
     }
     const tasks = (view.board.tasks || []).filter((x) => !boardFilter || x.request === boardFilter);
-    board.replaceChildren(el('div', { class: 'hq-board-head' }, t('hq.board')), ...(tasks.length ? [] : [el('p', { class: 'hq-empty' }, t('hq.empty'))]),
+    board.replaceChildren(el('div', { class: 'hq-board-head' }, t('hq.board')), adBox, ...(tasks.length ? [] : [el('p', { class: 'hq-empty' }, t('hq.empty'))]),
       ...(boardFilter ? [el('button', { class: 'hq-link', onclick: () => { boardFilter = ''; render(); } }, `✕ ${boardFilter}`)] : []),
       el('div', { class: 'hq-cols' }, ...COLS.map(([key, sts]) => el('section', { class: 'hq-col' },
         el('h3', {}, t(`hq.col.${key}`)),
