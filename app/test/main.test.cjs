@@ -1717,11 +1717,11 @@ test('transfer: the archive is refused for unknown formats, traversal, absolute 
   assert.equal(codeOf(() => TR.tarUnpack(tar)), 'unsafeEntry');
 });
 
-test('transfer: path prefixes in transcript lines (POSIX→POSIX, macOS→Windows, Windows→macOS)', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
+test('transfer: path prefixes in transcript lines (POSIX→POSIX, macOS→Windows, Windows→macOS)', () => {
   const src = { platform: 'darwin', projectDir: '/Users/a/proj', realDir: '/Users/a/proj', historyDir: '/Users/a/.claude/projects/-Users-a-proj', memoryDir: '/Users/a/.claude/projects/-Users-a-proj/memory' };
   const ids = { from: 's1', to: 's1' };
   // POSIX → POSIX
-  let rw = TR.makeRewriter(TR.moveMaps(src, { projectDir: '/home/b/code/proj', historyDir: '/home/b/.claude/projects/-home-b-code-proj', memoryDir: '/home/b/.claude/projects/-home-b-code-proj/memory' }, ids), 'posix');
+  let rw = TR.makeRewriter(TR.moveMaps(src, { projectDir: '/home/b/code/proj', historyDir: '/home/b/.claude/projects/-home-b-code-proj', memoryDir: '/home/b/.claude/projects/-home-b-code-proj/memory' }, ids, 'linux'), 'posix');
   const line = JSON.stringify({ type: 'user', cwd: '/Users/a/proj', sessionId: 's1', message: { content: [{ type: 'tool_use', input: { file_path: '/Users/a/proj/src/a b.js', command: 'cat /Users/a/proj/x.txt; ls /Users/a/project /x/Users/a/proj' } }, { type: 'text', text: 'saved to /Users/a/.claude/projects/-Users-a-proj/s1/tool-results/r.txt.' }] } });
   const out = JSON.parse(TR.rewriteJsonl(line, rw, ids));
   assert.equal(out.cwd, '/home/b/code/proj');
@@ -1732,14 +1732,14 @@ test('transfer: path prefixes in transcript lines (POSIX→POSIX, macOS→Window
   const plain = '{"type":"x",  "a":1.0}\nnot json /Users/a/proj\n';
   assert.equal(TR.rewriteJsonl(plain, rw, ids), plain);
   // macOS → Windows: separators follow, a whole-path field converts spaces and all
-  rw = TR.makeRewriter(TR.moveMaps(src, { projectDir: 'C:\\Users\\b\\proj', historyDir: 'C:\\Users\\b\\.claude\\projects\\C--Users-b-proj', memoryDir: null }, ids), 'win32');
+  rw = TR.makeRewriter(TR.moveMaps(src, { projectDir: 'C:\\Users\\b\\proj', historyDir: 'C:\\Users\\b\\.claude\\projects\\C--Users-b-proj', memoryDir: null }, ids, 'win32'), 'win32');
   const w = JSON.parse(TR.rewriteJsonl(JSON.stringify({ cwd: '/Users/a/proj', input: { file_path: '/Users/a/proj/my dir/a.js' }, text: 'edit /Users/a/proj/src/b.ts now' }), rw, ids));
   assert.equal(w.cwd, 'C:\\Users\\b\\proj');
   assert.equal(w.input.file_path, 'C:\\Users\\b\\proj\\my dir\\a.js');
   assert.equal(w.text, 'edit C:\\Users\\b\\proj\\src\\b.ts now');
   // Windows → macOS: any case, / or \ or JSON-escaped \\ between parts
   const wsrc = { platform: 'win32', projectDir: 'C:\\Users\\a\\proj', historyDir: 'C:\\Users\\a\\.claude\\projects\\C--Users-a-proj' };
-  rw = TR.makeRewriter(TR.moveMaps(wsrc, { projectDir: '/Users/b/proj', historyDir: '/Users/b/.claude/projects/-Users-b-proj' }, ids), 'posix');
+  rw = TR.makeRewriter(TR.moveMaps(wsrc, { projectDir: '/Users/b/proj', historyDir: '/Users/b/.claude/projects/-Users-b-proj' }, ids, 'darwin'), 'posix');
   const m = JSON.parse(TR.rewriteJsonl(JSON.stringify({ cwd: 'C:\\Users\\a\\proj', a: 'c:\\users\\A\\Proj\\src\\x.js', b: 'C:/Users/a/proj/y.js', c: '{"p":"C:\\\\Users\\\\a\\\\proj\\\\z.js"}', d: 'C:\\Users\\a\\project2' }), rw, ids));
   assert.equal(m.cwd, '/Users/b/proj');
   assert.equal(m.a, '/Users/b/proj/src/x.js');
@@ -1748,7 +1748,7 @@ test('transfer: path prefixes in transcript lines (POSIX→POSIX, macOS→Window
   assert.equal(m.d, 'C:\\Users\\a\\project2');
   // a new session id: the id fields and the session's own folder follow
   const ids2 = { from: 's1', to: 's2' };
-  rw = TR.makeRewriter(TR.moveMaps(src, { projectDir: '/p', historyDir: '/h' }, ids2), 'posix');
+  rw = TR.makeRewriter(TR.moveMaps(src, { projectDir: '/p', historyDir: '/h' }, ids2, 'linux'), 'posix');
   const r = JSON.parse(TR.rewriteJsonl(JSON.stringify({ sessionId: 's1', session_id: 's1', other: 's1', t: '/Users/a/.claude/projects/-Users-a-proj/s1/tool-results/a.txt' }), rw, ids2));
   assert.deepEqual(r, { sessionId: 's2', session_id: 's2', other: 's1', t: '/h/s2/tool-results/a.txt' });
 });

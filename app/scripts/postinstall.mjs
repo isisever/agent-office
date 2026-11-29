@@ -9,10 +9,19 @@ import { chmodSync, existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
+import { spawnSync } from 'node:child_process'
 
 const NP = createRequire(import.meta.url)('./node-pty-patch.cjs')
 const appDir = fileURLToPath(new URL('..', import.meta.url))
 const ptyDir = join(appDir, 'node_modules', 'node-pty')
+
+// electron-builder install-app-deps rebuilds node-pty from source (needs Python and a C++ toolchain). On Windows
+// node-pty ships a ready prebuild for this arch, so the rebuild is skipped there when it exists.
+const winPrebuilt = process.platform === 'win32' && existsSync(join(ptyDir, 'prebuilds', `win32-${process.arch}`))
+if (!winPrebuilt) {
+  const r = spawnSync('electron-builder', ['install-app-deps'], { cwd: appDir, stdio: 'inherit', shell: true })
+  if (r.status !== 0) process.exit(r.status || 1)
+}
 
 if (existsSync(ptyDir) && (process.platform === 'darwin' || process.platform === 'linux')) {
   NP.patchBindingGyp(ptyDir)   // throws when the layout changed
