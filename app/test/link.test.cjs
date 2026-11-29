@@ -844,7 +844,7 @@ test('v3.35: a report made while apart is persisted and resent after reconnect (
   assert.equal(b.owesReport('t1'), true);
   assert.equal(b.sendReport('t1', REPORT), true);          // nobody connected: kept
   assert.equal(b.sendReport('t1', REPORT), false);         // only once
-  assert.equal((fs.statSync(file).mode & 0o777).toString(8), '600');
+  if (process.platform !== 'win32') assert.equal((fs.statSync(file).mode & 0o777).toString(8), '600');
   const b2 = fakeLink(t, file);                            // restart
   const conn = fakeConn();
   b2.conns.set(pubA, conn);
@@ -1045,7 +1045,7 @@ test('v3.33 host: ops run in order, logged to manage.log; a removed device\'s qu
   assert.match(notices[0], /main\.projOpNotice/);
   const log = fs.readFileSync(path.join(tmp, 'link', 'manage.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(log.map((e) => [e.device, e.op, e.outcome]), [['Laptop', 'start', 'ok'], ['Old', 'sleep', 'dropped:removed'], ['Laptop', 'stop', 'rejected:busy'], ['Laptop', 'wake', 'rejected:unknown-project']]);
-  assert.equal((fs.statSync(path.join(tmp, 'link', 'manage.log')).mode & 0o777), 0o600);
+  if (process.platform !== 'win32') assert.equal((fs.statSync(path.join(tmp, 'link', 'manage.log')).mode & 0o777), 0o600);
 });
 
 // ---- v3.34 remote Claude login relay (stub `claude auth login`, never a real one)

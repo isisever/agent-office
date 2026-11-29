@@ -18,7 +18,7 @@ const killTreePlan = (pid, platform = process.platform) =>
 /** Files that put the `ao-delegate` CLI on PATH: a sh script everywhere, plus a .cmd twin on Windows (which does not run sh scripts). */
 const delegateLauncherFiles = (cliPath, platform = process.platform) => {
   const files = [{ name: 'ao-delegate', content: `#!/bin/sh\nexec node "${cliPath}" "$@"\n`, mode: 0o755 }];
-  if (isWindows(platform)) files.push({ name: 'ao-delegate.cmd', content: `@echo off\r\nnode "${cliPath}" %*\r\n`, mode: 0o755 });
+  if (isWindows(platform)) files.push({ name: 'ao-delegate.cmd', content: `@echo off\r\nnode "${cliPath.replace(/%/g, '%%')}" %*\r\n`, mode: 0o755 });
   return files;
 };
 

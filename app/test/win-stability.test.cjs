@@ -24,13 +24,18 @@ test('ao-delegate launcher: sh script everywhere, a .cmd twin only on Windows', 
   const win = OS.delegateLauncherFiles('C:\\a\\delegate-cli.js', 'win32');
   assert.deepEqual(win.map((f) => f.name), ['ao-delegate', 'ao-delegate.cmd']);
   assert.equal(win[1].content, '@echo off\r\nnode "C:\\a\\delegate-cli.js" %*\r\n');
+  assert.match(OS.delegateLauncherFiles('C:\\100%\\x.js', 'win32')[1].content, /100%%\\x\.js/);
 });
 
 test('renameRetry retries transient Windows errors and throws the rest', () => {
   let n = 0;
-  const flaky = { sleepMs() {}, renameSync() { if (++n < 3) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); } };
+  const flaky = { platform: 'win32', sleepMs() {}, renameSync() { if (++n < 3) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); } };
   renameRetry('a', 'b', flaky);
   assert.equal(n, 3);
-  const bad = { sleepMs() {}, renameSync() { throw Object.assign(new Error('nope'), { code: 'ENOENT' }); } };
+  let m = 0;
+  const mac = { platform: 'darwin', sleepMs() { throw new Error('no wait'); }, renameSync() { m++; throw Object.assign(new Error('busy'), { code: 'EBUSY' }); } };
+  assert.throws(() => renameRetry('a', 'b', mac), { code: 'EBUSY' });
+  assert.equal(m, 1, 'no retry off Windows');
+  const bad = { platform: 'win32', sleepMs() {}, renameSync() { throw Object.assign(new Error('nope'), { code: 'ENOENT' }); } };
   assert.throws(() => renameRetry('a', 'b', bad), { code: 'ENOENT' });
 });

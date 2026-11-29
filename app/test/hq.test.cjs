@@ -299,7 +299,7 @@ test('local task ids survive a restart; HQ tasks wait up to 4 h in the queue', (
   const f = path.join(dir, 'local-tasks.json');
   LH.saveTaskIds(f, new Set(['aa11', 'bad id!', 'bb22']));
   assert.deepEqual([...LH.loadTaskIds(f)], ['aa11', 'bb22']);
-  assert.equal((fs.statSync(f).mode & 0o777).toString(8), '600');
+  if (process.platform !== 'win32') assert.equal((fs.statSync(f).mode & 0o777).toString(8), '600');
   assert.equal(LH.ttlOf({}), LH.QUEUE_TTL_MS);
   assert.equal(LH.ttlOf({ ttl: HQ.HQ_TTL_MS }), 4 * 3600 * 1000);
   assert.equal(LH.ttlOf({ ttl: 99 * 3600 * 1000 }), 4 * 3600 * 1000);

@@ -160,13 +160,13 @@ test('writePlain: a transient rename error is retried (100/300/700 ms), then suc
   const file = path.join(dir, 'x.bin');
   for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
     const waits = []; let n = 0;
-    S.writePlain(file, `v-${code}`, { ...fs, sleepMs: (ms) => waits.push(ms), renameSync: (a, b) => { if (n++ < 2) throw coded(code, 'busy'); return fs.renameSync(a, b); } });
+    S.writePlain(file, `v-${code}`, { ...fs, platform: 'win32', sleepMs: (ms) => waits.push(ms), renameSync: (a, b) => { if (n++ < 2) throw coded(code, 'busy'); return fs.renameSync(a, b); } });
     assert.equal(fs.readFileSync(file, 'utf8'), `v-${code}`);
     assert.deepEqual(waits, [100, 300]);
     assert.equal(fs.existsSync(`${file}.tmp`), false);
   }
   let calls = 0;
-  assert.throws(() => S.writePlain(file, 'zz', { ...fs, sleepMs: () => assert.fail('no wait'), renameSync: () => { calls++; throw coded('ENOENT', 'gone'); } }), { code: 'ENOENT' });
+  assert.throws(() => S.writePlain(file, 'zz', { ...fs, platform: 'win32', sleepMs: () => assert.fail('no wait'), renameSync: () => { calls++; throw coded('ENOENT', 'gone'); } }), { code: 'ENOENT' });
   assert.equal(calls, 1);
 });
 
@@ -175,7 +175,7 @@ test('writePlain: after 3 retries the error is thrown, the target is unchanged a
   const file = path.join(dir, 'x.bin');
   fs.writeFileSync(file, 'old');
   const waits = []; let calls = 0;
-  assert.throws(() => S.writePlain(file, 'new', { ...fs, sleepMs: (ms) => waits.push(ms), renameSync: () => { calls++; throw coded('EBUSY', 'locked'); } }), { code: 'EBUSY' });
+  assert.throws(() => S.writePlain(file, 'new', { ...fs, platform: 'win32', sleepMs: (ms) => waits.push(ms), renameSync: () => { calls++; throw coded('EBUSY', 'locked'); } }), { code: 'EBUSY' });
   assert.equal(calls, 4);
   assert.deepEqual(waits, [100, 300, 700]);
   assert.equal(fs.readFileSync(file, 'utf8'), 'old');

@@ -86,7 +86,7 @@ test('MCP files: targets per source; the file is rewritten atomically with its i
   const text = fs.readFileSync(file, 'utf8');
   assert.match(text, /\n {4}"numStartups"/);
   assert.ok(text.endsWith('\n'));
-  assert.equal(fs.statSync(file).mode & 0o777, 0o644);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o644);
   assert.deepEqual(rd(file), { numStartups: 3, projects: { [cwd]: { mcpServers: { loc: { command: 'b' } }, history: [1] } } });
   assert.deepEqual(fs.readdirSync(home).filter((f) => f.includes('.tmp')), []);
   // a bad file or a missing one is not touched
