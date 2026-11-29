@@ -4705,13 +4705,10 @@ function runClaudeInput(account, args, input, { cwd, timeout }) {
     const finish = (err) => { if (done) return; done = true; clearTimeout(timer); resolve({ err, stdout, stderr }); };
     const env = accountEnv(account);
     try {
-      if (IS_WIN) {
-        const cmd = windowsClaude(args, env);
-        if (!cmd) return resolve({ err: Object.assign(new Error('claude not found'), { code: 127 }), stdout: '', stderr: '' });
-        child = spawn(cmd.file, cmd.args, { env, cwd, windowsVerbatimArguments: cmd.verbatim, windowsHide: true });
-      } else {
-        child = spawn(shell(), ['-l', '-i', '-c', A.claudeCommand('"$@"'), 'claude', ...args], { env, cwd });
-      }
+      const plan = OS.pipedClaudeSpawn({ shellFile: shell(), script: A.claudeCommand('"$@"'), args, winCommand: IS_WIN ? windowsClaude(args, env) : null });
+      if (!plan) return resolve({ err: Object.assign(new Error('claude not found'), { code: 127 }), stdout: '', stderr: '' });
+      child = IS_WIN ? spawn(plan.file, plan.args, { env, cwd, windowsVerbatimArguments: plan.windowsVerbatimArguments, windowsHide: true })
+        : spawn(plan.file, plan.args, { env, cwd });
     } catch (err) { return resolve({ err, stdout: '', stderr: '' }); }
     const timer = setTimeout(() => { try { killTree(child); } catch {} finish(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })); }, timeout);
     child.stdout.on('data', (d) => { if (stdout.length < (4 << 20)) stdout += d; });
@@ -4747,7 +4744,7 @@ ipcMain.handle('roles:wizard', async (_e, req) => {
     }));
     const account = A.accountOf(state, null);
     const args = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands',
-      '--model', 'sonnet', '--system-prompt-file', promptFile, ...(IS_WIN ? [] : ['--json-schema', JSON.stringify(RW.SCHEMA)])];
+      '--model', 'sonnet', '--system-prompt-file', promptFile, ...OS.jsonSchemaArgs(RW.SCHEMA)];
     const { err, stdout } = await runClaudeInput(account, args, input, { cwd: dir, timeout: 180000 });
     if (err?.code === 127) return { ok: false, error: 'no-claude' };
     if (err?.code === 'ETIMEDOUT') return { ok: false, error: 'timeout' };
@@ -6453,13 +6450,13 @@ ipcMain.handle('chat:openFile', async (e, id, p, how) => {
 });
 // v3.113 the attach button: the native file picker in the tab's folder. Images (a GUI tab only, up to 10 MB) come back as bytes for
 // the image bar; every other file (and every image in a terminal tab) as its full path for @path.
-ipcMain.handle('chat:pick', async (_e, id, wantImages) => {
+ipcMain.handle('chat:pick', async (_e, id, wantImages, kind) => {
   const r = P.resolvePty(state, String(id || ''));
   if (!r || r.tab?.shell) return null;
   const res = await dialog.showOpenDialog(win, {
-    title: T('main.chatPickFiles'),
-    // v3.121 several at once; on macOS folders too (elsewhere a folder picker could not pick files)
-    properties: process.platform === 'darwin' ? ['openFile', 'openDirectory', 'multiSelections'] : ['openFile', 'multiSelections'],
+    title: T(kind === 'folder' ? 'main.chatPickFolder' : 'main.chatPickFiles'),
+    // v3.121 several at once; on macOS folders too. Windows/Linux cannot mix them in one dialog: kind 'folder' is its own dialog there
+    properties: OS.attachDialogProperties(process.platform, kind === 'folder' ? 'folder' : 'files'),
     ...(isDir(r.dir) ? { defaultPath: r.dir } : {}),
   });
   if (res.canceled || !res.filePaths.length) return null;
@@ -6653,7 +6650,6 @@ const modesOf = (project) => ML.pickerModes(reportedModesOf(project));
 // modes (initialize does not). Only this throwaway session in an empty temp folder gets it, never a real session.
 function probeModels(configDir) {
   const key = ML.accountKey(configDir);
-  if (IS_WIN) return;   // Windows: no probe (a session of the account fills the cache)
   // one probe per account at a time; PROBE_RETRY after a probe that left the models or the modes missing
   if (!ML.probeDue({ running: modelProbes.has(key), hasModels: Boolean(ML.cachedModels(readModelCache(), key)),
     hasModes: Boolean(ML.cachedModes(readModelCache(), key)), failedAt: modelProbeFailed.get(key) || 0, retry: PROBE_RETRY })) return;
@@ -6670,12 +6666,17 @@ function probeModels(configDir) {
     clearTimeout(timer);
     if (!found || !modesFound) modelProbeFailed.set(key, Date.now());
     else modelProbeFailed.delete(key);
-    try { if (child?.pid) process.kill(-child.pid, 'SIGKILL'); } catch {}
+    try { if (child) killTree(child); } catch {}
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
   };
   modelProbes.set(key, end);
   try {
-    child = spawn(shell(), ['-l', '-i', '-c', cmd, 'claude', ...GS.PROBE_FLAGS], { cwd: dir, env: A.ptyEnv(process.env, configDir), stdio: ['pipe', 'pipe', 'ignore'], detached: true });
+    // the same spawn path real sessions use: the login shell on macOS/Linux, the resolved claude command on Windows
+    const penv = A.ptyEnv(process.env, configDir);
+    const plan = OS.pipedClaudeSpawn({ shellFile: shell(), script: cmd, args: GS.PROBE_FLAGS, winCommand: IS_WIN ? windowsClaude(GS.PROBE_FLAGS, penv) : null });
+    if (!plan) { end(); return; }
+    child = spawn(plan.file, plan.args, { cwd: dir, env: penv, stdio: ['pipe', 'pipe', 'ignore'], detached: plan.detached,
+      ...(IS_WIN ? { windowsVerbatimArguments: plan.windowsVerbatimArguments, windowsHide: true } : {}) });
   } catch { end(); return; }
   const lines = GS.createLines();
   child.stdout?.on('data', (chunk) => {

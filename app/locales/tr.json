@@ -1180,6 +1180,7 @@
     "revealOutside": "Bu dosya proje klasörünün içinde değil (ya da silinmiş): burada gösterilemez.",
     "revealGone": "Bu dosya artık yok: yerine klasörü gösterildi.",
     "attach": "Dosya ekle (görseller mesajla gider, diğer dosyalar @yol olarak)",
+    "attachFolder": "Klasör ekle (@yol olarak)",
     "resume": {
       "title": "Bir oturumu sürdür",
       "search": "Oturumlarda ara…",
@@ -1247,6 +1248,7 @@
     "pickFolder": "Proje klasörünü seç",
     "pickButton": "Ekle",
     "chatPickFiles": "Dosya ekle",
+    "chatPickFolder": "Klasör ekle",
     "updatesOnlyInstalled": "Güncelleme denetimi yalnızca kurulu uygulamada çalışır.",
     "updatesManual": "Bu kurulum kendini güncellemez: yeni .deb paketini GitHub Releases sayfasından kurun (AppImage kendini günceller).",
     "upToDate": "Agent Office güncel ({version}).",

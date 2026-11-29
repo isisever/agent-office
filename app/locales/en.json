@@ -1190,6 +1190,7 @@
     "revealOutside": "This file is not inside the project folder (or is gone): it cannot be shown here.",
     "revealGone": "This file is gone: its folder is shown instead.",
     "attach": "Attach files (images go with the message, other files as @path)",
+    "attachFolder": "Attach a folder (as @path)",
     "resume": {
       "title": "Resume a session",
       "search": "Search sessions…",
@@ -1257,6 +1258,7 @@
     "pickFolder": "Choose the project folder",
     "pickButton": "Add",
     "chatPickFiles": "Attach files",
+    "chatPickFolder": "Attach folder",
     "updatesOnlyInstalled": "Checking for updates only works in the installed app.",
     "updatesManual": "This install does not update itself: install the new .deb from GitHub Releases (the AppImage updates itself).",
     "upToDate": "Agent Office is up to date ({version}).",

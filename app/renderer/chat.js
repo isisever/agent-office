@@ -124,6 +124,11 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   // v3.113 attach: the native file picker (images into the image bar in a GUI tab, every other file as @path)
   const attach = h('button', { class: 'chat-attach', type: 'button', onclick: () => { if (attach.disabled) return; attach.disabled = true; attachFiles().catch((e) => console.error(e)).finally(() => { attach.disabled = false; }); } },
     h('span', { class: 'chat-glyph' }, '📎'), icon('paperclip', 18));
+  // Windows cannot pick files and folders in one dialog: a second button picks folders (macOS's picker does both)
+  const attachDir = api.platform === 'win32'
+    ? h('button', { class: 'chat-attach', type: 'button', onclick: () => { if (attachDir.disabled) return; attachDir.disabled = true; attachFiles('folder').catch((e) => console.error(e)).finally(() => { attachDir.disabled = false; }); } },
+      h('span', { class: 'chat-glyph' }, '📁'), icon('folder', 18))
+    : null;
   const stopLabel = h('span', { class: 'chat-label' });
   const stop = h('button', { class: 'chat-stop', onclick: () => interrupt() }, stopLabel, icon('stop', 14));
   stop.hidden = true;
@@ -207,7 +212,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   const more = h('button', { class: 'chat-more', type: 'button', 'aria-haspopup': 'menu', onclick: (e) => { e.stopPropagation(); moreMenu.hidden = !moreMenu.hidden; } }, icon('more', 18));
   const closeMore = () => { moreMenu.hidden = true; };
   document.addEventListener('click', closeMore);   // removed again in destroy()
-  const row = h('div', { class: 'chat-row' }, attach, mic, tplBtn, h('span', { class: 'chat-row-gap chat-studio-only' }), pickers,
+  const row = h('div', { class: 'chat-row' }, attach, attachDir, mic, tplBtn, h('span', { class: 'chat-row-gap chat-studio-only' }), pickers,
     h('span', { class: 'chat-more-wrap chat-studio-only' }, more, moreMenu), stop, send);
   const form = h('div', { class: 'chat-form' }, slash, atList, input, row, term);
   form.hidden = Boolean(source && !source.send);
@@ -275,6 +280,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     term.title = t(gui ? 'chat.gui.terminalTitle' : 'chat.terminalTitle');
     attach.title = t('chat.attach');
     attach.setAttribute('aria-label', t('chat.attach'));
+    if (attachDir) { attachDir.title = t('chat.attachFolder'); attachDir.setAttribute('aria-label', t('chat.attachFolder')); }
     stopLabel.textContent = t('chat.gui.stop');
     endBtn.textContent = t('chat.gui.restart');
     contText.textContent = t('chat.gui.interrupted');
@@ -924,9 +930,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
    * into the image bar like a pasted one (while there is room, else as @path); every other file goes in as @path like
    * a dropped one. A terminal tab takes every file as @path (Claude Code attaches an image file itself).
    */
-  async function attachFiles() {
+  async function attachFiles(/** @type {string} */ kind = 'files') {
     if (source || !api.chat.pick) return;
-    const r = await api.chat.pick(ptyId, Boolean(gui));
+    const r = await api.chat.pick(ptyId, Boolean(gui), kind);
     if (!r) { input.focus(); return; }
     const paths = Array.isArray(r.paths) ? r.paths.filter((p) => typeof p === 'string' && p) : [];
     const blobs = [];
