@@ -170,6 +170,7 @@ export function openMemberEditor(c) {
   let toolList = [];
   const toolPick = new Set(Array.isArray(m?.tools) ? m.tools : []);
   const toolBox = h('div', { class: 'sb-scope-list sb-staff-tools' });
+  const leanMcp = h('input', { type: 'checkbox', checked: m?.leanMcp === true });
   const toolNote = h('div', { class: 'sb-field-hint' });
   const drawTools = () => {
     const wanted = presetOf()?.tools || [];
@@ -226,6 +227,7 @@ export function openMemberEditor(c) {
     h('label', { class: 'sb-botcolor sb-langrow' }, h('span', {}, t('staff.noCode')), noCode),
     field(t('staff.skillPacks'), packBox, t('staff.skillPacksHint')),
     field(t('staff.tools'), h('div', {}, toolBox, toolNote), t('staff.toolsHint')),
+    h('label', { class: 'sb-botcolor sb-langrow' }, h('span', {}, t('staff.leanMcp')), leanMcp),
     h('div', { class: 'sb-role-actions' }, reset, dropRole));
   /** The role to save: a preset with only what differs from it, or the fields as an own role. */
   const roleForm = () => {
@@ -271,6 +273,7 @@ export function openMemberEditor(c) {
         role: roleForm(),
         skillPacks: Object.fromEntries([...packPick].filter(([, v]) => v !== 'inherit').map(([id, v]) => [id, v === 'on'])),
         tools: [...toolPick],
+        leanMcp: leanMcp.checked,
         projects: all.checked ? 'all' : boxes.filter((b) => b.checked).map((b) => b.value),
       };
       save.disabled = true;

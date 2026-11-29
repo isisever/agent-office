@@ -151,7 +151,7 @@ function normalizeMember(raw, { projectIds = null, accountIds = null, presetIds 
   return {
     id: raw.id, name, role, ...(department ? { department } : {}), ...(accountId ? { accountId } : {}),
     ...(model ? { model } : {}), ...(fallbackModel && fallbackModel !== model ? { fallbackModel } : {}),
-    ...(Object.keys(packMap(raw.skillPacks)).length ? { skillPacks: packMap(raw.skillPacks) } : {}), ...(tools.length ? { tools } : {}), ...(mail.length ? { mail } : {}), projects,
+    ...(Object.keys(packMap(raw.skillPacks)).length ? { skillPacks: packMap(raw.skillPacks) } : {}), ...(tools.length ? { tools } : {}), ...(raw.leanMcp === true ? { leanMcp: true } : {}), ...(mail.length ? { mail } : {}), projects,
     ...(Object.keys(personalDraft(raw.personal)).length ? { personal: personalDraft(raw.personal) } : {}),
   };
 }
@@ -343,7 +343,7 @@ function saveMember(staff, form, known = {}, newId = newStaffId) {
  */
 function deskRestartNeeded(before, after) {
   if (!before || !after) return false;
-  const pick = (m) => JSON.stringify([m.name, m.role, packMap(m.skillPacks), m.accountId || '', m.tools || [], m.mail || [], m.projects, m.model || '', m.fallbackModel || '']);
+  const pick = (m) => JSON.stringify([m.name, m.role, packMap(m.skillPacks), m.accountId || '', m.tools || [], m.leanMcp === true, m.mail || [], m.projects, m.model || '', m.fallbackModel || '']);
   return pick(before) !== pick(after);
 }
 const removeMember = (staff, id) => (Array.isArray(staff) ? staff : []).filter((m) => m.id !== id);

@@ -262,6 +262,8 @@ function resolvePty(state, id) {
   if (packs) seen = { ...seen, skillPacks: { ...(seen.skillPacks || {}), ...packs } };
   // v3.84 the member's own MCP tools (server ids), read by startPty (MS.withTools); never written to state
   if (Array.isArray(member?.tools) && member.tools.length) seen = { ...seen, staffTools: member.tools };
+  // the member's opt-in to strict MCP (only its selected tools; no account servers or claude.ai connectors)
+  if (member?.leanMcp === true) seen = { ...seen, staffLeanMcp: true };
   return { project: seen, tab, dir: tabDir(project, tab) };
 }
 
