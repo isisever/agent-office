@@ -7275,6 +7275,49 @@ ipcMain.on('update:install', () => {
   try { updater.quitAndInstall(); } catch (e) { console.error('update install:', /** @type {any} */ (e)?.message || e); unquit(); }
 });
 
+// Cmd+Q needs three presses within 2 s (on-screen counter); the menu item clicked with the mouse, the Dock Quit, system
+// shutdown, the updater and internal app.quit() calls still quit at once.
+const quitGuard = require('./src/quit-guard.js').createQuitGuard();
+let quitHintTimer = null;
+/** @param {{ remaining: number, count: number, needed: number } | null} st null hides the overlay */
+function showQuitHint(st) {
+  const w = BrowserWindow.getFocusedWindow() || win;
+  if (!w || w.isDestroyed() || w.webContents.isDestroyed()) return;
+  const text = st ? T(st.remaining === 1 ? 'main.quitMoreOne' : 'main.quitMore', { n: st.remaining }) : '';
+  const dots = st ? Array.from({ length: st.needed }, (_, i) => i < st.count) : [];
+  w.webContents.executeJavaScript(`(() => {
+    const id = 'ao-quit-hint', text = ${JSON.stringify(text)}, dots = ${JSON.stringify(dots)};
+    let el = document.getElementById(id);
+    if (!text) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement('div'); el.id = id;
+      el.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483647;pointer-events:none;' +
+        'padding:18px 28px;border-radius:14px;background:rgba(20,20,24,.92);color:#fff;font:600 16px system-ui,sans-serif;' +
+        'text-align:center;box-shadow:0 8px 32px rgba(0,0,0,.45)';
+      document.body.appendChild(el);
+    }
+    el.replaceChildren();
+    const t = document.createElement('div'); t.textContent = text; el.appendChild(t);
+    const row = document.createElement('div'); row.style.cssText = 'margin-top:12px;display:flex;gap:8px;justify-content:center';
+    for (const on of dots) { const d = document.createElement('span'); d.style.cssText = 'width:10px;height:10px;border-radius:50%;background:' + (on ? '#fff' : 'rgba(255,255,255,.25)'); row.appendChild(d); }
+    el.appendChild(row);
+  })()`).catch(() => {});
+}
+/** The app-menu Quit item: the accelerator is guarded, a mouse click quits at once. */
+function quitItem() {
+  return {
+    label: T('main.quit', { name: app.getName() }), accelerator: 'CmdOrCtrl+Q', registerAccelerator: true,
+    click: (_item, _win, event) => {
+      if (!event?.triggeredByAccelerator) { app.quit(); return; }
+      const st = quitGuard.press();
+      clearTimeout(quitHintTimer);
+      if (st.quit) { showQuitHint(null); app.quit(); return; }
+      showQuitHint(st);
+      quitHintTimer = setTimeout(() => { quitGuard.reset(); showQuitHint(null); }, quitGuard.windowMs);
+    },
+  };
+}
+
 function buildMenu() {
   const name = app.getName();
   // Linux and Windows: no hide/show roles; cut/copy/paste use Ctrl+Shift (Ctrl+C/V in the terminal go to claude,
@@ -7284,7 +7327,7 @@ function buildMenu() {
   /** @param {any} item @param {string | null} accelerator */
   const withKey = (item, accelerator) => (accelerator ? { ...item, accelerator } : item);
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: name, submenu: [{ role: 'about' }, { label: T('main.checkUpdates'), click: () => checkUpdatesNow() }, { type: 'separator' }, ...hideRoles, { role: 'quit' }] },
+    { label: name, submenu: [{ role: 'about' }, { label: T('main.checkUpdates'), click: () => checkUpdatesNow() }, { type: 'separator' }, ...hideRoles, quitItem()] },
     { label: T('main.file'), submenu: [
       { label: T('main.openSessionFile'), click: () => importSession(null) },
       { label: T('main.moveSession'), click: () => exportSession(state.activeId) },
