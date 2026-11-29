@@ -2276,9 +2276,9 @@ const vpnBroker = VMFA.createCodeBroker({
     vpnCodeWin.show();
   },
 });
-const setVpnMfa = (id, mode, account = '') => {
+const setVpnMfa = (id, mode, account = '', append = false) => {
   const { vpnMfa: _m, vpnMfaMac: _mm, ...rest } = state;
-  const next = VMFA.withMode(sealedMfa(), id, mode, account);
+  const next = VMFA.withMode(sealedMfa(), id, mode, account, append);
   commit({ ...rest, ...(Object.keys(next).length ? { vpnMfa: next, vpnMfaMac: vpnSeal.sign('mfa', next) } : {}) });
 };
 async function confirmVpn(profile, info = {}) {
@@ -2305,11 +2305,11 @@ ipcMain.handle('vpn:codeSubmit', (e, id, code) => vpnSender(e) && vpnBroker.subm
 ipcMain.handle('vpn:codeCancel', (e, id) => vpnSender(e) && vpnBroker.cancel(id));
 ipcMain.handle('vpn:mfaGet', () => mfaNow());
 // The account's link is the single source of truth for "auth": linking sets the mode (mfaNow derives it), leaving "auth" unlinks.
-ipcMain.handle('vpn:mfaSet', async (_e, id, mode, account) => {
+ipcMain.handle('vpn:mfaSet', async (_e, id, mode, account, append) => {
   id = String(id);
   if (mode === 'auth' && account) await authenticator.update(String(account), { vpnProfile: id });
   else for (const a of authMeta()) if (a.vpnProfile === id) await authenticator.update(a.id, { vpnProfile: '' });
-  setVpnMfa(id, String(mode) === 'auth' && account ? 'auth' : String(mode), String(account || ''));
+  setVpnMfa(id, String(mode) === 'auth' && account ? 'auth' : String(mode), String(account || ''), append === true);
   return mfaNow();
 });
 ipcMain.handle('auth:list', () => authenticator.list());

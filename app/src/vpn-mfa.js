@@ -26,15 +26,18 @@ function normalizeMfa(raw) {
     const mode = MODES.includes(v.mode) ? v.mode : 'ask';
     const account = mode === 'auth' && typeof v.account === 'string' ? v.account.slice(0, 100) : '';
     if (mode === 'auth' && !account) continue;
-    out[id] = account ? { mode, account } : { mode };
+    const e = account ? { mode, account } : { mode };
+    if (v.append === true && mode !== 'none') e.append = true;   // password + code sent as ONE password (no separate challenge)
+    out[id] = e;
   }
   return out;
 }
 /** The mode of a profile; new profiles ask each time. */
 const modeOf = (raw, profileId) => normalizeMfa(raw)[profileId] || { mode: 'ask' };
-function withMode(raw, profileId, mode, account = '') {
+function withMode(raw, profileId, mode, account = '', append = false) {
   const all = normalizeMfa(raw);
   all[profileId] = MODES.includes(mode) ? (mode === 'auth' && account ? { mode, account: String(account).slice(0, 100) } : { mode: mode === 'auth' ? 'ask' : mode }) : { mode: 'ask' };
+  if (append === true && all[profileId].mode !== 'none') all[profileId].append = true;
   return all;
 }
 
@@ -47,8 +50,9 @@ function syncLink(raw, accounts) {
   const all = normalizeMfa(raw);
   const linked = new Map();
   for (const a of Array.isArray(accounts) ? accounts : []) if (a && a.vpnProfile && !linked.has(a.vpnProfile)) linked.set(a.vpnProfile, a.id);
-  for (const [id, v] of Object.entries(all)) if (v.mode === 'auth' && linked.get(id) !== v.account) all[id] = { mode: 'ask' };
-  for (const [id, acc] of linked) all[id] = { mode: 'auth', account: acc };
+  const app = (id) => (all[id] && all[id].append ? { append: true } : {});
+  for (const [id, v] of Object.entries(all)) if (v.mode === 'auth' && linked.get(id) !== v.account) all[id] = { mode: 'ask', ...app(id) };
+  for (const [id, acc] of linked) all[id] = { mode: 'auth', account: acc, ...app(id) };
   return all;
 }
 
@@ -204,7 +208,7 @@ function codeAdapters({ spawn = cp.spawn, which, home = os.homedir(), readdir, n
   const ov = which('openvpn');
   if (ov) {
     const cfgs = () => configsIn([path.join(home, '.config', 'openvpn'), '/opt/homebrew/etc/openvpn', '/usr/local/etc/openvpn'], ['.ovpn'], readdir);
-    const upWith = async (name, code, expected) => {
+    const upWith = async (name, code, expected, o = /** @type {{ append?: boolean, pass?: string }} */ ({})) => {
       const f = cfgs().get(name); if (!f) throw new Error('no such openvpn config');
       const pinned = pin(f, expected, 'openvpn');
       const dir = tempDir('ao-ovpn-');
@@ -220,11 +224,12 @@ function codeAdapters({ spawn = cp.spawn, which, home = os.homedir(), readdir, n
       child.once('exit', (c) => { if (!failed) failed = `openvpn exited (code ${c === null || c === undefined ? 'signal' : c}) before the tunnel came up. It usually needs root: run it with sudo or install a privileged helper`; if (children.get(key) === child) children.delete(key); cleanup(); });
       // Always release the management hold, with or without a code: otherwise openvpn waits for it forever.
       let creds = {}; try { creds = authUserPass(f, (x) => (x === f ? pinned.text : readFile(x))); } catch { /* none */ }
-      try { await feedManagement(netMod, sock, code || null, { creds, failed: () => failed }); } catch (e) { try { child.kill('SIGTERM'); } catch { /* gone */ } children.delete(key); cleanup(); throw new Error(failed || e.message); }
+      if (o.pass) creds = { ...creds, pass: o.pass };   // a password the app keeps itself wins over the config's file
+      try { await feedManagement(netMod, sock, code || null, { append: Boolean(o.append), creds, failed: () => failed }); } catch (e) { try { child.kill('SIGTERM'); } catch { /* gone */ } children.delete(key); cleanup(); throw new Error(failed || e.message); }
       if (failed) throw new Error(failed);
     };
     list.push({ id: 'openvpn', acceptsCode: true, available: () => true, list: async () => [...cfgs().keys()], status: status('openvpn'), describe: describe('openvpn', cfgs),
-      up: (name, o) => upWith(name, null, o && o.hash), upWithCode: (name, code, h) => upWith(name, code, h), down: down('openvpn') });
+      up: (name, o) => upWith(name, null, o && o.hash), upWithCode: (name, code, h, o) => upWith(name, code, h, o), down: down('openvpn') });
   }
   return list;
 }
@@ -245,7 +250,7 @@ const q = (v) => `"${String(v).replace(/[\\"]/g, '\\$&').replace(/[\r\n]/g, '')}
  * static-challenge profiles get `SCRV1:<b64 password>:<b64 code>` (the OpenVPN protocol for a password plus a one-time code),
  * the username comes from the config's own auth-user-pass file (never invented), other profiles take the code as the password.
  */
-async function feedManagement(netMod, sock, code, { creds = /** @type {{user?: string, pass?: string}} */ ({}), failed = /** @type {() => string} */ (() => ''), tries = 40 } = {}) {
+async function feedManagement(netMod, sock, code, { append = false, creds = /** @type {{user?: string, pass?: string}} */ ({}), failed = /** @type {() => string} */ (() => ''), tries = 40 } = {}) {
   let conn = null;
   for (let i = 0; i < tries && !conn; i++) {
     if (failed()) throw new Error(failed());
@@ -270,7 +275,8 @@ async function feedManagement(netMod, sock, code, { creds = /** @type {{user?: s
       const b64 = (v) => Buffer.from(String(v)).toString('base64');
       const out = [];
       if (isUserPass) out.push(`username ${q(m[1])} ${q(creds.user || '')}`);
-      out.push(`password ${q(m[1])} ${q(staticChallenge ? `SCRV1:${b64(creds.pass || '')}:${b64(code)}` : code)}`);
+      // append: the saved password followed directly by the code, as one password (built here, in memory only)
+      out.push(`password ${q(m[1])} ${q(append ? `${creds.pass || ''}${code}` : staticChallenge ? `SCRV1:${b64(creds.pass || '')}:${b64(code)}` : code)}`);
       conn.write(`${out.join('\n')}\n`);
       setTimeout(finish, 500);
     });
@@ -361,7 +367,8 @@ async function upWithMfa(p, deps, info = {}) {
       if (r.status !== 'ok') return { ok: false, error: `${p.id}: ${r.status}` };
       code = r.code;
     }
-    try { await a.upWithCode(p.name, code, info.hash || ''); } finally { code = null; }
+    let pass = mfa.append && deps.getPassword ? await deps.getPassword(p.id) : '';
+    try { await a.upWithCode(p.name, code, info.hash || '', { append: Boolean(mfa.append), pass: pass || '' }); } finally { code = null; pass = ''; }
     return await settle(p, deps, say);
   }
   await deps.vpn.up(p, { hash: info.hash || '' });

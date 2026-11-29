@@ -245,7 +245,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     consents: () => ipcRenderer.invoke('vpn:consents'),   // string[] of profile ids
     revoke: (id) => ipcRenderer.invoke('vpn:revoke', id),
     mfa: () => ipcRenderer.invoke('vpn:mfaGet'),   // { [profileId]: { mode: 'none'|'ask'|'auth', account? } }
-    setMfa: (id, mode, account) => ipcRenderer.invoke('vpn:mfaSet', id, mode, account),
+    setMfa: (id, mode, account, append) => ipcRenderer.invoke('vpn:mfaSet', id, mode, account, append === true),
     onCodeRequest: listen('vpn:codeRequest'),   // { id, tab, profile, expiresAt } (never a code)
     onCodeDone: listen('vpn:codeDone'),         // { id }
     codeShown: (id) => ipcRenderer.invoke('vpn:codeShown', id),
