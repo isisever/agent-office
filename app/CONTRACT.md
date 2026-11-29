@@ -4296,3 +4296,6 @@ No new frame or op. A repeat `hello` from a controller phone on the same connect
 ### v3.194 teammate action items (auto-develop)
 - `project.autoDevelop?: boolean` (explicit only; absent = off, no inheritance from Skip permissions or Auto-approve); IPC `projects:setAutoDevelop(true|false|null)`.
 - IPC `autodev:ingest`, `autodev:waiting`, `autodev:approve`, `autodev:dismiss`. Ingest never dispatches: every parsed action item (cap 10, one line, at most 200 characters) is stored as waiting in `<userData>/hq/action-items.json`; only `autodev:approve` dispatches, to the project's manager. Risky wording (shell, network, install, secret, deploy, push, release) is always gated. The HQ board shows waiting items in a Needs-you panel with Approve and Dismiss.
+
+### v3.195 Cmd+Q quit guard
+- The app menu Quit item (macOS and Linux) uses accelerator `CmdOrCtrl+Q` guarded by `createQuitGuard` (`app/src/quit-guard.js`): 3 presses within 2 s are required, presses less than 150 ms apart (key repeat) are ignored, and a centred on-screen counter shows the progress. Menu mouse click, Dock Quit, system shutdown, the updater's `quitAndInstall` and internal `app.quit()` quit immediately. win32 keeps `{ role: 'quit' }` with no accelerator. Locale keys `main.quit`, `main.quitMore`, `main.quitMoreOne` (en + tr) use the `{key}` placeholder: `⌘Q` on macOS, `Ctrl+Q` on Linux.
