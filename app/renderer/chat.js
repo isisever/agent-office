@@ -18,7 +18,7 @@ import { chipInfo, addChips, dropText, withMentions, splitMentions, pickerState,
 import { icon } from './studio-icons.js';
 import { modePicker } from './mode-picker.js';
 import { parseBang, blockScript, needsConfirm, appendCapped } from '../src/chat-bash.mjs';
-import { contextUsage, shortTokens, defaultModelName } from '../src/studio-ux.mjs';
+import { contextUsage, shortTokens, defaultModelName, modelName } from '../src/studio-ux.mjs';
 import { syncSelect, setProp } from './select-sync.js';
 
 const POLL_MS = 400;    // while shown (a read is a stat and the bytes added since)
@@ -184,7 +184,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   // v3.120 the project's Auto-approve is on while this session runs another mode: the manager still answers
   const modeNote = h('span', { class: 'chat-pick-note' });
   modeNote.hidden = true;
-  const pickers = h('span', { class: 'chat-picks chat-studio-only' }, ctxRing, modelSel, modeSel, modeNote);
+  const runNote = h('span', { class: 'chat-pick-note chat-running-model', role: 'status' });   // the model the session reports now
+  runNote.hidden = true;
+  const pickers = h('span', { class: 'chat-picks chat-studio-only' }, ctxRing, runNote, modelSel, modeSel, modeNote);
   const modeUi = modePicker(modeSel);
   const moreTerm = h('button', { class: 'chat-more-item', type: 'button', role: 'menuitem', onclick: () => { moreMenu.hidden = true; onTerminal(); } }, icon('terminal'), h('span', {}));
   const moreMenu = h('div', { class: 'chat-more-menu', role: 'menu' }, moreTerm);
@@ -1044,7 +1046,8 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
    * model the default stands for ("Default (Opus 5.5)"), else "Model as started". */
   function modelOptions(/** @type {string} */ picked) {
     const name = defaultModelName(gui?.models, gui?.info?.model, picked);
-    const first = name ? t('chat.pick.model.default', { name }) : t('chat.pick.model.start');
+    const running = modelName(gui?.info?.model);
+    const first = running ? t('chat.pick.model.auto', { name: running }) : name ? t('chat.pick.model.default', { name }) : t('chat.pick.model.start');
     return modelChoices(gui).map((m) => ({ value: m.value, title: m.description, label: m.value ? (m.label || t(`chat.pick.model.${m.value}`)) : first }));
   }
   /** Redrawn on every poll: a picker is only touched when its options or value changed and never while it is open
@@ -1056,7 +1059,10 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     setProp(modelSel, 'disabled', !st.enabled);
     setProp(modeSel, 'disabled', !st.modeEnabled);   // a desk's mode, a skip-permissions chat mid-turn (see modeChangeable)
     const why = st.why ? ` · ${t(`chat.pick.why.${st.why}`)}` : '';
-    setProp(modelSel, 'title', `${t('chat.pick.modelTitle')}${why}`);
+    const runName = modelName(gui?.info?.model);
+    runNote.textContent = runName;
+    runNote.hidden = !runName;
+    setProp(modelSel, 'title', `${t('chat.pick.modelTitle')}${runName ? ` · ${t('chat.pick.model.running', { name: runName })}` : ''}${why}`);
     const ctx = contextUsage(gui?.info?.usage, gui?.info?.model, gui?.contextCap);
     ctxRing.hidden = !ctx;
     if (ctx) {

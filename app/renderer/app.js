@@ -967,6 +967,7 @@ sidebar = mountSidebar($('sidebar'), {
   setAccount,
   setProjectManager,
   setBossModel,
+  runningModel: (id) => Promise.resolve(api.projects.runningModel?.(id)).catch(() => ''),
   effectiveModel: (id) => Promise.resolve(api.projects.effectiveModel?.(id)).catch((e) => { console.error(e); return null; }),
   setAgentModel,
   setProjectFiles,

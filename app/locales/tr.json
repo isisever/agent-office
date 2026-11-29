@@ -538,6 +538,7 @@
     "bossModelOpus": "Opus",
     "bossModelHaiku": "Haiku",
     "bossModelAutoInherited": "Otomatik · {model} ({source})",
+    "bossModelAutoRunning": "Otomatik · {model} (şu an çalışıyor)",
     "modelSourceAccount": "hesabın varsayılanı",
     "modelSourceProject": "proje ayarları",
     "modelSourceEnv": "ANTHROPIC_MODEL",
@@ -1105,6 +1106,8 @@
       "modelTitle": "Sonraki turlar için model",
       "modeTitle": "İzin modu: müdür neyi sormadan yapabilir",
       "model": {
+        "auto": "Otomatik · {name}",
+        "running": "Çalışan: {name}",
         "start": "Başlangıçtaki model",
         "default": "Varsayılan ({name})",
         "opus": "Opus",

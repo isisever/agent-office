@@ -5373,6 +5373,13 @@ ipcMain.handle('projects:effectiveModel', async (_e, id) => {
     home: app.getPath('home'), env: await EM.loginShellModel(), isLocalDir: EM.isDirAsync,
   });
 });
+// The model a project's GUI chat actually runs right now (from claude's stream-json events), '' when no chat reports one.
+ipcMain.handle('projects:runningModel', (_e, id) => {
+  const p = P.findProject(state, id);
+  if (!p) return '';
+  for (const pid of P.ptyIdsOf(p)) { const m = terms.get(pid)?.gui ? terms.get(pid).info?.().model : ''; if (m) return String(m); }
+  return '';
+});
 // Per-project subagent model (contract v3.14): 'sonnet' | 'haiku' | 'opus' pins every subagent, null = Auto (the
 // boss picks per agent). Applies like the manager setting: next start, idle tabs at once. Returns the restarted pty ids.
 ipcMain.handle('projects:setAgentModel', (_e, id, value) => {
