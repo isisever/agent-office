@@ -1628,7 +1628,7 @@ export function mountSidebar(el, on) {
       // v3.148 grouped for Studio's form: each control is one row (label left, control right) under a small group title
       const group = (/** @type {string} */ title, /** @type {Node[]} */ ...rows) => h('div', { class: 'st-pgroup' }, h('div', { class: 'st-pgroup-title' }, title), ...rows);
       const body = h('div', { class: 'st-set-project' },
-        group(t('studio.set.pgAccount'), accountSelect(p), economySelect(p), contextCapSelect(p)),
+        group(t('studio.set.pgAccount'), accountSelect(p), economySelect(p), contextCapSelect(p), backupSelect(p), limitModelSelect(p), delegatesControl(p)),
         group(t('studio.set.pgBudget'), budgetControl(p)),
         group(t('studio.set.pgPermissions'), autoApproveToggle(p), skipPermissionsToggle(p), autoDevelopToggle(p)),
         group(t('studio.set.pgMcp'), shareMcpToggle(p)));
