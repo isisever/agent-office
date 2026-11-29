@@ -1163,6 +1163,8 @@
       "advanced": "Gelişmiş",
       "fullAccessBusy": "Tam yetkiyi açmadan önce turun bitmesini bekleyin.",
       "fullAccessOn": "Tam yetki açık: müdür ve ajanları sormadan işlem yapar.",
+      "modeMismatch": "Tam yetki bu oturumda etkin degil (oturum {mode} modunda calisiyor): sohbeti yeniden baslatin.",
+      "modeMismatchShort": "etkin degil",
       "fullAccessWarn": "Tam yetki açık",
       "why": {
         "terminal": "yalnızca çalışan bir GUI sohbetinde (terminalde /model kullanın)",

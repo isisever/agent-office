@@ -162,15 +162,19 @@ export function pickerState(gui, settings = {}) {
   const model = modelChoices(gui).some((m) => m.value === settings?.model) ? settings.model : '';
   const lock = gui && ['bypass', 'desk'].includes(gui.modeLock) ? gui.modeLock : '';
   const set = modeChoices(gui).includes(settings?.mode) ? settings.mode : 'default';
-  const mode = lock === 'bypass' ? 'bypassPermissions' : set;
+  // v1.1.4 the mode claude reports at init is the one in force: it wins over what the app last set. A bypass-locked chat
+  // whose session reports another mode is not really in Full access: `mismatch` carries that mode for a warning pill.
+  const reported = typeof settings?.reportedMode === 'string' ? settings.reportedMode : '';
+  const mismatch = lock === 'bypass' && reported && reported !== 'bypassPermissions' ? reported : '';
+  const mode = lock === 'bypass' ? 'bypassPermissions' : (modeChoices(gui).includes(reported) ? reported : set);
   // v3.120 the project's Auto-approve is on but this session runs another mode: the manager still answers its prompts
   const managerNote = Boolean(gui) && gui.autoApprove === true && !lock && mode !== 'auto';
   if (!gui || gui.ended) return { enabled: false, model, mode, why: 'terminal', lock, modeEnabled: false, managerNote: false };
   // v3.147 the permission mode stays changeable mid-turn (claude's set_permission_mode applies to its next tool request)
   const busy = Boolean(gui.live?.busy) || (gui.asks || []).length > 0;
   const modeEnabled = modeChangeable(lock, busy);
-  if (busy) return { enabled: false, model, mode, why: 'busy', lock, modeEnabled, managerNote };
-  return { enabled: true, model, mode, why: '', lock, modeEnabled, managerNote };
+  if (busy) return { enabled: false, model, mode, why: 'busy', lock, modeEnabled, managerNote, ...(mismatch ? { mismatch } : {}) };
+  return { enabled: true, model, mode, why: '', lock, modeEnabled, managerNote, ...(mismatch ? { mismatch } : {}) };
 }
 
 /**

@@ -233,6 +233,15 @@ function cleanSettings(s) {
   return out;
 }
 
+// Keys a handover may never carry in or out: permission and approval switches stay local to each machine.
+const PERMISSION_KEYS = ['skipPermissions', 'autoApprove', 'autoDevelop', 'delegates', 'mailMcp', 'staffOwner'];
+/** The settings of a received project that may be merged onto the local one: the whitelist, never a permission key. */
+function adoptSettings(s) {
+  const out = cleanSettings(s);
+  for (const k of PERMISSION_KEYS) delete out[k];
+  return out;
+}
+
 const validSid = (s) => typeof s === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/.test(s);
 
 /**
@@ -321,5 +330,5 @@ function refusal(o) {
 
 module.exports = {
   BRANCH_PREFIX, git, gitInfo, safeRemote, sha256, slugOf, snapshotWip, changedSince, isRepoRoot, pushWip, deleteRemoteWip, prepareCode, createBundle, sameRepo, defaultTarget,
-  receiveCode, restoreWip, safeRel, inside, rewritePaths, cleanSettings, packSession, parsePack, writeSession, refusal,
+  receiveCode, restoreWip, safeRel, inside, rewritePaths, cleanSettings, adoptSettings, PERMISSION_KEYS, packSession, parsePack, writeSession, refusal,
 };

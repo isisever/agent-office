@@ -1381,3 +1381,12 @@ test('v3.101 pairing fails closed: with no confirm function wired the answer is 
   await assert.rejects(b.join(code), /declined/);
   assert.deepEqual([a.devices.length, b.devices.length, b.pairing], [0, 0, null]);
 });
+
+test('handover: adoptSettings never carries a permission or approval setting', () => {
+  const H = require('../src/handoff.js');
+  const got = H.adoptSettings({ manager: true, skipPermissions: true, autoApprove: true, autoDevelop: true, delegates: ['x'], mailMcp: true, staffOwner: 'm', savings: { cache: 1 } });
+  assert.deepEqual(got, { manager: true, savings: { cache: 1 } });
+  for (const k of H.PERMISSION_KEYS) assert.equal(k in got, false, k);
+  const main = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main, /\.\.\.require\('\.\/src\/handoff\.js'\)\.adoptSettings\(settings\)/);
+});

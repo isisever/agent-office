@@ -188,3 +188,13 @@ test('v3.147 pickerState: the permission mode stays changeable mid-turn unless l
   assert.equal(pickerState({ live: { busy: true }, asks: [], modeLock: 'desk' }).modeEnabled, false);
   assert.equal(pickerState({ live: { busy: true }, asks: [], ended: { code: 0 } }).modeEnabled, false);
 });
+
+test('pickerState: a bypass-locked chat whose session reports another mode is flagged, not shown as plain Full access', () => {
+  const idle = { live: { busy: false }, asks: [], modeLock: 'bypass' };
+  assert.equal(pickerState(idle, { reportedMode: 'auto' }).mismatch, 'auto');
+  assert.equal(pickerState(idle, { reportedMode: 'auto' }).mode, 'bypassPermissions');
+  assert.equal('mismatch' in pickerState(idle, { reportedMode: 'bypassPermissions' }), false);
+  assert.equal('mismatch' in pickerState(idle, {}), false, 'nothing reported yet');
+  // without a lock the reported mode wins over the last set one
+  assert.equal(pickerState({ live: { busy: false }, asks: [] }, { mode: 'plan', reportedMode: 'acceptEdits' }).mode, 'acceptEdits');
+});

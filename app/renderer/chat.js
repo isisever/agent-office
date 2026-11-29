@@ -687,6 +687,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     if (key === menuShown) return;
     menuShown = key;
     card.hidden = !menu;
+    syncJump();
     // the project's attention is any of its tabs: with nothing open here, the approval waits in another tab
     banner.hidden = hidesBanner() || attention !== 'permission';
     if (!menu) { card.replaceChildren(); return; }
@@ -757,7 +758,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     gui = g ? { ...g, asks: (g.asks || []).filter((a) => !answered.has(a.id)) } : null;
     drawPicks();
     if (gui && !was) { menu = null; menuShown = ''; texts(); }
-    if (!gui) { if (was) { dropStream(); askShown = ''; card.hidden = true; card.replaceChildren(); stop.hidden = true; endBox.hidden = true; contBox.hidden = true; texts(); } return; }
+    if (!gui) { if (was) { dropStream(); askShown = ''; card.hidden = true; syncJump(); card.replaceChildren(); stop.hidden = true; endBox.hidden = true; contBox.hidden = true; texts(); } return; }
     drawEnd(gui.ended || null);
     contBox.hidden = !gui.interrupted;
     const first = gui.asks[0] || null;
@@ -1077,6 +1078,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   function drawPicks(force = false) {
     const st = pickerState(gui, gui?.settings || picks);
     syncSelect(modelSel, modelOptions(st.model), st.model, { force });
+    modeSel.dataset.mismatch = st.mismatch || '';   // the mode picker draws a warning pill from it
     syncSelect(modeSel, modeOptions(), st.mode, { force });
     setProp(modelSel, 'disabled', !st.enabled);
     setProp(modeSel, 'disabled', !st.modeEnabled);   // a desk's mode, a skip-permissions chat mid-turn (see modeChangeable)

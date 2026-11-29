@@ -41,6 +41,7 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
   // v3.121 what Studio's pickers set in this run; v3.120 a start with --permission-mode (an Auto-approve project's auto) counts
   const startMode = args.indexOf('--permission-mode');
   const settings = { model: '', mode: startMode >= 0 ? String(args[startMode + 1] || '') : '' };
+  let reportedMode = '';   // the permissionMode claude's system init message reports (the mode really in force)
   /** @type {{ model: string, usage: null | { input_tokens: number, cache_read_input_tokens: number, cache_creation_input_tokens: number }, models: import('./model-list.js').ModelOption[] }} */
   const info = { model: '', usage: null, models: [] };
   let initAnswered = false;   // v3.120 claude answered our initialize (until then the model list is not known yet)   // v3.120 Studio UX: the running model and the last answer's usage
@@ -56,7 +57,7 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
 
   child.stdout?.on?.('data', (chunk) => {
     for (const msg of lines.push(chunk)) {
-      if (msg.type === 'system' && msg.subtype === 'init' && typeof msg.session_id === 'string') sid = msg.session_id;
+      if (msg.type === 'system' && msg.subtype === 'init' && typeof msg.session_id === 'string') { sid = msg.session_id; if (typeof msg.permissionMode === 'string') reportedMode = msg.permissionMode; }
       // v3.120 Studio UX: the model the session runs (init, then each answer) and the last answer's usage (context ring)
       const seen = MR.modelOfMessage(msg);
       if (seen) info.model = seen;
@@ -184,7 +185,7 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
         if (!put(out)) { pending.delete(id); clearTimeout(timer); done('gone'); }
       });
     },
-    settings: () => ({ ...settings }),
+    settings: () => ({ ...settings, reportedMode }),
     info: () => ({ model: info.model, usage: info.usage ? { ...info.usage } : null }),
     /** v3.120 Studio UX: the models claude reported for this session ([] until it answers, or when it lists none) */
     models: () => info.models.slice(),

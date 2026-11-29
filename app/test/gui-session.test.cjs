@@ -409,9 +409,9 @@ test('v3.120 renameCommand: the /rename message for a GUI chat, one clean line o
 test('v3.120 GUI chat: a start with --permission-mode auto is the session mode the picker shows', () => {
   const { spawn } = fakeSpawn();
   const t = spawnGui(spawn, 'sh', ['-c', 'exec claude', 'claude', '--input-format', 'stream-json', '--permission-mode', 'auto'], { cwd: '/', env: {} }, { killGroup: () => {} });
-  assert.deepEqual(t.settings(), { model: '', mode: 'auto' });
+  assert.deepEqual(t.settings(), { model: '', mode: 'auto', reportedMode: '' });
   const plain = spawnGui(spawn, 'sh', ['-c', 'exec claude'], { cwd: '/', env: {} }, { killGroup: () => {} });
-  assert.deepEqual(plain.settings(), { model: '', mode: '' });
+  assert.deepEqual(plain.settings(), { model: '', mode: '', reportedMode: '' });
 });
 
 test('GUI chat: a usage-limit event is a limit hit as a terminal line would be (v3.17)', () => {
@@ -499,4 +499,20 @@ test('GUI chat: main passes the bypass lock to autoAllows; the jump button hides
   const chat = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'chat.js'), 'utf8');
   assert.match(chat, /jump\.hidden = !card\.hidden \|\|/);
   assert.match(chat, /card\.hidden = !ask;\s*syncJump\(\);/);
+});
+
+test('gui-proc: settings() exposes the permissionMode claude reports in its system init message', () => {
+  const { EventEmitter: EE } = require('node:events');
+  const child = new EE(); child.stdout = new EE(); child.stderr = new EE(); child.stdin = { write() { return true; }, end() {}, on() {} }; child.kill = () => {}; child.pid = 1;
+  const t = spawnGui(() => child, 'sh', ['--permission-mode', 'auto'], { cwd: '/', env: {} }, { killGroup: () => {} });
+  assert.equal(t.settings().reportedMode, '');
+  child.stdout.emit('data', Buffer.from(JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1', permissionMode: 'auto' }) + '\n'));
+  assert.equal(t.settings().reportedMode, 'auto');
+  assert.equal(t.settings().mode, 'auto');
+});
+
+test('jump button: the slash menu closing and the chat ending also resync it', () => {
+  const chat = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'chat.js'), 'utf8');
+  assert.match(chat, /card\.hidden = !menu;\s*syncJump\(\);/);
+  assert.match(chat, /card\.hidden = true; syncJump\(\); card\.replaceChildren\(\)/);
 });

@@ -167,11 +167,14 @@ export function modePicker(select, opts = {}) {
     const known = [...select.options].some((o) => o.value === m);
     root.hidden = select.hidden;
     root.dataset.tone = MODE_TONE[m] || 'neutral';
-    root.classList.toggle('warn', m === FULL_ACCESS);   // persistent warning while Full access is active
+    const mismatch = m === FULL_ACCESS ? (select.dataset.mismatch || '') : '';   // Full access picked, another mode in force
+    root.classList.toggle('warn', m === FULL_ACCESS);
+    root.classList.toggle('mismatch', Boolean(mismatch));   // persistent warning while Full access is active
     caption.textContent = m ? T(`chat.pick.modeChip.${m}`, [...select.options].find((o) => o.value === m)?.textContent || m) : (select.options[0]?.textContent || '');
+    if (mismatch) caption.textContent = `${caption.textContent} (${T('chat.pick.modeMismatchShort', 'not active')}: ${label(mismatch)})`;
     chip.disabled = select.disabled;
     const full = m === FULL_ACCESS;
-    chip.title = select.title || (full ? T('chat.pick.fullAccessOn') : '');
+    chip.title = mismatch ? T('chat.pick.modeMismatch', 'Full access is not active in this session ({mode}).').replace('{mode}', mismatch) : select.title || (full ? T('chat.pick.fullAccessOn') : '');
     chip.setAttribute('aria-label', `${T('chat.pick.modeTitle', 'Permission mode')}: ${full ? T('chat.pick.fullAccessWarn', label(m)) : known && m ? label(m) : caption.textContent}`);
     chipInfo.hidden = !m || !known;
     chipInfo.setAttribute('aria-label', m ? infoLabel(m) : '');

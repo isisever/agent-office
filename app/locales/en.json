@@ -1173,6 +1173,8 @@
       "advanced": "Advanced",
       "fullAccessBusy": "Wait until the turn is done before turning on Full access.",
       "fullAccessOn": "Full access is on: the manager and its agents act without asking.",
+      "modeMismatch": "Full access is not active in this session (it runs in {mode} mode): restart the chat.",
+      "modeMismatchShort": "not active",
       "fullAccessWarn": "Full access is on",
       "why": {
         "terminal": "only in a running GUI chat (use /model in the terminal)",

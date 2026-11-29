@@ -3948,7 +3948,7 @@ function handoffDeps() {
       // addProject returns the project already at dir (with its own account) when there is one; the transcripts were
       // written under that same account by target(), so --resume finds them
       const r = P.addProject(state, dir, { ...(accountId ? { accountId } : {}) });
-      let next = { ...r.state, projects: r.state.projects.map((x) => (x.id === r.project.id ? { ...x, ...settings } : x)) };
+      let next = { ...r.state, projects: r.state.projects.map((x) => (x.id === r.project.id ? { ...x, ...require('./src/handoff.js').adoptSettings(settings) } : x)) };   // a handover never changes permission or approval settings
       next = { ...next, ...P.normalizeState(next) };
       next = { ...next, mcpServers: MS.adoptHeld(next.mcpServers || [], r.project.dir, r.project.id) }; // v3.44 its servers again
       const tabs = [];
