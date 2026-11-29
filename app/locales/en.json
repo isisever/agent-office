@@ -2205,6 +2205,7 @@
       "title": "Mail waiting for your approval",
       "attachments": "Attachments",
       "moreLines": "…",
+      "less": "Show less",
       "sent": "Sent.",
       "failed": "Not sent: {reason}",
       "discarded": "Discarded.",

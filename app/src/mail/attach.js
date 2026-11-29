@@ -14,12 +14,23 @@ const COUNT_MAX = 10;
 function blockedRoots(home, userData) {
   const lib = path.join(home, 'Library');
   return {
-    dirs: [path.join(home, '.ssh'), path.join(lib, 'Keychains'), ...(userData ? [userData] : []), path.join(lib, 'Application Support', 'Agent Office')],
-    homePrefixes: [path.join(home, '.claude')],
+    dirs: [
+      ...['.ssh', '.aws', '.gnupg', '.kube', '.docker', path.join('.config', 'gh'), path.join('.config', 'gcloud')].map((d) => path.join(home, d)),
+      path.join(lib, 'Keychains'), path.join(lib, 'Cookies'),
+      ...['Google/Chrome', 'BraveSoftware', 'Firefox', 'Microsoft Edge', 'Chromium', 'Arc'].map((d) => path.join(lib, 'Application Support', d)),
+      path.join(lib, 'Safari'),
+      ...(userData ? [userData] : []), path.join(lib, 'Application Support', 'Agent Office'),
+    ],
+    homePrefixes: [path.join(home, '.claude'), path.join(home, '.netrc'), path.join(home, '.git-credentials'), path.join(home, '.npmrc'), path.join(home, '.pgpass')],
   };
 }
 
-const inside = (child, dir) => child === dir || child.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+// macOS and Windows volumes are usually case-insensitive: compare lowercased there so ~/.SSH cannot slip past
+const CI = process.platform === 'darwin' || process.platform === 'win32';
+const fold = (p) => (CI ? p.toLowerCase() : p);
+const inside = (child, dir) => { const c = fold(child); const d = fold(dir); return c === d || c.startsWith(d.endsWith(path.sep) ? d : d + path.sep); };
+// a secret-bearing file name (.env, .env.local, id_rsa...) is refused wherever it lives
+const SECRET_NAME = /^(\.env(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|.*\.(pem|key|p12|pfx|kdbx))$/i;
 
 /**
  * @param {unknown} list absolute paths
@@ -31,7 +42,8 @@ function validateAttachments(list, opt = {}) {
   if (!Array.isArray(list)) return { error: 'attachment' };
   if (list.length > COUNT_MAX) return { error: 'attachment-count' };
   const f = opt.fsImpl || fs;
-  const home = f.realpathSync(opt.home || os.homedir());
+  const rp = (p) => (f.realpathSync.native || f.realpathSync)(p);   // .native gives the on-disk case
+  const home = rp(opt.home || os.homedir());
   const block = blockedRoots(home, opt.userData);
   const seen = new Set();
   const out = [];
@@ -39,8 +51,8 @@ function validateAttachments(list, opt = {}) {
   for (const raw of list) {
     if (typeof raw !== 'string' || !path.isAbsolute(raw) || raw.includes('\0')) return { error: 'attachment-path' };
     let real;
-    try { real = f.realpathSync(raw); } catch { return { error: 'attachment-missing', detail: path.basename(raw) }; }
-    if (block.dirs.some((d) => inside(real, d)) || block.homePrefixes.some((p) => real.startsWith(p))) return { error: 'attachment-blocked', detail: path.basename(real) };
+    try { real = rp(raw); } catch { return { error: 'attachment-missing', detail: path.basename(raw) }; }
+    if (block.dirs.some((d) => inside(real, d)) || block.homePrefixes.some((p) => fold(real).startsWith(fold(p))) || SECRET_NAME.test(path.basename(real))) return { error: 'attachment-blocked', detail: path.basename(real) };
     let st;
     try { st = f.statSync(real); } catch { return { error: 'attachment-missing', detail: path.basename(real) }; }
     if (!st.isFile()) return { error: 'attachment-not-file', detail: path.basename(real) };

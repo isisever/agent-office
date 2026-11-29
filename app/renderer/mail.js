@@ -4,6 +4,8 @@
 // opened here, read whole, edited if needed and sent only by the person's Send (and a confirmation). Passwords go to
 // main and never come back; nothing here can read one.
 
+import { attachmentLine, confirmDetail } from '../src/mail-card-model.mjs';
+
 const PROVIDERS = ['gmail', 'exchange', 'm365', 'imap'];
 
 /**
@@ -228,7 +230,7 @@ export function createMail(c) {
         err.hidden = true;
         if (changed()) { const r = await api.edit(d.id, form()).catch(() => ({ ok: false })); if (!r?.ok) return fail(r?.error); d = r.draft; }
         const n = d.to.length + d.cc.length;
-        if (!confirm(t('mail.sendConfirm', { n, from: d.from, subject: d.subject }))) return;
+        if (!confirm(`${t('mail.sendConfirm', { n, from: d.from, subject: d.subject })}\n\n${confirmDetail(d, { to: t('mail.to'), cc: t('mail.cc'), file: t('mail.card.attachments') })}`)) return;
         sendBtn.disabled = true;
         sendBtn.textContent = t('mail.sending');
         const r = await api.send(d.id).catch(() => ({ ok: false, error: 'failed' }));
@@ -247,7 +249,8 @@ export function createMail(c) {
       d.replyTo ? h('div', { class: 'sb-field-hint' }, t('mail.replyTo', { from: d.replyTo.from, subject: d.replyTo.subject })) : null,
       d.replyTo?.flags?.length ? h('div', { class: 'sb-note warn' }, t('mail.sourceFlags', { flags: d.replyTo.flags.map((f) => t(`mail.flag.${f}`)).join(', ') })) : null,
       field(t('mail.from'), h('div', { class: 'sb-mail-from' }, acct ? `${acct.label} <${d.from}>` : d.from)),
-      field(t('mail.to'), to), field(t('mail.cc'), cc), field(t('mail.subject'), subject), field(t('mail.body'), text),
+      field(t('mail.to'), to), field(t('mail.cc'), cc),
+      d.attachments?.length ? field(t('mail.card.attachments'), h('ul', { class: 'chat-mail-files' }, ...d.attachments.map((a) => { const l = attachmentLine(a); return h('li', {}, l.hidden ? `\u26a0 ${l.text}` : l.text); }))) : null, field(t('mail.subject'), subject), field(t('mail.body'), text),
       d.status === 'failed' ? h('div', { class: 'sb-note warn' }, failureText({ error: d.error, detail: d.detail })) : null,
       err,
     ], [

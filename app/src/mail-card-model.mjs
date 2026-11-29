@@ -22,3 +22,21 @@ export function formatSize(bytes) {
   if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} KB`;
   return `${(b / 1024 / 1024).toFixed(1)} MB`;
 }
+
+/** True when a path has a dotfile or hidden-folder component (e.g. /home/me/.config/x). */
+export function isHiddenPath(p) {
+  return String(p || '').split(/[\\/]/).some((seg) => seg.startsWith('.') && seg !== '.' && seg !== '..');
+}
+
+/** One attachment line for display: the full path, its size, and whether it sits in a hidden place. */
+export function attachmentLine(a) {
+  return { text: `${a.path || a.name} (${formatSize(a.size)})`, hidden: isHiddenPath(a.path) };
+}
+
+/** The text of the send confirmation: every recipient and every file path, not just a count. */
+export function confirmDetail(d, labels = {}) {
+  const lines = [`${labels.to || 'To'}: ${(d.to || []).join(', ')}`];
+  if (d.cc?.length) lines.push(`${labels.cc || 'Cc'}: ${d.cc.join(', ')}`);
+  for (const a of d.attachments || []) lines.push(`${labels.file || 'File'}: ${a.path || a.name}${isHiddenPath(a.path) ? ' [hidden]' : ''}`);
+  return lines.join('\n');
+}

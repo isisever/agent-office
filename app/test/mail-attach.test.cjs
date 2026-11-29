@@ -76,3 +76,23 @@ test('Graph sendMail carries fileAttachment (mocked fetch, nothing is sent)', as
   assert.strictEqual(sent.message.attachments[0]['@odata.type'], '#microsoft.graph.fileAttachment');
   assert.strictEqual(sent.message.attachments[0].contentBytes, Buffer.from('x').toString('base64'));
 });
+
+test('denylist is case-insensitive and covers credential stores and secret names', () => {
+  const home = mk();
+  for (const d of ['.aws', '.config/gh', '.gnupg', '.kube', '.docker', 'Library/Cookies']) fs.mkdirSync(path.join(home, d), { recursive: true });
+  const blocked = [put(home, '.aws/credentials'), put(home, '.config/gh/hosts.yml'), put(home, '.gnupg/key'), put(home, '.kube/config'),
+    put(home, '.docker/config.json'), put(home, 'Library/Cookies/c.binarycookies'), put(home, '.netrc'), put(home, '.git-credentials'), put(home, 'docs/.env.local')];
+  for (const p of blocked) assert.strictEqual(A.validateAttachments([p], { home }).error, 'attachment-blocked', p);
+  put(home, '.ssh/id_rsa');
+  const caseCI = process.platform === 'darwin' || process.platform === 'win32';
+  const upper = path.join(home, '.SSH', 'id_rsa');
+  if (caseCI && fs.existsSync(upper)) assert.strictEqual(A.validateAttachments([upper], { home }).error, 'attachment-blocked');
+  assert.strictEqual(A.validateAttachments([path.join(home, '.ssh', 'id_rsa')], { home }).error, 'attachment-blocked');
+});
+test('card model: hidden paths flagged, confirm text lists recipients and files', async () => {
+  const M = await import('../src/mail-card-model.mjs');
+  assert.ok(M.isHiddenPath('/home/me/.config/x.txt'));
+  assert.ok(!M.isHiddenPath('/home/me/docs/x.txt'));
+  const c = M.confirmDetail({ to: ['a@x.com'], cc: ['b@x.com'], attachments: [{ path: '/h/.aws/c', name: 'c' }] });
+  assert.match(c, /a@x\.com/); assert.match(c, /b@x\.com/); assert.match(c, /\/h\/\.aws\/c \[hidden\]/);
+});
