@@ -80,6 +80,17 @@ function peerTranscript(liveTabs, sid, home) {
   return t ? findTranscriptIn(t.dir, sid, t.configDir, home) : null;
 }
 
+/**
+ * The transcript a link reader may open for a requested session id (a validated `sid`, '' when it was malformed).
+ * A controller (the phone) may name any past session of the project folder `dir`; a peer only one of the live tabs
+ * (`liveTabs`: { sid, dir, configDir }). Anything else is { reason: 'unknown-session' }, never a fallback.
+ */
+function linkSidTranscript({ controller, sid, dir, configDir, liveTabs, home }) {
+  if (!sid) return { reason: 'unknown-session' };
+  const t = controller ? findTranscriptIn(dir, sid, configDir, home) : peerTranscript(liveTabs, sid, home);
+  return t?.file ? { file: t.file } : { reason: 'unknown-session' };
+}
+
 /** v3.118 the folders Claude Code keeps a project folder's sessions in (as typed and with links resolved). */
 const historyDirsOf = (dir, configDir, home) => [...new Set([P.historyDir(dir, configDir, home), historyDirOf(dir, configDir, home)])];
 
@@ -386,7 +397,7 @@ function placeSession(parsed, o) {
 }
 
 module.exports = {
-  historyDirsOf, findTranscriptIn, peerTranscript,
+  historyDirsOf, findTranscriptIn, peerTranscript, linkSidTranscript,
   runGit, walkFiles, findSessionFiles, findTranscript, newestSession, memoryDirOf, historyDirOf, officeSessionFile,
   gitExport, collectExport, writeArchive, loadArchive, inspectTarget, cloneInto, prepareGit, applyGit, placeSession,
 };
