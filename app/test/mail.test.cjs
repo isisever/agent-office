@@ -378,12 +378,12 @@ test('mail MCP: read and draft tools only — no tool sends, deletes, moves or m
 });
 
 test('main.js: mail wiring — desks of members with accounts only, guard settings, strict MCP, Send is the person\'s', () => {
-  const fn = MAIN.slice(MAIN.indexOf('function mailServerFor'), MAIN.indexOf('/** A fresh access token'));
-  assert.match(fn, /P\.skipPermissionsOf\(ST\.withMemberPermissions\(project, memberById\(tab\.staffId\), state\.projects\)\)\) return null/);
-  assert.match(fn, /P\.engineOf\(project\) !== 'claude'/);
-  assert.match(MAIN, /const mailMcp = project\.hq \? null : mailServerFor\(id, project, tab\)/);
-  assert.match(MAIN, /const guarded = mailMcp \? MG\.guardSettings\(settings, /);
-  assert.match(MAIN, /\.\.\.\(mailMcp \|\| prepared\.strict \? \['--strict-mcp-config'\] : \[\]\)/);   // v3.128 desks are strict too
+  const fn = MAIN.slice(MAIN.indexOf('function mailContext'), MAIN.indexOf('/** A fresh access token'));
+  assert.match(fn, /P\.skipPermissionsOf\(member \? ST\.withMemberPermissions\(project, member, state\.projects\) : project\)/);
+  assert.match(fn, /engine: P\.engineOf\(project\)|P\.engineOf\(project\)/);
+  assert.match(MAIN, /const mailMcp = project\.hq \? null : mailServerFor\(id\)/);
+  assert.match(MAIN, /const guarded0 = mailGuarded \? MG\.guardSettings\(settings, /);
+  assert.match(MAIN, /\.\.\.\(mailGuarded \|\| prepared\.strict \? \['--strict-mcp-config'\] : \[\]\)/);   // v3.128 desks are strict too
   assert.match(MAIN, /env\.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'/);
   assert.match(MAIN, /delete env\.AGENT_OFFICE_AUTO_APPROVE;\s+\/\/ and Agent Office never answers/);
   // the only SMTP / Graph send is in the person's mail:send handler
@@ -418,4 +418,71 @@ test('graph: only a microsoft.com / microsoftonline.com page is opened for sign-
   assert.doesNotMatch(src, /\[\\w\.-\]\*microsoft/, 'the loose pattern is gone');
   // a rotated refresh token is never written in clear: without the keychain the stored one stays
   assert.match(src, /if \(t\.refreshToken !== refreshToken && APNS\.canSeal\(safeStorage\)\) mailSecrets\(\)\.save\(a\.id, t\.refreshToken\);/);
+});
+
+test('sessions switch: kept by normalizeAccount, toggled by setSessions, default off', () => {
+  const g = { id: 'm-aaaaaa', provider: 'gmail', address: 'a@b.com', label: 'A' };
+  assert.equal(MST.normalizeAccount(g).sessions, undefined);
+  assert.equal(MST.normalizeAccount({ ...g, sessions: true }).sessions, true);
+  assert.equal(MST.normalizeAccount({ ...g, sessions: 'yes' }).sessions, undefined);
+  const on = MST.setSessions(MST.normalizeAccount(g), true);
+  assert.equal(on.sessions, true);
+  assert.equal('sessions' in MST.setSessions(on, false), false);
+  assert.equal(MST.accountFromForm([], { ...g, id: undefined, imap: undefined, sessions: true }).account.sessions, true);
+});
+// A scripted SMTP server: `endAfterData` 'drop' closes the connection without a final answer, 'reject' answers 554.
+function scriptedSmtp(endAfterData) {
+  const server = net.createServer((sock) => {
+    sock.write('220 fake\r\n');
+    let buf = '';
+    let inData = false;
+    sock.on('error', () => {});
+    sock.on('data', (c) => {
+      buf += c;
+      if (inData) {
+        if (!buf.includes('\r\n.\r\n')) return;
+        if (endAfterData === 'drop') sock.destroy(); else sock.write('554 no\r\n');
+        return;
+      }
+      let i;
+      while (!inData && (i = buf.indexOf('\r\n')) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        if (/^EHLO /.test(line)) sock.write('250-fake\r\n250 AUTH PLAIN\r\n');
+        else if (/^AUTH PLAIN /.test(line)) sock.write('235 ok\r\n');
+        else if (/^(MAIL FROM|RCPT TO):/.test(line)) sock.write(endAfterData === 'before' && /^RCPT/.test(line) ? '550 no\r\n' : '250 ok\r\n');
+        else if (line === 'DATA') { inData = true; sock.write('354 go\r\n'); } else sock.write('500 what\r\n');
+      }
+    });
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port })));
+}
+const sendTo = (port, extra = {}) => SMTP.send({ host: '127.0.0.1', port, secure: false, user: 'me@x.com', password: 'pw', from: 'me@x.com', recipients: ['a@b.com'], raw: 'Subject: x\r\n\r\nhi\r\n', timeoutMs: 1500, ...extra });
+test('smtp: a connection lost after DATA is accepted is an unknown outcome; failures before DATA or a 5xx answer stay definite', async () => {
+  const drop = await scriptedSmtp('drop');
+  try { await assert.rejects(sendTo(drop.port), (e) => e.message === 'send-unknown' && e.unknown === true); } finally { drop.server.close(); }
+  const rej = await scriptedSmtp('reject');
+  try { await assert.rejects(sendTo(rej.port), (e) => e.message === 'refused' && !e.unknown); } finally { rej.server.close(); }
+  const before = await scriptedSmtp('before');
+  try { await assert.rejects(sendTo(before.port), (e) => e.message === 'refused' && !e.unknown); } finally { before.server.close(); }
+});
+test('smtp: a timeout waiting for the final answer after DATA is an unknown outcome', async () => {
+  const srv = net.createServer((sock) => {
+    sock.on('error', () => {});
+    sock.write('220 fake\r\n');
+    let buf = '';
+    sock.on('data', (c) => {
+      buf += c;
+      let i;
+      while ((i = buf.indexOf('\r\n')) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        if (/^EHLO /.test(line)) sock.write('250 AUTH PLAIN\r\n');
+        else if (/^AUTH /.test(line) || /^(MAIL FROM|RCPT TO):/.test(line)) sock.write(/^AUTH/.test(line) ? '235 ok\r\n' : '250 ok\r\n');
+        else if (line === 'DATA') sock.write('354 go\r\n');
+      }
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try { await assert.rejects(sendTo(srv.address().port, { timeoutMs: 400 }), (e) => e.message === 'send-unknown' && e.unknown === true); } finally { srv.close(); }
 });

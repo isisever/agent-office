@@ -1197,3 +1197,14 @@ body.studio .chat-fcard-meta { font-size: 11px; opacity: .7; }
 body.studio .chat-fcard-actions { display: flex; gap: 6px; flex: none; }
 body.studio .chat-fcard-btn { cursor: pointer; font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 7px; border: 1px solid var(--st-border); background: transparent; color: inherit; }
 body.studio .chat-fcard-btn:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+/* Mail card: a draft the session wrote, waiting for the person's Send */
+body.studio .chat-mail-cards { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; max-height: 45%; overflow-y: auto; }
+body.studio .chat-mail-card { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--st-border-strong); border-left: 3px solid var(--st-accent); border-radius: var(--st-radius); background: var(--st-raised); box-shadow: var(--st-shadow); font: 14px/1.5 var(--st-font); }
+body.studio .chat-mail-card.failed { border-left-color: var(--st-danger, #d9534f); }
+body.studio .chat-mail-card.sent { opacity: .8; }
+body.studio .chat-mail-row { overflow-wrap: anywhere; }
+body.studio .chat-mail-subject { font-weight: 600; }
+body.studio .chat-mail-body { font: 12.5px/1.5 var(--st-mono); color: var(--st-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+body.studio .chat-mail-files { margin: 2px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--st-muted); }
+body.studio .chat-mail-note { font-size: 12.5px; color: var(--st-muted); }
+body.studio .chat-mail-note:not([hidden]):not(.sent) { overflow-wrap: anywhere; }

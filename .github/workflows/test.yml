@@ -43,6 +43,8 @@ jobs:
         run: node --test app/test/appearance.test.mjs app/test/scene-toggle.test.mjs
       - name: Bundled skill packs (contract v3.45)
         run: node --test app/test/skill-packs.test.mjs
+      - name: Live MCP servers from the session init message
+        run: node --test app/test/mcp-live.test.cjs
       - name: One MCP system (contract v3.44)
         run: node --test app/test/mcp-servers.test.cjs app/test/sealed.test.cjs app/test/link-errors.test.cjs
       - name: Office renderer and session reading
@@ -64,7 +66,7 @@ jobs:
       - name: Studio file links (path detector, open policy)
         run: node --test app/test/file-links.test.mjs
       - name: Chat view (transcript items, menus, "/" commands, replies)
-        run: node --test app/test/chat.test.cjs app/test/tui-menu.test.mjs app/test/slash-commands.test.cjs
+        run: node --test app/test/chat.test.cjs app/test/chat-pending.test.mjs app/test/tui-menu.test.mjs app/test/slash-commands.test.cjs
       - name: GUI chat (SDK protocol, permission cards, auto-approve copy, held tabs, kept terminal choice)
         run: node --test app/test/gui-session.test.cjs app/test/gui-holds.test.cjs
       - name: 3D office (scene boxes)
@@ -72,9 +74,11 @@ jobs:
       - name: MCP tools for several projects
         run: node --test app/test/mcp-scope.test.cjs
       - name: Team (staff, desks, departments, role wizard)
-        run: node --test app/test/staff.test.cjs app/test/role-wizard.test.cjs app/test/desk-rules.test.cjs
+        run: node --test app/test/staff.test.cjs app/test/role-wizard.test.cjs app/test/desk-rules.test.cjs app/test/member-scope.test.mjs
       - name: Mail (IMAP/SMTP against fake servers, Graph, guard, outbox)
-        run: node --test app/test/mail.test.cjs
+        run: node --test app/test/mail.test.cjs app/test/mail-attach.test.cjs app/test/mail-card.test.cjs app/test/mail-send.test.cjs app/test/mail-unknown.test.cjs
+      - name: Project settings Save applies changes in order (account first)
+        run: node --test app/test/draft-apply.test.mjs
       - name: Project groups
         run: node --test app/test/project-groups.test.mjs
       - name: Effective model (what Auto runs on)

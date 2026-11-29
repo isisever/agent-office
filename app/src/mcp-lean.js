@@ -10,8 +10,10 @@
 //   plus the app's own servers and the servers Agent Office adds (`extra`). Claude Code also loads the account's own
 //   servers by itself.
 // - desk (a staff member's tab, also one HQ started): only the project's own servers (local and approved .mcp.json),
-//   the member's tools and the project's app servers, plus `extra`; never the shared set. It runs with
-//   --strict-mcp-config, so the account's user servers and claude.ai connectors do not load either.
+//   the member's tools and the project's app servers, plus `extra`; never the shared cross-project set. By default it
+//   is NOT strict: Claude Code still loads the account's own user servers and claude.ai connectors by itself, as in
+//   any other tab. A member with leanMcp (member.leanMcp === true) runs its desks with --strict-mcp-config, so only
+//   the file's servers load. A mail-guarded desk is strict regardless (main.js adds the flag for it).
 // - hq: only `extra` (the agent-office server), strict (contract v3.46).
 // A server the person attached to the project (an app server scoped to it, a member tool) is never dropped here.
 
@@ -76,11 +78,12 @@ const deskAppServers = (servers, toolIds = []) => (Array.isArray(servers) ? serv
 /**
  * A session's --mcp-config servers. kind: 'boss' | 'desk' | 'hq'. shared: the shared set (mcpPlan servers);
  * own: for a boss the servers Claude Code loads by itself (account user, local, approved project ones), for a desk
- * the project's own servers (they go into the file: a desk is strict); app: the app servers this session gets;
- * extra: the servers Agent Office adds (agent-office, mail).
+ * the project's own servers (they go into the file); app: the app servers this session gets;
+ * extra: the servers Agent Office adds (agent-office, mail). leanMcp: a desk only, strict (account servers and
+ * claude.ai connectors do not load).
  * → { servers, strict, dropped: shared names left out as duplicates, shadowed: app names left out (name taken) }
  */
-function sessionMcp({ kind = 'boss', shared = {}, own = {}, app = {}, extra = {} } = {}) {
+function sessionMcp({ kind = 'boss', shared = {}, own = {}, app = {}, extra = {}, leanMcp = false } = {}) {
   const obj = (v) => (isObj(v) ? v : {});
   if (kind === 'hq') return { servers: { ...obj(extra) }, strict: true, dropped: [], shadowed: [] };
   const desk = kind === 'desk';
@@ -100,7 +103,7 @@ function sessionMcp({ kind = 'boss', shared = {}, own = {}, app = {}, extra = {}
   for (const [name, server] of Object.entries(obj(app))) {
     if (taken.has(name)) shadowed.push(name); else { servers[name] = server; taken.add(name); }
   }
-  return { servers, strict: desk, dropped, shadowed };
+  return { servers, strict: desk && leanMcp === true, dropped, shadowed };
 }
 
 module.exports = { identityOf, dedupeServers, officeShareOn, shareMcpFromFile, deskAppServers, sessionMcp };

@@ -707,3 +707,10 @@ test('isOverloadText: real multi-line terminal text still hits after FB.plainTex
   const miss = ['+  // API Error: 429 handling\n+  retry();\n', 'throw new Error("API Error: 529")\n', '-API Error: 529 old\n', "x = 'API Error: 529'\n", 'the Repeated 529 Overloaded errors page\n'];
   for (const raw of miss) assert.equal(ST.isOverloadText(FB.plainText(raw)), false, JSON.stringify(raw));
 });
+
+test('leanMcp survives normalizeMember only when exactly true, and a change restarts desks', () => {
+  const base = { id: 's-a1b2c3', name: 'Blogger', role: { preset: 'erp-odoo' }, projects: 'all' };
+  assert.equal(ST.normalizeMember({ ...base, leanMcp: true })?.leanMcp, true);
+  for (const v of [false, 'true', 1, undefined]) assert.equal('leanMcp' in ST.normalizeMember({ ...base, leanMcp: v }), false);
+  assert.equal(ST.deskRestartNeeded({ ...base }, { ...base, leanMcp: true }), true);
+});

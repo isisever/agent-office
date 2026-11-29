@@ -6,6 +6,7 @@
 const GS = require('./gui-session.js');
 const ML = require('./model-list.js');
 const MR = require('./model-readout.js');
+const MCPL = require('./mcp-live.js');
 const { killTree } = require('./kill-tree.js');
 
 const STDERR_MAX = 64 * 1024;
@@ -42,8 +43,8 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
   const startMode = args.indexOf('--permission-mode');
   const settings = { model: '', mode: startMode >= 0 ? String(args[startMode + 1] || '') : '' };
   let reportedMode = '';   // the permissionMode claude's system init message reports (the mode really in force)
-  /** @type {{ model: string, usage: null | { input_tokens: number, cache_read_input_tokens: number, cache_creation_input_tokens: number }, models: import('./model-list.js').ModelOption[] }} */
-  const info = { model: '', usage: null, models: [] };
+  /** @type {{ model: string, usage: null | { input_tokens: number, cache_read_input_tokens: number, cache_creation_input_tokens: number }, models: import('./model-list.js').ModelOption[], mcp: null | { name: string, status: string, connector: boolean }[] }} */
+  const info = { model: '', usage: null, models: [], mcp: null };
   let initAnswered = false;   // v3.120 claude answered our initialize (until then the model list is not known yet)   // v3.120 Studio UX: the running model and the last answer's usage
   /** @type {Map<string, { key: string, value: string, done: (r: string) => void, timer: any }>} */
   const pending = new Map();   // v3.121 setting requests waiting for claude's control_response
@@ -59,6 +60,8 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
     for (const msg of lines.push(chunk)) {
       if (msg.type === 'system' && msg.subtype === 'init' && typeof msg.session_id === 'string') { sid = msg.session_id; if (typeof msg.permissionMode === 'string') reportedMode = msg.permissionMode; }
       // v3.120 Studio UX: the model the session runs (init, then each answer) and the last answer's usage (context ring)
+      const liveMcp = MCPL.liveServersOf(msg);
+      if (liveMcp) info.mcp = liveMcp;   // the servers this session really loaded (shown in the MCP panel)
       const seen = MR.modelOfMessage(msg);
       if (seen) info.model = seen;
       if (msg.type === 'assistant' && msg.parent_tool_use_id == null && msg.message && typeof msg.message === 'object') {
@@ -187,6 +190,7 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
     },
     settings: () => ({ ...settings, reportedMode }),
     info: () => ({ model: info.model, usage: info.usage ? { ...info.usage } : null }),
+    liveMcp: () => (info.mcp ? info.mcp.map((x) => ({ ...x })) : null),
     /** v3.120 Studio UX: the models claude reported for this session ([] until it answers, or when it lists none) */
     models: () => info.models.slice(),
     /** v3.120 true once claude answered the initialize (success or error): models() is then final */

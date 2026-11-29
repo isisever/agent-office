@@ -4,6 +4,8 @@
 import { hasText, locale, onLang, t } from './i18n.js';
 import { modLabel, platform } from './platform.js';
 import { voiceSettingsRows, voiceControls } from './voice.js';
+import { applyDraft } from '../src/draft-apply.mjs';
+import { accountChoices, accountToSet } from '../src/studio-account-picker.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
 import { OFFICE_ORDER } from '../src/settings-model.mjs';
 import { economyEffects, meterView, amountText } from '../src/economy-view.mjs';
@@ -221,6 +223,8 @@ export function mountSidebar(el, on) {
   // v3.43: collapsible panels (open/closed is remembered on this computer): PROJECTS, ACCOUNTS, DEVICES (devices.js adds
   // its own after ACCOUNTS) and MCP (v3.44: every server the active project's sessions get). The whole sidebar scrolls.
   const mcpList = h('ul', { class: 'sb-list', id: 'sb-mcp' });
+  const mcpLive = h('ul', { class: 'sb-list', id: 'sb-mcp-live' });   // servers the running chat really loaded (incl. claude.ai connectors)
+  const mcpLiveNote = h('div', { class: 'sb-note', id: 'sb-mcp-live-note', hidden: true });
   const mcpHead = h('span', {});
   const mcpNote = h('div', { class: 'sb-note', id: 'sb-mcp-note', hidden: true });
   const addMcpBtn = h('button', { class: 'sb-add', id: 'sb-add-mcp', onclick: () => openMcpForm() });
@@ -238,7 +242,7 @@ export function mountSidebar(el, on) {
     panel('team', [teamHead], h('div', { class: 'sb-top' }, teamList, addStaffBtn, wizardBtn), 'sb-team-panel'),
     panel('projects', [projHead], h('div', { class: 'sb-top', id: 'sb-top' }, projList, addProjectBtn, resumeAllBtn, resumeNote)),
     panel('accounts', [acctHead], h('div', { class: 'sb-panel-body' }, acctList), 'sb-accounts'),
-    panel('mcp', [mcpHead], h('div', { class: 'sb-panel-body' }, mcpNote, mcpList, addMcpBtn), 'sb-mcp-panel'),
+    panel('mcp', [mcpHead], h('div', { class: 'sb-panel-body' }, mcpNote, mcpList, mcpLiveNote, mcpLive, addMcpBtn), 'sb-mcp-panel'),
     ...(mail ? [panel('mail', [mail.head], mail.body, 'sb-mail-panel')] : []),
   );
   el.querySelector('#sb-panel-mcp')?.addEventListener('toggle', () => renderMcp(true)); // re-read Claude Code's files
@@ -387,15 +391,17 @@ export function mountSidebar(el, on) {
           const eng = Object.keys(ENGINE_OPT).find((k) => ENGINE_OPT[k] === v) || null;
           // leaving agy/cmd for another Claude account: the account first, so the restarted tabs use it
           const leaving = !eng && engine !== 'claude';
-          if (leaving && v !== p.accountId) await on.setAccount(p.id, v);
+          // the Studio picker's rule: the same account still counts while the project remembers a stale home account
+          const setTo = eng ? null : accountToSet(accountChoices(accounts, p.accountId), v, Boolean(p.homeAccount));
+          if (leaving && setTo) await on.setAccount(p.id, setTo);
           if (eng || engine !== 'claude') {
             const r = await on.setEngine?.(p.id, eng);
             if (!r || r.refused) { // failed: the old account again, if it was already moved
-              if (leaving && v !== p.accountId) await on.setAccount(p.id, p.accountId);
+              if (leaving && setTo) await on.setAccount(p.id, p.accountId);
               return;
             }
           }
-          if (!eng && !leaving && v !== p.accountId) on.setAccount(p.id, v);
+          if (!eng && !leaving && setTo) await on.setAccount(p.id, setTo);
         });
       },
     }, accounts.map((a) => h('option', { value: a.id, selected: now === a.id }, labelOf(a))));
@@ -914,9 +920,9 @@ export function mountSidebar(el, on) {
     ];
     const save = h('button', {
       class: 'sb-btn primary', onclick: async () => {
-        const fns = [...map.entries()].sort((a, b) => (a[0] === 'account' ? -1 : 0) - (b[0] === 'account' ? -1 : 0)).map((x) => x[1]);
+        const pending = new Map(map);
         closeModal();
-        for (const fn of fns) { try { await fn(); } catch (e) { console.error(e); } }
+        await applyDraft(pending);
       },
     }, t('sidebar.save'));
     saveButton = save;
@@ -986,6 +992,14 @@ export function mountSidebar(el, on) {
         h('span', { class: 'sb-tag sb-mcp-type' }, String(s.type).toUpperCase()), // not CSS uppercase: with lang tr, stdio → STDİO
         h('span', { class: 'sb-stats sb-mcp-src' }, where(s))))));
     if (!list.length) mcpList.append(h('li', { class: 'sb-empty' }, p ? t('sidebar.mcpNone') : t('sidebar.mcpNoProject')));
+    // live servers from the session's own init message: name and status only
+    const live = Array.isArray(r?.live) ? r.live : [];
+    mcpLiveNote.hidden = !r?.liveStale;
+    mcpLiveNote.textContent = r?.liveStale ? t('sidebar.mcpLiveRestart') : '';
+    mcpLive.replaceChildren(...(live.length ? [h('li', { class: 'sb-empty' }, t('sidebar.mcpLiveHead'))] : []), ...live.map((s) => h('li', { class: 'sb-proj sb-mcp-row ro', title: s.connector ? t('sidebar.mcpLiveConnector') : null },
+      h('span', { class: 'sb-dot' + (s.status === 'connected' ? ' live' : '') }),
+      h('span', { class: 'sb-name' }, s.name),
+      h('div', { class: 'sb-meta' }, h('span', { class: 'sb-tag sb-mcp-type' }, t(`sidebar.mcpLiveStatus.${s.status}`))))));
   }
 
   /**
@@ -1140,6 +1154,7 @@ export function mountSidebar(el, on) {
     openMemberEditor({
       bindSave: (btn) => { saveButton = btn; syncSave(); }, hasBadFields: () => badFields.size > 0, reload: () => on.team?.reload?.(),
       h, t, lang: locale(), member: m, staff: team.staff, presets: team.presets, projects, accounts, labelOf, closeModal, personal,
+      defaultProject: m ? '' : projects.some((p) => p.id === activeId && !p.hq && !p.staffOwner) ? activeId : '',
       openModal: (title, body, buttons, c2 = '') => { openModal(title, body, buttons, [c2, cls].filter(Boolean).join(' ')); draft = personal.map; },   // after openModal: its closeModal clears the previous draft
       save: (form) => on.team?.save(form), remove: (id) => on.team?.remove(id),
       listPacks, listTools: () => Promise.resolve(on.team?.tools?.() || []), openWizard: () => openWizard(),
@@ -1624,9 +1639,9 @@ export function mountSidebar(el, on) {
         dirty: () => map.size > 0,
         bindSave: (/** @type {HTMLButtonElement} */ btn) => { saveButton = btn; syncSave(); },
         save: async () => {
-          const fns = [...map.entries()].sort((a, b) => (a[0] === 'account' ? -1 : 0) - (b[0] === 'account' ? -1 : 0)).map((x) => x[1]);
+          const pending = new Map(map);
           map.clear();
-          for (const fn of fns) { try { await fn(); } catch (e) { console.error(e); } }
+          await applyDraft(pending);
         },
       };
     },

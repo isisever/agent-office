@@ -30,7 +30,7 @@ const server = (raw, def) => (raw && HOST_RE.test(String(raw.host || '')) ? {
 } : null);
 
 /** One stored account → the account, or null. The password / token is never here (main's encrypted store). */
-function normalizeAccount(raw) {
+function normalizeAccountBase(raw) {
   if (!raw || typeof raw !== 'object' || !ACCOUNT_ID_RE.test(String(raw.id)) || !PROVIDERS.includes(raw.provider)) return null;
   const address = G.addressOf(raw.address);
   if (!address) return null;
@@ -50,6 +50,13 @@ function normalizeAccount(raw) {
   if (!imap || !smtp) return null;
   return { id: raw.id, label, provider: exchange ? 'exchange' : 'imap', address, user: str(raw.user, 200) || address, imap, smtp };
 }
+/** An account; `sessions: true` = agents in the person's own sessions (not desks) may draft from it. */
+function normalizeAccount(raw) {
+  const a = normalizeAccountBase(raw);
+  return a && raw.sessions === true ? { ...a, sessions: true } : a;
+}
+/** The account with the sessions switch on or off (a copy). */
+const setSessions = (a, on) => { const { sessions, ...rest } = a; return on === true ? { ...rest, sessions: true } : rest; };
 const normalizeAccounts = (list) => {
   const out = [];
   for (const raw of Array.isArray(list) ? list : []) { const a = normalizeAccount(raw); if (a && !out.some((x) => x.id === a.id) && out.length < ACCOUNTS_MAX) out.push(a); }
@@ -93,24 +100,25 @@ const emptyOutbox = () => ({ drafts: [] });
 function normalizeOutbox(raw) {
   const drafts = (Array.isArray(raw?.drafts) ? raw.drafts : []).filter((d) => d && DRAFT_ID_RE.test(String(d.id)) && ['pending', 'sent', 'discarded', 'failed', 'sending'].includes(d.status));
   // a send cut short by a crash is not known to have gone: it comes back as failed, for the person to check
-  return { drafts: drafts.map((d) => (d.status === 'sending' ? { ...d, status: 'failed', error: 'interrupted' } : d)).slice(0, KEEP) };
+  return { drafts: drafts.map((d) => (d.status === 'sending' ? { ...d, status: 'failed', error: 'interrupted', unknown: true } : d)).slice(0, KEEP) };
 }
 const pendingOf = (outbox) => outbox.drafts.filter((d) => d.status === 'pending');
 
 /**
  * A model's draft into the outbox. → { outbox, draft } | { error } (checkDraft's, or 'queue-full').
- * @param {{ account: any, form: any, source?: any, staff: { id: string, name: string }, project: { id: string, name: string }, now?: number }} o
+ * @param {{ account: any, form: any, source?: any, staff: { id: string, name: string }, project: { id: string, name: string }, now?: number, attachments?: any[], tab?: any }} o
  */
 function addDraft(outbox, o, newId = () => `d-${crypto.randomBytes(5).toString('hex')}`) {
-  const { account, form, source = null, staff, project, now = Date.now() } = o;
+  const { account, form, source = null, staff, project, now = Date.now(), attachments = [], tab = null } = o;
   const c = G.checkDraft(form);
   if (c.error) return { error: c.error };
   if (pendingOf(outbox).length >= PENDING_MAX) return { error: 'queue-full' };
   const draft = {
     id: newId(), status: 'pending', account: account.id, from: account.address, ...c.draft,
+    ...(attachments.length ? { attachments: attachments.map((a) => ({ path: a.path, name: a.name, size: a.size, dev: a.dev, ino: a.ino })) } : {}),
     ...(source ? { replyTo: { id: source.id, from: G.cleanLine(source.from, 200), subject: G.cleanLine(source.subject), messageId: source.messageId || '', references: source.references || '', flags: source.flags || [] } } : {}),
     warnings: G.draftWarnings(c.draft, account.address, source),
-    staffId: staff.id, staffName: staff.name, projectId: project.id, projectName: project.name, createdAt: now,
+    ...(tab ? { tab: String(tab).slice(0, 80) } : {}), staffId: staff.id, staffName: staff.name, projectId: project.id, projectName: project.name, createdAt: now,
   };
   return { outbox: { drafts: [draft, ...outbox.drafts].slice(0, KEEP) }, draft };
 }
@@ -125,12 +133,14 @@ function editDraft(outbox, id, form) {
   return { outbox: { drafts: outbox.drafts.map((x) => (x.id === id ? next : x)) }, draft: next };
 }
 
-/** Moves a draft on: pending → sending → sent | failed; pending | failed → discarded; failed → pending (retry). */
-function setStatus(outbox, id, status, extra = {}) {
+/** Moves a draft on: pending → sending → sent | failed; pending | failed → discarded; failed → pending (retry; an `unknown` draft only with opts.confirmUnknown). */
+function setStatus(outbox, id, status, extra = {}, opts = {}) {
   const d = outbox.drafts.find((x) => x.id === id);
   const ok = d && ({ sending: ['pending'], sent: ['sending'], failed: ['sending'], discarded: ['pending', 'failed'], pending: ['failed'] }[status] || []).includes(d.status);
   if (!ok) return { error: 'state' };
-  const next = { ...d, status, ...extra };
+  // a send that may have gone out is retried only on the person's explicit confirmation
+  if (status === 'pending' && d.unknown && opts.confirmUnknown !== true) return { error: 'unknown-confirm' };
+  const next = { ...d, status, ...extra, ...(status === 'pending' ? { unknown: undefined } : {}) };
   return { outbox: { drafts: outbox.drafts.map((x) => (x.id === id ? next : x)) }, draft: next };
 }
 
@@ -146,6 +156,6 @@ function withPin(account, which, fingerprint) {
 
 module.exports = {
   PIN_RE, withPin,
-  PROVIDERS, ACCOUNTS_MAX, PENDING_MAX, GMAIL, normalizeAccount, normalizeAccounts, accountFile, accountFromForm, publicAccounts, accountFor,
+  PROVIDERS, ACCOUNTS_MAX, PENDING_MAX, GMAIL, normalizeAccount, setSessions, normalizeAccounts, accountFile, accountFromForm, publicAccounts, accountFor,
   emptyOutbox, normalizeOutbox, pendingOf, addDraft, editDraft, setStatus, draftsFor,
 };

@@ -17,7 +17,7 @@ import { mountQuotaMenu } from './quota-menu.js';
 import { mountEconomy } from './economy-button.js';
 import { mountBudgetBanner } from './budget-banner.js';
 import { startStep, startFailure, fullAccessDefaultChoice } from '../src/studio-ux.mjs';
-import { deskTarget, deskSend } from '../src/studio-team.mjs';
+import { deskTarget, deskSend, staffInScope } from '../src/studio-team.mjs';
 import { studioKey, otherExperience, experienceSwitch } from '../src/studio-keys.mjs';
 import { chatShownFor, chatButtonFor } from '../src/chat-view.mjs';
 import { themeChoices, effectiveTheme } from '../src/themes.mjs';
@@ -692,10 +692,10 @@ async function loadStaff() {
 }
 api.staff?.onDesks?.((list) => { deskList = Array.isArray(list) ? list : []; sidebar?.setDesks?.(list); });
 /** v3.83 the office gets the team: each member's own desk, and whether (and on which projects) it is at work. */
-function withStaff(d) {
+function withStaff(d, projectId) {
   if (!teamOn || !staffList.length || !d) return d;
   const name = (pid) => projects.find((p) => p.id === pid)?.name;
-  return { ...d, staff: staffList.map((m) => {
+  return { ...d, staff: staffInScope(staffList, projects, projectId).map((m) => {
     const at = deskList.filter((x) => x.staffId === m.id && x.state === 'busy').map((x) => name(x.projectId)).filter(Boolean);
     return { id: m.id, name: m.name, busy: at.length > 0, projects: at };
   }) };
@@ -1473,11 +1473,12 @@ try {
   console.warn('Makineler paneli yüklenemedi:', e.message);
 }
 api.office.onData((local) => {
-  const d = withStaff(mergeRemote(local, devices.view()));
+  const merged = mergeRemote(local, devices.view());
+  const d = withStaff(merged);
   setStats(d);
   sidebar.setStats(d?.projects);
   try { office?.setData(d); } catch (e) { console.error(e); }
-  try { studioScene?.setData(d); } catch (e) { console.error(e); }
+  try { studioScene?.setData(withStaff(merged, hqSelected ? undefined : activeId || undefined)); } catch (e) { console.error(e); }
   try { agentPanel?.update(d); } catch (e) { console.error(e); }
 });
 

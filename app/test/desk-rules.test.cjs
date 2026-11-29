@@ -309,7 +309,7 @@ test('v3.94 readSettings follows a symlink only when asked (an account\'s settin
   assert.equal(DR.readSettings(path.join(d.root, 'missing.json'), { follow: true }), null);
   assert.equal(fs.readFileSync(real, 'utf8'), before);
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.match(src, /const guarded = mailMcp \? MG\.guardSettings\(settings, [^\n]*\) : deskAccountRules\(r, account, settings\);/, 'a mail session keeps the guard\'s settings only');
+  assert.match(src, /const guarded0 = mailGuarded \? MG\.guardSettings\(settings, [^\n]*\) : deskAccountRules\(r, account, settings\);/, 'a mail session keeps the guard\'s settings only');
   const fn = src.slice(src.indexOf('function deskAccountRules('), src.indexOf('async function syncDeskRules('));
   assert.match(fn, /P\.findProject\(state, r\.project\.id\)/, 'the project as stored: its own account');
   assert.match(fn, /DR\.accountRulesWanted\(\{ project: own, tab: r\.tab, hasMail, projectConfigDir: from\.configDir, deskConfigDir: account\.configDir \}\)/);

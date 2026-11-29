@@ -313,3 +313,10 @@ test('resealMeta re-seals the locked list after a lost key and leaves a valid se
   assert.deepEqual(S.guardMeta(newSeal, re.list, re.mac), re.list);
   assert.equal(S.resealMeta(newSeal, [], ''), null);
 });
+
+test('forticlient adapter: no card; starts, waits for the person, reports connected', async () => {
+  const p = { id: 'forticlient:VPN', name: 'VPN' }; let ups = 0, n = 0;
+  const deps = { getMfa: () => ({ [p.id]: { mode: 'ask' } }), vpn: { adapterOf: () => ({ id: 'forticlient' }), up: async () => { ups++; }, status: async () => (++n > 1 ? 'connected' : 'connecting') }, sleep: async () => {}, pollMs: 0 };
+  const r = await M.upWithMfa(p, deps, {});
+  assert.equal(r.ok, true); assert.ok(r.text.endsWith('connected')); assert.equal(ups, 1);
+});

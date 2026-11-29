@@ -29,6 +29,15 @@ export function allowedProjects(member, projects) {
 }
 
 /**
+ * The members the office pictures may draw (member.projects scope: 'all' or project ids). With a project id (Studio's
+ * strip) only members allowed on it; without one (the classic office) members allowed on at least one project.
+ * @param {any[]} staff @param {any[]} projects @param {string} [projectId]
+ */
+export function staffInScope(staff, projects, projectId) {
+  return (staff || []).filter((m) => { const ok = allowedProjects(m, projects); return projectId ? ok.some((p) => p.id === projectId) : ok.length > 0; });
+}
+
+/**
  * The Team section: members grouped by department (named ones first), each with initials, role, live state and their
  * open desks per project (a desk that is off is left out).
  * @param {{ staff: any[], presets?: any[], desks?: any[], projects?: any[], waiting?: Set<string>, lang?: string }} o

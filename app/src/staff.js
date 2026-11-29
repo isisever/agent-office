@@ -151,7 +151,7 @@ function normalizeMember(raw, { projectIds = null, accountIds = null, presetIds 
   return {
     id: raw.id, name, role, ...(department ? { department } : {}), ...(accountId ? { accountId } : {}),
     ...(model ? { model } : {}), ...(fallbackModel && fallbackModel !== model ? { fallbackModel } : {}),
-    ...(Object.keys(packMap(raw.skillPacks)).length ? { skillPacks: packMap(raw.skillPacks) } : {}), ...(tools.length ? { tools } : {}), ...(mail.length ? { mail } : {}), projects,
+    ...(Object.keys(packMap(raw.skillPacks)).length ? { skillPacks: packMap(raw.skillPacks) } : {}), ...(tools.length ? { tools } : {}), ...(raw.leanMcp === true ? { leanMcp: true } : {}), ...(mail.length ? { mail } : {}), projects,
     ...(Object.keys(personalDraft(raw.personal)).length ? { personal: personalDraft(raw.personal) } : {}),
   };
 }
@@ -343,7 +343,7 @@ function saveMember(staff, form, known = {}, newId = newStaffId) {
  */
 function deskRestartNeeded(before, after) {
   if (!before || !after) return false;
-  const pick = (m) => JSON.stringify([m.name, m.role, packMap(m.skillPacks), m.accountId || '', m.tools || [], m.mail || [], m.projects, m.model || '', m.fallbackModel || '']);
+  const pick = (m) => JSON.stringify([m.name, m.role, packMap(m.skillPacks), m.accountId || '', m.tools || [], m.leanMcp === true, m.mail || [], m.projects, m.model || '', m.fallbackModel || '']);
   return pick(before) !== pick(after);
 }
 const removeMember = (staff, id) => (Array.isArray(staff) ? staff : []).filter((m) => m.id !== id);
@@ -469,6 +469,12 @@ function staleRosterFiles(names, keep, projectIds, staffIds, currentId) {
   return out;
 }
 
+/** The member-<project>-*.json and roster-<project>.json names of one project (to drop when nobody may work there). */
+const projectRosterFiles = (names, projectId) => (Array.isArray(names) ? names : []).filter((n) => {
+  const mem = /^member-(.+)-(s-[0-9a-f]{6,16})\.json$/.exec(n);
+  return n === `roster-${projectId}.json` || Boolean(mem && mem[1] === String(projectId));
+});
+
 function teamRoster(staff, defs, project, roleDir, join = path.join) {
   const members = [];
   const files = [];
@@ -514,5 +520,5 @@ function findMember(staff, key) {
 module.exports = {
   personalDraft, deskPermissions, deskModel, isOverloadText, picksAfterModelPlan, withMemberPermissions, personalTarget, setPersonalDraft, takePersonalDraft, routePersonalSetting, applyPersonalDraft, NOT_ALLOWED_HINT,
   STAFF_MAX, DEPARTMENTS, packMap, normalizeCustomRole, normalizeCustomRoles, customRoleFile, saveCustomRole, removeCustomRole, normalizeRoleDef, loadRoles, roleValue, normalizeMember, normalizeStaff, newStaffId, saveMember, deskRestartNeeded, removeMember,
-  dropProject, dropAccount, mayWork, personalOf, memberRole, deskWorktree, appMadeWorktree, deskWaits, deskWaitsFor, createKeyedLock, deskRoleFile, teamRoster, staleRosterFiles, ROSTER_MAX, machineStaff, findMember,
+  dropProject, dropAccount, mayWork, personalOf, memberRole, deskWorktree, appMadeWorktree, deskWaits, deskWaitsFor, createKeyedLock, deskRoleFile, teamRoster, staleRosterFiles, projectRosterFiles, ROSTER_MAX, machineStaff, findMember,
 };

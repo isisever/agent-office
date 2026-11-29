@@ -34,6 +34,8 @@
     "reports": "Raporlar",
     "usage": "Kullanım ve maliyet",
     "usageTitle": "Seçili projenin token kullanımı ve tahmini maliyeti",
+    "mail": "Posta",
+    "mailTitle": "Ajanların taslak postaları; sen inceleyip gönderirsin",
     "routines": "Rutinler",
     "project": "Proje",
     "running": "Çalışan",
@@ -817,7 +819,18 @@
     "budgetEditTitle": "Günlük ve/veya haftalık sınır, milyon token ya da USD olarak (liste fiyatlarıyla tahmini). %80'de bir uyarı gelir; %100'de bu projeye HQ görevleri ve rutinler, siz artırana ya da bugün için yok sayana kadar bekler. Kendi yazdıklarınız hiç engellenmez. Boş = bütçe yok.",
     "budgetMeter": "Token bütçesi: {period} %{pct} ({used} / {limit})",
     "budget_daily": "bugün",
-    "budget_weekly": "son 7 gün"
+    "budget_weekly": "son 7 gün",
+    "mcpLiveHead": "Çalışan oturumda yüklü",
+    "mcpLiveRestart": "Yeni bağlanan sunucuları yüklemek için oturumu yeniden başlatın",
+    "mcpLiveConnector": "claude.ai bağlayıcısı",
+    "mcpLiveStatus": {
+      "connected": "bağlı",
+      "needs-auth": "giriş gerekli",
+      "failed": "başarısız",
+      "pending": "bekliyor",
+      "disabled": "kapalı",
+      "unknown": "bilinmiyor"
+    }
   },
   "panel": {
     "types": {
@@ -1033,6 +1046,7 @@
       "rnd": "Ar-Ge"
     },
     "tools": "Araçlar (MCP)",
+    "leanMcp": "Yalnızca seçili araçlar (hesabın MCP sunucularını ve claude.ai bağlayıcılarını gizle)",
     "toolsHint": "Seçilen araçlar bu personelin bütün masalarına gider (projenin araçlarına ek olarak).",
     "toolsNone": "Agent Office'e eklenmiş MCP aracı yok; MCP panelinden ekleyebilirsiniz.",
     "toolsMissing": "Bu rol şu araçlarla en iyi çalışır: {tools}. MCP panelinden ekleyebilirsiniz (Canva hazır var).",
@@ -2080,6 +2094,8 @@
     "userHint": "Exchange'de çoğu zaman ALAN\\kullanıcı (ör. FIRMA\\ali) ya da kullanıcı@sirket.com. Boş bırakılırsa mail adresi denenir.",
     "password": "Şifre",
     "passwordKeep": "Değiştirmek için yazın; boş bırakılırsa kayıtlı şifre kalır",
+    "sessions": "Tüm oturumlarda kullanılabilir (Studio)",
+    "saveOnly": "Kaydet",
     "passwordHint": "Agent Office'te şifreli saklanır; hiçbir oturuma, personele ya da dosyaya gitmez.",
     "imap": "IMAP sunucusu ve portu",
     "smtp": "SMTP sunucusu ve portu",
@@ -2124,7 +2140,19 @@
     "discard": "Sil",
     "discardConfirm": "Taslak silinsin mi?",
     "retry": "Tekrar dene",
+    "retryUnknownConfirm": "Bu mail zaten gönderilmiş olabilir. Önce Gönderilmiş klasörünü kontrol edin. Yine de tekrar gönderilsin mi?",
     "error": {
+      "send-unknown": "Gönderilmiş olabilir, Gönderilmiş klasörünüzü kontrol edin.",
+      "attachment": "Ek kullanılamadı.",
+      "attachment-path": "Ek yolu geçerli değil.",
+      "attachment-missing": "Bir ek dosyası bulunamadı.",
+      "attachment-blocked": "Bu dosya eklenemez (korumalı konum veya gizli dosya).",
+      "attachment-not-file": "Eklerden biri normal bir dosya değil.",
+      "attachment-too-large": "Eklerden biri çok büyük.",
+      "attachment-total": "Ekler birlikte çok büyük.",
+      "attachment-count": "Çok fazla ek var.",
+      "attachment-changed": "Bir ek onaylandıktan sonra değişti: taslağı yeniden gözden geçirin.",
+      "unknown-confirm": "Bu mail gönderilmiş olabilir: tekrar göndermeden önce onaylayın.",
       "no-secret": "Giriş bilgisi kayıtlı değil.",
       "auth": "Giriş reddedildi: kullanıcı adı ya da şifre yanlış, ya da bu hesapta IMAP/SMTP kapalı.",
       "refused": "Sunucu isteği reddetti.",
@@ -2178,7 +2206,16 @@
     "certNames": "Geçerli adlar",
     "certValid": "Bitiş",
     "certHint": "Parmak izini BT ekibinizle karşılaştırın. Güvenirseniz yalnızca bu sertifika kabul edilir; sertifika değişirse yeniden sorulur.",
-    "certTrust": "Bu sertifikaya güven ve tekrar dene"
+    "certTrust": "Bu sertifikaya güven ve tekrar dene",
+    "card": {
+      "title": "Onayınızı bekleyen mail",
+      "attachments": "Ekler",
+      "moreLines": "…",
+      "less": "Daha az göster",
+      "sent": "Gönderildi.",
+      "failed": "Gönderilemedi: {reason}",
+      "dismiss": "Kapat"
+    }
   },
   "voice": {
     "mic": "Konuş (basılı tut ya da tıkla, bitirmek için yine tıkla). Sesin bu bilgisayarda yazıya çevrilir.",

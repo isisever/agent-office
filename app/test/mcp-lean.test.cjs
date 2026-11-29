@@ -51,10 +51,12 @@ test('boss: shared minus duplicates of what it has, plus extra and app servers (
   assert.equal(r.strict, false);
 });
 
-test('desk: only the project\'s own servers, member tools and extra; strict; never the shared set', () => {
+test('desk: only the project\'s own servers, member tools and extra; not strict by default; never the shared set', () => {
   const r = LEAN.sessionMcp({ kind: 'desk', shared: { 'nodesyai-a': bot('a') }, own: { local: bot('l') }, app: { tool: bot('t') }, extra: { mail: bot('m') } });
   assert.deepEqual(Object.keys(r.servers).sort(), ['local', 'mail', 'tool']);
-  assert.equal(r.strict, true);
+  assert.equal(r.strict, false, 'account servers and claude.ai connectors still load');
+  assert.equal(LEAN.sessionMcp({ kind: 'desk', own: { local: bot('l') }, leanMcp: true }).strict, true, 'strict with leanMcp');
+  assert.equal(LEAN.sessionMcp({ kind: 'boss', leanMcp: true }).strict, false, 'a boss is never strict');
   const app = LEAN.deskAppServers([{ id: 'g', scope: 'all' }, { id: 't', scope: 'all' }, { id: 'p', scope: ['p1'] }], ['t']);
   assert.deepEqual(app.map((s) => s.id), ['t', 'p'], 'an every-project server only when it is a member tool');
 });
@@ -63,9 +65,10 @@ test('hq: only the agent-office server, strict', () => {
   const r = LEAN.sessionMcp({ kind: 'hq', shared: { a: bot('a') }, own: { b: bot('b') }, app: { c: bot('c') }, extra: { 'agent-office': bot('o') } });
   assert.deepEqual(Object.keys(r.servers), ['agent-office']);
   assert.equal(r.strict, true);
+  assert.equal(LEAN.sessionMcp({ kind: 'hq', extra: { a: bot('a') }, leanMcp: false }).strict, true);
 });
 
-test('prepareShared: a desk file holds the project servers and runs strict; a boss gets the dedupe', () => {
+test('prepareShared: a desk file holds the project servers and is strict only with leanMcp; a boss gets the dedupe', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-'));
   const proj = path.join(home, 'proj');
   const other = path.join(home, 'other');
@@ -85,7 +88,9 @@ test('prepareShared: a desk file holds the project servers and runs strict; a bo
   assert.equal(boss.strict, undefined);
   const desk = SC.prepareShared({ account: { id: 'default', configDir: null }, home, cwd: path.join(home, 'wt'), stageRoot: path.join(home, 'st'), mcpFile: path.join(home, 'mcp', 'desk.json'), office, desk: true, ownDir: proj, extra: { mail: bot('m') } });
   assert.deepEqual(Object.keys(read(desk.mcpConfig)).sort(), ['mail', 'mine']);
-  assert.equal(desk.strict, true);
+  assert.equal(desk.strict, undefined);
+  const lean = SC.prepareShared({ account: { id: 'default', configDir: null }, home, cwd: path.join(home, 'wt'), stageRoot: path.join(home, 'st'), mcpFile: path.join(home, 'mcp', 'lean.json'), office, desk: true, leanMcp: true, ownDir: proj });
+  assert.equal(lean.strict, true);
   fs.rmSync(home, { recursive: true, force: true });
 });
 
