@@ -8,6 +8,14 @@ function make() {
   return { clock, g: createQuitGuard({ now: () => clock.t }) };
 }
 
+test('key repeat within 150 ms is ignored and does not count or quit', () => {
+  const { clock, g } = make();
+  g.press();
+  for (let i = 0; i < 4; i++) { clock.t += 30; const r = g.press(); assert.strictEqual(r.quit, false); assert.strictEqual(r.count, 1); assert.strictEqual(r.ignored, true); }
+  clock.t += 200;
+  assert.strictEqual(g.press().count, 2);
+});
+
 test('three quick presses quit, the first two do not', () => {
   const { clock, g } = make();
   assert.deepStrictEqual(g.press(), { quit: false, count: 1, remaining: 2, needed: 3 });
@@ -35,7 +43,8 @@ test('reset clears the count and the counter restarts after a quit', () => {
   const { clock, g } = make();
   g.press(); g.press(); g.reset();
   assert.strictEqual(g.press().count, 1);
-  g.press(); g.press();
-  clock.t += 10;
+  clock.t += 200; g.press(); clock.t += 200;
+  assert.strictEqual(g.press().quit, true);
+  clock.t += 200;
   assert.strictEqual(g.press().count, 1);
 });

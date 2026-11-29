@@ -7283,7 +7283,7 @@ let quitHintTimer = null;
 function showQuitHint(st) {
   const w = BrowserWindow.getFocusedWindow() || win;
   if (!w || w.isDestroyed() || w.webContents.isDestroyed()) return;
-  const text = st ? T(st.remaining === 1 ? 'main.quitMoreOne' : 'main.quitMore', { n: st.remaining }) : '';
+  const text = st ? T(st.remaining === 1 ? 'main.quitMoreOne' : 'main.quitMore', { n: st.remaining, key: IS_MAC ? '⌘Q' : 'Ctrl+Q' }) : '';
   const dots = st ? Array.from({ length: st.needed }, (_, i) => i < st.count) : [];
   w.webContents.executeJavaScript(`(() => {
     const id = 'ao-quit-hint', text = ${JSON.stringify(text)}, dots = ${JSON.stringify(dots)};
@@ -7310,6 +7310,7 @@ function quitItem() {
     click: (_item, _win, event) => {
       if (!event?.triggeredByAccelerator) { app.quit(); return; }
       const st = quitGuard.press();
+      if (st.ignored) return;
       clearTimeout(quitHintTimer);
       if (st.quit) { showQuitHint(null); app.quit(); return; }
       showQuitHint(st);
@@ -7327,7 +7328,7 @@ function buildMenu() {
   /** @param {any} item @param {string | null} accelerator */
   const withKey = (item, accelerator) => (accelerator ? { ...item, accelerator } : item);
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: name, submenu: [{ role: 'about' }, { label: T('main.checkUpdates'), click: () => checkUpdatesNow() }, { type: 'separator' }, ...hideRoles, quitItem()] },
+    { label: name, submenu: [{ role: 'about' }, { label: T('main.checkUpdates'), click: () => checkUpdatesNow() }, { type: 'separator' }, ...hideRoles, process.platform === 'win32' ? { role: 'quit' } : quitItem()] },
     { label: T('main.file'), submenu: [
       { label: T('main.openSessionFile'), click: () => importSession(null) },
       { label: T('main.moveSession'), click: () => exportSession(state.activeId) },
