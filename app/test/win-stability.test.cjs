@@ -45,5 +45,12 @@ test('dialogStartDir: the first existing of preferred and Desktop, else home (re
   const has = (...ok) => (p) => ok.includes(p);
   assert.equal(dialogStartDir({ preferred: '/p', desktop: '/d', home: '/h', exists: has('/p', '/d') }), '/p');
   assert.equal(dialogStartDir({ preferred: '/p', desktop: '/d', home: '/h', exists: has('/d') }), '/d');
-  assert.equal(dialogStartDir({ preferred: undefined, desktop: '/d', home: '/h', exists: has() }), '/h');
+  assert.equal(dialogStartDir({ preferred: undefined, desktop: '/d', home: '/h', exists: has('/h') }), '/h');
+  assert.equal(dialogStartDir({ desktop: '/d', home: '/h', exists: has() }), undefined);
+  // real folders: a missing Desktop (HOME overridden) and a file are skipped
+  const os = require('os'), fs = require('fs'), path = require('path');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-dsd-'));
+  fs.writeFileSync(path.join(tmp, 'f'), '');
+  assert.equal(dialogStartDir({ preferred: path.join(tmp, 'f'), desktop: path.join(tmp, 'Desktop'), home: tmp }), tmp);
+  fs.rmSync(tmp, { recursive: true, force: true });
 });

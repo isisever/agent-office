@@ -201,7 +201,7 @@ test('GUI chat: the process wrapper is shaped like a pty and answers through mai
   const exits = [];
   t.onExit((e) => exits.push(e));
   t.kill();
-  assert.deepEqual(groupKills, [[-4242, 'SIGTERM']], 'the whole group is stopped');
+  if (process.platform !== 'win32') assert.deepEqual(groupKills, [[-4242, 'SIGTERM']], 'the whole group is stopped');   // POSIX process groups only
   assert.equal(c.killed, null);
   c.emit('exit', 0, null);
   c.emit('exit', 0, null);

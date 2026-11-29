@@ -32,6 +32,14 @@ if (existsSync(ptyDir) && (process.platform === 'darwin' || process.platform ===
   }
 }
 
+// npm 11 can hold back dependency install scripts (allowScripts gate), which leaves electron without its binary
+// (dist/ missing, e.g. electron.exe). Run electron's own installer when the binary is not there.
+const electronDir = join(appDir, 'node_modules', 'electron')
+if (existsSync(join(electronDir, 'install.js')) && !existsSync(join(electronDir, 'dist'))) {
+  const r = spawnSync(process.execPath, ['install.js'], { cwd: electronDir, stdio: 'inherit' })
+  if (r.status !== 0) console.error('electron: install.js failed; run `node node_modules/electron/install.js` by hand')
+}
+
 // macOS spawn-helper bit
 const prebuilds = join(ptyDir, 'prebuilds')
 if (process.platform === 'darwin' && existsSync(prebuilds)) {

@@ -1,6 +1,7 @@
 // Device link (contract v3.28): unit tests for src/link-core.js and an integration test of two src/link.js
 // instances paired over a local hyperdht testnet (no internet, no public DHT).
 'use strict';
+const { NO_GIT } = require('./_env.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
@@ -240,7 +241,7 @@ function repo(t, name) {
 }
 const state = (d) => ({ head: H.git(d, ['rev-parse', 'HEAD']), branch: H.git(d, ['symbolic-ref', '--short', 'HEAD']), status: H.git(d, ['status', '--porcelain']), index: H.git(d, ['diff', '--cached', '--name-status']), a: fs.readFileSync(path.join(d, 'a.txt'), 'utf8') });
 
-test('handoff: the WIP snapshot leaves the branch, index and working tree unchanged', (t) => {
+test('handoff: the WIP snapshot leaves the branch, index and working tree unchanged', { ...NO_GIT }, (t) => {
   const d = repo(t, 'wip');
   fs.writeFileSync(path.join(d, 'a.txt'), 'one\ntwo\n');        // modified
   fs.writeFileSync(path.join(d, 'new.txt'), 'new\n');           // untracked
@@ -261,7 +262,7 @@ test('handoff: the WIP snapshot leaves the branch, index and working tree unchan
   assert.ok(!fs.readdirSync(path.join(d, '.git')).some((f) => f.includes('handoff') && f.endsWith('.index')));
 });
 
-test('handoff: bundle round trip between two repos; restored only when clean on the same commit', async (t) => {
+test('handoff: bundle round trip between two repos; restored only when clean on the same commit', { ...NO_GIT }, async (t) => {
   const a = repo(t, 'src');
   fs.writeFileSync(path.join(a, 'a.txt'), 'changed\n');
   fs.writeFileSync(path.join(a, 'b.txt'), 'b\n');
@@ -378,7 +379,7 @@ test('handoff: refusals (busy, engine, not git, offline) and the offer schema', 
   assert.deepEqual(C.normalizeDevices([{ pub: pubA, name: 'x', allowHandoff: 'yes' }])[0].allowHandoff, false);
 });
 
-test('integration: a full handoff over the link (opt-in refused first, then bundle + sessions applied)', { timeout: 60000 }, async (t) => {
+test('integration: a full handoff over the link (opt-in refused first, then bundle + sessions applied)', { timeout: 60000, ...NO_GIT }, async (t) => {
   const createTestnet = require('hyperdht/testnet');
   const DHT = require('hyperdht');
   const testnet = await createTestnet(3);
@@ -441,7 +442,7 @@ test('integration: a full handoff over the link (opt-in refused first, then bund
 });
 
 // --- handoff review fixes: bundle first, subfolder, changes during the transfer, timeouts, drop before adopt
-test('handoff: the code goes as a bundle when it fits; a push only above the cap, confirmed, with hooks, deleted after', async (t) => {
+test('handoff: the code goes as a bundle when it fits; a push only above the cap, confirmed, with hooks, deleted after', { ...NO_GIT }, async (t) => {
   const src = repo(t, 'bf');
   const bare = tmp(t, 'bare');
   H.git(bare, ['init', '-q', '--bare']);
@@ -473,7 +474,7 @@ test('handoff: the code goes as a bundle when it fits; a push only above the cap
   assert.deepEqual(await H.prepareCode(H.snapshotWip(lone), tmp(t, 'b4'), { confirmPush: () => assert.fail('asked'), maxBundle: 1 }), { reason: 'too-large' });
 });
 
-test('handoff: a subfolder of a larger repository is refused; changes after the snapshot are detected', (t) => {
+test('handoff: a subfolder of a larger repository is refused; changes after the snapshot are detected', { ...NO_GIT }, (t) => {
   const d = repo(t, 'sub');
   const sub = path.join(d, 'pkg');
   fs.mkdirSync(sub);

@@ -3856,7 +3856,7 @@ function handoffDeps() {
       for (const [id, sid] of tabs) startPty(id, { sessionId: sid, imported: true });
     },
     pickFolder: async (defaultPath) => {
-      const r = await dialog.showOpenDialog(win, { title: T('main.handoffPickFolder'), buttonLabel: T('main.pickButton'), properties: ['openDirectory', 'createDirectory'], defaultPath: path.dirname(defaultPath) });
+      const r = await dialog.showOpenDialog(win, { title: T('main.handoffPickFolder'), buttonLabel: T('main.pickButton'), properties: ['openDirectory', 'createDirectory'], defaultPath: dialogStart(path.dirname(defaultPath)) });
       return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
     },
   };

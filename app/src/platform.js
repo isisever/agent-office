@@ -316,14 +316,15 @@ function dotPng(size, rgb) {
 }
 
 /**
- * Where a folder dialog starts: the first of `preferred`, the Desktop and the home folder that exists. Desktop is
+ * Where a folder dialog starts: the first of `preferred`, the Desktop and the home folder that is an existing folder. Desktop is
  * often redirected (OneDrive\\Desktop) or missing on Windows, and a missing defaultPath shows "Location is not available".
  * @param {{ preferred?: string, desktop?: string, home: string, exists?: (p: string) => boolean }} o
  */
-function dialogStartDir({ preferred, desktop, home, exists = (p) => require('node:fs').existsSync(p) }) {
-  for (const d of [preferred, desktop]) if (d && exists(d)) return d;
-  return home;
+function dialogStartDir({ preferred, desktop, home, exists = isDirSafe }) {
+  for (const d of [preferred, desktop, home]) if (d && exists(d)) return d;
+  return undefined;   // no defaultPath at all: the OS picks its own start folder
 }
+const isDirSafe = (p) => { try { return require('node:fs').statSync(p).isDirectory(); } catch { return false; } };
 
 module.exports = {
   isMac, isWindows, defaultShell, killTreePlan, delegateLauncherFiles, filesFromUriList, MAC_CLIPBOARD_FILES_JXA, filesFromMacPasteboard, linuxClipboardCommands, shortcuts, fileManagerLabelKey, openFolder, canSelfUpdate,

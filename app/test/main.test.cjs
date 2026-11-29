@@ -1,4 +1,5 @@
 // Main's pure state logic: node --test test/main.test.cjs
+const { NO_GIT, NO_SH, NO_SYMLINK } = require('./_env.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const P = require('../src/projects.js');
@@ -1286,7 +1287,7 @@ test('hafıza: slug Claude Code gibi, worktree ana klasörün hafızasını kull
   assert.equal(M.accountMemoryDir({ configDir: '/acc/w', base: '/r' }), '/acc/w/projects/-r/memory');
 });
 
-test('hafıza: anahtar klasör diskten bulunur (git root, worktree → ana kopya, symlink çözülür)', () => {
+test('hafıza: anahtar klasör diskten bulunur (git root, worktree → ana kopya, symlink çözülür)', { ...NO_SYMLINK }, () => {
   const root = fsT.realpathSync(fsT.mkdtempSync(pathT.join(osT.tmpdir(), 'ao-base-')));
   const j = (...p) => pathT.join(root, ...p);
   const w = (p, txt) => { fsT.mkdirSync(pathT.dirname(p), { recursive: true }); fsT.writeFileSync(p, txt); };
@@ -4509,7 +4510,7 @@ test('OpenCode sekmesi gözlemlenir: agy-watch engine opencode ("esc interrupt" 
   } };
   const all = { engine: 'agy', enabled: true, manager: true, agentModel: 'opus', projectMcp: mcp, approved: ['db', 'web'] };
 
-  test('project files: off writes nothing; agy on writes exactly our files, marked, and excludes them', () => {
+  test('project files: off writes nothing; agy on writes exactly our files, marked, and excludes them', { ...NO_GIT }, () => {
     assert.deepEqual(PF.desiredFiles({ ...all, enabled: false }), []);
     assert.deepEqual(PF.desiredFiles({ engine: 'claude', enabled: true, manager: true, agentModel: 'opus' }), []);
     const d = repo();
@@ -4598,7 +4599,7 @@ test('OpenCode sekmesi gözlemlenir: agy-watch engine opencode ("esc interrupt" 
     assert.equal(PF.gitExclude(wt).file, path.join(d, '.git', 'info', 'exclude'));
   });
 
-  test('project files: the Stop gate sends the agent back once per execution (docs/hooks Stop output)', () => {
+  test('project files: the Stop gate sends the agent back once per execution (docs/hooks Stop output)', { ...NO_SH }, () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-stop-'));
     const run = (n) => JSON.parse(execFileSync('sh', ['-c', PF.STOP_COMMAND], {
       input: JSON.stringify({ executionNum: n, conversationId: 'c-1', fullyIdle: true }, null, 2), env: { PATH: process.env.PATH, TMPDIR: tmp }, encoding: 'utf8',
@@ -4621,7 +4622,7 @@ test('OpenCode sekmesi gözlemlenir: agy-watch engine opencode ("esc interrupt" 
   });
 }
 
-test('review fixes: bossModel survives another engine, exclude merge, secret file mode, symlinked roots', () => {
+test('review fixes: bossModel survives another engine, exclude merge, secret file mode, symlinked roots', { ...NO_SYMLINK }, () => {
   const s = P.normalizeState({ projects: [{ id: 'a', dir: '/a', engine: 'agy', bossModel: 'opus' }, { id: 'b', dir: '/b', bossModel: 'non sense' }] });
   assert.equal(s.projects[0].bossModel, 'opus'); // kept while agy is active
   assert.deepEqual(P.bossModelArgs(s.projects[0]), []); // but no flag for agy
