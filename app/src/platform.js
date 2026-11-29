@@ -15,10 +15,18 @@ const defaultShell = (env = process.env, platform = process.platform) =>
 const killTreePlan = (pid, platform = process.platform) =>
   isWindows(platform) ? { file: 'taskkill', args: ['/pid', String(pid), '/T', '/F'] } : { group: pid };
 
-/** Files that put the `ao-delegate` CLI on PATH: a sh script everywhere, plus a .cmd twin on Windows (which does not run sh scripts). */
-const delegateLauncherFiles = (cliPath, platform = process.platform) => {
+/** The ao-delegate.cmd text: run the app's own executable as plain node (ELECTRON_RUN_AS_NODE) on delegate-cli.js, because
+ *  a Windows machine has no `node` on PATH. setlocal keeps the variable out of anything the caller runs next; % is doubled. */
+const delegateCmdContent = (cliPath, execPath) => {
+  const q = (p) => `"${String(p).replace(/%/g, '%%')}"`;
+  return `@echo off\r\nsetlocal\r\nset "ELECTRON_RUN_AS_NODE=1"\r\n${q(execPath)} ${q(cliPath)} %*\r\nexit /b %ERRORLEVEL%\r\n`;
+};
+
+/** Files that put the `ao-delegate` CLI on PATH: a sh script everywhere, plus a .cmd twin on Windows (which does not run sh scripts).
+ *  execPath: the app executable the .cmd runs as node (default: this process's). */
+const delegateLauncherFiles = (cliPath, platform = process.platform, execPath = process.execPath) => {
   const files = [{ name: 'ao-delegate', content: `#!/bin/sh\nexec node "${cliPath}" "$@"\n`, mode: 0o755 }];
-  if (isWindows(platform)) files.push({ name: 'ao-delegate.cmd', content: `@echo off\r\nnode "${cliPath.replace(/%/g, '%%')}" %*\r\n`, mode: 0o755 });
+  if (isWindows(platform)) files.push({ name: 'ao-delegate.cmd', content: delegateCmdContent(cliPath, execPath), mode: 0o755 });
   return files;
 };
 
@@ -327,7 +335,7 @@ function dialogStartDir({ preferred, desktop, home, exists = isDirSafe }) {
 const isDirSafe = (p) => { try { return require('node:fs').statSync(p).isDirectory(); } catch { return false; } };
 
 module.exports = {
-  isMac, isWindows, defaultShell, killTreePlan, delegateLauncherFiles, filesFromUriList, MAC_CLIPBOARD_FILES_JXA, filesFromMacPasteboard, linuxClipboardCommands, shortcuts, fileManagerLabelKey, openFolder, canSelfUpdate,
+  isMac, isWindows, defaultShell, killTreePlan, delegateLauncherFiles, delegateCmdContent, filesFromUriList, MAC_CLIPBOARD_FILES_JXA, filesFromMacPasteboard, linuxClipboardCommands, shortcuts, fileManagerLabelKey, openFolder, canSelfUpdate,
   envGet, withPathDir, findOnPath, findClaude, findAgy, findCommandCode, findOpenCode, cmdQuote, windowsCommand, findGitBash,
   dialogStartDir, filesFromDropFiles, filesFromFileNameW, windowsClipboardKind, pickWindowsFiles, windowsImageType, POWERSHELL_FILES, filesFromLines, dotPng,
 };
