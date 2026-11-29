@@ -48,7 +48,7 @@ export function awayRow({ el, t, variant }) {
   enable.addEventListener('click', async () => {
     msg.textContent = '';
     const r = await api.set(!st.on).catch(() => null);
-    if (r && r.ok === false) msg.textContent = t(r.reason === 'no-unlock' ? 'away.needUnlock' : 'away.failed');
+    if (r && r.ok === false) msg.textContent = t(r.reason === 'no-unlock' ? 'away.needUnlock' : r.reason === 'no-accessibility' ? 'away.needAccessibility' : 'away.failed');
     await refresh();
   });
   savePin.addEventListener('click', async () => {
@@ -101,7 +101,7 @@ export function mountAwayButton({ button, t }) {
   };
   button.addEventListener('click', async () => {
     const r = await api.set(!on).catch(() => null);
-    if (r && r.ok === false) button.title = t('away.needUnlock');
+    if (r && r.ok === false) button.title = t(r.reason === 'no-unlock' ? 'away.needUnlock' : r.reason === 'no-accessibility' ? 'away.needAccessibility' : 'away.failed');
     else if (r && typeof r.on === 'boolean') { on = r.on; paint(); }
   });
   api.onState?.((/** @type {any} */ s) => { if (s && typeof s.on === 'boolean') { on = s.on; paint(); } });

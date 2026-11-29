@@ -38,6 +38,9 @@ const PRELOAD = path.join(__dirname, 'away-preload.js');
  * @param {{ BrowserWindow: any, screen: any, systemPreferences?: any, app: any, ipcMain?: any, platform?: string, now?: () => number }} electron
  * @param {{ getPinRecord?: () => string | null, onChange?: (on: boolean) => void, lockNow?: (why: string) => any, startWatchdog?: () => any, onFailSafe?: (why: string) => void }} [opts]
  */
+/** Lockout length after the n-th run of MAX_FAILS wrong PINs: 30 s, 60 s, 120 s ... capped at 1 h. */
+function pauseFor(n) { return Math.min(PAUSE_MS * 2 ** n, 3_600_000); }
+
 function createAway(electron, opts = {}) {
   const { BrowserWindow, screen, systemPreferences, app, ipcMain } = electron;
   const platform = electron.platform || process.platform;
@@ -50,6 +53,7 @@ function createAway(electron, opts = {}) {
   let pausedUntil = 0;
   let listening = false;
   let watchdog = null;
+  let lockouts = 0;      // pauses served since the last unlock: each doubles the next one
   let tripped = false;   // the fail-safe lock already fired for this activation
   const lockNow = opts.lockNow || (() => require('./away-failsafe.js').realLock());
   const startWatchdog = opts.startWatchdog || (() => require('./away-failsafe.js').startWatchdog());
@@ -66,6 +70,8 @@ function createAway(electron, opts = {}) {
 
   const touchIdOk = () => { try { return platform === 'darwin' && !!systemPreferences?.canPromptTouchID?.(); } catch { return false; } };
   /** A way to unlock on this Mac without the phone: Touch ID or a PIN. */
+  /** The fail-safe lock sends a System Events keystroke, which needs Accessibility. Mockable via opts.accessibilityOk. */
+  const accessibilityOk = opts.accessibilityOk || (() => { try { return platform !== 'darwin' || systemPreferences?.isTrustedAccessibilityClient?.(false) !== false; } catch { return true; } });
   const hasLocalUnlock = () => touchIdOk() || !!getPinRecord();
 
   function cover(display) {
@@ -101,7 +107,7 @@ function createAway(electron, opts = {}) {
   }
   function reconcileNow() {
     const ids = new Set(screen.getAllDisplays().map((d) => d.id));
-    for (const [id, win] of [...covers]) if (!ids.has(id)) { covers.delete(id); try { win.destroy(); } catch { /* gone */ } }
+    for (const [id, win] of [...covers]) if (!ids.has(id)) { covers.delete(id); try { win.removeAllListeners?.('closed'); win.destroy(); } catch { /* gone */ } }   // expected destroy: its 'closed' must not trip the fail-safe
     for (const d of screen.getAllDisplays()) {
       if (covers.has(d.id)) { try { covers.get(d.id).setBounds(d.bounds); } catch { /* gone */ } } else cover(d);
     }
@@ -111,9 +117,10 @@ function createAway(electron, opts = {}) {
   function enable() {
     if (active) return { ok: true, on: true };
     if (!hasLocalUnlock()) return { ok: false, reason: 'no-unlock' };   // never lock the person out of their own Mac
+    if (!accessibilityOk()) return { ok: false, reason: 'no-accessibility' };   // the real lock is an osascript keystroke
     try { watchdog = startWatchdog(); } catch { return { ok: false, reason: 'no-watchdog' }; }   // no fail-safe, no cover
     active = true; tripped = false;
-    fails = 0; pausedUntil = 0;
+    fails = 0; lockouts = 0; pausedUntil = 0;
     if (!listening) {
       listening = true;
       for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, onDisplay);
@@ -152,8 +159,8 @@ function createAway(electron, opts = {}) {
     }
     const rec = getPinRecord();
     if (!rec) return { ok: false, reason: 'no-pin' };
-    if (verifyPin(pin, rec)) { disable(); return { ok: true }; }
-    if (++fails >= MAX_FAILS) { fails = 0; pausedUntil = now() + PAUSE_MS; return { ok: false, reason: 'paused', retryMs: PAUSE_MS }; }
+    if (verifyPin(pin, rec)) { lockouts = 0; disable(); return { ok: true }; }
+    if (++fails >= MAX_FAILS) { fails = 0; const ms = pauseFor(lockouts++); pausedUntil = now() + ms; return { ok: false, reason: 'paused', retryMs: ms }; }
     return { ok: false, reason: 'wrong-pin' };
   }
 
@@ -178,13 +185,16 @@ function createAway(electron, opts = {}) {
 /**
  * A phone's away.set command. Only the paired, authenticated controller channel may pass `authed: true`
  * (src/link.js does, after the device-key handshake); anything else is refused.
- * @returns {'ok' | 'not-allowed' | 'no-unlock' | 'failed'}
+ * @returns {'ok' | 'not-allowed' | 'no-unlock' | 'no-accessibility' | 'failed'}
  */
 function handleAwayCommand(away, { authed, on }) {
   if (authed !== true) return 'not-allowed';
   if (typeof on !== 'boolean') return 'failed';
   const r = on ? away.enable() : away.disable();
-  return r.ok ? 'ok' : r.reason === 'no-unlock' ? 'no-unlock' : 'failed';
+  return r.ok ? 'ok' : r.reason === 'no-unlock' ? 'no-unlock' : r.reason === 'no-accessibility' ? 'no-accessibility' : 'failed';
 }
 
-module.exports = { createAway, handleAwayCommand, hashPin, verifyPin, validPin, PIN_MIN, PIN_MAX, MAX_FAILS, PAUSE_MS };
+/** away:set from the app window: it may turn Away on, never off (off needs Touch ID / PIN / phone). */
+function rendererSet(away, on) { return on ? away.enable() : away.isActive() ? { ok: false, reason: 'not-allowed' } : { ok: true, on: false }; }
+
+module.exports = { createAway, rendererSet, pauseFor, handleAwayCommand, hashPin, verifyPin, validPin, PIN_MIN, PIN_MAX, MAX_FAILS, PAUSE_MS };

@@ -4,11 +4,9 @@
 // (System Events clicks), so those callers ask isLocked() and fail fast instead of timing out.
 
 let locked = false;
-let awayProbe = () => false;   // Away mode keeps the screen unlocked under its overlay, so UI scripting still works
 
 function setLocked(v) { locked = Boolean(v); }
-function setAwayProbe(fn) { awayProbe = typeof fn === 'function' ? fn : () => false; }
-function isLocked() { return locked && !awayProbe(); }
+function isLocked() { return locked; }
 
 /** The error a UI-scripting adapter throws while the screen is locked (code 'screen-locked'). */
 function lockedError(what = 'This action') {
@@ -17,4 +15,4 @@ function lockedError(what = 'This action') {
   return e;
 }
 
-module.exports = { setAwayProbe, setLocked, isLocked, lockedError };
+module.exports = { setLocked, isLocked, lockedError };

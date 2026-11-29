@@ -361,7 +361,7 @@ async function upWithMfa(p, deps, info = {}) {
   const authMode = deps.authMode ? deps.authMode(p.id) : 'saved';
   const needsCode = authMode === 'password-otp' || authMode === 'otp' || (authMode === 'saved' && mfa.mode !== 'none');
   if (a && a.acceptsCode && (needsCode || authMode === 'password')) {
-    let code = '', pass = '';
+    let code = '', pass = '', usedPw = false;
     try {
       if (authMode === 'password' || authMode === 'password-otp') {
         const g = await AUTH.obtainPassword(p, { broker: deps.broker, tab: deps.tab, secrets: deps.secrets }, info);
@@ -380,9 +380,12 @@ async function upWithMfa(p, deps, info = {}) {
       }
       // password / password-otp: the password (plus the code) is ONE password, joined in memory only
       const append = authMode === 'password' || authMode === 'password-otp' || Boolean(mfa.append);
+      usedPw = Boolean(pass);
       await a.upWithCode(p.name, code, info.hash || '', { append, pass, answer: true });
     } finally { code = ''; pass = ''; }
-    return await settle(p, deps, say);
+    const res = await settle(p, deps, say);
+    if (!res.ok && usedPw && deps.secrets) await AUTH.forget(p, { secrets: deps.secrets });   // the client stopped: the remembered password was probably wrong
+    return res;
   }
   await deps.vpn.up(p, { hash: info.hash || '' });
   if (a && a.acceptsCode) return await settle(p, deps, say);   // a code-capable client started without a code (mode none)

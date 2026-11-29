@@ -50,11 +50,9 @@ test('Link.nudge looks every paired topic up again after a wake or unlock (phone
   await l.destroy?.();
 });
 
-test('Away mode keeps the screen unlocked for UI scripting (no screen-locked fast-fail)', () => {
+test('isLocked reflects the real lock flag (Away mode holds no display-sleep blocker)', () => {
   SL.setLocked(true);
-  SL.setAwayProbe(() => true);
-  assert.equal(SL.isLocked(), false);
-  SL.setAwayProbe(() => false);
   assert.equal(SL.isLocked(), true);
   SL.setLocked(false);
+  assert.equal(SL.isLocked(), false);
 });

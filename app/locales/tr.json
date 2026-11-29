@@ -2523,6 +2523,7 @@
     "disableNow": "Kapat",
     "touchIdYes": "Bu Mac'te Touch ID kullanılabilir.",
     "touchIdNo": "Bu Mac'te Touch ID yok.",
+    "needAccessibility": "Sistem Ayarları > Gizlilik ve Güvenlik > Erişilebilirlik bölümünde Agent Office'e izin ver, yoksa kapak bozulursa Uzak mod Mac'i kilitleyemez.",
     "needUnlock": "Önce bir açma PIN'i belirle (Touch ID yok), yoksa Uzak mod açılamaz.",
     "setPin": "Açma PIN'i belirle",
     "changePin": "PIN'i değiştir",
