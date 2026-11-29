@@ -45,7 +45,7 @@ async function detect(platform, exec, ctx = {}) {
   const gitPath = brewGit || (clt ? await which('git') : '');
   entry('git', gitPath, gitPath ? await ver(gitPath) : '', gitPath);
   const home = env.HOME || '';
-  const claudeKnown = [path.join(home, '.local', 'bin', 'claude'), path.join(home, '.claude', 'local', 'claude'), path.join(home, '.npm-global', 'bin', 'claude'),
+  const claudeKnown = [path.posix.join(home, '.local', 'bin', 'claude'), path.posix.join(home, '.claude', 'local', 'claude'), path.posix.join(home, '.npm-global', 'bin', 'claude'),
     '/opt/homebrew/bin/claude', '/usr/local/bin/claude'].filter((f) => home || !f.startsWith('/claude'));
   const claudePath = (await which('claude')) || claudeKnown.find((f) => exists(f)) || '';
   entry('claude', claudePath, claudePath ? await ver(claudePath) : '', claudePath);
