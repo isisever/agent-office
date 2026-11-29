@@ -64,6 +64,7 @@ export const SETTINGS = Object.freeze([
   { key: 'mcpServers', section: 'mcp', type: 'custom', studioOnly: true },
   { key: 'skills', section: 'mcp', type: 'custom', office: 'skills' },
   { key: 'vpnConsents', section: 'network', type: 'custom', studioOnly: true },
+  { key: 'authenticator', section: 'network', type: 'custom', studioOnly: true },
   // Devices & phone
   { key: 'devices', section: 'devices', type: 'custom', studioOnly: true },
   { key: 'machines', section: 'devices', type: 'custom', studioOnly: true },

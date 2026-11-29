@@ -78,6 +78,7 @@ const LW = require('./src/link-wire.js');
 const { createCtlQueue, serializeQueue, loadQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
 const VPN = require('./src/vpn.js');
+const AUTHN = require('./src/authenticator.js');
 const HQ = require('./src/hq.js');
 const { ctlRetry } = require('./src/ctl-retry.js');
 const HQA = require('./src/hq-answer.js');
@@ -2178,7 +2179,22 @@ function startWithPrompt(id, text) {
 const VPN_SOCKET_ENV = 'AGENT_OFFICE_VPN_SOCKET';
 const VPN_TOKEN_ENV = 'AGENT_OFFICE_VPN_TOKEN';
 let vpnSock = null;
-const vpnApi = VPN.createVpn();
+// The built-in authenticator (src/authenticator.js): account metadata in state.json (state.authenticator, never a secret), the
+// base32 key only in userData/authenticator/<id>.bin sealed with safeStorage (the OS keychain). No key means no account.
+const authSecrets = () => MS.tokenStore(path.join(app.getPath('userData'), 'authenticator'), safeStorage, SEALED.PURPOSE.TOTP_SECRET);
+const authenticator = AUTHN.createAuthenticator({
+  store: {
+    save: (id, text) => APNS.canSeal(safeStorage) && authSecrets().save(id, text),
+    load: (id) => authSecrets().load(id), remove: (id) => authSecrets().remove(id),
+  },
+  getMeta: () => state.authenticator,
+  setMeta: (list) => { const { authenticator: _a, ...rest } = state; commit(list.length ? { ...rest, authenticator: list } : rest); },
+  verify: async () => {
+    if (process.platform !== 'darwin' || !systemPreferences.canPromptTouchID()) return false;
+    try { await systemPreferences.promptTouchID(T('main.authTouchId')); return true; } catch { return false; }
+  },
+});
+const vpnApi = VPN.createVpn({ authenticator });
 async function confirmVpn(profile) {
   if (!win || win.isDestroyed()) return false;
   const r = await dialog.showMessageBox(win, { type: 'question', buttons: [T('main.vpnAllow'), T('main.vpnDeny')], defaultId: 1, cancelId: 1,
@@ -2193,6 +2209,12 @@ async function vpnTool(_tab, _tool, args) {
   });
   return r;
 }
+ipcMain.handle('auth:list', () => authenticator.list());
+ipcMain.handle('auth:add', (_e, text) => { try { return { ok: true, ...authenticator.add(String(text || '')) }; } catch (e) { return { ok: false, error: e.message }; } });
+ipcMain.handle('auth:remove', (_e, id) => { authenticator.remove(String(id)); return authenticator.list(); });
+ipcMain.handle('auth:update', (_e, id, patch) => { authenticator.update(String(id), patch && typeof patch === 'object' ? patch : {}); return authenticator.list(); });
+ipcMain.handle('auth:code', async (_e, id) => { try { return { ok: true, ...(await authenticator.code(String(id))) }; } catch (e) { return { ok: false, error: e.message }; } });
+ipcMain.handle('auth:profiles', async () => { try { return (await vpnApi.list()).map((p) => p.id); } catch { return []; } });
 ipcMain.handle('vpn:consents', () => VPN.normalizeConsent(state.vpnConsent));
 ipcMain.handle('vpn:revoke', (_e, id) => {
   const list = VPN.revoke(state.vpnConsent, String(id));
@@ -8211,7 +8233,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   // in Agent Office for that project, and its token moves to the new store (the old file goes once the new one is saved)
   const mig = MS.migrateConnections(raw.projects, raw.mcpServers);
   const base = P.normalizeState({ ...raw, projects: mig.projects });
-  state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}), ...(VPN.normalizeConsent(raw.vpnConsent).length ? { vpnConsent: VPN.normalizeConsent(raw.vpnConsent) } : {}) };
+  state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}), ...(VPN.normalizeConsent(raw.vpnConsent).length ? { vpnConsent: VPN.normalizeConsent(raw.vpnConsent) } : {}), ...(AUTHN.normalizeMeta(raw.authenticator).length ? { authenticator: AUTHN.normalizeMeta(raw.authenticator) } : {}) };
   state = { ...state, depsAttempt: DEPS.normalizeAttempt(raw.depsAttempt) || undefined };   // first-run setup: a failed attempt turns auto-install off
   state = { ...state, voice: VC.normalizeSettings(raw.voice) };   // v3.119 voice input settings
   for (const id of GS.cleanTermTabs(raw.termTabs, state.projects.flatMap((p) => P.ptyIdsOf(p)))) termTabs.add(id);   // v3.110

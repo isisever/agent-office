@@ -225,6 +225,14 @@ contextBridge.exposeInMainWorld('agentOffice', {
     chooseKey: () => ipcRenderer.invoke('push:chooseKey'),   // { ok, error, keySet }: the main process reads and seals the .p8; its text never reaches the renderer
     removeKey: () => ipcRenderer.invoke('push:removeKey'),   // { ok, keySet }
   },
+  auth: {   // Settings > Network > Authenticator (rows never carry a key)
+    list: () => ipcRenderer.invoke('auth:list'),
+    add: (text) => ipcRenderer.invoke('auth:add', text),
+    remove: (id) => ipcRenderer.invoke('auth:remove', id),
+    update: (id, patch) => ipcRenderer.invoke('auth:update', id, patch),
+    code: (id) => ipcRenderer.invoke('auth:code', id),
+    profiles: () => ipcRenderer.invoke('auth:profiles'),
+  },
   vpn: {   // Settings > Network: the VPN profiles agents may connect without asking again
     consents: () => ipcRenderer.invoke('vpn:consents'),   // string[] of profile ids
     revoke: (id) => ipcRenderer.invoke('vpn:revoke', id),   // string[] left

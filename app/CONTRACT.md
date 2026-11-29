@@ -4354,3 +4354,9 @@ Agents bring a VPN up themselves, after the person approved that profile once. S
 - Settings > Network (Studio) lists the profiles with consent and a Revoke button. IPC `vpn:consents` -> `string[]`, `vpn:revoke(id)` -> `string[]` left; preload `api.vpn.consents()` / `api.vpn.revoke(id)`.
 - Credentials: never read, printed, logged or stored; the VPN clients and the OS keychain keep them. Clients that need MFA show their own prompt.
 - Not yet (phase 2): an MCP tool, FortiClient / openconnect / openvpn CLIs, per-project VPN choice, suggesting a VPN when a host is unreachable.
+
+## Built-in authenticator (feat/vpn, 1c)
+Settings > Network > Authenticator: TOTP accounts (RFC 6238, SHA1/SHA256/SHA512, 6 or 8 digits, 30 or 60 s) with live codes and a countdown. Source: `app/src/totp.js` (base32, TOTP, `otpauth://`, Google `otpauth-migration://` protobuf, HOTP rejected), `app/src/authenticator.js` (accounts, link, Touch ID gate), glue in `main.js` (`auth:*` IPC).
+- Metadata (id, issuer, label, algorithm, digits, period, vpnProfile, requireTouchId) is `state.authenticator` in state.json. The base32 key is only in `userData/authenticator/<id>.bin`, sealed with safeStorage (purpose `totp-secret`, OS keychain); no keychain means the account is not added. A key never reaches the renderer, logs or settings.
+- `vpn.createVpn({ authenticator }).codeFor(profile)` returns the code of the account linked to that profile (or null) for phase-2 CLI adapters; with Touch ID required it prompts on macOS and refuses otherwise.
+- QR image scan is not implemented (no decoder dependency): paste an `otpauth://`, `otpauth-migration://` or a base32 key.

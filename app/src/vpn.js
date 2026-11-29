@@ -174,6 +174,8 @@ function createVpn(/** @type {any} */ opts = {}) {
     status: async (profile) => adapterOf(profile).status(profile.name),
     up: async (profile) => { await adapterOf(profile).up(profile.name); },
     down: async (profile) => { await adapterOf(profile).down(profile.name); },
+    /** The one-time code of the authenticator account linked to this profile, or null (for phase-2 CLI adapters). */
+    codeFor: async (profile) => (opts.authenticator ? opts.authenticator.codeFor(profile.id) : null),
   };
 }
 

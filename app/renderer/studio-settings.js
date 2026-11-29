@@ -185,6 +185,47 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
         }).catch(() => {});
         return box;
       }
+      case 'authenticator': {   // Network: TOTP accounts with live codes, link to a VPN profile, delete (keys never reach this page)
+        const api = /** @type {any} */ (window).api.auth;
+        const box = el('div', { class: 'st-set-block' }, head(null));
+        const rows = el('div', {});
+        const msg = el('div', {});
+        const field = /** @type {HTMLInputElement} */ (el('input', { type: 'password', class: 'st-set-input', autocomplete: 'off', spellcheck: 'false', placeholder: t('studio.set.authPlaceholder'), 'aria-label': t('studio.set.authPlaceholder') }));
+        /** @type {Map<string, string>} */ const shown = new Map();   // Touch ID-gated codes the person revealed: id -> code
+        /** @type {any[]} */ let data = []; let profiles = /** @type {string[]} */ ([]);
+        const fmt = (/** @type {string} */ c) => (c.length === 8 ? `${c.slice(0, 4)} ${c.slice(4)}` : `${c.slice(0, 3)} ${c.slice(3)}`);
+        const redraw = () => {
+          rows.replaceChildren();
+          if (!data.length) { rows.append(notice(t('studio.set.authNone'))); return; }
+          for (const a of data) {
+            const sel = /** @type {HTMLSelectElement} */ (el('select', { class: 'st-set-input', 'aria-label': t('studio.set.authLink'), onchange: async () => { data = await api.update(a.id, { vpnProfile: sel.value }); redraw(); } },
+              el('option', { value: '' }, t('studio.set.authNoLink')), ...[...new Set([...profiles, ...(a.vpnProfile ? [a.vpnProfile] : [])])].map((id) => el('option', { value: id }, id))));
+            sel.value = a.vpnProfile || '';
+            const touch = /** @type {HTMLInputElement} */ (el('input', { type: 'checkbox', onchange: async () => { shown.delete(a.id); data = await api.update(a.id, { requireTouchId: touch.checked }); redraw(); } }));
+            touch.checked = a.requireTouchId;
+            const code = a.code || shown.get(a.id);
+            rows.append(el('div', { class: 'st-set-item st-auth-row' },
+              el('span', { class: 'st-set-item-name' }, [a.issuer, a.label].filter(Boolean).join(' - ') || t('studio.set.authUnnamed')),
+              code ? el('code', { class: 'st-auth-code' }, fmt(code)) : button(a.error ? a.error : t('studio.set.authReveal'), async () => { const r = await api.code(a.id); if (r.ok) { shown.set(a.id, r.code); redraw(); } }),
+              el('span', { class: 'st-auth-left', 'data-period': String(a.period) }, code ? `${a.remaining}s` : ''),
+              sel, el('label', { class: 'st-set-desc' }, touch, ' ', t('studio.set.authTouchId')),
+              button(t('studio.set.authDelete'), async () => { if (window.confirm(t('studio.set.authDeleteAsk'))) { data = await api.remove(a.id); redraw(); } })));
+          }
+        };
+        const refresh = async () => { data = await api.list(); if (!box.isConnected) return; for (const id of [...shown.keys()]) if (!data.some((a) => a.id === id)) shown.delete(id); redraw(); };
+        const add = async () => {
+          const text = field.value; if (!text.trim()) return;
+          const r = await api.add(text); field.value = ''; msg.replaceChildren();
+          if (!r.ok) { msg.append(notice(r.error, 'warn')); return; }
+          for (const why of r.skipped || []) msg.append(notice(why, 'warn'));
+          await refresh();
+        };
+        box.append(rows, el('div', { class: 'st-set-actions' }, field, button(t('studio.set.authAdd'), add, true)), msg, notice(t('studio.set.authQrNote')));
+        api.profiles().then((/** @type {string[]} */ p) => { profiles = p; }).catch(() => {}).then(refresh);
+        // live codes: re-read each time a period rolls over, and tick the countdown in between
+        const timer = setInterval(() => { if (!box.isConnected) { clearInterval(timer); return; } const left = 30 - (Math.floor(Date.now() / 1000) % 30); if (left === 30 || left === 60) refresh(); else for (const n of box.querySelectorAll('.st-auth-left')) { const p = Number(/** @type {HTMLElement} */ (n).dataset.period) || 30; if (n.textContent) n.textContent = `${p - (Math.floor(Date.now() / 1000) % p)}s`; } }, 1000);
+        return box;
+      }
       case 'skills': return el('div', { class: 'st-set-block st-set-skills' }, sb()?.skillsSection?.() || null);
       case 'devices': return head(button(t('studio.set.open'), panel('#sb-devices')));
       case 'usage': return head(button(t('studio.set.open'), panel('#usage-panel')));   // the current project's usage
