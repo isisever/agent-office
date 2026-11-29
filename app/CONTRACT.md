@@ -4318,3 +4318,6 @@ No new frame or op. A repeat `hello` from a controller phone on the same connect
 
 ### v3.200 Add phone always answers
 - `link:invitePhone` always resolves with the view; on failure it adds `phoneError` (`off` | link error key | `failed` | `nocode`) and optional `phoneErrorDetail`. Starting a device code or a phone code replaces any open pairing of the other kind. Logic: `app/src/phone-add.mjs`.
+
+### v3.201 Phone first connect
+- Phone pairing (ctl-client): a pairing attempt that has not seen the desktop's valid pair-hello within 10 s and 25 s rebuilds its swarm; at 45 s it fails with error `unreachable`. Wire protocol unchanged; desktop untouched. A new iOS build is needed (ios/core is bundled into app.bundle).
