@@ -1983,6 +1983,11 @@ body.studio.studio-float #machines-panel.studio-shown { display: block !importan
 @media (max-width: 760px) { #quota-menu { margin-left: 2px; } }
 /* v3.133 economy leaf (economy-button.js) next to the keep-awake cup; filled in the accent when on */
 #economy { background: none; border: 0; color: inherit; opacity: .7; cursor: pointer; padding: 2px 4px; display: inline-flex; align-items: center; -webkit-app-region: no-drag; flex: none; order: 9; margin-left: 6px; }
+#away-mode { background: none; border: 0; color: inherit; opacity: .7; cursor: pointer; padding: 2px 4px; display: inline-flex; align-items: center; -webkit-app-region: no-drag; flex: none; order: 9; margin-left: 6px; }
+#away-mode[hidden] { display: none; }
+#away-mode:hover, #away-mode.active { opacity: 1; }
+#away-mode.active { color: var(--accent); }
+#away-mode.active .st-icon path { fill: currentColor; fill-opacity: .35; }
 #economy[hidden] { display: none; }
 #economy:hover { opacity: 1; }
 #economy:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

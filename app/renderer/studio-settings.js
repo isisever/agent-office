@@ -7,6 +7,7 @@
 import { templatesManager } from './templates-ui.js';
 import { SECTIONS, SETTINGS, settingsOf, controlKind, filterSettings, firstMatchSection } from '../src/settings-model.mjs';
 import { icon } from './studio-icons.js';
+import { awayRow } from './away-ui.js';
 
 const SYNC_MS = 1000;   // the controls follow changes made elsewhere (the Office popup, main) within a second
 
@@ -247,6 +248,7 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
       case 'skills': return el('div', { class: 'st-set-block st-set-skills' }, sb()?.skillsSection?.() || null);
       case 'devices': return head(button(t('studio.set.open'), panel('#sb-devices')));
       case 'usage': return head(button(t('studio.set.open'), panel('#usage-panel')));   // the current project's usage
+      case 'away': return awayRow({ el, t, variant: 'studio' }) || head(el('span', {}, t('away.unavailable')));
       case 'machines': return head(button(t('studio.set.open'), panel('#machines-panel')));
       case 'hq': return head(button(t('studio.set.open'), () => { close(); hooks.selectHq(); }));
       case 'routines': return head(button(t('studio.set.open'), () => { close(); hooks.openBoard(); }));
