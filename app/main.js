@@ -1384,10 +1384,10 @@ function guiWaits() {
 }
 
 function startPty(id, { resume = false, sessionId = null, imported = false, prompt = '', forcePrompt = false, keepGui = false } = {}) {
-  diedBusyTabs.delete(id);   // v3.205 a start of any kind settles the died-mid-turn note
   // every start of a personal desk (open, restore, wake, restart on another account): its folder is trusted in the account it runs on
   trustPersonalDesk(id);
   trustDeskWorktree(id);   // v3.94 the same for a desk's worktree the app made
+  diedBusyTabs.delete(id);   // v3.205 a start of any kind settles the died-mid-turn note
   trustDeskProjectFolder(id);   // and the project's own folder, for a desk on its member's own account
   stoppedHere.delete(id);   // v3.99 started again: the person's earlier stop no longer holds
   guiEnded.delete(id);      // v3.108 a new start: the last end's note goes
