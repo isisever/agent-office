@@ -79,3 +79,8 @@ export function blocksOf(accounts, activeAccountId, now) {
   }
   return rows.sort((x, y) => Number(y.active) - Number(x.active));
 }
+
+/** The chip shows while at least one account is logged in (icon only until its reading arrives); otherwise it hides. */
+export function chipVisible(accounts) {
+  return (accounts || []).some((a) => a?.auth?.state === 'in');
+}

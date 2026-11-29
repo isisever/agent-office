@@ -1946,6 +1946,7 @@ body.studio.studio-float #machines-panel.studio-shown { display: block !importan
   background: none; color: inherit; font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; opacity: .8; cursor: pointer;
   -webkit-app-region: no-drag; flex: none; order: 9;
 }
+#quota-menu[hidden] { display: none; }
 #quota-menu:hover { opacity: 1; }
 #quota-menu:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #quota-menu[data-level="warn"] { opacity: 1; color: var(--amber); }

@@ -1,7 +1,7 @@
 // The quota menu's pure helpers: node --test app/test/quota-menu.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { maxUsagePct, levelOf, resetDuration, untilReset, windowsOf, blocksOf } from '../src/quota-menu.mjs';
+import { maxUsagePct, chipVisible, levelOf, resetDuration, untilReset, windowsOf, blocksOf } from '../src/quota-menu.mjs';
 
 const NOW = 1_800_000_000_000;
 const H = 3600e3;
@@ -57,4 +57,11 @@ test('blocksOf: active project account first, accounts without a reading left ou
   const list = [acct('a', 10, 10), { id: 'x', label: 'x', auth: { state: 'in' } }, acct('b', 70, 20), { ...acct('c', 5, 5), auth: { state: 'out' } }];
   assert.deepEqual(blocksOf(list, 'b', NOW).map((b) => [b.id, b.active]), [['b', true], ['a', false]]);
   assert.deepEqual(blocksOf(list, null, NOW).map((b) => b.id), ['a', 'b']);
+});
+
+test('chipVisible: only while an account is logged in, with or without a reading', () => {
+  assert.equal(chipVisible([]), false);
+  assert.equal(chipVisible([{ id: 'a', auth: { state: 'out' } }, { id: 'b', auth: { state: 'checking' } }]), false);
+  assert.equal(chipVisible([{ id: 'a', auth: { state: 'in' } }]), true);
+  assert.equal(chipVisible([acct('a', 10, 10)]), true);
 });

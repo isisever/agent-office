@@ -4,7 +4,7 @@
 // app holds and refreshes it once when the menu opens).
 
 import { icon } from './studio-icons.js';
-import { maxUsagePct, levelOf, blocksOf, resetDuration } from '../src/quota-menu.mjs';
+import { maxUsagePct, levelOf, blocksOf, resetDuration, chipVisible } from '../src/quota-menu.mjs';
 
 const SYNC_MS = 30000;
 const NAME_KEY = { fiveHour: 'sidebar.fiveHourName', week: 'sidebar.weekName', limit: 'sidebar.limitName' };
@@ -27,7 +27,10 @@ export function mountQuotaMenu({ button, t, accounts, activeAccountId, refresh, 
   button.setAttribute('aria-expanded', 'false');
 
   function sync() {
-    const max = maxUsagePct(accounts(), Date.now());
+    const list = accounts();
+    button.hidden = !chipVisible(list);
+    if (button.hidden) close();
+    const max = maxUsagePct(list, Date.now());
     button.dataset.level = levelOf(max);
     pctLabel.textContent = max == null ? '' : t('sidebar.pct', { pct: max });
     pctLabel.hidden = max == null;
