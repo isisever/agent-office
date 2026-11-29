@@ -2043,3 +2043,12 @@ body.studio.studio-board .hq-orders { display: none; }
 .bv-source { text-transform: none; }
 .chat-msg.error.superseded { opacity: .55; border-style: dashed; }
 .hq-answer { display: flex; gap: 6px; flex: 1 1 100%; } .hq-answer-input { flex: 1; min-width: 0; }
+
+/* First-run setup panel (renderer/setup-deps.js); reuses the What's new card */
+.sd-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sd-item { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
+.sd-name { font-weight: bold; }
+.sd-ok .sd-state { color: var(--ok); }
+.sd-failed .sd-state, .sd-missing .sd-state, .sd-manual .sd-state { color: var(--err); }
+.sd-log, .sd-link { grid-column: 1 / -1; font-size: 11px; opacity: .75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-btn { font: inherit; padding: 4px 12px; cursor: pointer; }

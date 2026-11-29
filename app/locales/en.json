@@ -195,6 +195,7 @@
       "updateReady": "Version {version} is downloaded.",
       "restart": "Restart to update",
       "autoUpdate": "Updates download on their own; a restart button shows when one is ready.",
+      "checkTools": "Check tools again",
       "voiceOff": "Speech recognition is not included in this build.",
       "officeNote": "These change the Office only; Studio keeps its own look.",
       "section": {
@@ -2362,5 +2363,30 @@
     },
     "all": "All orders",
     "allTip": "Open every order together on the board"
+  },
+  "setup": {
+    "eyebrow": "SETTING UP",
+    "title": "Setting up Agent Office",
+    "titleDone": "Setup finished",
+    "intro": "Some tools Agent Office needs are missing. They are installed for you; your system may ask for permission.",
+    "busy": "Installing. Keep this window open, or hide it and carry on.",
+    "allSet": "Everything is installed.",
+    "retry": "Retry",
+    "close": "Close",
+    "background": "Hide",
+    "tool": {
+      "claude": "Claude Code",
+      "git": "Git",
+      "gitbash": "Git Bash"
+    },
+    "status": {
+      "ok": "installed",
+      "missing": "missing",
+      "pending": "waiting",
+      "running": "installing...",
+      "waiting": "waiting for the system installer...",
+      "failed": "failed",
+      "manual": "install it from the page that opened, then press Retry"
+    }
   }
 }
