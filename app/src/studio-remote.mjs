@@ -42,7 +42,7 @@ export function remoteGroup(r) {
     buttons: online && Array.isArray(r.buttons) ? r.buttons.filter((b) => typeof b === 'string') : [],
     canView: online && claude,   // the session view (sess-open) needs the peer online and a Claude project
     canSend: online && claude,   // the command box (link send) is Claude only, as in HQ's board
-    running: remoteSessions(r.tabs), recent: [], attention: null, group: '',
+    running: remoteSessions(r.tabs), recent: [], attention: null, group: typeof r.group === 'string' ? line(r.group, 40) : '',
   };
 }
 

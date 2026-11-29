@@ -902,7 +902,7 @@ function setupLink(d) {
   // v3.101 the one control per device: paused = nothing is accepted from it. Only this machine's own Devices UI reaches
   // it; Link.persist then writes devices.json and the sealed set. What it still had queued here is refused at once.
   ipc('link:setPaused', (l, id, on) => { l.setOwn(String(id), on !== true); });
-  ipc('link:remove', (l, id) => { for (const k of [...opStatus.keys()]) if (k.startsWith(`${id}/`)) opStatus.delete(k); return l.remove(String(id)); });
+  ipc('link:remove', async (l, id) => { for (const k of [...opStatus.keys()]) if (k.startsWith(`${id}/`)) opStatus.delete(k); const r = await l.remove(String(id)); try { d.onForget?.(String(id)); } catch { /* the group cleanup never blocks a forget */ } return r; });
   ipc('link:projOp', (_l, id, project, op) => { projOp(String(id), String(project), String(op)); });   // v3.33: the outcome comes in a later view
   ipc('link:setAllowHandoff', (l, id, on) => l.setAllowHandoff(String(id), on === true));
   ipc('link:setAllowAccounts', (l, id, on) => l.setAllowAccounts(String(id), on === true));   // v3.31

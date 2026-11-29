@@ -3702,6 +3702,7 @@ function startLink() {
       return m ? { id: String(id), name: `${r.project.name} · ${m.name}`, engine: P.engineOf(r.project) } : null;
     },
     tabState: linkTabState,
+    onForget: (id) => { const next = P.dropMachineGroups(state, String(id)); if (next !== state) { commit(next); broadcast(); } },   // v3.183 only an explicit forget drops that machine's group memberships
     asleep: (id) => asleep.has(id), attentionOf: (id) => attention.get(id) || '',   // v3.48 task-status for a device's task
     hqDesk: (id) => hqDesks.has(String(id)),   // v3.126
     deskLock: (id) => deskLockOf(String(id)),   // v3.126 the project's lock holds on the start and restart paths too
@@ -6073,6 +6074,11 @@ ipcMain.handle('projects:renameGroup', (_e, from, to) => {
   broadcast();
   return { ok: true };
 });
+ipcMain.handle('projects:setRemoteGroup', (_e, key, group) => {   // v3.183 a remote project's group, keyed by machine id + remote project id
+  commit(P.setRemoteGroup(state, String(key || ''), group));
+  broadcast();
+  return { ok: true };
+});
 ipcMain.handle('projects:setGroupColor', (_e, name, colorId) => {
   commit(P.setGroupColor(state, String(name || ''), String(colorId || '')));
   broadcast();
@@ -7436,7 +7442,7 @@ ipcMain.handle('studio:sessions', (e) => {
     experience: STU.normalizeExperience(state.experience),
     user: studioUser(P.findProject(state, state.activeId)),
     // v3.153 paired machines' projects (live while online, last known when offline): the Projects list shows them as rows
-    remotes: HQ.remoteRows(peerCache(), liveRemotes()),
+    remotes: HQ.remoteRows(peerCache(), liveRemotes()).map((r) => ({ ...r, group: (state.remoteGroups || {})[r.key] || '' })),   // v3.183 group by remote key
     projects: STU.listSessions({ projects, status: snapshot().status, recent: studioRecentWithHistory(), activeId: state.activeId, staff: state.staff || [], accountOf: studioAccountLabel, homeOf: studioHomeLabel, infoOf: studioTabInfo, names: SN.normalizeNames(state.sessionNames) }),
   };
 });

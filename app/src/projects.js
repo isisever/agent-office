@@ -80,14 +80,41 @@ function normalizeState(raw, { id = newId } = {}) {
     projects.push({ id: id(), dir: r.lastProject, name: projectName(r.lastProject), accountId: DEFAULT_ID });
   }
   const activeId = projects.some((p) => p.id === r.activeId) ? r.activeId : (projects[0]?.id ?? null);
-  const gc = PG.pruneGroupColors({ projects, groupColors: PG.cleanGroupColors(r.groupColors) }).groupColors;   // v3.182
-  return { projects, accounts, activeId, ...(gc && Object.keys(gc).length ? { groupColors: gc } : {}) };
+  const gc = PG.pruneGroupColors({ projects, remoteGroups: cleanRemoteGroups(r.remoteGroups), groupColors: PG.cleanGroupColors(r.groupColors) }).groupColors;   // v3.182
+  const rg = cleanRemoteGroups(r.remoteGroups);   // v3.183
+  return { projects, accounts, activeId, ...(rg && Object.keys(rg).length ? { remoteGroups: rg } : {}), ...(gc && Object.keys(gc).length ? { groupColors: gc } : {}) };
 }
 
 // --- v3.86 project groups: a name the person gives, one line, ≤ 40 characters (the same rule as project-groups.mjs)
 // eslint-disable-next-line no-control-regex
 const cleanGroup = (g) => (typeof g === 'string' ? g.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) : '');
 const withGroup = (g) => (cleanGroup(g) ? { group: cleanGroup(g) } : {});
+/** v3.183 a cleaned remoteGroups map: `<machine id>:<remote project id>` (the HQ remote key, never a display name) -> group name. */
+const REMOTE_KEY = /^[0-9a-f]{16,128}:[A-Za-z0-9_.-]{1,64}$/;
+function cleanRemoteGroups(raw) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw)) if (REMOTE_KEY.test(k) && cleanGroup(v)) out[k] = cleanGroup(v);
+  return out;
+}
+/** v3.183 a remote project (by its remote key) put into a group ('' or not a name: ungrouped). Invalid keys change nothing. */
+function setRemoteGroup(state, key, group) {
+  if (typeof key !== 'string' || !REMOTE_KEY.test(key)) return state;
+  const g = cleanGroup(group);
+  const { remoteGroups: _old, ...rest } = state;
+  const next = { ...cleanRemoteGroups(state.remoteGroups) };
+  if (g) next[key] = g; else delete next[key];
+  return PG.pruneGroupColors({ ...rest, ...(Object.keys(next).length ? { remoteGroups: next } : {}) });
+}
+/** v3.183 state without the remote group memberships of ONE machine (`pub`), run only when that machine is forgotten; the same object when it had none. */
+function dropMachineGroups(state, pub) {
+  const cur = cleanRemoteGroups(state.remoteGroups);
+  const next = Object.fromEntries(Object.entries(cur).filter(([k]) => k.slice(0, k.indexOf(':')) !== pub));
+  if (Object.keys(next).length === Object.keys(cur).length) return state;
+  const { remoteGroups: _old, ...rest } = state;
+  return PG.pruneGroupColors({ ...rest, ...(Object.keys(next).length ? { remoteGroups: next } : {}) });
+}
 /** The project's group set ('' or anything not a name: no group). */
 function setGroup(state, id, group) {
   const g = cleanGroup(group);
@@ -129,7 +156,9 @@ function renameGroup(state, from, to) {
   const k = key(from);
   if (!k) return state;
   const g = cleanGroup(to);
-  return PG.pruneGroupColors(PG.moveGroupColor({ ...state, projects: state.projects.map((p) => {
+  const rg = Object.fromEntries(Object.entries(cleanRemoteGroups(state.remoteGroups)).flatMap(([rk, v]) => (key(v) !== k ? [[rk, v]] : g ? [[rk, g]] : [])));   // v3.183 remote members move along
+  const { remoteGroups: _oldRg, ...base } = state;
+  return PG.pruneGroupColors(PG.moveGroupColor({ ...base, ...(Object.keys(rg).length ? { remoteGroups: rg } : {}), projects: state.projects.map((p) => {
     if (key(p.group) !== k) return p;
     const { group: _old, ...rest } = p;
     return g ? { ...rest, group: g } : rest;
@@ -745,6 +774,8 @@ const forRenderer = (projects) => projects.map((p) => ({ ...p }));
 function stateFile(prev, state) {
   const { lastProject, ...rest } = prev && typeof prev === 'object' ? prev : {};
   const out = { ...rest, ...state };
+  // v3.183 an emptied map is omitted from the state: say so explicitly, or the old one would come back from the file
+  for (const k of ['remoteGroups', 'groupColors']) if (state && !(k in state)) out[k] = undefined;
   for (const k of ['mcpServers']) if (Array.isArray(out[k])) {
     out[k] = out[k].map(({ id, name, type, url, scope, held }) => ({ id, name, type, url, scope, ...(held ? { held } : {}) }));
   }
@@ -784,7 +815,7 @@ module.exports = {
   historyDir,
   MAIN_TAB, normalizeTabs, tabsOf, tabPtyId, parsePtyId, ptyIdsOf, allPtyIdsOf, tabDir, resolvePty, followsProjectAccount,
   nextTabNumber, worktreeRoot, worktreeBranch, worktreeDir, addTab, removeTab, sessionAliases, projectPlaces,
-  setParallel, desksOf, deskOf, setDeskSession, setGroup, setGroupColor: PG.setGroupColor, reorderProjects, renameGroup, renameProject, nameTaken, cleanName, NAME_MAX,
+  setParallel, desksOf, deskOf, setDeskSession, setGroup, setRemoteGroup, dropMachineGroups, cleanRemoteGroups, setGroupColor: PG.setGroupColor, reorderProjects, renameGroup, renameProject, nameTaken, cleanName, NAME_MAX,
   newId, projectName, findProject, setHqDir, hqProject, isHqId,
   /** state.hq (v3.46) normalized next to the rest */
   normalizeState: (raw, o) => ({ ...normalizeState(raw, o), hq: HQ.normalizeHq(raw?.hq), routines: ROUT.normalizeRoutines(raw?.routines), routinesCfg: ROUT.normalizeCfg(raw?.routinesCfg) }), findByDir,
