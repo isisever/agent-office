@@ -28,13 +28,14 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "9"
+        CURRENT_PROJECT_VERSION: "10"
     info:
       path: AgentOfficeRemote/Info.plist
       properties:
         CFBundleDisplayName: Agent Office Remote
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         NSCameraUsageDescription: Scans the pairing QR code shown in Agent Office on your Mac.
         NSMicrophoneUsageDescription: Lets you dictate messages by voice.
