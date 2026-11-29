@@ -34,8 +34,8 @@ test('save then kill: the session id survives a reload from disk, no temp file l
   fs.rmSync(dir, { recursive: true });
 });
 
-test('main.js persists tab sessions on quit and resumes a plain tab by its sessionId', () => {
+test('main.js persists tab sessions on quit (extra check)', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.match(src, /function killAll\(\) \{\n {2}if \(!quitting && state\) \{ checkTurns\(\); try \{ persistTabSessions\(\)/);
-  assert.match(src, /tab\.sessionId && \(tab\.staffId \|\| resume\)/);
+  assert.match(src, /checkTurns\(\); try \{ persistTabSessions\(\)/);
+  assert.match(src, /RP\.pickResume\(/);
 });

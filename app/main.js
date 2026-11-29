@@ -24,6 +24,7 @@ const TA = require('./src/term-asks.js');
 const PO = require('./src/project-op.js');
 const TR = require('./src/transfer.js');
 const TIO = require('./src/transfer-io.js');
+const RP = require('./src/resume-pick.js');
 const CHAT = require('./src/chat.js');
 const GS = require('./src/gui-session.js');   // v3.108 GUI chat: the SDK protocol
 const GP = require('./src/gui-proc.js');
@@ -1415,9 +1416,25 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   const sl = usageStatusLine(project, configDir, cwd, usageKey(id));
   const settings = M.withMemorySetting(sl?.settings, isDir(cwd) ? projectMemoryDir(cwd, configDir) : null);
   // v3.83 a desk continues its own conversation (kept on the tab), when its transcript is still there
-  if (!sessionId && tab && !tab.shell && tab.sessionId && (tab.staffId || resume) && TIO.findTranscript(cwd, tab.sessionId, configDir, app.getPath('home'))) sessionId = tab.sessionId;
-  const isResume = Boolean(sessionId) || (resume && (!tab || Boolean(tab.worktree)) && hasHistory(cwd, configDir));
-  const resumeArgs = sessionId ? ['--resume', sessionId] : isResume ? ['--continue'] : [];
+  let isResume = Boolean(sessionId);
+  let resumeArgs = sessionId ? ['--resume', sessionId] : [];
+  if (!sessionId) {
+    // v3.83 a desk continues its own conversation; since the update fix every Claude tab does (src/resume-pick.js)
+    const kind = tab?.staffId ? 'desk' : tab?.worktree ? 'worktree' : tab ? 'plain' : 'main';
+    const saved = (tab ? tab.sessionId : project.sessionId) || '';
+    const claimed = new Set(liveSids());
+    for (const x of [P.MAIN_TAB, ...P.tabsOf(project).map((t) => t.n)]) {
+      if (x === (tab?.n ?? P.MAIN_TAB)) break;   // only tabs before this one in order
+      const s = x === P.MAIN_TAB ? project.sessionId : P.tabsOf(project).find((t) => t.n === x)?.sessionId;
+      if (s) claimed.add(s);
+    }
+    const own = terms.has(id) ? '' : validSid(asleep.get(id)?.sessionId);
+    if (own) claimed.delete(own);
+    const pick = RP.pickResume({ kind, resume, savedSid: saved, savedTranscript: Boolean(saved) && Boolean(TIO.findTranscriptIn(cwd, saved, configDir, app.getPath('home'))), claimed, hasHistory: kind !== 'plain' && hasHistory(cwd, configDir), worktree: Boolean(tab?.worktree) });
+    resumeArgs = pick.args;
+    isResume = pick.args.length > 0;
+    if (pick.clear && kind !== 'desk') { state = P.setDeskSession(state, project.id, tab ? tab.n : P.MAIN_TAB, ''); saveState(); }
+  }
   // Default's plugins and MCP servers for other accounts, other projects' MCP servers (--plugin-dir each,
   // --mcp-config <file>; see shared-config.js) and the office directory naming them (contract v3.9)
   // v3.35 one boss: a manager-mode boss tab (the main tab) gets the agent-office MCP server; its token only in that file
@@ -5254,14 +5271,20 @@ let deskKey = '';
 function persistTabSessions() {
   if (!state || !isLoaded) return;
   let next = state;
-  for (const p of state.projects) for (const t of P.tabsOf(p)) {
-    if (t.shell || P.engineOf(p) !== 'claude') continue;
-    const id = P.tabPtyId(p.id, t.n);
-    const term = terms.get(id);
-    if (!term) continue;
-    const r = P.resolvePty(next, id);
-    const sid = r ? validSid(readJson(Z.claudePidFile(A.accountOf(next, r.project).configDir, app.getPath('home'), term.pid))?.sessionId) : '';
-    if (sid) next = P.setDeskSession(next, p.id, t.n, sid);
+  for (const p of state.projects) {
+    if (P.engineOf(p) !== 'claude') continue;
+    const seen = new Set();   // one id lives on one tab only: the main tab, then the lowest tab number, keeps it
+    for (const n of [P.MAIN_TAB, ...P.tabsOf(p).filter((t) => !t.shell).map((t) => t.n)]) {
+      const id = P.tabPtyId(p.id, n);
+      const term = terms.get(id);
+      const r = P.resolvePty(next, id);
+      const saved = n === P.MAIN_TAB ? next.projects.find((x) => x.id === p.id)?.sessionId : P.tabsOf(next.projects.find((x) => x.id === p.id)).find((t) => t.n === n)?.sessionId;
+      let sid = saved || '';
+      if (term && r) sid = (term.gui ? validSid(term.sessionId()) : validSid(readJson(Z.claudePidFile(A.accountOf(next, r.project).configDir, app.getPath('home'), term.pid))?.sessionId)) || sid;
+      if (sid && seen.has(sid)) sid = '';
+      else if (sid) seen.add(sid);
+      if (sid !== (saved || '') && (term || !sid)) next = P.setDeskSession(next, p.id, n, sid);
+    }
   }
   if (next !== state) commit(next);
 }
