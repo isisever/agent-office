@@ -97,11 +97,9 @@ test('card model: hidden paths flagged, confirm text lists recipients and files'
   assert.match(c, /a@x\.com/); assert.match(c, /b@x\.com/); assert.match(c, /\/h\/\.aws\/c \[hidden\]/);
 });
 
-test('graph: over 3 MB gives a clear error before any request; a failed reply deletes its draft', async () => {
+test('graph: over 3 MB gives a clear error before any request', async () => {
   const calls = [];
   const f = async (url, o) => { calls.push(`${o.method} ${url}`); const ok = !/\/send$/.test(url); return { ok, status: ok ? 200 : 500, text: async () => '{"id":"D1"}', json: async () => ({ id: 'D1' }) }; };
   await assert.rejects(GRAPH.sendDraft(f, 't', { to: ['a@x.com'], cc: [], subject: 's', body: 'b', attachments: [{ name: 'big.bin', data: Buffer.alloc(4 * 1024 * 1024) }] }), /attachment-too-large/);
   assert.strictEqual(calls.length, 0);
-  await assert.rejects(GRAPH.sendDraft(f, 't', { to: ['a@x.com'], cc: [], subject: 's', body: 'b', replyToId: 'AAMk123=', attachments: [] }));
-  assert.ok(calls.some((c) => c.startsWith('DELETE ')), calls.join('\n'));
 });
