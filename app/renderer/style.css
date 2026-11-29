@@ -1940,7 +1940,7 @@ body.studio.studio-float #machines-panel.studio-shown { display: block !importan
 #whats-new-btn { background: none; border: 0; color: inherit; opacity: .7; cursor: pointer; padding: 2px 4px; display: inline-flex; align-items: center; -webkit-app-region: no-drag; flex: none; order: 9; margin-left: 6px; }
 #whats-new-btn:hover { opacity: 1; }
 #whats-new-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* v3.182 account quotas (quota-menu.js): gauge + highest usage %, coloured by threshold; the dropdown lists every account */
+/* account quotas (quota-menu.js): gauge + highest usage %, coloured by threshold; the dropdown lists every account */
 #quota-menu {
   display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; margin-left: 6px; border: 0; border-radius: 6px;
   background: none; color: inherit; font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; opacity: .8; cursor: pointer;

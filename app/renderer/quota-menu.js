@@ -1,12 +1,11 @@
 // The title bar's account-quota menu (next to Keep awake): a compact chip with the highest usage % over the accounts,
 // and a dropdown with one block per account (5-hour and weekly bars with their reset time). It reads the account
-// list the sidebar's accounts panel already renders (no new IPC, no polling of its own: it only re-reads the list the
-// app holds and refreshes it once when the menu opens).
+// list the sidebar's accounts panel already renders (no new IPC, no polling of its own: the app calls sync() whenever
+// the list changes, and the list is refreshed once when the menu opens).
 
 import { icon } from './studio-icons.js';
 import { maxUsagePct, levelOf, blocksOf, resetDuration, chipVisible } from '../src/quota-menu.mjs';
 
-const SYNC_MS = 30000;
 const NAME_KEY = { fiveHour: 'sidebar.fiveHourName', week: 'sidebar.weekName', limit: 'sidebar.limitName' };
 
 /**
@@ -125,9 +124,12 @@ export function mountQuotaMenu({ button, t, accounts, activeAccountId, refresh, 
   }
   button.addEventListener('click', () => (menu.hidden ? open() : close()));
   menu.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
-    else if (e.key === 'Tab') close();
+    if (e.key === 'Tab') { e.preventDefault(); close(true); }
   });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menu.hidden) { e.preventDefault(); e.stopPropagation(); close(true); }
+  }, true);
+  window.addEventListener('resize', () => close());
   document.addEventListener('mousedown', (e) => {
     if (menu.hidden) return;
     const n = /** @type {Node} */ (e.target);
@@ -135,6 +137,5 @@ export function mountQuotaMenu({ button, t, accounts, activeAccountId, refresh, 
   });
   window.addEventListener('blur', () => close());
   sync();
-  setInterval(() => { sync(); }, SYNC_MS);
   return { sync };
 }

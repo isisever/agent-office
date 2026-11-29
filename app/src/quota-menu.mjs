@@ -5,6 +5,15 @@
 export const WARN_PCT = 80;
 export const CRIT_PCT = 95;
 
+/**
+ * One predicate for "a logged-in account" (maxUsagePct, blocksOf, chipVisible). 'checking' is a re-check in progress,
+ * so it keeps the last known state (logged in) instead of hiding the chip or closing the menu.
+ */
+export const isLoggedIn = (a) => {
+  const st = a?.auth?.state;
+  return !st || st === 'in' || st === 'checking';
+};
+
 /** @param {any} w a quota window `{ pct, resetsAt }` */
 const finite = (w) => w && Number.isFinite(w.pct);
 
@@ -32,7 +41,7 @@ export function windowsOf(usage, now) {
 export function maxUsagePct(accounts, now) {
   let max = null;
   for (const a of accounts || []) {
-    if (a?.auth?.state && a.auth.state !== 'in') continue;
+    if (!isLoggedIn(a)) continue;
     for (const w of windowsOf(a?.usage, now)) if (max == null || w.pct > max) max = w.pct;
   }
   return max;
@@ -72,7 +81,7 @@ export function resetDuration(resetsAt, now) {
 export function blocksOf(accounts, activeAccountId, now) {
   const rows = [];
   for (const a of accounts || []) {
-    if (a?.auth?.state && a.auth.state !== 'in') continue;
+    if (!isLoggedIn(a)) continue;
     const windows = windowsOf(a?.usage, now);
     if (!windows.length) continue;
     rows.push({ id: a.id, label: a.label, engine: a.engine || 'claude', active: a.id === activeAccountId, windows });
@@ -80,7 +89,7 @@ export function blocksOf(accounts, activeAccountId, now) {
   return rows.sort((x, y) => Number(y.active) - Number(x.active));
 }
 
-/** The chip shows while at least one account is logged in (icon only until its reading arrives); otherwise it hides. */
+/** The chip shows while at least one account is logged in or being re-checked (icon only until its reading arrives); otherwise it hides. */
 export function chipVisible(accounts) {
-  return (accounts || []).some((a) => a?.auth?.state === 'in');
+  return (accounts || []).some(isLoggedIn);
 }

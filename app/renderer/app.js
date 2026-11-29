@@ -52,6 +52,7 @@ let projects = [];
 let activeId = null;
 let status = [];
 let accounts = [];
+let quotaMenu = null;   // title-bar quota chip (quota-menu.js)
 let theme = DEFAULT_THEME;
 let focusName; // project last reported to the office
 const panes = new Map(); // pty id (projectId or `<projectId>:<n>`) -> { el, hint, term }
@@ -656,6 +657,7 @@ function applyProjects(s) {
 function setAccounts(list) {
   accounts = Array.isArray(list) ? list : [];
   login?.setAccounts(accounts);
+  quotaMenu?.sync();
   render();
 }
 
@@ -1536,8 +1538,8 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   isMac,
 } });
 mountKeepAwake({ button: $('keep-awake'), t, control: () => sidebar?.settingControl('keepAwake') || null });
-// v3.182 account quotas in the title bar: the same account list as the accounts panel (usage included)
-mountQuotaMenu({
+// account quotas in the title bar: the same account list as the accounts panel (usage included)
+quotaMenu = mountQuotaMenu({
   button: $('quota-menu'), t,
   accounts: () => accounts.map((/** @type {any} */ a) => ({ ...a, label: a.id === 'default' ? t('sidebar.defaultLabel') : a.label })),
   activeAccountId: () => {

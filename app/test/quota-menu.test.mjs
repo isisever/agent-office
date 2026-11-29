@@ -61,7 +61,18 @@ test('blocksOf: active project account first, accounts without a reading left ou
 
 test('chipVisible: only while an account is logged in, with or without a reading', () => {
   assert.equal(chipVisible([]), false);
-  assert.equal(chipVisible([{ id: 'a', auth: { state: 'out' } }, { id: 'b', auth: { state: 'checking' } }]), false);
+  assert.equal(chipVisible([{ id: 'a', auth: { state: 'out' } }]), false);
+  assert.equal(chipVisible([{ id: 'a', auth: { state: 'checking' } }]), true);
   assert.equal(chipVisible([{ id: 'a', auth: { state: 'in' } }]), true);
   assert.equal(chipVisible([acct('a', 10, 10)]), true);
+});
+
+test('a re-check keeps an account counted by maxUsagePct, blocksOf and chipVisible', () => {
+  const a = acct('a', 50, 10, { auth: { state: 'checking' } });
+  assert.equal(maxUsagePct([a], NOW), 50);
+  assert.equal(blocksOf([a], null, NOW).length, 1);
+  assert.equal(chipVisible([a]), true);
+  const out = { ...a, auth: { state: 'out' } };
+  assert.equal(maxUsagePct([out], NOW), null);
+  assert.equal(blocksOf([out], null, NOW).length, 0);
 });
