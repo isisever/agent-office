@@ -1815,7 +1815,9 @@
         "notResumable": "Bu aşama artık buradan devam ettirilemez.",
         "tooOld": "7 günden uzun süre önce engellendi: işi yeniden gönderin.",
         "openCap": "Panoda çok fazla açık görev var. Bazıları bitince yeniden deneyin.",
-        "readOnly": "Agent Office şu anda durumunu kaydedemiyor, bu yüzden hiçbir şey gönderilmedi."
+        "readOnly": "Agent Office şu anda durumunu kaydedemiyor, bu yüzden hiçbir şey gönderilmedi.",
+        "notRunning": "Oturum burada çalışmıyor, bu yüzden cevap gönderilemedi.",
+        "locked": "Bu sohbet şu anda kilitli; birazdan tekrar dene."
       }
     },
     "view": {
@@ -1826,6 +1828,9 @@
     "dismiss": "Kapat",
     "readReport": "Raporu aç",
     "answer": "Cevapla",
+    "answerPlaceholder": "Cevabını yaz",
+    "answerSend": "Gönder",
+    "answerCancel": "Vazgeç",
     "retryTip": "Bu görevi yeni bir görev olarak yeniden gönder",
     "dismissTip": "Bu görevi ele alındı say; yeniden gönderilmez"
   },

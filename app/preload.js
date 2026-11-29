@@ -275,6 +275,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     cancel: (id) => ipcRenderer.invoke('hq:cancel', id),
     resume: (id) => ipcRenderer.invoke('hq:resume', id),   // v3.92 Continue on a blocked stage
     retry: (id) => ipcRenderer.invoke('hq:retry', id),   // v0.22.57 send a lost/failed/expired task again
+    answer: (id, text) => ipcRenderer.invoke('hq:answer', id, text),   // reply to a card that waits for an answer
     dismiss: (id) => ipcRenderer.invoke('hq:dismiss', id),   // v0.22.57 mark it handled
     onBoard: listen('hq:board'),
   },

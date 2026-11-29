@@ -2038,3 +2038,4 @@ body.studio.studio-board .hq-orders { display: none; }
 .bv-account { max-width: 120px; }
 .bv-source { text-transform: none; }
 .chat-msg.error.superseded { opacity: .55; border-style: dashed; }
+.hq-answer { display: flex; gap: 6px; flex: 1 1 100%; } .hq-answer-input { flex: 1; min-width: 0; }

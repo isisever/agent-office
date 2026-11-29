@@ -246,6 +246,8 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
   }
   const refresh = () => api.routines?.get().then((v) => { if (v) { rv = v; render(); } }).catch(() => {});
   /** v0.22.57 the buttons of one task by its state (actionsFor in src/board-view.mjs); Continue stays in stageLine. */
+  let answerOpen = '';   // the task id whose inline reply box is open
+  const answerText = new Map();   // task id → the unsent reply text, kept across board redraws
   const pendingActs = new Set();   // task ids with a Retry / Dismiss / Allow in flight: their buttons are disabled
   function taskActions(x) {
     const run = (fn) => async (e) => {
@@ -261,14 +263,28 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
     const acts = {
       allow: () => api.routines && el('button', { onclick: run(() => api.routines.approve(x.id, true)) }, t('routines.allow')),
       decline: () => api.routines && el('button', { onclick: run(() => api.routines.approve(x.id, false)) }, t('routines.decline')),
-      answer: () => el('button', { onclick: (e) => { e.stopPropagation(); showReport(x); } }, t('hq.answer')),
+      answer: () => el('button', { onclick: (e) => { e.stopPropagation(); answerOpen = answerOpen === x.id ? '' : x.id; render(); } }, t('hq.answer')),
       retry: () => api.hq.retry && el('button', { title: t('hq.retryTip'), onclick: run(() => api.hq.retry(x.id)) }, t('hq.retry')),
       dismiss: () => api.hq.dismiss && el('button', { title: t('hq.dismissTip'), onclick: run(() => api.hq.dismiss(x.id)) }, t('hq.dismiss')),
       readReport: () => el('button', { onclick: (e) => { e.stopPropagation(); showReport(x); } }, t('hq.readReport')),
     };
     const btns = actionsFor(x).map((a) => acts[a]?.()).filter(Boolean);
     const why = resumeNote && resumeNote.id === x.id && x.status !== 'blocked' ? resumeNote.reason : '';
-    return btns.length || why ? el('div', { class: 'rt-actions' }, ...btns, why ? el('span', { class: 'hq-stage-refused' }, t(`hq.stage.refused.${REFUSED[why] || 'notResumable'}`)) : null) : null;
+    const box = answerOpen === x.id && x.status === 'needs-approval' && api.hq.answer ? answerBox(x, run) : null;
+    return btns.length || why || box ? el('div', { class: 'rt-actions' }, ...btns, box, why ? el('span', { class: 'hq-stage-refused' }, t(`hq.stage.refused.${REFUSED[why] || 'notResumable'}`)) : null) : null;
+  }
+  /** The inline reply box of a card that waits for an answer: text + Send (disabled while empty); the reply goes through hq:answer. */
+  function answerBox(x, run) {
+    const input = el('input', { type: 'text', class: 'hq-answer-input', placeholder: t('hq.answerPlaceholder'), value: answerText.get(x.id) || '', onclick: (e) => e.stopPropagation() });
+    const send = el('button', { disabled: !String(input.value).trim(), onclick: run(async () => {
+      const v = await api.hq.answer(x.id, input.value);
+      if (v && !v.refused) { answerOpen = ''; answerText.delete(x.id); }
+      return v;
+    }) }, t('hq.answerSend'));
+    input.addEventListener('input', () => { answerText.set(x.id, input.value); send.disabled = !input.value.trim(); });
+    input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !send.disabled) send.click(); });
+    return el('span', { class: 'hq-answer', onclick: (e) => e.stopPropagation() }, input, send,
+      el('button', { onclick: (e) => { e.stopPropagation(); answerOpen = ''; render(); } }, t('hq.answerCancel')));
   }
   /** One board task with its detail and actions (wait line, stage line with Continue / Cancel, Allow / Decline, report). */
   function taskEl(x) {
@@ -313,7 +329,7 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
       w.cancel === false ? null : el('button', { class: 'hq-link', title: t('hq.wait.cancelTip'), onclick: async (e) => { e.stopPropagation(); const v = await api.hq.cancel(x.id); if (v) { view = v; render(); } } }, t('hq.wait.cancel')));
   }
   const RESUME_MS = 7 * 24 * 3600 * 1000;
-  const REFUSED = { 'not-resumable': 'notResumable', 'too-old': 'tooOld', 'open-cap': 'openCap', 'read-only': 'readOnly' };
+  const REFUSED = { 'not-resumable': 'notResumable', 'too-old': 'tooOld', 'open-cap': 'openCap', 'read-only': 'readOnly', 'not-running': 'notRunning', locked: 'locked' };
   /** @type {{ id: string, reason: string } | null} v3.92 the last refused Continue click: shown on that card */
   let resumeNote = null;
   /** v3.79 a waiting stage: which task it waits for, and Cancel (the stages after it are blocked with it). */
