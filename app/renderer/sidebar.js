@@ -1140,6 +1140,7 @@ export function mountSidebar(el, on) {
     openMemberEditor({
       bindSave: (btn) => { saveButton = btn; syncSave(); }, hasBadFields: () => badFields.size > 0, reload: () => on.team?.reload?.(),
       h, t, lang: locale(), member: m, staff: team.staff, presets: team.presets, projects, accounts, labelOf, closeModal, personal,
+      defaultProject: m ? '' : projects.some((p) => p.id === activeId && !p.hq && !p.staffOwner) ? activeId : '',
       openModal: (title, body, buttons, c2 = '') => { openModal(title, body, buttons, [c2, cls].filter(Boolean).join(' ')); draft = personal.map; },   // after openModal: its closeModal clears the previous draft
       save: (form) => on.team?.save(form), remove: (id) => on.team?.remove(id),
       listPacks, listTools: () => Promise.resolve(on.team?.tools?.() || []), openWizard: () => openWizard(),

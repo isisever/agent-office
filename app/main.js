@@ -5331,7 +5331,11 @@ function writeRoster(project) {
     const real = P.findProject(state, project.id) || project;
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(real.id))) return null;   // the id is part of file names
     const roster = ST.teamRoster(state.staff, presetRoles(), real, deskRoleDir());
-    if (!roster.members.length) return null;
+    if (!roster.members.length) {
+      // nobody may work here (any more): a roster left from when a member was in scope must not keep naming it
+      try { for (const name of ST.projectRosterFiles(fs.readdirSync(deskRoleDir()), real.id)) fs.rmSync(path.join(deskRoleDir(), name), { force: true }); } catch {}
+      return null;
+    }
     fs.mkdirSync(deskRoleDir(), { recursive: true, mode: 0o700 });
     for (const f of roster.files) SF.writeAtomic(f.path, JSON.stringify(f.data));
     // drop the member-/roster- files of staff or projects that no longer exist (only this folder, only these name patterns)
