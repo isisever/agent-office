@@ -51,6 +51,7 @@ function totp(secret, opts = {}) {
 /** Seconds until the current code changes. */
 const remaining = (period = 30, time = Date.now()) => period - (Math.floor(time / 1000) % period);
 
+// eslint-disable-next-line no-control-regex
 const cleanText = (v, max) => String(v || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 function normalize(p) {
   const algorithm = String(p.algorithm || 'SHA1').toUpperCase();

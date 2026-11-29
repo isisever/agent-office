@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const T = require('./totp.js');
 
+// eslint-disable-next-line no-control-regex
 const clean = (v, max) => String(v || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 /** The stored metadata list → sanitized entries; unknown keys (a stray `secret` included) are dropped. */
 function normalizeMeta(raw) {
