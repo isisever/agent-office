@@ -35,7 +35,7 @@ export function createMail(c) {
       h('span', { class: 'sb-name' }, a.label),
       h('span', { class: 'sb-icons' },
         h('button', { class: 'sb-x', title: t('mail.test'), onclick: (e) => { e.stopPropagation(); test(a, e.currentTarget); } }, '✓'),
-        a.provider === 'm365' ? null : h('button', { class: 'sb-x sb-gear', title: t('mail.edit'), onclick: (e) => { e.stopPropagation(); accountForm(a); } }, '⚙'),
+        h('button', { class: 'sb-x sb-gear', title: t('mail.edit'), onclick: (e) => { e.stopPropagation(); accountForm(a); } }, '⚙'),
         h('button', { class: 'sb-x', title: t('mail.remove'), onclick: (e) => { e.stopPropagation(); remove(a); } }, '×')),
       h('div', { class: 'sb-staff-where' }, `${t(`mail.provider.${a.provider}`)} · ${a.address}`)))
       : [h('li', { class: 'sb-staff-empty' }, t('mail.empty'))]));
@@ -87,6 +87,8 @@ export function createMail(c) {
     const smtpSec = h('select', { class: 'sb-acct' }, h('option', { value: 'starttls', selected: (a?.smtp?.security || 'starttls') === 'starttls' }, 'STARTTLS (587)'), h('option', { value: 'tls', selected: a?.smtp?.security === 'tls' }, 'SSL/TLS (465)'));
     const clientId = h('input', { class: 'sb-input', maxLength: 36, placeholder: '00000000-0000-0000-0000-000000000000', spellcheck: false });
     const tenant = h('input', { class: 'sb-input', maxLength: 100, value: 'common', spellcheck: false });
+    const sessions = h('input', { type: 'checkbox', checked: a?.sessions === true });
+    const sessionsRow = h('label', { class: 'sb-field-hint sb-mail-sessions' }, sessions, ` ${t('mail.sessions')}`);
     const help = h('div', { class: 'sb-note' });
     const codeBox = h('div', { class: 'sb-note sb-mail-code', hidden: true });
     const status = h('div', { class: 'sb-field-hint', hidden: true });
@@ -118,7 +120,9 @@ export function createMail(c) {
       pwField.hidden = p === 'm365';
       addrField.hidden = p === 'm365';
       help.textContent = t(`mail.help.${p}`);
-      save.textContent = p === 'm365' ? t('mail.signIn') : t('mail.testSave');
+      save.textContent = p === 'm365' ? (a ? t('mail.saveOnly') : t('mail.signIn')) : t('mail.testSave');
+      // an existing Microsoft 365 account: nothing but the sessions switch is editable
+      if (a?.provider === 'm365') for (const f of [addrField, pwField, ...m365Fields]) f.hidden = true;
     };
     advanced.append(imapRow, smtpRow, secRow);
     provider.addEventListener('change', () => {
@@ -135,7 +139,7 @@ export function createMail(c) {
       const ih = p === 'exchange' ? server.value.trim() : imapHost.value.trim();
       const sh = p === 'exchange' ? server.value.trim() : smtpHost.value.trim();
       return {
-        ...(a ? { id: a.id } : {}), provider: p, label: label.value, address: address.value.trim(), password: password.value, trust,
+        ...(a ? { id: a.id } : {}), provider: p, label: label.value, address: address.value.trim(), password: password.value, trust, sessions: sessions.checked,
         ...(p === 'exchange' || p === 'imap' ? {
           user: user.value.trim(),
           imap: { host: ih, port: Number(imapPort.value), ...keepPin('imap', ih) },
@@ -147,8 +151,17 @@ export function createMail(c) {
       err.hidden = true;
       certBox.hidden = true;
       save.disabled = true;
+      if (a?.provider === 'm365') {
+        // an existing Microsoft 365 account has no plain save: only the sessions switch can change
+        const r = await api.setSessions(a.id, sessions.checked).catch(() => ({ ok: false, error: 'failed' }));
+        save.disabled = false;
+        if (r?.ok) { c.closeModal(); return; }
+        err.textContent = failureText(r);
+        err.hidden = false;
+        return;
+      }
       if (provider.value === 'm365') {
-        const r = await api.m365Start({ clientId: clientId.value.trim(), tenant: tenant.value.trim() || 'common', label: label.value }).catch(() => ({ ok: false, error: 'failed' }));
+        const r = await api.m365Start({ clientId: clientId.value.trim(), tenant: tenant.value.trim() || 'common', label: label.value, sessions: sessions.checked }).catch(() => ({ ok: false, error: 'failed' }));
         save.disabled = false;
         if (!r?.ok) { err.textContent = failureText(r); err.hidden = false; return; }
         codeBox.replaceChildren(h('div', {}, t('mail.codeStep', { url: r.verificationUri })), h('div', { class: 'sb-mail-usercode' }, r.userCode), h('div', { class: 'sb-field-hint' }, t('mail.codeWait')));
@@ -190,7 +203,7 @@ export function createMail(c) {
     const save = h('button', { class: 'sb-btn primary', onclick: () => submit() });
     const cancel = h('button', { class: 'sb-btn', onclick: () => { off?.(); if (provider.value === 'm365') api.m365Cancel?.(); c.closeModal(); } }, t('sidebar.cancel'));
     c.openModal(a ? t('mail.editTitle', { name: a.label }) : t('mail.addTitle'), [
-      field(t('mail.providerLabel'), provider), help, field(t('mail.label'), label), addrField, serverField, userField, pwField, advanced, ...m365Fields, codeBox,
+      field(t('mail.providerLabel'), provider), help, field(t('mail.label'), label), addrField, serverField, userField, pwField, advanced, ...m365Fields, sessionsRow, codeBox,
       h('div', { class: 'sb-field-hint' }, t('mail.safety')), status, err, certBox,
     ], [cancel, save], 'sb-modal-form');
     sync();

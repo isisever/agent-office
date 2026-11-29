@@ -2072,6 +2072,8 @@
     "userHint": "Exchange'de çoğu zaman ALAN\\kullanıcı (ör. FIRMA\\ali) ya da kullanıcı@sirket.com. Boş bırakılırsa mail adresi denenir.",
     "password": "Şifre",
     "passwordKeep": "Değiştirmek için yazın; boş bırakılırsa kayıtlı şifre kalır",
+    "sessions": "Tüm oturumlarda kullanılabilir (Studio)",
+    "saveOnly": "Kaydet",
     "passwordHint": "Agent Office'te şifreli saklanır; hiçbir oturuma, personele ya da dosyaya gitmez.",
     "imap": "IMAP sunucusu ve portu",
     "smtp": "SMTP sunucusu ve portu",

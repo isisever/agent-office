@@ -419,3 +419,14 @@ test('graph: only a microsoft.com / microsoftonline.com page is opened for sign-
   // a rotated refresh token is never written in clear: without the keychain the stored one stays
   assert.match(src, /if \(t\.refreshToken !== refreshToken && APNS\.canSeal\(safeStorage\)\) mailSecrets\(\)\.save\(a\.id, t\.refreshToken\);/);
 });
+
+test('sessions switch: kept by normalizeAccount, toggled by setSessions, default off', () => {
+  const g = { id: 'm-aaaaaa', provider: 'gmail', address: 'a@b.com', label: 'A' };
+  assert.equal(MST.normalizeAccount(g).sessions, undefined);
+  assert.equal(MST.normalizeAccount({ ...g, sessions: true }).sessions, true);
+  assert.equal(MST.normalizeAccount({ ...g, sessions: 'yes' }).sessions, undefined);
+  const on = MST.setSessions(MST.normalizeAccount(g), true);
+  assert.equal(on.sessions, true);
+  assert.equal('sessions' in MST.setSessions(on, false), false);
+  assert.equal(MST.accountFromForm([], { ...g, id: undefined, imap: undefined, sessions: true }).account.sessions, true);
+});

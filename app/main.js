@@ -5225,6 +5225,14 @@ ipcMain.handle('mail:save', async (_e, f) => {
   mailCommitAccounts(isNew ? [...mailAccounts(), account] : mailAccounts().map((a) => (a.id === account.id ? account : a)));
   return { ok: true, account: mailAccountRow(account) };
 });
+/** Any provider: whether agents in the person's own sessions (not desks) may draft from the account. No secret involved. */
+ipcMain.handle('mail:setSessions', (_e, id, on) => {
+  if (!stateWritable) return { ok: false, error: 'state' };
+  const a = mailAccounts().find((x) => x.id === id);
+  if (!a) return { ok: false, error: 'unknown' };
+  mailCommitAccounts(mailAccounts().map((x) => (x.id === id ? MST.setSessions(x, on === true) : x)));
+  return { ok: true };
+});
 ipcMain.handle('mail:remove', (_e, id) => {
   if (!mailAccounts().some((a) => a.id === id)) return { ok: false, error: 'unknown' };
   mailSecrets().remove(String(id));

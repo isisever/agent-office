@@ -2100,6 +2100,8 @@
     "userHint": "For Exchange usually DOMAIN\\user (e.g. CORP\\ali) or user@company.com. Left blank, the mail address is tried.",
     "password": "Password",
     "passwordKeep": "Type to change it; blank keeps the saved one",
+    "sessions": "Usable from all sessions (Studio)",
+    "saveOnly": "Save",
     "passwordHint": "Kept encrypted in Agent Office; it never goes to a session, a member or a file.",
     "imap": "IMAP server and port",
     "smtp": "SMTP server and port",

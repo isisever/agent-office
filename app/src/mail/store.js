@@ -55,6 +55,8 @@ function normalizeAccount(raw) {
   const a = normalizeAccountBase(raw);
   return a && raw.sessions === true ? { ...a, sessions: true } : a;
 }
+/** The account with the sessions switch on or off (a copy). */
+const setSessions = (a, on) => { const { sessions, ...rest } = a; return on === true ? { ...rest, sessions: true } : rest; };
 const normalizeAccounts = (list) => {
   const out = [];
   for (const raw of Array.isArray(list) ? list : []) { const a = normalizeAccount(raw); if (a && !out.some((x) => x.id === a.id) && out.length < ACCOUNTS_MAX) out.push(a); }
@@ -152,6 +154,6 @@ function withPin(account, which, fingerprint) {
 
 module.exports = {
   PIN_RE, withPin,
-  PROVIDERS, ACCOUNTS_MAX, PENDING_MAX, GMAIL, normalizeAccount, normalizeAccounts, accountFile, accountFromForm, publicAccounts, accountFor,
+  PROVIDERS, ACCOUNTS_MAX, PENDING_MAX, GMAIL, normalizeAccount, setSessions, normalizeAccounts, accountFile, accountFromForm, publicAccounts, accountFor,
   emptyOutbox, normalizeOutbox, pendingOf, addDraft, editDraft, setStatus, draftsFor,
 };
