@@ -98,7 +98,10 @@ test('consent decision: only up needs it, once per profile; grant and revoke are
   assert.equal(V.decide({ consent: [], profileId: 'scutil:Work', action: 'up' }), 'ask');
   assert.equal(V.decide({ consent: ['scutil:Work'], profileId: 'scutil:Work', action: 'up' }), 'allow');
   assert.equal(V.decide({ consent: ['scutil:Work'], profileId: 'scutil:Other', action: 'up' }), 'ask');
-  for (const a of ['status', 'list', 'down']) assert.equal(V.decide({ consent: [], profileId: 'x', action: a }), 'allow');
+  for (const a of ['status', 'list']) assert.equal(V.decide({ consent: [], profileId: 'x', action: a }), 'allow');
+  assert.equal(V.decide({ consent: [], profileId: 'x', action: 'down' }), 'ask');   // down needs consent too
+  assert.equal(V.decide({ consent: ['x#aaa'], profileId: 'x', action: 'up', hash: 'bbb' }), 'ask');   // config hash changed: consent void
+  assert.equal(V.decide({ consent: ['x#aaa'], profileId: 'x', action: 'up', hash: 'aaa' }), 'allow');
   const c = ['b', 'a'];
   assert.deepEqual(V.grant(c, 'c'), ['a', 'b', 'c']);
   assert.deepEqual(c, ['b', 'a']);
@@ -143,13 +146,14 @@ test('ao-vpn up: a refusal connects nothing and stores nothing; revoke asks agai
   assert.deepEqual(g.calls.asked, ['Work']);
 });
 
-test('ao-vpn list, status and down never ask; unknown profile and bad action are errors', async () => {
+test('ao-vpn list and status never ask, down needs consent; unknown profile and bad action are errors', async () => {
   const h = harness();
   assert.match((await V.runCommand({ action: 'list' }, h.deps)).text, /scutil:Work/);
   assert.match((await V.runCommand({ action: 'status' }, h.deps)).text, /scutil:Work: disconnected/);
   assert.match((await V.runCommand({ action: 'status', profile: 'Work' }, h.deps)).text, /disconnected/);
-  assert.equal((await V.runCommand({ action: 'down', profile: 'Work' }, h.deps)).ok, true);
   assert.equal(h.calls.asked.length, 0);
+  assert.equal((await V.runCommand({ action: 'down', profile: 'Work' }, h.deps)).ok, true);
+  assert.equal(h.calls.asked.length, 1);
   assert.equal((await V.runCommand({ action: 'up', profile: 'Nope' }, h.deps)).ok, false);
   assert.equal((await V.runCommand({ action: 'format' }, h.deps)).ok, false);
 });

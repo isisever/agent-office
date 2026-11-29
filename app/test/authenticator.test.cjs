@@ -154,3 +154,14 @@ test('QR image: decode a bitmap and parse the otpauth and migration payloads', (
   assert.throws(() => decodeQr({ data: Buffer.alloc(4), width: 40, height: 40 }), /unreadable/);
   assert.deepEqual([...bgraToRgba(Buffer.from([1, 2, 3, 4]))], [3, 2, 1, 4]);
 });
+
+test('Touch ID cannot be disabled without passing verify', async () => {
+  let ok = false; const { auth } = setup({ verify: async () => ok });
+  auth.add(`otpauth://totp/ACME:alice?secret=${T.base32Encode(S1)}`);
+  const id = auth.list()[0].id;
+  await auth.update(id, { requireTouchId: true });
+  await assert.rejects(auth.update(id, { requireTouchId: false }), /not authorized/);
+  assert.equal(auth.list()[0].requireTouchId, true);
+  ok = true; await auth.update(id, { requireTouchId: false });
+  assert.equal(auth.list()[0].requireTouchId, false);
+});

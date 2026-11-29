@@ -27,7 +27,7 @@ test('card flow: request -> shown -> submit resolves with the code for main only
   const { broker, sent } = rig();
   const p = broker.askCode({ profile: prof, tab: 't1' });
   assert.equal(sent[0][0], 'vpn:codeRequest');
-  assert.deepEqual(Object.keys(sent[0][1]).sort(), ['expiresAt', 'id', 'profile', 'profileId', 'tab']);
+  assert.deepEqual(Object.keys(sent[0][1]).sort(), ['config', 'expiresAt', 'host', 'id', 'profile', 'profileId', 'tab']);
   assert.equal(broker.shown('r1'), true);
   assert.equal(broker.submit('r1', 'abc'), false);   // malformed: the card stays
   assert.equal(broker.open().length, 1);
@@ -59,7 +59,7 @@ function fakeSpawn() {
   const calls = [];
   const spawn = (file, args) => {
     const c = new EventEmitter(); c.exitCode = null; c.kill = () => { c.exitCode = 0; };
-    let data = ''; c.stdin = new EventEmitter(); c.stdin.end = (d) => { data += d || ''; }; calls.push({ file, args, stdin: () => data, child: c });
+    let data = ''; c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.stdin = new EventEmitter(); c.stdin.end = (d) => { data += d || ''; }; calls.push({ file, args, stdin: () => data, child: c });
     return c;
   };
   return { spawn, calls };
@@ -68,7 +68,7 @@ const which = (b) => ({ openfortivpn: '/bin/openfortivpn', openconnect: '/bin/op
 
 test('adapters feed the code on stdin, never argv; only existing binaries are listed', async () => {
   const { spawn, calls } = fakeSpawn();
-  const ads = M.codeAdapters({ spawn, which, home: '/h', readdir: (d) => (d.includes('openfortivpn') ? ['work.conf'] : d.includes('openconnect') ? ['corp.conf'] : []) });
+  const ads = M.codeAdapters({ spawn, which, settleMs: 0, home: '/h', readdir: (d) => (d.includes('openfortivpn') ? ['work.conf'] : d.includes('openconnect') ? ['corp.conf'] : []) });
   assert.deepEqual(ads.map((a) => a.id), ['openfortivpn', 'openconnect']);   // no openvpn binary
   for (const a of ads) {
     const [name] = await a.list();
@@ -76,6 +76,8 @@ test('adapters feed the code on stdin, never argv; only existing binaries are li
     const c = calls.at(-1);
     assert.equal(c.args.join(' ').includes(CODE), false, `${a.id}: code not in argv`);
     assert.equal(c.stdin(), `${CODE}\n`, `${a.id}: code on stdin`);
+    assert.equal(await a.status(name), 'connecting');   // alive, but no "tunnel up" output yet
+    c.child.stdout.emit('data', 'Tunnel is up and running.');
     assert.equal(await a.status(name), 'connected');
     await a.down(name); assert.equal(await a.status(name), 'disconnected');
   }
@@ -153,4 +155,56 @@ test('first consent can pick the mode; existing boolean ask still works', async 
   await V.runCommand({ action: 'up', profile: 'work' }, { ...base, ask: async () => ({ allow: true, mode: 'none' }), setMfaMode: (id, m) => modes.push([id, m]) });
   assert.deepEqual(modes, [[prof.id, 'none']]);
   assert.equal((await V.runCommand({ action: 'up', profile: 'work' }, { ...base, ask: async () => false })).ok, false);
+});
+
+const adapters = (spawn, over = {}) => M.codeAdapters({ spawn, which, settleMs: 0, home: '/h', readdir: (d) => (d.includes('openfortivpn') ? ['work.conf'] : []), ...over });
+
+test('a spawn error rejects cleanly and does not throw out of the process', async () => {
+  const thrower = () => { throw new Error('ENOENT'); };
+  await assert.rejects(adapters(thrower)[0].upWithCode('work', CODE), /could not start/);
+  const { spawn, calls } = fakeSpawn();
+  const p = adapters(spawn)[0].upWithCode('work', CODE);
+  calls[0].child.emit('error', new Error('EACCES'));
+  await assert.rejects(p, /could not start/);
+});
+
+test('a child that exits early is never reported connected', async () => {
+  const { spawn, calls } = fakeSpawn(); const ad = adapters(spawn)[0];
+  const p = ad.upWithCode('work', CODE); calls[0].child.emit('exit', 1);
+  await assert.rejects(p, /exited \(code 1\)/);
+  assert.equal(await ad.status('work'), 'disconnected');
+});
+
+test('openvpn: the management hold is released without a code when none is needed', async () => {
+  const sent = [];
+  const netMod = { createConnection: () => { const c = new EventEmitter(); c.write = (d) => { sent.push(d); }; c.destroy = () => {}; setTimeout(() => { c.emit('connect'); setTimeout(() => c.emit('data', '>HOLD:Waiting for hold release:0\n'), 1); }, 1); return c; } };
+  const { spawn } = fakeSpawn();
+  const ads = M.codeAdapters({ spawn, which: (b) => (b === 'openvpn' ? '/bin/openvpn' : null), settleMs: 0, home: '/h', readdir: (d) => (d.endsWith('/openvpn') ? ['hq.ovpn'] : []), netMod, tmpdir: require('node:os').tmpdir() });
+  await ads[0].up('hq');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(sent.join('').includes('hold release'), sent.join('|'));
+});
+
+test('killAll terminates every child client (used on quit)', async () => {
+  const { spawn, calls } = fakeSpawn(); const ads = adapters(spawn);
+  await ads[0].upWithCode('work', CODE);
+  assert.equal(calls[0].child.exitCode, null);
+  ads.killAll();
+  assert.equal(calls[0].child.exitCode, 0);
+});
+
+test('the account link is the single source of truth for mode auth', () => {
+  const raw = { 'p:a': { mode: 'auth', account: 'x' }, 'p:b': { mode: 'none' } };
+  assert.deepEqual(M.syncLink(raw, [{ id: 'y', vpnProfile: 'p:b' }]), { 'p:a': { mode: 'ask' }, 'p:b': { mode: 'auth', account: 'y' } });
+  assert.deepEqual(M.syncLink({}, [{ id: 'x', vpnProfile: 'p:a' }]), { 'p:a': { mode: 'auth', account: 'x' } });
+});
+
+test('tampered settings are rejected by the seal; a missing key trusts nothing', () => {
+  const S = require('../src/vpn-seal.js');
+  const seal = S.createSeal(() => Buffer.from('k'.repeat(32)));
+  const mac = seal.sign('consent', ['p:a#h1']);
+  assert.deepEqual(S.trusted(seal, 'consent', ['p:a#h1'], mac, [], (v) => !v.length), ['p:a#h1']);
+  assert.deepEqual(S.trusted(seal, 'consent', ['p:evil#h1'], mac, [], (v) => !v.length), []);   // edited state.json
+  assert.deepEqual(S.trusted(seal, 'consent', ['p:a#h1'], '', [], (v) => !v.length), []);
+  assert.deepEqual(S.trusted(S.createSeal(() => null), 'consent', ['p:a#h1'], mac, [], (v) => !v.length), []);
 });

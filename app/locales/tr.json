@@ -1287,6 +1287,8 @@
     "jumpLatest": "En sona git",
     "context": "Bağlam: {used} / {limit} token (%{pct})",
     "vpn": {
+      "server": "Sunucu: {host}",
+      "config": "Yapılandırma: {config}",
       "title": "VPN '{profile}' tek kullanımlık kod istiyor",
       "code": "Tek kullanımlık kod",
       "connect": "Bağlan",
@@ -1564,6 +1566,10 @@
     "vpnMfaDetail": "Kutuyu işaretlemezsen Agent Office her bağlanışta tek kullanımlık kodu sana sorar. Bunu Ayarlar > Ağ bölümünden VPN başına değiştirebilirsin.",
     "vpnCodeTitle": "VPN kodu",
     "vpnCodeHint": "'{profile}' VPN'i için tek kullanımlık kodu gir. Kod doğrudan VPN istemcisine gider, ajana gösterilmez.",
+    "vpnCodeServer": "Sunucu: {host}",
+    "vpnCodeConfig": "Yapılandırma: {config}",
+    "vpnCodeLeft": "{s} sn kaldı",
+    "vpnAskWhere": "Profil: {id}\nSunucu: {host}\nYapılandırma: {config}\n\n",
     "vpnCodeConnect": "Bağlan",
     "vpnCodeCancel": "İptal"
   },

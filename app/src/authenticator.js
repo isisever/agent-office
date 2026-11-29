@@ -55,7 +55,10 @@ function createAuthenticator(deps) {
     },
     remove(id) { deps.store.remove(id); deps.setMeta(meta().filter((m) => m.id !== id)); },
     /** Links an account to a VPN profile id ('' unlinks; one profile has at most one account) and sets Touch ID. */
-    update(id, patch) {
+    async update(id, patch) {
+      // Turning Touch ID off is a weaker setting: the person must pass it once (an agent cannot downgrade the gate).
+      const cur = meta().find((m) => m.id === id);
+      if (cur && cur.requireTouchId && patch.requireTouchId !== undefined && patch.requireTouchId !== true && !(deps.verify && await deps.verify(cur))) throw new Error('not authorized');
       const link = patch.vpnProfile !== undefined ? clean(patch.vpnProfile, 100) : undefined;
       deps.setMeta(meta().map((m) => {
         if (m.id === id) return { ...m, ...(link !== undefined ? { vpnProfile: link } : {}), ...(patch.requireTouchId !== undefined ? { requireTouchId: patch.requireTouchId === true } : {}) };

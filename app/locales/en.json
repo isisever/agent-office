@@ -1297,6 +1297,8 @@
     "jumpLatest": "Jump to latest",
     "context": "Context: {used} of {limit} tokens ({pct}%)",
     "vpn": {
+      "server": "Server: {host}",
+      "config": "Config: {config}",
       "title": "VPN '{profile}' needs a one-time code",
       "code": "One-time code",
       "connect": "Connect",
@@ -1583,6 +1585,10 @@
     "vpnMfaDetail": "Unless you tick the box, Agent Office asks you for the one-time code each time it connects. You can change this per VPN in Settings > Network.",
     "vpnCodeTitle": "VPN code",
     "vpnCodeHint": "Enter the one-time code for VPN '{profile}'. It goes straight to the VPN client and is never shown to the agent.",
+    "vpnCodeServer": "Server: {host}",
+    "vpnCodeConfig": "Config: {config}",
+    "vpnCodeLeft": "{s} s left",
+    "vpnAskWhere": "Profile: {id}\nServer: {host}\nConfig: {config}\n\n",
     "vpnCodeConnect": "Connect",
     "vpnCodeCancel": "Cancel"
   },

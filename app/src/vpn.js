@@ -173,6 +173,8 @@ function createVpn(/** @type {any} */ opts = {}) {
     resolve,
     adapterOf,
     status: async (profile) => adapterOf(profile).status(profile.name),
+    /** What the person must see before approving: config path, server host and a hash of the config (consent is bound to it). */
+    describe: async (profile) => { const a = adapterOf(profile); try { return (a && a.describe ? await a.describe(profile.name) : null) || {}; } catch { return {}; } },
     up: async (profile) => { await adapterOf(profile).up(profile.name); },
     down: async (profile) => { await adapterOf(profile).down(profile.name); },
     /** The one-time code of the authenticator account linked to this profile, or null (for phase-2 CLI adapters). */
@@ -182,22 +184,31 @@ function createVpn(/** @type {any} */ opts = {}) {
 
 // ---- consent (pure)
 
-/** The stored consent list → a sorted list of unique profile ids. */
+/** The stored consent list → a sorted list of unique entries: `<profile id>` or `<profile id>#<config hash>`. */
 function normalizeConsent(raw) {
   if (!Array.isArray(raw)) return [];
-  return [...new Set(raw.filter((x) => typeof x === 'string' && x.trim() && x.length <= NAME_MAX + 20).map((x) => x.trim()))].sort();
+  return [...new Set(raw.filter((x) => typeof x === 'string' && x.trim() && x.length <= NAME_MAX + 90).map((x) => x.trim()))].sort();
 }
-/** Pure decision: 'allow' (run it), or 'ask' (one-time approval first). Only `up` needs consent. */
-function decide({ consent, profileId, action }) {
-  if (action !== 'up') return 'allow';
-  return normalizeConsent(consent).includes(profileId) ? 'allow' : 'ask';
+/** The profile id of a consent entry (the hash part, when present, is the last `#` segment). */
+const idOf = (entry) => { const i = entry.lastIndexOf('#'); return i > 0 && /^[0-9a-f]{16,64}$/.test(entry.slice(i + 1)) ? entry.slice(0, i) : entry; };
+/** Profile ids only (what lists and the settings pane show). */
+const consentIds = (consent) => [...new Set(normalizeConsent(consent).map(idOf))].sort();
+/**
+ * Pure decision: 'allow' (run it), or 'ask' (one-time approval first). `up` and `down` both need consent. A profile with a config
+ * file is approved for that exact config (hash); a changed config means asking again. `hash` is '' for profiles without a file.
+ */
+function decide({ consent, profileId, action, hash = '' }) {
+  if (action !== 'up' && action !== 'down') return 'allow';
+  const entries = normalizeConsent(consent);
+  return entries.includes(hash ? `${profileId}#${hash}` : profileId) ? 'allow' : 'ask';
 }
-const grant = (consent, profileId) => normalizeConsent([...normalizeConsent(consent), profileId]);
-const revoke = (consent, profileId) => normalizeConsent(consent).filter((x) => x !== profileId);
+const grant = (consent, profileId, hash = '') => normalizeConsent([...normalizeConsent(consent).filter((x) => idOf(x) !== profileId), hash ? `${profileId}#${hash}` : profileId]);
+const revoke = (consent, profileId) => normalizeConsent(consent).filter((x) => idOf(x) !== profileId);
 
 // ---- the ao-vpn command (runs in the app; the CLI is a thin client of it)
 
 const ACTIONS = new Set(['status', 'list', 'up', 'down']);
+const ASK_TIMEOUT_MS = 120000;
 /**
  * deps: { vpn, getConsent() -> [id], setConsent([id]), ask(profile) -> Promise<boolean> }.
  * Returns { ok, text } or { ok:false, error }. Nothing here prints a credential (there is none to print).
@@ -206,7 +217,7 @@ async function runCommand({ action, profile } = /** @type {{ action?: string, pr
   if (!ACTIONS.has(action)) return { ok: false, error: 'usage: ao-vpn status|list|up <profile>|down <profile>' };
   try {
     if (action === 'list') {
-      const consent = normalizeConsent(deps.getConsent());
+      const consent = consentIds(deps.getConsent());
       const all = await deps.vpn.list();
       return { ok: true, text: all.length ? all.map((p) => `${p.id}${consent.includes(p.id) ? '  (allowed)' : ''}`).join('\n') : 'no VPN profiles found' };
     }
@@ -217,13 +228,16 @@ async function runCommand({ action, profile } = /** @type {{ action?: string, pr
     }
     const p = await deps.vpn.resolve(profile);
     if (action === 'status') return { ok: true, text: `${p.id}: ${await deps.vpn.status(p)}` };
-    if (decide({ consent: deps.getConsent(), profileId: p.id, action }) === 'ask') {
-      const a = await deps.ask(p);   // true | false | { allow, mode } (the first-consent dialog may also pick the MFA mode)
+    const info = (deps.vpn.describe ? await deps.vpn.describe(p) : null) || {};
+    if (decide({ consent: deps.getConsent(), profileId: p.id, action, hash: info.hash || '' }) === 'ask') {
+      // No answer in time counts as "no" (the dialog must not wait forever behind a long-gone CLI call).
+      let timer; const a = await Promise.race([deps.ask(p, info), new Promise((r) => { timer = setTimeout(() => r(false), deps.askTimeoutMs || ASK_TIMEOUT_MS); })]);
+      clearTimeout(timer);   // true | false | { allow, mode } (the first-consent dialog may also pick the MFA mode)
       if (!(a === true || (a && a.allow))) return { ok: false, error: `the person did not allow agents to connect VPN '${p.name}'` };
       if (a && a.mode && deps.setMfaMode) deps.setMfaMode(p.id, a.mode);
-      deps.setConsent(grant(deps.getConsent(), p.id));
+      deps.setConsent(grant(deps.getConsent(), p.id, info.hash || ''));
     }
-    if (action === 'up' && deps.mfa) return await deps.mfa(p);   // vpn-mfa.js upWithMfa: ask-for-code / authenticator / FortiClient wait
+    if (action === 'up' && deps.mfa) return await deps.mfa(p, info);   // vpn-mfa.js upWithMfa: ask-for-code / authenticator / FortiClient wait
     if (action === 'up') { await deps.vpn.up(p); return { ok: true, text: `${p.id}: connecting (${await deps.vpn.status(p).catch(() => 'unknown')})` }; }
     await deps.vpn.down(p);
     return { ok: true, text: `${p.id}: disconnecting` };
@@ -235,5 +249,5 @@ async function runCommand({ action, profile } = /** @type {{ action?: string, pr
 module.exports = {
   run, parseScutilList, parseScutilStatus, parseRasList, parseRasdialStatus, parseTailscaleStatus, whichIn,
   scutilAdapter, rasdialAdapter, wgAdapter, tailscaleAdapter, adaptersFor, createVpn,
-  normalizeConsent, decide, grant, revoke, runCommand, ACTIONS,
+  normalizeConsent, consentIds, idOf, decide, grant, revoke, runCommand, ACTIONS,
 };

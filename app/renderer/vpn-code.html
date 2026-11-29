@@ -1,15 +1,40 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<style>body{font:14px -apple-system,system-ui,sans-serif;margin:20px;display:flex;flex-direction:column;gap:12px}h1{font-size:16px;margin:0}input{font-size:22px;letter-spacing:6px;text-align:center;padding:8px}.row{display:flex;gap:8px;justify-content:flex-end}</style></head>
+<meta name="color-scheme" content="light dark">
+<style>
+:root{--st-bg:#f8f6f1;--st-raised:#fff;--st-text:#29261f;--st-muted:#64605a;--st-border:rgba(41,38,31,.2);--st-hover:rgba(41,38,31,.055);--st-accent:#c4673f;--st-accent-ink:#a5502c;--st-on-accent:#fff;--st-code-bg:#f0ede6;--st-radius-s:8px;--st-radius:12px;--st-font:"Studio Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--st-mono:ui-monospace,"SF Mono",Menlo,Monaco,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-mode="light"]){--st-bg:#1f1e1b;--st-raised:#2a2926;--st-text:#ece8df;--st-muted:#a9a49a;--st-border:rgba(236,232,223,.2);--st-hover:rgba(236,232,223,.07);--st-accent:#d9784f;--st-accent-ink:#e8936f;--st-code-bg:#262522}}
+:root[data-mode="dark"]{--st-bg:#1f1e1b;--st-raised:#2a2926;--st-text:#ece8df;--st-muted:#a9a49a;--st-border:rgba(236,232,223,.2);--st-hover:rgba(236,232,223,.07);--st-accent:#d9784f;--st-accent-ink:#e8936f;--st-code-bg:#262522}
+body{font:14px/1.45 var(--st-font);margin:0;padding:20px;background:var(--st-bg);color:var(--st-text);display:flex;flex-direction:column;gap:12px}
+h1{font-size:16px;font-weight:600;margin:0}
+#h{color:var(--st-muted)}
+.meta{font:12px var(--st-mono);overflow-wrap:anywhere;color:var(--st-muted);background:var(--st-code-bg);border-radius:var(--st-radius-s);padding:8px 10px}
+input{font:22px var(--st-mono);letter-spacing:6px;text-align:center;padding:8px;border:1px solid var(--st-border);border-radius:var(--st-radius-s);background:var(--st-raised);color:var(--st-text);outline:none}
+input:focus{border-color:var(--st-accent);box-shadow:0 0 0 3px rgba(196,103,63,.2)}
+#l{font-size:12px;color:var(--st-muted);font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;justify-content:flex-end}
+button{font:inherit;font-weight:500;padding:7px 16px;border-radius:var(--st-radius-s);border:1px solid var(--st-border);background:transparent;color:var(--st-text);cursor:pointer}
+button:hover{background:var(--st-hover)}
+#ok{background:var(--st-accent);border-color:var(--st-accent);color:var(--st-on-accent)}
+#ok:hover{background:var(--st-accent-ink)}#ok:disabled{opacity:.45;cursor:default}
+</style></head>
 <body><h1 id="t"></h1><div id="h"></div>
-<input id="c" type="password" inputmode="numeric" autocomplete="off" maxlength="10" aria-label="code">
+<div class="meta" id="m"></div>
+<input id="c" type="password" inputmode="numeric" autocomplete="one-time-code" maxlength="10" aria-label="code">
+<div id="l"></div>
 <div class="row"><button id="no"></button><button id="ok" disabled></button></div>
 <script>
 const q = new URLSearchParams(location.search), id = q.get('id');
 t.textContent = q.get('title'); h.textContent = q.get('hint'); no.textContent = q.get('cancel'); ok.textContent = q.get('connect');
+for (const k of ['server', 'config']) { if (q.get(k)) { const d = document.createElement('div'); d.textContent = q.get(k); m.append(d); } }
+m.hidden = !m.children.length;
+const end = Number(q.get('expires')) || Date.now() + 120000;
+const tick = () => { const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); l.textContent = (q.get('left') || '{s}s').replace('{s}', s); };
+tick(); setInterval(tick, 1000);
 c.addEventListener('input', () => { c.value = c.value.replace(/\D/g, ''); ok.disabled = c.value.length < 4; });
 const go = async () => { if (ok.disabled) return; const v = c.value; c.value = ''; ok.disabled = true; if (await window.vpnCode.submit(id, v)) window.close(); else c.focus(); };
-ok.onclick = go; c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
-no.onclick = async () => { await window.vpnCode.cancel(id); window.close(); };
+const stop = async () => { await window.vpnCode.cancel(id); window.close(); };
+ok.onclick = go; no.onclick = stop;
+addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); else if (e.key === 'Escape') stop(); });
 c.focus();
 </script></body></html>
