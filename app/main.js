@@ -214,7 +214,7 @@ function notify(title, body, projectId) {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body });
   n.on('click', () => {
-    if (!win || win.isDestroyed()) return;
+    if (!win || win.isDestroyed() || away.isActive()) return; // never raise the window under the Away cover
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
@@ -6399,9 +6399,11 @@ const sessionFileArgs = (argv, cwd = process.cwd()) =>
   argv.filter((a) => typeof a === 'string' && a.toLowerCase().endsWith(`.${TR.EXT}`)).map((a) => path.resolve(cwd, a)).filter(isFile);
 function openSessionFile(file) {
   if (!win || win.isDestroyed() || !isLoaded) { pendingImports.push(file); return; }
-  if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
+  if (!away.isActive()) { // never raise the window under the Away cover
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
   importSession(file);
 }
 function flushImports() {

@@ -153,10 +153,11 @@ function createAway(electron, opts = {}) {
   /** Local unlock attempt from a cover window: Touch ID first, else the PIN. */
   async function tryUnlock(pin) {
     if (!active) return { ok: true };
-    if (now() < pausedUntil) return { ok: false, reason: 'paused', retryMs: pausedUntil - now() };
+    // Touch ID is not subject to the PIN lockout: wrong PINs must not lock the owner out.
     if (!pin && touchIdOk()) {
       try { await systemPreferences.promptTouchID('unlock Agent Office'); disable(); return { ok: true }; } catch { return { ok: false, reason: 'cancelled' }; }
     }
+    if (now() < pausedUntil) return { ok: false, reason: 'paused', retryMs: pausedUntil - now() };
     const rec = getPinRecord();
     if (!rec) return { ok: false, reason: 'no-pin' };
     if (verifyPin(pin, rec)) { lockouts = 0; disable(); return { ok: true }; }
