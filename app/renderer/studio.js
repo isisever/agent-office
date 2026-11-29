@@ -7,6 +7,7 @@
 
 import { studioGroups, currentProjectId, filterPalette, expandProject, sessionNames, canCloseSession } from '../src/studio-view.mjs';
 import { showAccountTags, projectRowView, escClearsFilter, projectClickTarget } from '../src/studio-projects.mjs';
+import { guardNameInput } from '../src/inline-name.mjs';
 import { studioSections, planMove, dropSide, groupNameOf, GROUP_MAX } from '../src/studio-order.mjs';
 import { icon } from './studio-icons.js';
 import { modePicker } from './mode-picker.js';
@@ -479,25 +480,27 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const closedSect = (() => { try { return new Set(JSON.parse(localStorage.getItem('ao.closedGroups') || '[]')); } catch { return new Set(); } })();
   const saveClosedSect = () => { try { localStorage.setItem('ao.closedGroups', JSON.stringify([...closedSect])); } catch { /* storage off */ } };
   let dragId = '';   // the project being dragged
-  let renamingProject = '';   // v3.200 the project whose name box is open (right-click → Rename)
+  let renamingProject = '';
+  /** @type {{ draft?: string, start?: number, end?: number }} */
+  let projectDraft = {};   // the open project name box's text and caret, kept across sidebar redraws   // v3.200 the project whose name box is open (right-click → Rename)
   function projectNameBox(/** @type {any} */ g) {
     let done = false;
     const finish = (/** @type {boolean} */ ok) => {
       if (done) return;
       done = true;
       renamingProject = '';
+      projectDraft = {};
       const v = input.value.trim();
       if (ok && v && v !== g.name) Promise.resolve(api.projects?.rename?.(g.id, v)).catch(() => {}).finally(() => refresh()); else draw();
     };
     const input = /** @type {HTMLInputElement} */ (el('input', {
       class: 'st-group-input', value: g.name, maxlength: '80', 'aria-label': t('studio.renameProject'),
-      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); } },
-      onblur: () => finish(true), onclick: (/** @type {Event} */ e) => e.stopPropagation(),
+      onclick: (/** @type {Event} */ e) => e.stopPropagation(),
     }));
-    setTimeout(() => { input.focus(); input.select(); }, 0);
+    guardNameInput(input, { finish, state: projectDraft });
     return input;
   }
-  /** @type {{ name?: string, fresh?: boolean, projectId?: string } | null} */
+  /** @type {{ name?: string, fresh?: boolean, projectId?: string, draft?: string, start?: number, end?: number } | null} */
   let editing = null;   // a group heading being renamed, or the "new group" box
   const ordered = () => (view.projects || []).map((/** @type {any} */ p) => ({ id: p.id, group: p.group || '' }));
   async function applyMove(/** @type {string} */ id, /** @type {any} */ to) {
@@ -547,7 +550,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const main = (g.sessions || []).find((/** @type {any} */ s) => s.ptyId === g.id);
     const canSleep = g.engine === 'claude' && Boolean(api.projects?.sleepNow) && Boolean(main?.isRunning || main?.isAsleep);
     const menuEl = el('div', { class: 'st-ctx', style: `left:${x}px;top:${y}px` },
-      row(t('studio.renameProject'), () => { renamingProject = g.id; draw(); }),
+      row(t('studio.renameProject'), () => { renamingProject = g.id; projectDraft = {}; draw(); }),
       el('div', { class: 'st-ctx-title' }, t('studio.moveToGroup')),
       ...names.filter((n) => n !== g.group).map((n) => row(n, () => applyMove(g.id, { group: n }))),
       row(t('studio.newGroup'), () => { editing = { fresh: true, projectId: g.id }; draw(); }),
@@ -573,10 +576,9 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const finish = (/** @type {boolean} */ ok) => { if (done) return; done = true; editing = null; const v = groupNameOf(input.value); draw(); if (ok && v) commit(v); };
     const input = /** @type {HTMLInputElement} */ (el('input', {
       class: 'st-group-input', value, placeholder, maxlength: String(GROUP_MAX),
-      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); } },
-      onblur: () => finish(true), onclick: (/** @type {Event} */ e) => e.stopPropagation(),
+      onclick: (/** @type {Event} */ e) => e.stopPropagation(),
     }));
-    setTimeout(() => { input.focus(); input.select(); }, 0);
+    guardNameInput(input, { finish, state: editing || undefined });
     return input;
   }
   /** A group heading: collapse, rename (double click), ungroup; a project dropped on it goes to the end of the group. */

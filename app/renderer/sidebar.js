@@ -4,6 +4,7 @@
 import { hasText, locale, onLang, t } from './i18n.js';
 import { modLabel, platform } from './platform.js';
 import { voiceSettingsRows, voiceControls } from './voice.js';
+import { guardNameInput } from '../src/inline-name.mjs';
 import { OFFICE_ORDER } from '../src/settings-model.mjs';
 import { economyEffects, meterView, amountText } from '../src/economy-view.mjs';
 import { isBossHere, projectStatus } from '../src/project-status.mjs';
@@ -1159,6 +1160,8 @@ export function mountSidebar(el, on) {
   /** @type {Set<string>} */
   const closedGroups = (() => { try { return new Set(JSON.parse(localStorage.getItem('ao.closedGroups') || '[]')); } catch { return new Set(); } })();
   const saveClosedGroups = () => { try { localStorage.setItem('ao.closedGroups', JSON.stringify([...closedGroups])); } catch { /* storage off */ } };
+  /** @type {{ draft?: string, start?: number, end?: number }} */
+  let renameDraft = {};   // the open name box's text and caret, kept across redraws
   /** @type {string} */
   let renamingId = '';   // v3.200 the project whose name box is open (classic right-click → Rename)
   function nameBox(p) {
@@ -1167,6 +1170,7 @@ export function mountSidebar(el, on) {
       if (done) return;
       done = true;
       renamingId = '';
+      renameDraft = {};
       const v = input.value.trim();
       if (ok && v && v !== p.name) on.renameProject?.(p.id, v);
       renderProjects();
@@ -1174,10 +1178,8 @@ export function mountSidebar(el, on) {
     const input = h('input', {
       class: 'sb-input sb-rename', value: p.name, maxLength: 80, 'aria-label': t('sidebar.rename'),
       onclick: (e) => e.stopPropagation(),
-      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); } },
-      onblur: () => finish(true),
     });
-    setTimeout(() => { input.focus(); input.select(); }, 0);
+    guardNameInput(input, { finish, state: renameDraft });
     return input;
   }
   function renderProjects() {
@@ -1253,14 +1255,8 @@ export function mountSidebar(el, on) {
     const finish = (val) => { if (finished) return; finished = true; editing = null; done(val); renderAccounts(); };
     const input = h('input', {
       class: 'sb-input', value: initial, maxLength: 40, placeholder: t('sidebar.accountName'),
-      onkeydown: (e) => {
-        e.stopPropagation();
-        if (e.key === 'Enter') finish(input.value.trim());
-        else if (e.key === 'Escape') finish('');
-      },
-      onblur: () => finish(input.value.trim()),
     });
-    requestAnimationFrame(() => { input.focus(); input.select(); });
+    guardNameInput(input, { finish: (ok) => finish(ok ? input.value.trim() : '') });
     return input;
   }
 
@@ -1554,7 +1550,7 @@ export function mountSidebar(el, on) {
     /** v3.200 opens the inline name box on a project row (the native right-click menu's Rename). */
     startRename(/** @type {string} */ id) {
       if (!projects.some((/** @type {any} */ x) => x.id === id)) return;
-      renamingId = id;
+      renamingId = id; renameDraft = {};
       renderProjects();
     },
     /** The general settings popup (v3.42); its ⚙ button sits in the title bar (app.js). */
