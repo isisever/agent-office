@@ -4323,3 +4323,9 @@ No new frame or op. A repeat `hello` from a controller phone on the same connect
 
 ### v3.201 Phone first connect
 - Phone pairing (ctl-client): a pairing attempt that has not seen the desktop's valid pair-hello within 10 s and 25 s rebuilds its swarm; at 45 s it fails with error `unreachable`. Wire protocol unchanged; desktop untouched. A new iOS build is needed (ios/core is bundled into app.bundle).
+
+### v3.202 Windows: whole process tree on stop, ao-delegate on Windows
+- On Windows, stopping a GUI chat, a bash run, or a timed-out claude one-shot ends the whole process tree (`taskkill /T /F`; helper `app/src/kill-tree.js`). `userData/bin` gets `ao-delegate.cmd` next to `ao-delegate`; it runs the app executable as node (`ELECTRON_RUN_AS_NODE=1`) on `src/delegate-cli.js`, and the extensionless `ao-delegate` sh script does the same for Git Bash (paths single-quoted, forward slashes, `cygpath -u` when available). `userData/bin` is on PATH for Windows sessions of projects with delegates. No change on macOS or Linux.
+
+### v3.203 Windows: folder attach, model probe and --json-schema
+- `chat:pick` / preload `chat.pick(id, wantImages, kind?)`: kind `'folder'` opens a folder-only multi-select dialog (title `main.chatPickFolder`); Windows shows a second composer button (`chat.attachFolder`). `probeModels` runs on Windows through the claude command. `--json-schema` is passed on Windows too (helpers `pipedClaudeSpawn`, `jsonSchemaArgs`, `attachDialogProperties` in `app/src/platform.js`).
