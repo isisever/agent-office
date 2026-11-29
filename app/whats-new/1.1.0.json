@@ -1,0 +1,53 @@
+{
+  "version": "1.1.0",
+  "items": [
+    {
+      "id": "chats-keep-conversation",
+      "experience": "both",
+      "title": {
+        "en": "Chat tabs keep their conversation after an update or restart",
+        "tr": "Sohbet sekmeleri güncelleme veya yeniden başlatma sonrası konuşmasını korur"
+      },
+      "body": {
+        "en": "Every Claude tab now remembers its conversation and resumes it after an update or restart instead of starting empty.",
+        "tr": "Her Claude sekmesi konuşmasını hatırlar ve güncelleme veya yeniden başlatma sonrası boş başlamak yerine kaldığı yerden devam eder."
+      }
+    },
+    {
+      "id": "quit-guard",
+      "experience": "both",
+      "title": {
+        "en": "Cmd+Q needs three presses",
+        "tr": "Cmd+Q için üç basış gerekir"
+      },
+      "body": {
+        "en": "Quitting with the keyboard shortcut now takes three presses within two seconds, with an on-screen counter, so a stray keystroke no longer closes the app. Menu, Dock and system quits still work at once.",
+        "tr": "Klavye kısayoluyla çıkmak artık iki saniye içinde üç basış ve ekranda bir sayaç gerektirir; yanlışlıkla basılan bir tuş uygulamayı kapatmaz. Menü, Dock ve sistem çıkışları hemen çalışır."
+      }
+    },
+    {
+      "id": "hq-phone-asks",
+      "experience": "both",
+      "title": {
+        "en": "Answer HQ and terminal questions from anywhere",
+        "tr": "HQ ve terminal sorularını her yerden yanıtla"
+      },
+      "body": {
+        "en": "HQ tasks that wait on a question can be answered from the board, terminal asks reach the phone, and phone sends and Retry survive a bad connection with a Queued label.",
+        "tr": "Soru bekleyen HQ görevleri panodan yanıtlanabilir, terminal soruları telefona ulaşır; telefondan gönderimler ve Yeniden dene kötü bağlantıda Sırada etiketiyle korunur."
+      }
+    },
+    {
+      "id": "auto-develop",
+      "experience": "both",
+      "title": {
+        "en": "Auto-develop from teammate action items",
+        "tr": "Ekip arkadaşı eylem maddelerinden otomatik geliştirme"
+      },
+      "body": {
+        "en": "Action items from teammates wait for your approval and only then go to the project's manager. Boards also show a badge and the model in use.",
+        "tr": "Ekip arkadaşlarından gelen eylem maddeleri onayını bekler ve yalnızca onaydan sonra projenin yöneticisine gider. Panolar ayrıca bir rozet ve kullanılan modeli gösterir."
+      }
+    }
+  ]
+}

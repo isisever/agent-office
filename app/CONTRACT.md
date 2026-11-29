@@ -4299,3 +4299,6 @@ No new frame or op. A repeat `hello` from a controller phone on the same connect
 
 ### v3.195 Cmd+Q quit guard
 - The app menu Quit item (macOS and Linux) uses accelerator `CmdOrCtrl+Q` guarded by `createQuitGuard` (`app/src/quit-guard.js`): 3 presses within 2 s are required, presses less than 150 ms apart (key repeat) are ignored, and a centred on-screen counter shows the progress. Menu mouse click, Dock Quit, system shutdown, the updater's `quitAndInstall` and internal `app.quit()` quit immediately. win32 keeps `{ role: 'quit' }` with no accelerator. Locale keys `main.quit`, `main.quitMore`, `main.quitMoreOne` (en + tr) use the `{key}` placeholder: `⌘Q` on macOS, `Ctrl+Q` on Linux.
+
+### v3.196 tabs keep their conversation across restarts
+- A Claude tab (main, extra or desk) keeps its conversation id in state.json (`project.sessionId` for the main tab, `tabs[].sessionId` otherwise). After a restart or update the tab resumes it with `--resume` when the transcript exists in the tab's own folder, the resume setting is on and no other tab of the project already has that id; otherwise the main tab falls back to the newest unclaimed session and an extra tab starts fresh. Decision logic: `app/src/resume-pick.js` (`pickResume`, `claimedFor`, `dedupeSessions`).
