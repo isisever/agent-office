@@ -35,6 +35,7 @@ targets:
         CFBundleDisplayName: Agent Office Remote
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         NSCameraUsageDescription: Scans the pairing QR code shown in Agent Office on your Mac.
         NSMicrophoneUsageDescription: Lets you dictate messages by voice.
