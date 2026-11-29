@@ -32,7 +32,8 @@
   },
   "devDependencies": {
     "electron": "^44.7.0",
-    "electron-builder": "^26.15.3"
+    "electron-builder": "^26.15.3",
+    "electron-builder-squirrel-windows": "26.15.3"
   },
   "build": {
     "appId": "io.github.isisever.agentoffice",
