@@ -1075,6 +1075,13 @@
     "personalTitle": "Personelin proje dışı işler için kendi çalışma alanı (ilk kullanımda Belgeler/Agent Office altında açılır)"
   },
   "chat": {
+    "file": {
+      "open": "Aç",
+      "reveal": "Finder'da göster",
+      "copy": "Yolu kopyala",
+      "openHint": "Varsayılan uygulamayla aç (daha fazlası için sağ tık)",
+      "revealHint": "Buradan açılmaz: Finder'da gösterilir (daha fazlası için sağ tık)"
+    },
     "accountFallback": {
       "switched": "{from} sınırı → {to} ile devam ediliyor",
       "returned": "{to} hesabına geri dönüldü",

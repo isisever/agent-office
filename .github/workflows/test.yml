@@ -61,6 +61,8 @@ jobs:
         run: node --test app/test/keep-awake.test.cjs
       - name: Staged HQ requests (then / after)
         run: node --test app/test/hq-chain.test.cjs
+      - name: Studio file links (path detector, open policy)
+        run: node --test app/test/file-links.test.mjs
       - name: Chat view (transcript items, menus, "/" commands, replies)
         run: node --test app/test/chat.test.cjs app/test/tui-menu.test.mjs app/test/slash-commands.test.cjs
       - name: GUI chat (SDK protocol, permission cards, auto-approve copy, held tabs, kept terminal choice)

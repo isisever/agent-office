@@ -6682,6 +6682,28 @@ ipcMain.handle('chat:files', async (_e, id, query) => {
 });
 // v3.113 the tab's folder, then the project's folder (a worktree or desk tab runs in a folder of its own); a file that is
 // gone shows its nearest existing folder ('gone'); the path is shown in its folder, never opened
+// Studio file links: an absolute path in a chat message is linked only when it exists (a regular file or a folder).
+// The renderer asks; the policy (src/file-links.mjs) decides what may happen. Executables and scripts are shown in
+// Finder, never opened. Only the app's own window may ask.
+let fileLinksMod = null;
+const fileLinks = async () => fileLinksMod || (fileLinksMod = await import('./src/file-links.mjs'));
+const fileSender = (e) => VMFA.senderAllowed(e && e.sender, [win && !win.isDestroyed() ? win.webContents : null]);
+async function fileInfo(raw) {
+  const FL = await fileLinks();
+  let p = typeof raw === 'string' ? raw.trim() : '';
+  if (!p || p.length > 1024 || p.includes('\0')) return null;
+  if (p === '~' || p.startsWith('~/')) p = path.join(require('os').homedir(), p.slice(1));
+  if (!path.isAbsolute(p)) return null;
+  let st;
+  try { st = fs.statSync(p); } catch { return null; }
+  const kind = st.isFile() ? 'file' : st.isDirectory() ? 'dir' : null;   // no sockets, devices or pipes
+  if (!kind) return null;
+  const executable = kind === 'file' && process.platform !== 'win32' && (st.mode & 0o111) !== 0;
+  return { path: p, kind, size: st.size, name: FL.baseName(p), ext: FL.extOf(p), ...FL.policy(p, { kind, executable }) };
+}
+ipcMain.handle('file:stat', async (e, p) => { if (!fileSender(e)) return null; const i = await fileInfo(p); return i && { kind: i.kind, size: i.size, name: i.name, ext: i.ext, open: i.open, reveal: i.reveal, card: i.card }; });
+ipcMain.handle('file:open', async (e, p) => { if (!fileSender(e)) return 'denied'; const i = await fileInfo(p); if (!i) return 'gone'; if (!i.open) return 'refused'; const err = await eShell.openPath(i.path); return err ? 'failed' : 'ok'; });
+ipcMain.handle('file:reveal', async (e, p) => { if (!fileSender(e)) return 'denied'; const i = await fileInfo(p); if (!i) return 'gone'; eShell.showItemInFolder(i.path); return 'ok'; });
 ipcMain.handle('chat:reveal', (_e, id, p) => revealInside(String(id || ''), p));
 /** Shows a path in Finder only when it is inside the tab's or the project's folder → 'ok' | 'gone' | 'outside'. */
 function revealInside(id, p) {

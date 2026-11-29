@@ -148,6 +148,11 @@ contextBridge.exposeInMainWorld('agentOffice', {
     onSleep: listen('pty:sleep'),                       // an idle background claude was ended to save memory
   },
   // v3.80 chat view: a Claude Code tab's conversation read from its transcript; a message is typed into the tab
+  file: {   // Studio chat file links (src/file-links.mjs): paths in messages, only ones that exist
+    stat: (path) => ipcRenderer.invoke('file:stat', path),   // → null | { kind: 'file'|'dir', size, name, ext, open, reveal, card }
+    open: (path) => ipcRenderer.invoke('file:open', path),   // default app → 'ok' | 'gone' | 'refused' (executables, scripts) | 'failed' | 'denied'
+    reveal: (path) => ipcRenderer.invoke('file:reveal', path),   // Show in Finder → 'ok' | 'gone' | 'denied'
+  },
   chat: {
     read: (id, cursor) => ipcRenderer.invoke('chat:read', id, cursor),   // → { unsupported } | { sid, cursor, items, reset, more }
     send: (id, text, images) => ipcRenderer.invoke('chat:send', id, text, images),   // → 'ok' | why not ('empty', 'not-running', 'permission', 'draft', 'locked', …); v3.109 images: [{ type, data (base64) }] ≤ 5, ≤ 5 MB each ('too-many-images', 'image-type', 'image-size', 'image-save')
