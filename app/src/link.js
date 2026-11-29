@@ -667,7 +667,7 @@ class Link extends EventEmitter {
     if (m.project.includes(':')) return end('unknown-project');   // a project's main tab only: never a desk or an extra tab
     if (this.sessOf(d.pub).length >= C.SESS_PER_DEVICE) return end('limit');
     this.sessOut.set(key, { key, pub: d.pub, device: d.name, id: m.id, project: m.project, conn, seq: 0, keptAt: now, queue: [], cool: null });
-    this.emit('sess-open', { key, device: d, id: m.id, project: m.project, refuse: (reason) => this.endSess(key, reason, 'refused') });
+    this.emit('sess-open', { key, device: d, id: m.id, project: m.project, ...(m.sid ? { sid: m.sid } : {}), refuse: (reason) => this.endSess(key, reason, 'refused') });
     this.emit('change');
   }
   /** Items (already link-safe: chat.js linkItems) for a live subscription: cut into frames and sent in order, at most
@@ -715,7 +715,7 @@ class Link extends EventEmitter {
   }
   // the reading side
   /** Asks a device for one of its projects' sessions. → { ok: true, id } | { ok: false, reason } ('no-cap': an older app there). */
-  openSess(pub, project) {
+  openSess(pub, project, sid) {
     const conn = this.conns.get(pub);
     if (!C.trusted(this.devices, this.secrets, pub)) return { ok: false, reason: 'removed' };
     if (!conn) return { ok: false, reason: 'offline' };
@@ -725,7 +725,7 @@ class Link extends EventEmitter {
     while (mine.length >= C.SESS_PER_DEVICE) this.closeSess(mine.shift()[0]);   // the oldest view gives way
     const id = crypto.randomBytes(8).toString('hex');
     this.sessIn.set(id, { pub, project: String(project) });
-    this.write(conn, { t: 'sess-open', id, project: String(project) });
+    this.write(conn, { t: 'sess-open', id, project: String(project), ...(sid && /^[A-Za-z0-9_.:-]{1,64}$/.test(String(sid)) ? { sid: String(sid) } : {}) });   // v3.182 a listed session of that project
     return { ok: true, id };
   }
   keepSess(id) {

@@ -446,6 +446,17 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     return el('button', { type: 'button', class: 'st-add st-rowact', title: label, 'aria-label': label, disabled: busy ? 'disabled' : false,
       onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); run(); } }, svg);
   }
+  // v3.182 a session a peer lists under its project: the same row look as a local session; a click opens that session
+  function remoteSessionRow(/** @type {any} */ g, /** @type {any} */ s, /** @type {boolean} */ viewable) {
+    const rs = sessionRowState(s);
+    const stateText = rs === 'needs' ? t('studio.waitingShort') : rs === 'working' ? t('studio.working') : '';
+    const name = s.title || t('studio.untitled');
+    return el('div', { class: `st-row st-session${rs === 'needs' ? ' st-needs' : ''}${g.dim ? ' st-dim' : ''}`, title: name, ...(stateText ? { 'aria-label': rowAria(name, stateText) } : {}),
+      onclick: () => { const args = remoteOpenArgs(g, s.remoteSid); if (viewable && rview && args) { rview.open(args); draw(); } } },
+      rs === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': stateText }) : null,
+      el('span', { class: 'st-title' }, name),
+      rs === 'needs' ? needsLabel(stateText, t('studio.waiting')) : null);
+  }
   function remoteEl(/** @type {any} */ g) {
     const open = remoteOpen.has(g.key) || Boolean(query);
     const rst = remoteState(g);
@@ -473,6 +484,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       }, remoteBusy.has(g.key))));
     const kids = [];
     if (open) {
+      for (const s of g.running) kids.push(remoteSessionRow(g, s, viewable));
       if (g.dim) kids.push(el('div', { class: 'st-sub' }, t('studio.remote.offline', { machine: g.machine })));
       if (!g.dim && g.engine && g.engine !== 'claude') kids.push(el('div', { class: 'st-sub' }, t('devices.claudeOnly')));
       for (const o of (remoteLink?.outgoing || []).filter((/** @type {any} */ o) => o.pub === g.pub && o.project === g.projectId).slice(0, 2)) {

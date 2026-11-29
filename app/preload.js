@@ -244,7 +244,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     remove: (id) => ipcRenderer.invoke('link:remove', id),
     setAllowHandoff: (id, on) => ipcRenderer.invoke('link:setAllowHandoff', id, on),   // v3.29
     setAllowAccounts: (id, on) => ipcRenderer.invoke('link:setAllowAccounts', id, on), // v3.31: later account sign-in
-    sessOpen: (id, project) => ipcRenderer.invoke('link:sessOpen', id, project),       // v3.100 → { ok, id?, reason? }
+    sessOpen: (id, project, sid) => ipcRenderer.invoke('link:sessOpen', id, project, sid),       // v3.100 → { ok, id?, reason? }
     sessKeep: (sessId) => ipcRenderer.invoke('link:sessKeep', sessId),
     sessClose: (sessId) => ipcRenderer.invoke('link:sessClose', sessId),
     onSess: listen('link:sess'),   // { id, pub, project, seq, items, reset } | { id, pub, project, reason, end: true }

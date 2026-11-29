@@ -906,7 +906,7 @@ function setupLink(d) {
   ipc('link:setAllowHandoff', (l, id, on) => l.setAllowHandoff(String(id), on === true));
   ipc('link:setAllowAccounts', (l, id, on) => l.setAllowAccounts(String(id), on === true));   // v3.31
   // v3.100 reading a session on another machine: the items come as 'link:sess' events
-  d.ipcMain.handle('link:sessOpen', (_e, id, project) => { const l = start(); return l ? l.openSess(String(id), String(project)) : { ok: false, reason: 'offline' }; });
+  d.ipcMain.handle('link:sessOpen', (_e, id, project, sid) => { const l = start(); return l ? l.openSess(String(id), String(project), sid ? String(sid) : undefined) : { ok: false, reason: 'offline' }; });
   d.ipcMain.handle('link:sessKeep', (_e, id) => { link?.keepSess(String(id)); });
   d.ipcMain.handle('link:sessClose', (_e, id) => { link?.closeSess(String(id)); });
   ipc('link:handoffAnswer', (l, id, accept) => answerHandoff(l, String(id), accept === true));

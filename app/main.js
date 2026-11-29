@@ -4370,13 +4370,16 @@ const liveStatusCache = R.ttlCache(2000);
 /** Phone Office list: per project the busiest tab state and how many tabs are open (hook files may not exist for every account). */
 function liveTabsOf(projectId) {
   let tabs = 0, live;
-  for (const id of terms.keys()) {
+  const tabList = [];   // v3.182 the running tabs that have a session: what a peer lists under the project
+  for (const [id, t] of terms) {
     if (id !== projectId && !id.startsWith(`${projectId}:`)) continue;
     tabs++;
     const l = liveStatusCache.get(id, () => liveStatusOf(id));
+    const sid = validSid(t?.gui ? t.sessionId?.() : '');
+    if (sid) tabList.push({ sid, label: id === projectId ? 'Main' : `#${id.slice(projectId.length + 1)}`, status: l === 'approval' || l === 'working' ? l : 'idle' });
     if (l === 'approval' || (l === 'working' && live !== 'approval')) live = l;
   }
-  return { tabs, live };
+  return { tabs, live, tabList };
 }
 let usagePoll = null;
 let tokenPoll = null;

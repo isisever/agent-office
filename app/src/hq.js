@@ -597,6 +597,9 @@ function createPacer({ burst = 3, everyMs = 10000, now = Date.now } = {}) {
 const PEER_STATES = ['running', 'asleep', 'stopped'];
 const PEER_STATUS = ['idle', 'working', 'approval'];
 const PEER_ENGINES = ['claude', 'agy', 'commandcode', 'opencode'];
+/** v3.182 a peer project's session tabs `{ sid, label, status }` (at most 20); a peer that sends none gives []. */
+const peerTabs = (v) => (Array.isArray(v) ? v : []).filter((t) => isObj(t) && isStr(t.sid) && /^[A-Za-z0-9_.:-]{1,64}$/.test(t.sid)).slice(0, 20)
+  .map((t) => ({ sid: t.sid, label: line(t.label, 60), status: PEER_STATUS.includes(t.status) ? t.status : 'idle' }));
 function peerProject(p, cat, asOf) {
   const src = cat === undefined ? p : cat || {};
   const state = PEER_STATES.includes(src.state) ? src.state : '';
@@ -604,7 +607,8 @@ function peerProject(p, cat, asOf) {
   const account = line(cat === undefined ? p.account : src.accountLabel, 40);
   const status = PEER_STATUS.includes(p.status) && (!state || state === 'running') ? p.status : '';
   const at = Number.isFinite(asOf) && asOf > 0 ? Math.floor(asOf) : 0;
-  return { id: line(p.id, 64), name: line(p.name, 64), ...(state ? { state } : {}), ...(status ? { status } : {}), ...(engine ? { engine } : {}), ...(account ? { account } : {}), asOf: at };
+  const tabs = peerTabs(p.tabs);
+  return { id: line(p.id, 64), name: line(p.name, 64), ...(tabs.length ? { tabs } : {}), ...(state ? { state } : {}), ...(status ? { status } : {}), ...(engine ? { engine } : {}), ...(account ? { account } : {}), asOf: at };
 }
 const peerProjects = (list, catalog, asOf) => {
   const cat = Array.isArray(catalog) ? new Map(catalog.filter(isObj).map((c) => [c.id, c])) : null;
@@ -670,7 +674,8 @@ function remoteRows(cache, live = {}) {
       const status = !state || state === 'running' ? st : '';
       const engine = PEER_ENGINES.includes(p.engine) ? p.engine : '';
       const account = line(p.account, 40);
-      rows.push({ key: remoteKey(pub, p.id), pub, id: p.id, name: p.name, machine: dv.name, online: on, lastSeen: dv.lastSeen, remote: true,
+      const tabs = peerTabs(p.tabs);
+      rows.push({ key: remoteKey(pub, p.id), pub, id: p.id, name: p.name, machine: dv.name, online: on, lastSeen: dv.lastSeen, remote: true, ...(tabs.length ? { tabs } : {}),
         ...(state ? { state } : {}), ...(status ? { status } : {}), ...(engine ? { engine } : {}), ...(account ? { account } : {}),
         asOf: Number.isFinite(p.asOf) && p.asOf > 0 ? p.asOf : dv.lastSeen || 0,
         actions: [...REMOTE_ACTIONS, ...(manage ? MANAGE_ACTIONS : [])],
