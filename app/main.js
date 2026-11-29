@@ -2211,10 +2211,17 @@ const authenticator = AUTHN.createAuthenticator({
   },
   verify: async () => {
     if (process.platform !== 'darwin' || !systemPreferences.canPromptTouchID()) return false;
-    try { await systemPreferences.promptTouchID(T('main.authTouchId')); return true; } catch { return false; }
+    try {
+      await systemPreferences.promptTouchID(T('main.authTouchId'));
+      // The owner is verified: if the seal was lost (new key, edited list), seal the locked list again so the flags can be changed.
+      const re = VSEAL.resealMeta(vpnSeal, AUTHN.normalizeMeta(state.authenticator), state.authenticatorMac);
+      if (re) commit({ ...state, authenticator: re.list, authenticatorMac: re.mac });
+      return true;
+    } catch { return false; }
   },
 });
-const vpnCodeAdapters = VMFA.codeAdapters({ which: (b) => VPN.whichIn(b) });
+VMFA.sweepTemp(app.getPath('temp'));   // copies left by a crash or a forced quit (they can hold plaintext passwords)
+const vpnCodeAdapters = VMFA.codeAdapters({ which: (b) => VPN.whichIn(b), tmpdir: app.getPath('temp') });
 const vpnApi = VPN.createVpn({ authenticator, extraAdapters: vpnCodeAdapters });
 // Sealed settings (state.vpnConsent / state.vpnMfa): a value whose seal does not hold is ignored (no consent, mode "ask").
 const sealedConsent = () => VSEAL.trusted(vpnSeal, 'consent', VPN.normalizeConsent(state.vpnConsent), state.vpnConsentMac, [], (v) => !v.length);
@@ -2247,7 +2254,7 @@ const setVpnMfa = (id, mode, account = '') => {
 async function confirmVpn(profile, info = {}) {
   if (!win || win.isDestroyed()) return false;
   const r = await dialog.showMessageBox(win, { type: 'question', buttons: [T('main.vpnAllow'), T('main.vpnDeny')], defaultId: 1, cancelId: 1, checkboxLabel: T('main.vpnNoCode'), checkboxChecked: false,
-    message: T('main.vpnAsk', { profile: LC.cleanLine(profile.name, 64) }), detail: `${T('main.vpnAskWhere', { id: LC.cleanLine(profile.id, 100), host: LC.cleanLine(info.host || '-', 120), config: LC.cleanLine(info.config || '-', 200) })}${T('main.vpnAskDetail')}\n\n${T('main.vpnMfaDetail')}` });
+    message: T('main.vpnAsk', { profile: LC.cleanLine(profile.name, 64) }), detail: `${T('main.vpnAskWhere', { id: LC.cleanLine(profile.id, 100), host: LC.cleanLine(info.host || '-', 120), config: LC.cleanLine(info.config || '-', 200) })}${T('main.vpnAskDetail')}\n${T('main.vpnAskIncluded')}\n\n${T('main.vpnMfaDetail')}` });
   return r.response === 0 ? { allow: true, mode: r.checkboxChecked ? 'none' : 'ask' } : false;
 }
 async function vpnTool(tab, _tool, args) {

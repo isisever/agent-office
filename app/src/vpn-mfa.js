@@ -82,6 +82,9 @@ function hostOf(adapterId, text) {
   if (adapterId === 'openvpn') return pick(/^\s*remote\s+(\S+)/m);
   return '';
 }
+const TEMP_ROOT = 'ao-vpn';
+/** At app start: remove copies a crashed run left behind. Only <tmp>/ao-vpn is touched, never anything else in the temp dir. */
+function sweepTemp(tmp = os.tmpdir()) { try { fs.rmSync(path.join(tmp, TEMP_ROOT), { recursive: true, force: true }); } catch { /* ignore */ } }
 /** The consent hash of a config's text. */
 const hashOf = (text) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 32);
 const homeShort = (f, home) => (home && f.startsWith(home + path.sep) ? `~${f.slice(home.length)}` : f);
@@ -130,10 +133,20 @@ function codeAdapters({ spawn = cp.spawn, which, home = os.homedir(), readdir, n
     return c.tunnelUp ? 'connected' : 'connecting';
   };
   const down = (id) => async (name) => { const c = children.get(`${id}:${name}`); if (c) { try { c.kill('SIGTERM'); } catch { /* gone */ } children.delete(`${id}:${name}`); } };
+  /** openvpn: the files a `config` or `auth-user-pass` line points to are part of what the person approves (read failures count as empty). */
+  const includedText = (id, f, text) => {
+    if (id !== 'openvpn') return '';
+    let out = '';
+    for (const m of text.matchAll(/^\s*(?:config|auth-user-pass)\s+(\S+)/gm)) {
+      const inc = path.isAbsolute(m[1]) ? m[1] : path.join(path.dirname(f), m[1]);
+      try { out += `\0${inc}\0${readFile(inc)}`; } catch { out += `\0${inc}\0`; }
+    }
+    return out;
+  };
   const describe = (id, cfgs) => async (name) => {
     const f = cfgs().get(name); if (!f) return {};
     let text = ''; try { text = readFile(f); } catch { /* unreadable: no host, hash of nothing */ }
-    return { config: homeShort(f, home), host: hostOf(id, text), hash: hashOf(text) };;
+    return { config: homeShort(f, home), host: hostOf(id, text), hash: hashOf(text + includedText(id, f, text)) };;
   };
   const list = /** @type {any} */ ([]);
   /**
@@ -141,16 +154,24 @@ function codeAdapters({ spawn = cp.spawn, which, home = os.homedir(), readdir, n
    * (dir 0700, file 0600). The client starts from that copy, so a swap of the original after the prompt cannot change what runs.
    * Relative paths inside the config are resolved by openvpn through --cd; other clients need absolute paths.
    */
-  const pin = (f, expected) => {
-    let text; try { text = readFile(f); } catch { throw new Error('the config cannot be read'); }
-    if (expected && hashOf(text) !== expected) throw new Error('the config changed after you approved it; run the command again');
-    const dir = fs.mkdtempSync(path.join(tmpdir, 'ao-cfg-')); fs.chmodSync(dir, 0o700);
+  // Every private copy lives under ONE app-owned root (<tmp>/ao-vpn, 0700); killAll and the start-up sweep remove it synchronously.
+  const root = path.join(tmpdir, TEMP_ROOT);
+  const liveDirs = new Set();
+  const tempDir = (prefix) => {
+    fs.mkdirSync(root, { recursive: true, mode: 0o700 }); fs.chmodSync(root, 0o700);
+    const d = fs.mkdtempSync(path.join(root, prefix)); fs.chmodSync(d, 0o700); liveDirs.add(d); return d;
+  };
+  const dropDir = (d) => { liveDirs.delete(d); try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ } };
+  const pin = (f, expected, id = '') => {
+    let text; try { text = readFile(f); } catch { throw new Error('the config must be readable by your user (a root-only file cannot be used: copy it to your own config folder)'); }
+    if (expected && hashOf(text + includedText(id, f, text)) !== expected) throw new Error('the config changed after you approved it; run the command again');
+    const dir = tempDir('ao-cfg-');
     const file = path.join(dir, path.basename(f));
     fs.writeFileSync(file, text, { mode: 0o600 });
-    return { file, text, cleanup: () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } } };
+    return { file, text, cleanup: () => dropDir(dir) };
   };
   /** Stops every child this app started (before-quit): a VPN daemon must not outlive the app that was asked to run it. */
-  list.killAll = () => { for (const [k, c] of children) { try { c.kill('SIGTERM'); } catch { /* gone */ } children.delete(k); } };
+  list.killAll = () => { for (const [k, c] of children) { try { c.kill('SIGTERM'); } catch { /* gone */ } children.delete(k); } for (const d of [...liveDirs]) dropDir(d); };
 
   // FortiGate. `openfortivpn -c <config>` asks for the one-time password on its stdin when stdin is not a terminal.
   const fort = which('openfortivpn');
@@ -184,11 +205,11 @@ function codeAdapters({ spawn = cp.spawn, which, home = os.homedir(), readdir, n
     const cfgs = () => configsIn([path.join(home, '.config', 'openvpn'), '/opt/homebrew/etc/openvpn', '/usr/local/etc/openvpn'], ['.ovpn'], readdir);
     const upWith = async (name, code, expected) => {
       const f = cfgs().get(name); if (!f) throw new Error('no such openvpn config');
-      const pinned = pin(f, expected);
-      const dir = fs.mkdtempSync(path.join(tmpdir, 'ao-ovpn-'));
+      const pinned = pin(f, expected, 'openvpn');
+      const dir = tempDir('ao-ovpn-');
       const sock = path.join(dir, 'm.sock');
       const key = `openvpn:${name}`;
-      const cleanup = () => { pinned.cleanup(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } };
+      const cleanup = () => { pinned.cleanup(); dropDir(dir); };
       let child;
       try { child = spawn(ov, ['--cd', path.dirname(f), '--config', pinned.file, '--management', sock, 'unix', '--management-query-passwords', '--management-hold'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); } catch { cleanup(); throw new Error('openvpn could not start'); }
       watchUp(child);
@@ -355,4 +376,4 @@ async function upWithMfa(p, deps, info = {}) {
   return say(await deps.vpn.status(p).catch(() => 'unknown'));
 }
 
-module.exports = { senderAllowed, hashOf, UP_MARKERS, hostOf, authUserPass, syncLink, MODES, CODE_RE, ASK_MS, FORTICLIENT_WAIT, normalizeMfa, modeOf, withMode, codeAdapters, configsIn, feedManagement, spawnWithStdin, createCodeBroker, upWithMfa };
+module.exports = { sweepTemp, TEMP_ROOT, senderAllowed, hashOf, UP_MARKERS, hostOf, authUserPass, syncLink, MODES, CODE_RE, ASK_MS, FORTICLIENT_WAIT, normalizeMfa, modeOf, withMode, codeAdapters, configsIn, feedManagement, spawnWithStdin, createCodeBroker, upWithMfa };

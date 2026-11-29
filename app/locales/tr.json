@@ -1535,6 +1535,7 @@
     "hqAskStages": "Müdür bu makinede {n} aşamalı görev vermek istiyor. Her aşama, ondan önceki tam rapor verince kendiliğinden başlar.",
     "vpnAsk": "Ajanlar '{profile}' VPN bağlantısını kurabilsin mi?",
     "vpnAskDetail": "Bu makinede hatırlanır. Ayarlar > Ağ bölümünden geri alabilirsin.",
+    "vpnAskIncluded": "Yapılandırmanın içerdiği dosyalar (\"config\" veya \"auth-user-pass\" satırı) onaya yalnızca openvpn için dahildir.",
     "vpnAllow": "İzin ver",
     "vpnDeny": "Reddet",
     "authTouchId": "Doğrulayıcı kodunu göster",

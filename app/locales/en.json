@@ -1554,6 +1554,7 @@
     "hqAskStages": "HQ wants to give {n} staged tasks on this machine. Each stage starts by itself when the one before it has fully reported.",
     "vpnAsk": "Allow agents to connect VPN '{profile}'?",
     "vpnAskDetail": "Remembered on this machine. You can revoke it in Settings > Network.",
+    "vpnAskIncluded": "Files the config includes (a \"config\" or \"auth-user-pass\" line) are covered by the approval only for openvpn.",
     "vpnAllow": "Allow",
     "vpnDeny": "Deny",
     "authTouchId": "Show the authenticator code",

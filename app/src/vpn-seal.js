@@ -35,4 +35,15 @@ function guardMeta(seal, list, mac) {
 }
 const signMeta = (seal, list) => (list.length ? seal.sign('authmeta', metaKey(list)) : '');
 
-module.exports = { createSeal, trusted, guardMeta, signMeta };
+/**
+ * Recovery after a lost seal key or an edited list: once the person has passed owner verification (Touch ID), the locked list
+ * (Touch ID on, unlinked) is sealed again with the current key. Returns { list, mac } to store, or null when the seal already holds.
+ */
+function resealMeta(seal, list, mac) {
+  if (!list.length || seal.verify('authmeta', metaKey(list), mac)) return null;
+  const locked = guardMeta(seal, list, mac);
+  const next = signMeta(seal, locked);
+  return next ? { list: locked, mac: next } : null;
+}
+
+module.exports = { createSeal, trusted, guardMeta, signMeta, resealMeta };

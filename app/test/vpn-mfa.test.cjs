@@ -265,3 +265,51 @@ test('the native code window is closed when the request times out; only our own 
   assert.equal(M.senderAllowed(other, [null, mine]), false);
   assert.equal(M.senderAllowed(undefined, [undefined]), false);
 });
+
+test('killAll removes the private copies and the sweep clears leftovers only under the app temp root', async () => {
+  const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
+  const { spawn, calls } = fakeSpawn();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-test-'));
+  const ad = M.codeAdapters({ spawn, which, settleMs: 0, home: '/h', tmpdir: tmp, readFile: () => 'host vpn.example.com\n', readdir: (d) => (d.includes('openfortivpn') ? ['work.conf'] : []) });
+  await ad[0].upWithCode('work', CODE, M.hashOf('host vpn.example.com\n'));
+  const used = calls[0].args[1];
+  assert.ok(used.startsWith(path.join(tmp, M.TEMP_ROOT) + path.sep));            // one app-owned root
+  assert.equal(fs.existsSync(used), true);
+  ad.killAll();                                                                  // quit while connected: gone synchronously
+  assert.equal(fs.existsSync(used), false);
+  // crash leftovers: the sweep removes the app root, never foreign files next to it
+  fs.mkdirSync(path.join(tmp, M.TEMP_ROOT, 'ao-cfg-old'), { recursive: true });
+  fs.writeFileSync(path.join(tmp, M.TEMP_ROOT, 'ao-cfg-old', 'x.conf'), 'password = secret');
+  fs.mkdirSync(path.join(tmp, 'ao-cfg-foreign')); fs.writeFileSync(path.join(tmp, 'keep.txt'), 'k');
+  M.sweepTemp(tmp);
+  assert.equal(fs.existsSync(path.join(tmp, M.TEMP_ROOT)), false);
+  assert.equal(fs.existsSync(path.join(tmp, 'ao-cfg-foreign')), true);
+  assert.equal(fs.existsSync(path.join(tmp, 'keep.txt')), true);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('an unreadable config fails closed with a clear message; openvpn included files are part of the hash', async () => {
+  const { spawn } = fakeSpawn();
+  const unreadable = M.codeAdapters({ spawn, which, settleMs: 0, home: '/h', readFile: () => { throw new Error('EACCES'); }, readdir: (d) => (d.includes('openfortivpn') ? ['work.conf'] : []) })[0];
+  await assert.rejects(unreadable.upWithCode('work', CODE, ''), /readable by your user/);
+  let creds = 'alice\nhunter2\n';
+  const read = (f) => (f.endsWith('auth.txt') ? creds : 'remote vpn.example.com\nauth-user-pass auth.txt\n');
+  const ov = () => M.codeAdapters({ spawn, which: (b) => (b === 'openvpn' ? '/bin/openvpn' : null), home: '/h', readFile: read, readdir: (d) => (d.endsWith('/openvpn') ? ['hq.ovpn'] : []) })[0];
+  const before = (await ov().describe('hq')).hash;
+  creds = 'alice\nother\n';
+  const after = (await ov().describe('hq')).hash;
+  assert.notEqual(before, after);
+});
+
+test('resealMeta re-seals the locked list after a lost key and leaves a valid seal alone', () => {
+  const S = require('../src/vpn-seal.js');
+  const list = [{ id: 'a', vpnProfile: 'p:x', requireTouchId: false }];
+  const oldSeal = S.createSeal(() => Buffer.from('o'.repeat(32)));
+  const mac = S.signMeta(oldSeal, list);
+  const newSeal = S.createSeal(() => Buffer.from('n'.repeat(32)));                // the key was lost and regenerated
+  assert.equal(S.resealMeta(oldSeal, list, mac), null);                            // valid seal: nothing to do
+  const re = S.resealMeta(newSeal, list, mac);
+  assert.deepEqual(re.list, [{ id: 'a', vpnProfile: '', requireTouchId: true }]);  // locked and unlinked, but sealed again
+  assert.deepEqual(S.guardMeta(newSeal, re.list, re.mac), re.list);
+  assert.equal(S.resealMeta(newSeal, [], ''), null);
+});
