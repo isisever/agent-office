@@ -1,0 +1,17 @@
+{
+  "version": "1.1.9",
+  "items": [
+    {
+      "id": "forticlient-app-connect",
+      "experience": "both",
+      "title": {
+        "en": "Agents connect FortiClient through the app",
+        "tr": "Ajanlar FortiClient'a uygulama üzerinden bağlanır"
+      },
+      "body": {
+        "en": "Agents connect a FortiClient profile by name through the FortiClient app (Accessibility permission needed). The ao-vpn and ao-delegate commands work again.",
+        "tr": "Ajanlar bir FortiClient profiline adıyla FortiClient uygulaması üzerinden bağlanır (Erişilebilirlik izni gerekir). ao-vpn ve ao-delegate komutları yeniden çalışıyor."
+      }
+    }
+  ]
+}
