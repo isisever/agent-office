@@ -1283,8 +1283,8 @@ function sharedConfig(account, project, cwd, key, extra = null, appMcp = null, {
       account, home: app.getPath('home'), cwd: isDir(cwd) ? cwd : null, office,
       stageRoot: path.join(app.getPath('userData'), 'shared-plugins'),
       mcpFile: path.join(mcpDir(), SC.mcpFileName(key)), extra, app: appMcp,
-      // v3.128 a desk: no shared set, the project's own servers from its folder (not the worktree), strict
-      ...(desk ? { desk: true, ownDir: isDir(project.dir) ? project.dir : null } : {}),
+      // v3.128 a desk: no shared set, the project's own servers from its folder (not the worktree); strict only for a member with leanMcp
+      ...(desk ? { desk: true, ownDir: isDir(project.dir) ? project.dir : null, leanMcp: project.staffLeanMcp === true } : {}),
     });
   } catch (e) {
     console.error('varsayılan hesabın ayarları paylaşılamadı:', e.message);
@@ -1466,7 +1466,9 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // v3.46 HQ: none of these (no Default/other projects' servers, no app servers, no skill packs): its own MCP file
   // holds only the agent-office server and it runs with --strict-mcp-config (HQ.launchArgs)
   // v3.128 a desk (a staff member's tab, HQ-started ones too) gets only its member's tools and the project's own
-  // servers, never the shared set or app servers attached to every project; it runs with --strict-mcp-config
+  // servers, never the shared set or app servers attached to every project. It is not strict by default (the account's
+  // user servers and claude.ai connectors load by themselves); --strict-mcp-config only for a leanMcp member (prepared.strict)
+  // or a mail-guarded desk
   const desk = !project.hq && Boolean(tab?.staffId);
   const withTools = MS.withTools(appServers(), project.id, project.staffTools);
   const appMcp = project.hq ? null : MS.sessionServers(P.engineOf(project), desk ? LEAN.deskAppServers(withTools, project.staffTools) : withTools, project.id, (sid) => tokens().load(sid));

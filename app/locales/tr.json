@@ -1033,6 +1033,7 @@
       "rnd": "Ar-Ge"
     },
     "tools": "Araçlar (MCP)",
+    "leanMcp": "Yalnızca seçili araçlar (hesabın MCP sunucularını ve claude.ai bağlayıcılarını gizle)",
     "toolsHint": "Seçilen araçlar bu personelin bütün masalarına gider (projenin araçlarına ek olarak).",
     "toolsNone": "Agent Office'e eklenmiş MCP aracı yok; MCP panelinden ekleyebilirsiniz.",
     "toolsMissing": "Bu rol şu araçlarla en iyi çalışır: {tools}. MCP panelinden ekleyebilirsiniz (Canva hazır var).",

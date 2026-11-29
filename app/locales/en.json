@@ -1043,6 +1043,7 @@
       "rnd": "R&D"
     },
     "tools": "Tools (MCP)",
+    "leanMcp": "Only selected tools (hide the account's MCP servers and claude.ai connectors)",
     "toolsHint": "The ticked tools reach every desk of this member (on top of the project's tools).",
     "toolsNone": "No MCP tool added in Agent Office yet; add one in the MCP panel.",
     "toolsMissing": "This role works best with: {tools}. Add it in the MCP panel (Canva is ready-made there).",

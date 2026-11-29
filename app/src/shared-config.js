@@ -589,7 +589,7 @@ const mcpFingerprint = (plan) =>
  * name reaches the session already (the account's user and local servers, the project's .mcp.json, Default's shared
  * ones, other projects', `extra`; .mcp.json ones only when approved, SC.isApproved): what Claude Code's own files define wins. → also appShadowed (only when some): the names left out.
  */
-function prepareShared({ account, home, cwd, stageRoot, mcpFile, office = null, platform = process.platform, extra = null, app = null, desk = false, ownDir = null }) {
+function prepareShared({ account, home, cwd, stageRoot, mcpFile, office = null, platform = process.platform, extra = null, app = null, desk = false, ownDir = null, leanMcp = false }) {
   const configDir = account?.configDir;
   const claudeDir = path.join(home, '.claude');
   const isDefault = !configDir || samePath(configDir, claudeDir);
@@ -602,12 +602,12 @@ function prepareShared({ account, home, cwd, stageRoot, mcpFile, office = null, 
   // v3.128 a desk (desk: true) gets no shared set: its office share is off and Default's servers are left out
   const { servers: planned, mcpNames, accountNames, own } = mcpPlan({ account, home, cwd, office: desk ? { ...(office || {}), share: false } : office });
   // v3.128 (src/mcp-lean.js): a boss drops shared entries that duplicate a server it has; a desk's file holds the
-  // project's own servers (local and approved .mcp.json of the project folder, ownDir) and runs strict
+  // project's own servers (local and approved .mcp.json of the project folder, ownDir); strict only with leanMcp
   const dir = ownDir || cwd;
   const ownServers = desk
     ? (dir ? resolveServers(readProjectServers({ home, dir, configDir: isDefault ? null : configDir, share: on }), dir) : {})
     : { ...own.user, ...own.local, ...Object.fromEntries(Object.entries(own.project).filter(([n]) => isApproved(own.approvals, n))) };
-  const lean = LEAN.sessionMcp({ kind: desk ? 'desk' : 'boss', shared: planned, own: ownServers, app: isObj(app) ? app : {}, extra: extra || {} });
+  const lean = LEAN.sessionMcp({ kind: desk ? 'desk' : 'boss', shared: planned, own: ownServers, app: isObj(app) ? app : {}, extra: extra || {}, leanMcp });
   const servers = lean.servers;
   const appShadowed = lean.shadowed;
   let mcpConfig = null;
