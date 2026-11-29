@@ -47,6 +47,7 @@ export const SETTINGS = Object.freeze([
   { key: 'usage', section: 'accounts', type: 'custom', studioOnly: true },
   // Projects
   { key: 'projectSettings', section: 'projects', type: 'custom', studioOnly: true },
+  { key: 'fullAccessDefault', section: 'projects', type: 'switch', office: 'fullAccessDefault' },
   // Team
   { key: 'team', section: 'team', type: 'switch', office: 'team' },
   { key: 'teamOpen', section: 'team', type: 'custom', studioOnly: true },
@@ -80,7 +81,7 @@ export const SETTINGS = Object.freeze([
 
 /** The Office popup's rows, top to bottom (v3.133 economy after sleep); 'voice' is the voice block, 'skills' the packs. */
 export const OFFICE_ORDER = Object.freeze([
-  'resume', 'resumeWork', 'manager', 'team', 'shareMcp', 'reloadMcp', 'fallback', 'sleep', 'economy', 'keepAwake', 'voice',
+  'resume', 'resumeWork', 'manager', 'team', 'fullAccessDefault', 'shareMcp', 'reloadMcp', 'fallback', 'sleep', 'economy', 'keepAwake', 'voice',
   'lang', 'look', 'mode', 'office3d', 'experience', 'chatView', 'theme', 'bot', 'skills',
 ]);
 

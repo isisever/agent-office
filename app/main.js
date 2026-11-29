@@ -3813,7 +3813,7 @@ function handoffDeps() {
     adopt({ dir, settings, sessionIds, accountId }) {
       // addProject returns the project already at dir (with its own account) when there is one; the transcripts were
       // written under that same account by target(), so --resume finds them
-      const r = P.addProject(state, dir, accountId ? { accountId } : {});
+      const r = P.addProject(state, dir, { ...(accountId ? { accountId } : {}), ...newProjectOpts() });
       let next = { ...r.state, projects: r.state.projects.map((x) => (x.id === r.project.id ? { ...x, ...settings } : x)) };
       next = { ...next, ...P.normalizeState(next) };
       next = { ...next, mcpServers: MS.adoptHeld(next.mcpServers || [], r.project.dir, r.project.id) }; // v3.44 its servers again
@@ -4415,7 +4415,7 @@ function startPolling() {
 
 // A folder already in the list is only activated (its claude starts if it is stopped).
 function addDir(dir) {
-  const r = P.addProject(state, dir);
+  const r = P.addProject(state, dir, newProjectOpts());
   // v3.44 the folder of a project handed off from here: the servers held for it are its own again
   commit({ ...r.state, mcpServers: MS.adoptHeld(r.state.mcpServers || [], r.project.dir, r.project.id) });
   if (!terms.has(r.project.id)) startPty(r.project.id);
@@ -5116,7 +5116,7 @@ function ensurePersonal(m) {
   // before, but the person sees Claude Code's trust dialog for it
   const appMade = PD.appMadeFolder(dir, Boolean(made));
   const active = state.activeId;
-  const r = P.addProject(state, dir, m.accountId ? { accountId: m.accountId } : {});
+  const r = P.addProject(state, dir, { ...(m.accountId ? { accountId: m.accountId } : {}), ...newProjectOpts() });
   commit({ ...r.state, activeId: active ?? r.state.activeId, projects: r.state.projects.map((p) => (p.id === r.project.id ? { ...p, staffOwner: m.id, ...(appMade ? { appMade: true } : {}) } : p)) });
   // v3.88 the permission switches the person chose in the member's popup before the workspace existed: applied with
   // the project's own setters, then gone from the member (off when never chosen)
@@ -5987,7 +5987,7 @@ async function runImport(file) {
     projectId = existing.id;
     commit(P.setActive(state, projectId));
   } else {
-    const r = P.addProject(state, dir);
+    const r = P.addProject(state, dir, newProjectOpts());
     projectId = r.project.id;
     commit(r.state);
   }
@@ -7140,11 +7140,11 @@ async function createWindow() {
 
   // The folder from the command line is added/activated; if there are no projects, ask for a folder.
   const arg = argProject();
-  if (arg) commit(P.addProject(state, arg).state);
+  if (arg) commit(P.addProject(state, arg, newProjectOpts()).state);
   for (const f of sessionFileArgs(process.argv.slice(app.isPackaged ? 1 : 2))) if (!pendingImports.includes(f)) pendingImports.push(f);
   if (!state.projects.length && !pendingImports.length) {
     const dir = await pickFolder();
-    if (dir) commit(P.addProject(state, dir).state);
+    if (dir) commit(P.addProject(state, dir, newProjectOpts()).state);
   }
 
   // If the pty starts before the renderer sets up its size and listeners, output is lost; wait for the load.
@@ -7269,6 +7269,8 @@ function buildMenu() {
 // manager = the boss delegates to agents (plugin manager mode, AGENT_OFFICE_MANAGER), for sessions started afterwards;
 // sleepMinutes = end idle background claudes after this long (0 = off, see src/sleep.js);
 // resumeWork = at startup, tabs interrupted mid-turn carry on by themselves (needs resume; see src/resume.js);
+// fullAccessDefault = new projects start in Full access (skipPermissions); off unless set, and unset is not written
+const newProjectOpts = () => (state.fullAccessDefault === true ? { skipPermissions: true } : {});
 // shareMcp = each session also gets the other office projects' MCP servers (contract v3.9), for sessions started afterwards;
 // reloadMcp = an idle running tab whose MCP servers changed restarts in its session (contract v3.11);
 // fallback = a project at the usage limit moves to its backup account and back after the reset (contract v3.17);
@@ -7278,7 +7280,7 @@ function buildMenu() {
 // office3d = the office drawn in 3D (contract v3.81); off unless set, and unset is not written
 // teamMode = the TEAM panel (contract v3.83); off unless set, and unset is not written
 const themeSetting = (v) => (TH ? TH.normalizeThemeSetting(v) : 'auto');
-const prefs = () => ({ resume: state.resume !== false, resumeWork: state.resumeWork !== false, theme: themeSetting(state.theme), ...appearance(), manager: state.manager !== false, shareMcp: state.shareMcp === true, reloadMcp: state.reloadMcp !== false, fallback: state.fallback !== false, sleepMinutes: sleepMinutes(), economy: state.economy === true, keepAwake: keepAwakePref(), showAgyAccount: typeof state.showAgyAccount === 'boolean' ? state.showAgyAccount : null, showCmdAccount: typeof state.showCmdAccount === 'boolean' ? state.showCmdAccount : null, showOcAccount: typeof state.showOcAccount === 'boolean' ? state.showOcAccount : null, chatView: state.chatView === true, experience: STU.normalizeExperience(state.experience), termTabs: [...termTabs], office3d: state.office3d === true, teamMode: state.teamMode === true });
+const prefs = () => ({ resume: state.resume !== false, resumeWork: state.resumeWork !== false, theme: themeSetting(state.theme), ...appearance(), manager: state.manager !== false, shareMcp: state.shareMcp === true, reloadMcp: state.reloadMcp !== false, fallback: state.fallback !== false, sleepMinutes: sleepMinutes(), economy: state.economy === true, keepAwake: keepAwakePref(), showAgyAccount: typeof state.showAgyAccount === 'boolean' ? state.showAgyAccount : null, showCmdAccount: typeof state.showCmdAccount === 'boolean' ? state.showCmdAccount : null, showOcAccount: typeof state.showOcAccount === 'boolean' ? state.showOcAccount : null, chatView: state.chatView === true, experience: STU.normalizeExperience(state.experience), termTabs: [...termTabs], office3d: state.office3d === true, teamMode: state.teamMode === true, fullAccessDefault: state.fullAccessDefault === true });
 // --- voice input (contract v3.119): audio stays in memory in src/voice.js and never leaves the machine
 /** @type {ReturnType<typeof createVoice> | null} */
 let voice = null;
@@ -7658,6 +7660,7 @@ ipcMain.handle('prefs:set', (_e, p) => {
   if (vx.leftStudio) for (const [pid, t] of terms) if (t.gui) studioStarted.add(pid);   // leaving Studio moves nothing back
   if (vx.switchIdle) guiSwitchIdle();
   if (p && typeof p.office3d === 'boolean' && p.office3d !== prefs().office3d) commit({ ...state, office3d: p.office3d });   // v3.81 3D office (the renderer switches)
+  if (p && typeof p.fullAccessDefault === 'boolean' && p.fullAccessDefault !== prefs().fullAccessDefault) commit({ ...state, ...(p.fullAccessDefault ? { fullAccessDefault: true } : { fullAccessDefault: undefined }) });   // v3.x new projects and chats start in Full access
   if (p && typeof p.teamMode === 'boolean' && p.teamMode !== prefs().teamMode) commit({ ...state, teamMode: p.teamMode });   // v3.83 the TEAM panel
   for (const k of ['showAgyAccount', 'showCmdAccount', 'showOcAccount']) if (p && typeof p[k] === 'boolean' && p[k] !== prefs()[k]) commit({ ...state, [k]: p[k] });
   if (p && typeof p.theme === 'string' && themeSetting(p.theme) !== prefs().theme) commit({ ...state, theme: themeSetting(p.theme) });
@@ -7736,7 +7739,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   // in Agent Office for that project, and its token moves to the new store (the old file goes once the new one is saved)
   const mig = MS.migrateConnections(raw.projects, raw.mcpServers);
   const base = P.normalizeState({ ...raw, projects: mig.projects });
-  state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}) };
+  state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}) };
   state = { ...state, voice: VC.normalizeSettings(raw.voice) };   // v3.119 voice input settings
   for (const id of GS.cleanTermTabs(raw.termTabs, state.projects.flatMap((p) => P.ptyIdsOf(p)))) termTabs.add(id);   // v3.110
   // v3.83 the staff, cleaned against the projects, accounts and preset roles that exist (written only once used)

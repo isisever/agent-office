@@ -17,7 +17,7 @@ import { teamGroups, projectTeam, whoOptions, whoPlan } from '../src/studio-team
 import { hasText } from './i18n.js';
 import { anchorAbove } from '../src/menu-anchor.mjs';
 import { accountChoices, accountToSet, pickerUseful } from '../src/studio-account-picker.mjs';
-import { relativeTime, firstName, START_MODELS, START_MODES, startPlan, startPickers, renameText, defaultModelName } from '../src/studio-ux.mjs';
+import { relativeTime, firstName, START_MODELS, START_MODES, startPlan, startPickers, startModeDefault, renameText, defaultModelName } from '../src/studio-ux.mjs';
 import { syncSelect, setProp } from './select-sync.js';
 import { remoteOpenArgs, acceptOpenRemote, OPEN_REMOTE_EVENT } from '../src/studio-remote-chat.mjs';
 import { remoteGroups, remoteDot, machineTag } from '../src/studio-remote.mjs';
@@ -114,6 +114,9 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       startProject, startWho, startAccount, el('label', { class: 'st-start-wt' }, startWorktree, startWtLabel),
       el('span', { class: 'st-start-gap' }), startModel, startMode, startSend));
   const startModeUi = modePicker(startMode);
+  let fullAccessDefault = false;   // prefs.fullAccessDefault: the start screen preselects Full access
+  let startModeTouched = false;    // the person picked a mode themselves: the default no longer applies
+  startMode.addEventListener('change', () => { startModeTouched = true; });
   const start = el('div', { id: 'studio-start', hidden: true }, greeting, startForm, startNote);
   startText.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendStart(); }
@@ -675,12 +678,12 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     // picker, a skip-permissions project or a desk shows its mode as held and cannot be given another one
     const can = startPickers(startLists.get(proj?.id || '')?.caps || null);
     setProp(startModel, 'hidden', !can.model);
-    const dv = can.mode ? startMode.value : '';
     const caps = startLists.get(proj?.id || '')?.caps || null;
     const modeText = (/** @type {string} */ m) => (hasText(`chat.pick.mode.${m}`) ? t(`chat.pick.mode.${m}`) : m);
     const modeLabel = (/** @type {string} */ m) => (m ? modeText(m) : can.shownMode ? modeText(can.shownMode) : t('studio.start.modeDefault'));
     // v3.120 the account's reported modes (studio:models caps.modes), else START_MODES; Auto also turns on the project's Auto-approve
     const modes = Array.isArray(caps?.modes) && caps.modes.length ? ['', ...caps.modes] : START_MODES;
+    const dv = can.mode ? startModeDefault({ current: startMode.value, touched: startModeTouched, fullAccessDefault, modes }) : '';   // app-wide Full access default
     syncSelect(startMode, (can.mode ? modes : ['']).map((m) => ({ value: m, label: modeLabel(m) })), dv);
     setProp(startMode, 'disabled', !can.mode);
     setProp(startMode, 'hidden', !can.model && !can.lock);
@@ -1016,6 +1019,8 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   });
 
   return {
+    /** prefs.fullAccessDefault changed: the start screen preselects Full access (until a mode is picked). */
+    setFullAccessDefault(/** @type {unknown} */ value) { fullAccessDefault = value === true; },
     /** Studio on or off: body.studio, the sidebar and the start screen; the Office's elements are only hidden. */
     setOn(/** @type {boolean} */ value) {
       on = Boolean(value);
