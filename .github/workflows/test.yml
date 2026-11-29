@@ -75,6 +75,8 @@ jobs:
         run: node --test app/test/staff.test.cjs app/test/role-wizard.test.cjs app/test/desk-rules.test.cjs
       - name: Mail (IMAP/SMTP against fake servers, Graph, guard, outbox)
         run: node --test app/test/mail.test.cjs
+      - name: Project settings Save applies changes in order (account first)
+        run: node --test app/test/draft-apply.test.mjs
       - name: Project groups
         run: node --test app/test/project-groups.test.mjs
       - name: Effective model (what Auto runs on)
