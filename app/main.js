@@ -8518,5 +8518,5 @@ if (!isSecondInstance) app.whenReady().then(async () => {
 });
 app.on('activate', () => { if (!win && state) createWindow(); });
 app.on('window-all-closed', () => { killAll(); app.quit(); });
-app.on('will-quit', () => { away.onExit(); });   // a quit that got past the guard: lock for real
+app.on('will-quit', () => { away.onAppExit(); });   // a quit that got past the guard: lock for real
 app.on('before-quit', (e) => { if (away.blockQuit(e)) return; appQuitting = true; for (const end of [...modelProbes.values()]) end(); killAll(); vpnCodeAdapters.killAll(); voice?.stop(); });

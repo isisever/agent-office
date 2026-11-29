@@ -158,7 +158,7 @@ function createAway(electron, opts = {}) {
   }
 
   /** App 'will-quit' / 'quit' while still active (a quit that got past blockQuit): lock for real. */
-  function onExit() { return failSafe('app-exit'); }
+  function onAppExit() { return failSafe('app-exit'); }
 
   /** Call first in app 'before-quit'. True = the quit was blocked. */
   function blockQuit(event) {
@@ -172,7 +172,7 @@ function createAway(electron, opts = {}) {
     ipcMain?.handle('away:info', () => ({ touchId: touchIdOk(), pin: !!getPinRecord() }));
   }
 
-  return { enable, disable, onExit, failSafe, isActive: () => active, tryUnlock, blockQuit, register, hasLocalUnlock, coverCount: () => covers.size, app };
+  return { enable, disable, onAppExit, failSafe, isActive: () => active, tryUnlock, blockQuit, register, hasLocalUnlock, coverCount: () => covers.size, app };
 }
 
 /**

@@ -90,7 +90,7 @@ test('quit is blocked while active, allowed after', () => {
 });
 
 test('fail-safe: overlay crash, hide, exit-while-active lock for real once', () => {
-  for (const trigger of [(t) => t.wins[0].webContents.emit('render-process-gone'), (t) => t.wins[0].emit('hide'), (t) => t.away.onExit()]) {
+  for (const trigger of [(t) => t.wins[0].webContents.emit('render-process-gone'), (t) => t.wins[0].emit('hide'), (t) => t.away.onAppExit()]) {
     const t = setup();
     t.away.enable();
     trigger(t);
