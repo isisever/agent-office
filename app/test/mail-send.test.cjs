@@ -23,12 +23,18 @@ test('HQ and non-claude engines get nothing', () => {
   assert.strictEqual(A.access({ ...base, hq: true }), null);
   assert.strictEqual(A.access({ ...base, engine: 'codex' }), null);
 });
-test('full access restricts to the allow-list', () => {
-  const acc = A.access({ ...base, full: true });
-  for (const t of ['mail_accounts', 'mail_draft', 'mail_drafts']) assert.ok(A.toolAllowed(acc, t));
-  for (const t of ['mail_read', 'mail_search', 'mail_list']) assert.ok(!A.toolAllowed(acc, t));
-  assert.ok(A.toolAllowed(A.access(base), 'mail_read'));
+test('non-desk sessions always get the allow-list only (finding 2)', () => {
+  for (const full of [true, false]) {
+    const acc = A.access({ ...base, full });
+    for (const t of ['mail_accounts', 'mail_draft', 'mail_drafts']) assert.ok(A.toolAllowed(acc, t));
+    for (const t of ['mail_read', 'mail_search', 'mail_list']) assert.ok(!A.toolAllowed(acc, t));
+  }
   assert.ok(!A.toolAllowed(null, 'mail_draft'));
+});
+test('a guarded desk may read; a Full-access desk gets no mail server (finding 1)', () => {
+  const desk = A.access({ ...base, desk: true, memberIds: ['b'] });
+  assert.ok(A.toolAllowed(desk, 'mail_read') && A.toolAllowed(desk, 'mail_list'));
+  assert.strictEqual(A.access({ ...base, desk: true, memberIds: ['b'], full: true }), null);
 });
 test('normalizeAccount keeps sessions only when true', () => {
   const f = { provider: 'imap', address: 'x@example.com', host: 'h', port: 993, user: 'u', smtpHost: 's', smtpPort: 587 };
