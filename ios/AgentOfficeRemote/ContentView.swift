@@ -260,7 +260,7 @@ struct HQView: View {
           }
           .padding(.horizontal, Space.l).padding(.top, Space.s)
         }
-        .scrollDismissesKeyboardIfAvailable()
+        .dismissKeyboardOnTapOutside()
         .onChange(of: link.hqItems.count) { _ in withAnimation { proxy.scrollTo("end") } }
         .onChange(of: link.outbox.count) { _ in withAnimation { proxy.scrollTo("end") } }
         .onAppear { proxy.scrollTo("end") }
@@ -338,6 +338,15 @@ struct ComposerReset {
 extension View {
   @ViewBuilder func scrollDismissesKeyboardIfAvailable() -> some View {
     if #available(iOS 16.0, *) { self.scrollDismissesKeyboard(.interactively) } else { self }
+  }
+
+  /// Dismiss the keyboard by dragging the list or by tapping outside the text field. The tap is a simultaneous
+  /// gesture, so buttons, links and rows inside the list still receive their own taps.
+  func dismissKeyboardOnTapOutside() -> some View {
+    self.scrollDismissesKeyboardIfAvailable()
+      .simultaneousGesture(TapGesture().onEnded {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+      })
   }
 }
 

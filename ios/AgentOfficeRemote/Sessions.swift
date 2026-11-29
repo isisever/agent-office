@@ -56,6 +56,7 @@ struct ProjectView: View {
       }
       .padding(.horizontal, Space.l).padding(.bottom, Space.xl)
     }
+    .dismissKeyboardOnTapOutside()
     .background(Theme.background)
     .refreshable { await link.refreshProject(projectId) }
     .navigationTitle(project?.name ?? "")
@@ -303,7 +304,7 @@ struct SessionView: View {
         }
         .padding(.horizontal, Space.l).padding(.top, Space.s)
       }
-      .scrollDismissesKeyboardIfAvailable()
+      .dismissKeyboardOnTapOutside()
       .onChange(of: stream.items.count) { _ in withAnimation { proxy.scrollTo("end") } }
       .onChange(of: link.asksFor(projectId).count) { _ in withAnimation { proxy.scrollTo("end") } }
       .onAppear { proxy.scrollTo("end") }
