@@ -148,13 +148,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Windows checks
-        run: node --test app/test/windows.test.cjs
-      - name: Platform decisions (main.test.cjs, Windows and terminal tests)
-        run: node --test --test-name-pattern="^(Windows|terminal):" app/test/main.test.cjs
       - name: Install app dependencies
         working-directory: app
         run: npm install --no-audit --no-fund
+      - name: Full test suite (every file in app/test; POSIX-only cases are skipped in the test files)
+        working-directory: app
+        run: node --test test/
       - name: Build the installer
         working-directory: app
         run: |
