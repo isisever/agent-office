@@ -62,3 +62,31 @@ test('the prompt is one safe command-line argument', () => {
   const R = require('../src/resume.js');
   assert.equal(R.promptArg(V.REVIVE_PROMPT), V.REVIVE_PROMPT);
 });
+
+test('died: a signal kill arrives as exitCode 0 plus a signal; SIGINT stays deliberate', () => {
+  assert.equal(V.died({ exitCode: 0, signal: 9 }), true);
+  assert.equal(V.died({ exitCode: 0, signal: 15 }), true);
+  assert.equal(V.died({ exitCode: 0, signal: 0 }), false);
+  assert.equal(V.died({ exitCode: 0 }), false);
+  assert.equal(V.died({ exitCode: 1, signal: 0 }), true);
+  assert.equal(V.died({ exitCode: 0, signal: 2 }), false);
+});
+
+test('a signal-killed tab (exitCode 0, SIGKILL) is revived; SIGINT is not', () => {
+  assert.equal(V.reviveDecision({ hadMark: true, exitCode: 0, signal: 9, now }).revive, true);
+  assert.equal(V.reviveDecision({ hadMark: true, exitCode: 0, signal: 2, now }).reason, 'deliberate-exit');
+});
+
+test('restartPrompt respects the settings', () => {
+  assert.equal(V.restartPrompt({ diedBusy: true, resumeWork: false }), '');
+  assert.equal(V.restartPrompt({ diedBusy: true, resume: false }), '');
+  assert.equal(V.restartPrompt({ diedBusy: true, resume: true, resumeWork: true }), V.REVIVE_PROMPT);
+});
+
+test('refusal reasons: only died-mid-turn and loop-guard keep the manual-restart note', () => {
+  const keeps = (o) => ['died-mid-turn', 'loop-guard'].includes(V.reviveDecision({ hadMark: true, now, ...o }).reason);
+  assert.equal(keeps({ exitCode: 0 }), false);
+  assert.equal(keeps({ exitCode: 1, resumeWork: false }), false);
+  assert.equal(keeps({ exitCode: 1, recent: [now - 1, now - 2] }), true);
+  assert.equal(keeps({ exitCode: 1 }), true);
+});

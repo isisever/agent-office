@@ -21,21 +21,28 @@ function isTyping({ draft = false, inputAt = 0, now = Date.now() } = {}) {
   return Boolean(draft) || (Number(inputAt) > 0 && now - Number(inputAt) < TYPING_QUIET_MS);
 }
 
+/** Did the process die (rather than exit on purpose)? @param {{ exitCode?: number|null, signal?: number|null }} o */
+function died({ exitCode, signal } = {}) {
+  const sig = Number(signal) || 0;
+  return (exitCode !== 0 || sig !== 0) && sig !== 2;
+}
+
 /**
  * What to do when a tab's claude exited while the app runs.
  * hadMark: the tab was mid-turn (or had sub-agents running) at the last poll, so the interrupted mark was set.
- * exitCode 0 is a deliberate exit (/exit); anything else (non-zero, or killed) is a death.
+ * A death is a non-zero exit code or a kill signal (node-pty reports a signal kill as exitCode 0 plus `signal`);
+ * SIGINT (2) stays deliberate, like exit code 0 (/exit).
  * recent: timestamps of this tab's earlier automatic revives.
  * The restart happens whenever the work was cut off; the prompt only when the person is not typing (a prompt typed
  * over their draft would be sent as theirs).
- * @param {{ hadMark: boolean, exitCode: number|null|undefined, resume?: boolean, resumeWork?: boolean, typing?: boolean,
+ * @param {{ hadMark: boolean, exitCode: number|null|undefined, signal?: number|null, resume?: boolean, resumeWork?: boolean, typing?: boolean,
  *   recent?: number[], now?: number }} o
  * @returns {{ revive: boolean, prompt: boolean, reason: string }}
  */
-function reviveDecision({ hadMark, exitCode, resume = true, resumeWork = true, typing = false, recent = [], now = Date.now() }) {
+function reviveDecision({ hadMark, exitCode, signal = 0, resume = true, resumeWork = true, typing = false, recent = [], now = Date.now() }) {
   if (!hadMark) return { revive: false, prompt: false, reason: 'idle' };
   if (resume === false || resumeWork === false) return { revive: false, prompt: false, reason: 'setting-off' };
-  if (exitCode === 0) return { revive: false, prompt: false, reason: 'deliberate-exit' };
+  if (!died({ exitCode, signal })) return { revive: false, prompt: false, reason: 'deliberate-exit' };
   if (recent.filter((t) => now - t < REVIVE_WINDOW_MS).length >= REVIVE_MAX) return { revive: false, prompt: false, reason: 'loop-guard' };
   return { revive: true, prompt: !typing, reason: 'died-mid-turn' };
 }
@@ -57,10 +64,10 @@ function deadBusyTabs(marks, tabs) {
 /**
  * The prompt for a manual restart (Enter after claude exited): only when that claude died mid-turn and the person is
  * not typing. Otherwise none, so an idle session restarts quietly.
- * @param {{ diedBusy: boolean, typing?: boolean }} o @returns {string}
+ * @param {{ diedBusy: boolean, typing?: boolean, resume?: boolean, resumeWork?: boolean }} o @returns {string}
  */
-function restartPrompt({ diedBusy, typing = false }) {
-  return diedBusy && !typing ? REVIVE_PROMPT : '';
+function restartPrompt({ diedBusy, typing = false, resume = true, resumeWork = true }) {
+  return diedBusy && !typing && resume !== false && resumeWork !== false ? REVIVE_PROMPT : '';
 }
 
-module.exports = { REVIVE_PROMPT, REVIVE_WINDOW_MS, REVIVE_MAX, TYPING_QUIET_MS, isTyping, reviveDecision, noteRevive, deadBusyTabs, restartPrompt };
+module.exports = { died, REVIVE_PROMPT, REVIVE_WINDOW_MS, REVIVE_MAX, TYPING_QUIET_MS, isTyping, reviveDecision, noteRevive, deadBusyTabs, restartPrompt };
