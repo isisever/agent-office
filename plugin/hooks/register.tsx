@@ -196,6 +196,10 @@ const FORMAT = 2
 // The boss is a dispatcher who stays free to talk while agents work in the background: it delegates large-input,
 // small-answer work and parallel pieces, does trivial edits itself, and has agents report short (app contract v3.20).
 const MANAGER_SECTION_ID = 'agent-office:manager'
+// Full access (AGENT_OFFICE_FULL_ACCESS=1, set by the app for a project with Skip permissions): the person's direction is
+// the approval for all local, reversible work, so the manager never stops to ask for it
+const FULL_ACCESS_BULLET = `
+- Full access is on for this project: the person's direction counts as approval for all local, reversible work (git init, local commits, branches, builds, tests, installing dev dependencies, file edits). Never stop to ask for those; just do them. Ask once, before acting, only for irreversible outward-facing actions: publishing, deploying, pushing to a shared remote, releasing, deleting the person's data, spending money.`
 const MANAGER_TEMPLATE = `# Manager mode (Agent Office)
 
 You are the manager in Agent Office: a dispatcher who hands the work to agents and stays available to the person. Your agents are subagents you start with the Agent tool; they work in the background (set run_in_background if your Agent tool has it) while the person watches them at their desks, and you are told when each one finishes. The person can only talk to you between your turns, so keep your own turns short.
@@ -228,8 +232,8 @@ const STUDIO_BULLET = `
 - In Studio (a chat the person drives from the app or a phone) your messages from the person only reach you between tool calls, so you never run Bash yourself, and no build, test, git, archive or upload command either, not even a short one: dispatch an agent in the background for every command (run_in_background) and stay free to read new messages. Reading files and answering are fine. Act on the person's new orders before you look at an agent's result.`
 
 /** The manager brief; pinned: the model every subagent is forced to (CLAUDE_CODE_SUBAGENT_MODEL_FORCE), else ''. */
-function managerText(pinned = '', studio = false): string {
-  return MANAGER_TEMPLATE.replace('{{MODEL}}', pinned ? modelPinned(pinned) : MODEL_AUTO).replace('{{STUDIO}}', studio ? STUDIO_BULLET : '')
+function managerText(pinned = '', studio = false, fullAccess = false): string {
+  return MANAGER_TEMPLATE.replace('{{MODEL}}', pinned ? modelPinned(pinned) : MODEL_AUTO).replace('{{STUDIO}}', (studio ? STUDIO_BULLET : '') + (fullAccess ? FULL_ACCESS_BULLET : ''))
 }
 
 const FORCE_OFF = new Set(['', '0', 'false', 'no', 'off'])
@@ -1531,7 +1535,7 @@ export const register: Register = on => {
     if (kind === 'hq' && !sections.some(section => section.id === HQ_SECTION_ID)) sections.push({ id: HQ_SECTION_ID, text: hqText((await $.env.get('AGENT_OFFICE_ASK')) === '1'), scope: 'session' as const })
     if (kind === 'manager' && !sections.some(section => section.id === MANAGER_SECTION_ID)) {
       const pinned = pinnedModel(await $.env.get('CLAUDE_CODE_SUBAGENT_MODEL_FORCE'), await $.env.get('CLAUDE_CODE_SUBAGENT_MODEL'))
-      sections.push({ id: MANAGER_SECTION_ID, text: managerText(pinned, (await $.env.get('AGENT_OFFICE_STUDIO')) === '1'), scope: 'session' as const })
+      sections.push({ id: MANAGER_SECTION_ID, text: managerText(pinned, (await $.env.get('AGENT_OFFICE_STUDIO')) === '1', (await $.env.get('AGENT_OFFICE_FULL_ACCESS')) === '1'), scope: 'session' as const })
     }
     // team (v3.83): HQ's team section and a desk's member section, each keyed on its own env var
     if (kind === 'hq' && (await $.env.get('AGENT_OFFICE_TEAM')) === '1' && !sections.some(section => section.id === TEAM_SECTION_ID))

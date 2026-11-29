@@ -1335,10 +1335,12 @@ function guiTab(id, r, { studio = state.experience === 'studio' } = {}) {
 }
 /** A GUI tab's permission request: true when the app answers it (Auto-approve, v3.71 rules); else it waits for the person. */
 const guiMailGuard = new Set();   // GUI tabs whose project has the mail guard: their permission asks are deny-only from a phone
-function guiAsk(id, ask, input, { autoApprove, mailGuard }) {
+function guiAsk(id, ask, input, { autoApprove, mailGuard, skip = false }) {
   if (mailGuard) guiMailGuard.add(id); else guiMailGuard.delete(id);
   // v3.162 a mode the person picked (ask permission, plan, accept edits) is respected: the manager answers only in auto
   autoApprove = STU.managerAnswers({ autoApprove, mode: terms.get(id)?.settings?.().mode || '' });
+  // Full access (bypass) asks nothing itself; a stray ask for a non-question tool is allowed (the mail guard still wins)
+  if (skip && !mailGuard && !GS.QUESTION_TOOLS.includes(ask.tool)) return true;
   if (GS.autoAllows({ tool: ask.tool, input, autoApprove, mailGuard, canAutoApprove: AA ? AA.canAutoApprove : null })) return true;
   const a = activity.get(id);
   if (a) a.at = Date.now();
@@ -1470,6 +1472,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     manager: P.managerOf(state, project), agentModel: P.agentModelOf(project), contextCap: P.contextCapOf(ecoProject(project)),
     savings: P.savingsOf(ecoProject(project)),   // v3.133 economy fills the cap and Savings the project left at the default
     autoApprove: !project.hq && P.autoApproveOf(project), // v3.71: never the HQ session
+    fullAccess: P.skipPermissionsArgs(project).length > 0,   // Full access: the manager brief needs no approval for local work
   });
   delete env.AGENT_OFFICE_STATUSLINE;
   delete env.AGENT_OFFICE_DIRECTORY;
@@ -1539,7 +1542,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
         cwd: isDir(cwd) ? cwd : app.getPath('home'),
         env,
         spawnExtra: winGui ? { windowsHide: true, windowsVerbatimArguments: Boolean(winGui.verbatim) } : {},
-      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(deskView(P.findProject(state, project.id) || project)), mailGuard: Boolean(mailMcp) }),
+      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(deskView(P.findProject(state, project.id) || project)), mailGuard: Boolean(mailMcp), skip: P.skipPermissionsArgs(project).length > 0 }),
         onModels: (models) => noteModels(configDir, models) });
       if (!t.pid) throw new Error('claude did not start');
       // v3.151 an account with no cached modes starts in the default mode: probe it, noteModes then switches this chat to auto
