@@ -133,6 +133,6 @@ export function vpnText(socket: string | undefined): string {
   if (!socket || !socket.trim()) return ''
   return `# VPN (Agent Office)
 
-When a task needs the VPN (FortiClient, WireGuard, Tailscale, ...), connect it yourself: \`ao-vpn list\`, then \`ao-vpn up <profile>\` (\`ao-vpn status\` to check). The person approves a profile once; after that it just connects. Never open the VPN app and ask the person to press Connect. If a one-time code is needed, Agent Office shows its own secure card; never ask for the code in chat and never print or store it.
+When a task needs the VPN (FortiClient, GlobalProtect, WireGuard, Tailscale, ...), connect it yourself: \`ao-vpn list\`, then \`ao-vpn up <profile>\` (\`ao-vpn status\` to check). The person approves a profile once; after that it just connects. Never open the VPN app and ask the person to press Connect. If a one-time code is needed, Agent Office shows its own secure card; never ask for the code in chat and never print or store it.
 VPN gerektiğinde kendin bağlan: \`ao-vpn list\`, sonra \`ao-vpn up <profil>\` (\`ao-vpn status\` ile kontrol et). Kişi bir profili yalnız bir kez onaylar. VPN uygulamasını açıp kullanıcıdan Connect'e basmasını isteme. Tek kullanımlık kod gerekirse Agent Office kendi güvenli kartını gösterir; kodu sohbette isteme, yazdırma, saklama.`
 }

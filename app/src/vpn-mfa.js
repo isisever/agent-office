@@ -11,6 +11,7 @@ const path = require('node:path');
 const net = require('node:net');
 const crypto = require('node:crypto');
 
+const AUTH = require('./vpn-auth.js');
 const MODES = ['none', 'ask', 'auth'];
 const CODE_RE = /^\d{4,10}$/;
 const ASK_MS = 120000;      // how long a code card waits for the person
@@ -296,11 +297,11 @@ function createCodeBroker(deps) {
     p.resolve(v); return true;
   };
   return {
-    askCode({ profile, tab, info = /** @type {{host?: string, config?: string}} */ ({}) }) {
+    askCode({ profile, tab, info = /** @type {{host?: string, config?: string}} */ ({}), kind = 'code', canRemember = false }) {
       const id = newId();
       return new Promise((resolve) => {
         const timer = tm(() => end(id, { status: 'timeout' }), deps.timeoutMs || ASK_MS);
-        const req = { id, tab: String(tab || ''), profile: String(profile.name).slice(0, 64), profileId: profile.id, host: String(info.host || '').slice(0, 120), config: String(info.config || '').slice(0, 200), expiresAt: Date.now() + (deps.timeoutMs || ASK_MS) };
+        const req = { id, kind: kind === 'password' ? 'password' : 'code', canRemember: kind === 'password' && canRemember === true, tab: String(tab || ''), profile: String(profile.name).slice(0, 64), profileId: profile.id, host: String(info.host || '').slice(0, 120), config: String(info.config || '').slice(0, 200), expiresAt: Date.now() + (deps.timeoutMs || ASK_MS) };
         const p = { resolve, timer, shownTimer: null, shown: false, req };
         pending.set(id, p);
         deps.send('vpn:codeRequest', req);
@@ -311,10 +312,11 @@ function createCodeBroker(deps) {
     /** A chat drew the card for this request. */
     shown(id) { const p = pending.get(String(id)); if (p) p.shown = true; return Boolean(p); },
     /** The person typed the code. Returns false for a malformed code (the card stays) or an unknown request. */
-    submit(id, code) {
+    submit(id, code, remember = false) {
       const p = pending.get(String(id));
-      if (!p || typeof code !== 'string' || !CODE_RE.test(code)) return false;
-      return end(String(id), { status: 'ok', code });
+      if (!p || typeof code !== 'string') return false;
+      if (p.req.kind === 'password' ? !AUTH.validPassword(code) : !CODE_RE.test(code)) return false;
+      return end(String(id), p.req.canRemember && remember === true ? { status: 'ok', code, remember: true } : { status: 'ok', code });
     },
     cancel(id) { return end(String(id), { status: 'cancelled' }); },
     open: () => [...pending.values()].map((p) => p.req),
@@ -340,6 +342,7 @@ async function settle(p, deps, say) {
 // ---- the up flow with MFA (pure; used by runCommand)
 
 const FORTICLIENT_WAIT = 'waiting for you to enter the code in FortiClient';
+const GP_WAIT = 'needs-login: waiting for you to finish the GlobalProtect sign-in';
 /**
  * Brings a profile up. deps: { vpn, adapter caps via vpn.adapterOf, getMfa() -> raw, broker, tab, sleep, now, waitMs, pollMs }.
  * Returns { ok, text } | { ok:false, error }. The text is only ever "connected", "connecting", "cancelled" or "timeout" plus the id.
@@ -363,13 +366,25 @@ async function upWithMfa(p, deps, info = {}) {
   }
   await deps.vpn.up(p, { hash: info.hash || '' });
   if (a && a.acceptsCode) return await settle(p, deps, say);   // a code-capable client started without a code (mode none)
+  // GlobalProtect asked for a password / code: the person is asked in the secure card, the secret goes to stdin of the filler.
+  if (a && a.acceptsLogin && a.loginKind() === 'password' && deps.authMode && deps.authMode(p.id) !== 'saved') {
+    const r = await AUTH.login(p, deps.authMode(p.id), a, { broker: deps.broker, tab: deps.tab, secrets: deps.secrets, otpFor: deps.vpn.codeFor ? (q) => deps.vpn.codeFor(q) : null }, info);
+    if (!r.ok) return r;
+    const slp = deps.sleep || sleep, now = deps.now || Date.now, until = now() + (deps.connectWaitMs === undefined ? 30000 : deps.connectWaitMs);
+    for (;;) {
+      if (await deps.vpn.status(p).catch(() => 'unknown') === 'connected') return say('connected');
+      if (now() >= until) { if (deps.secrets) await AUTH.forget(p, { secrets: deps.secrets }); return { ok: false, error: `${p.id}: needs-login: GlobalProtect did not connect (wrong password or code?)` }; }
+      await slp(deps.pollMs || 1000);
+    }
+  }
   // FortiClient-managed (scutil) profiles: the OS client prompts for its own token; we only wait for the result.
-  if (a && (a.id === 'scutil' || a.id === 'forticlient') && mfa.mode !== 'none') {
+  if (a && (a.id === 'scutil' || a.id === 'forticlient' || a.id === 'globalprotect') && mfa.mode !== 'none') {
     const slp = deps.sleep || sleep, now = deps.now || Date.now;
+    const wait = a.id === 'globalprotect' ? GP_WAIT : FORTICLIENT_WAIT;
     const until = now() + (deps.waitMs || ASK_MS);
     for (;;) {
-      if (await deps.vpn.status(p).catch(() => 'unknown') === 'connected') return { ok: true, text: `${p.id}: ${FORTICLIENT_WAIT}\n${p.id}: connected` };
-      if (now() >= until) return { ok: false, error: `${p.id}: ${FORTICLIENT_WAIT}\n${p.id}: timeout` };
+      if (await deps.vpn.status(p).catch(() => 'unknown') === 'connected') return { ok: true, text: `${p.id}: ${wait}\n${p.id}: connected` };
+      if (now() >= until) return { ok: false, error: `${p.id}: ${wait}\n${p.id}: timeout` };
       await slp(deps.pollMs || 2000);
     }
   }
