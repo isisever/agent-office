@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { skipsPrompts, tabsAllSkip, gateOffice, gateLive } = require('../src/wait-gate.js');
+const { skipsPrompts, tabsAllSkip, gateOffice, gateLive, guiGuard } = require('../src/wait-gate.js');
 
 const w = { tool: 'Bash', since: 1 };
 
@@ -75,4 +75,12 @@ test('plugin-shaped path-guard wait goes through the gate the way main.js does',
   assert.equal(gateLive('approval', skipsPrompts({ startedSkip: true }), guard), 'approval');
   // a plain wait under skip is still dropped
   assert.equal(gateOffice([{ name: 'p', waiting: { tool: 'Bash', since: 1 } }], ['p'])[0].waiting, null);
+});
+
+test('guiGuard: any open GUI ask is a real question, so a Skip-permissions GUI tab keeps its approval', () => {
+  const asks = [{ id: 'r1', tool: 'Bash' }];   // built by gui-proc from can_use_tool: no guard field
+  assert.equal(gateLive('approval', true, guiGuard(asks)), 'approval');
+  assert.equal(guiGuard([]), undefined);
+  assert.equal(guiGuard(undefined), undefined);
+  assert.equal(gateLive('working', true, guiGuard([])), 'working');
 });

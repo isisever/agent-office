@@ -4413,7 +4413,7 @@ function liveGuardOf(id) {
   const t = terms.get(String(id));
   if (!t) return undefined;
   try {
-    if (t.gui) return t.asks().find((a) => WG.isPathGuard(a))?.guard;
+    if (t.gui) return WG.guiGuard(t.asks());
     const r = P.resolvePty(state, String(id));
     if (!r || P.engineOf(r.project) !== 'claude') return undefined;
     const claude = readJson(Z.claudePidFile(A.accountOf(state, r.project).configDir, app.getPath('home'), t.pid));

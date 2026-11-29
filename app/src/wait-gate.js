@@ -28,4 +28,7 @@ function gateOffice(projects, skipNames) {
 /** A live tab status ('approval' | 'working' | 'idle' | undefined): under skip an 'approval' is a running turn, unless the dialog is a path guard (guard: 'path' or a wait/ask carrying it). */
 const gateLive = (status, skips, guard) => (skips && status === 'approval' && !(guard === 'path' || isPathGuard(guard)) ? 'working' : status);
 
-module.exports = { skipsPrompts, tabsAllSkip, gateOffice, gateLive, isPathGuard };
+/** A GUI tab's guard: claude only sends can_use_tool when it truly needs an answer (even under Skip permissions), so any open ask is real and stays visible. */
+const guiGuard = (asks) => (Array.isArray(asks) && asks.length > 0 ? 'path' : undefined);
+
+module.exports = { skipsPrompts, tabsAllSkip, gateOffice, gateLive, isPathGuard, guiGuard };
