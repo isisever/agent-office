@@ -178,6 +178,8 @@ final class WorkletModel: ObservableObject {
   @Published private(set) var projects: [Project] = []
   @Published private(set) var groups: [ProjectGroup] = []              // desktop group order with colors; empty on an older desktop
   @Published private(set) var hasView = false
+  @Published private(set) var awayOn = false                           // Away mode on the Mac (ctl-away-state)
+  @Published private(set) var awayIssue: String?                       // localized reason the last Away request was refused
   @Published private(set) var macOutdated = false                       // the Mac has no ctl2: project screens cannot work
   @Published private(set) var hqStatus: String?
   @Published private(set) var delivered = 0
@@ -302,7 +304,7 @@ final class WorkletModel: ObservableObject {
     isDemo = false
     paired = nil
     resetData()
-    board = []; macOutdated = false
+    board = []; macOutdated = false; awayOn = false; awayIssue = nil
     pairError = nil
     state = "unpaired"
     if worklet != nil { send(["t": "forget"]) }
@@ -578,6 +580,23 @@ final class WorkletModel: ObservableObject {
     request(PendingAck(op: "stop", project: project), ["t": "ctl-stop", "project": project], busyKey: "stop:\(project)")
   }
 
+  /// Away mode: black out and lock the Mac (on) or unlock it again (off). The real state arrives as ctl-away-state.
+  func setAway(_ on: Bool) {
+    guard isOnline, !busy.contains("away") else { return }
+    awayIssue = nil
+    request(PendingAck(op: "away", project: ""), ["t": "ctl-away", "on": on], busyKey: "away")
+  }
+
+  static func awayRefusal(_ reason: String?) -> String {
+    switch reason {
+    case "no-unlock": return String(localized: "Touch ID or a PIN is not set up on this Mac")
+    case "rate-limited": return String(localized: "Too many requests, slow down")
+    case "not-allowed": return String(localized: "This phone is not allowed to do that")
+    case "offline": return String(localized: "Could not reach the Mac. Try again.")
+    default: return String(localized: "Away mode could not be changed")
+    }
+  }
+
   private func request(_ ack: PendingAck, _ body: [String: Any], busyKey: String) {
     let id = newId("a")
     var msg = body
@@ -611,6 +630,9 @@ final class WorkletModel: ObservableObject {
     case "retry":
       busy.remove("retry:\(a.project)")
       if status == "rejected" { retryIssue[a.project] = WorkletModel.retryRefusal(reason) } else { rememberDismissed(a.project) }
+    case "away":
+      busy.remove("away")
+      awayIssue = status == "rejected" ? WorkletModel.awayRefusal(reason) : nil
     default: busy.remove("stop:\(a.project)")
     }
   }
@@ -772,6 +794,8 @@ final class WorkletModel: ObservableObject {
       asks[project] = list
     case "ctl-ask-clear":
       if let project = msg["project"] as? String, let askId = msg["askId"] as? String { removeAsk(project, askId) }
+    case "ctl-away-state":
+      awayOn = msg["on"] as? Bool ?? false
     case "ctl-ack":
       guard let id = msg["id"] as? String else { break }
       let status = msg["status"] as? String ?? "rejected"

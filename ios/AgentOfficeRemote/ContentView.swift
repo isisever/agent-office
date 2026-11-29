@@ -553,6 +553,22 @@ struct SettingsView: View {
           row("Name", link.paired?.name ?? "-")
           HStack { Text("Connection"); Spacer(); ConnectionBadge(state: link.state) }
         }
+        if !link.isDemo {
+          Section {
+            Button {
+              link.setAway(!link.awayOn)
+            } label: {
+              HStack {
+                Image(systemName: link.awayOn ? "lock.open.fill" : "lock.fill")
+                Text(link.awayOn ? "Unlock screen" : "Lock screen").fontWeight(.semibold)
+                Spacer()
+                if link.busy.contains("away") { ProgressView() }
+              }
+            }
+            .disabled(!link.isOnline || link.busy.contains("away"))
+            if let issue = link.awayIssue { Text(issue).font(.footnote).foregroundColor(.red) }
+          } header: { Text("Away mode") } footer: { Text("Blacks out and locks the Mac's screen. Unlocking needs Touch ID or the PIN on the Mac.") }
+        }
         if link.isDemo {
           Section {
             Button("Exit demo", role: .destructive) { link.exitDemo() }
