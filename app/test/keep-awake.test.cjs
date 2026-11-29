@@ -74,3 +74,20 @@ test('a turn, a pause shorter than the grace period, another turn: held througho
   }
   assert.deepEqual(held, [true, true, true, true, true, true, true, false, false]);
 });
+
+test('countBusy: sessions + routine runs, plus one while any link is connected', () => {
+  assert.equal(KA.countBusy({}), 0);
+  assert.equal(KA.countBusy({ working: 2, routines: 1 }), 3);
+  assert.equal(KA.countBusy({ links: 3 }), 1);   // any number of links counts once
+  assert.equal(KA.countBusy({ working: 1, links: 1 }), 2);
+});
+
+test('a connected link holds the block in working mode and releases it after the grace period', () => {
+  const busy = KA.countBusy({ links: 1 });
+  assert.equal(KA.shouldHold({ pref: 'working', busy, now: T0 }), true);
+  const idleAt = KA.nextIdleAt({ lastIdleAt: 0, wasBusy: busy, busy: 0, now: T0 });
+  assert.equal(KA.shouldHold({ pref: 'working', busy: 0, lastIdleAt: idleAt, now: T0 + KA.GRACE_MS - 1 }), true);
+  assert.equal(KA.shouldHold({ pref: 'working', busy: 0, lastIdleAt: idleAt, now: T0 + KA.GRACE_MS }), false);
+  assert.equal(KA.shouldHold({ pref: 'off', busy, now: T0 }), false);
+  assert.equal(KA.shouldHold({ pref: 'always', busy: 0, now: T0 }), true);
+});

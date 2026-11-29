@@ -10,6 +10,7 @@
 // Only `up` needs it; list, status and down never connect anything.
 const cp = require('node:child_process');
 const fs = require('node:fs');
+const screenLock = require('./screen-lock');
 
 const EXEC_MS = 30000;
 const NAME_MAX = 200;
@@ -207,10 +208,10 @@ function findTitleIndex(titles, name) {
 function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), settleMs = 1500, tries = 30, confPath = FORTI_CONF } = {}) {
   const nc = (...a) => run(execFile, '/usr/sbin/scutil', ['--nc', ...a]);
   const service = async () => parseScutilList((await nc('list')).stdout).find((x) => x.forti);
-  const ui = (action, name) => run(execFile, '/usr/bin/osascript', ['-e', FORTI_UI_SCRIPT, action, name], { timeout: UI_MS, encoding: 'utf8', env: { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' } }).catch((e) => {
+  const ui = (action, name) => (screenLock.isLocked() ? Promise.reject(screenLock.lockedError('Driving FortiClient')) : run(execFile, '/usr/bin/osascript', ['-e', FORTI_UI_SCRIPT, action, name], { timeout: UI_MS, encoding: 'utf8', env: { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' } }).catch((e) => {
     if (/not allowed assistive|\(-?(1002|25211|1719)\)/.test(e.message)) throw new Error('Agent Office needs the Accessibility permission (System Settings > Privacy & Security > Accessibility) to drive FortiClient');
     throw e;
-  });
+  }));
   const conf = async () => (await run(execFile, '/usr/bin/plutil', ['-extract', 'Profiles', 'json', '-o', '-', confPath])).stdout;
   const profiles = async () => parseFortiProfiles(await conf());
   let lastUp = null;   // fallback when the service text does not reveal the server
