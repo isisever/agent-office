@@ -1,15 +1,26 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { skipsPrompts, gateOffice, gateLive } = require('../src/wait-gate.js');
+const { skipsPrompts, tabsAllSkip, gateOffice, gateLive } = require('../src/wait-gate.js');
 
 const w = { tool: 'Bash', since: 1 };
 
-test('skipsPrompts: the switch or a tab started with skip', () => {
-  assert.equal(skipsPrompts({ skip: true }), true);
+test('skipsPrompts: only a tab started with skip; the switch alone does not count', () => {
   assert.equal(skipsPrompts({ startedSkip: true }), true);
+  assert.equal(skipsPrompts({ skip: true }), false);   // switch on, tab started without skip: it still asks
   assert.equal(skipsPrompts({}), false);
   assert.equal(skipsPrompts(), false);
+});
+
+test('tabsAllSkip: every running tab started with skip, and at least one', () => {
+  assert.equal(tabsAllSkip([true, true]), true);
+  assert.equal(tabsAllSkip([true, false]), false);   // a busy tab started without skip keeps its approval
+  assert.equal(tabsAllSkip([]), false);
+  assert.equal(tabsAllSkip(undefined), false);
+  // switch on, tab not started with skip: the approval stays visible
+  const name = 'p';
+  const skipNames = tabsAllSkip([skipsPrompts({ skip: true, startedSkip: false })]) ? [name] : [];
+  assert.deepEqual(gateOffice([{ name, waiting: w }], skipNames)[0].waiting, w);
 });
 
 test('gateOffice clears waiting only for skip projects', () => {

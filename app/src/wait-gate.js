@@ -6,8 +6,14 @@
 // alone is NOT such a case: what it cannot answer still waits for the person (the hook records only that).
 'use strict';
 
-/** The project's tabs run in bypass mode: skip switch on, or a running tab started with it (skipStarted). */
-const skipsPrompts = ({ skip = false, startedSkip = false } = {}) => skip === true || startedSkip === true;
+/**
+ * One tab runs in bypass mode only when it was STARTED with Skip permissions (skipStarted). The project's switch alone
+ * proves nothing: turning it on restarts idle tabs only, so a busy tab (or one with a dialog already open) keeps asking.
+ */
+const skipsPrompts = ({ startedSkip = false } = {}) => startedSkip === true;
+
+/** A project's tabs (list of per-tab startedSkip flags): all of them skip, and at least one runs. */
+const tabsAllSkip = (flags) => Array.isArray(flags) && flags.length > 0 && flags.every((f) => f === true);
 
 /** office projects → the same list with `waiting` cleared for every project whose name is in skipNames (a Set or array). */
 function gateOffice(projects, skipNames) {
@@ -19,4 +25,4 @@ function gateOffice(projects, skipNames) {
 /** A live tab status ('approval' | 'working' | 'idle' | undefined): under skip an 'approval' is a running turn. */
 const gateLive = (status, skips) => (skips && status === 'approval' ? 'working' : status);
 
-module.exports = { skipsPrompts, gateOffice, gateLive };
+module.exports = { skipsPrompts, tabsAllSkip, gateOffice, gateLive };

@@ -4309,8 +4309,12 @@ No new frame or op. A repeat `hello` from a controller phone on the same connect
 ### v3.198 no permission wait under Skip permissions
 - A project that runs with Skip permissions never reports a permission wait: office `waiting` and a tab's live "approval" are not published (snapshot status, attention badge, notification, task-status needs-approval). The plugin PermissionRequest hook records no waiting in bypassPermissions mode. Auto-approve alone does not hide real waits. Logic: `app/src/wait-gate.js`.
 
+- Note (1.1.1 review): the gate is per tab. A tab's approval/wait is dropped only if that tab was STARTED with Skip permissions (`skipStarted`); the project switch alone does not hide anything (it restarts idle tabs only, a busy tab or an open dialog keeps asking). A project-level `waiting` is dropped only when every running tab of the project was started with skip. The plugin records a PermissionRequest in bypass mode when the path is protected (.git, .claude), since that dialog still opens.
+
 ### v3.199 report summary keeps all answers of the task turn
 - Report v3.35/v3.48: `summary` is the text of ALL the task turn's assistant messages from the marked prompt to the turn end, joined in order by a blank line (was: the last answer only). Over the 40 KB cap the middle is trimmed with a `[... N characters trimmed from the middle ...]` marker and `truncated: true` is set. Fields unchanged.
+
+- Note (1.1.1 review): the turn end no longer reads the whole transcript. The task's start records the transcript byte offset (`offset` in the pending task); the turn end reads only the bytes after it (`tail -c`, at most 4 MiB, the tail window when over), parses only assistant lines and the marked prompt, never throws (falls back to the last answer), and `assembleSummary` bounds its input (per-text cap, first/last 100 texts).
 
 ### v3.200 Add phone always answers
 - `link:invitePhone` always resolves with the view; on failure it adds `phoneError` (`off` | link error key | `failed` | `nocode`) and optional `phoneErrorDetail`. Starting a device code or a phone code replaces any open pairing of the other kind. Logic: `app/src/phone-add.mjs`.

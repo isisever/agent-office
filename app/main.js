@@ -4421,23 +4421,25 @@ function liveTabEntries(projectId) {
   return out;
 }
 /** Phone Office list: per project the busiest tab state and how many tabs are open (hook files may not exist for every account). */
-/** True when the project's tabs run in bypass mode (the switch, or a running tab started with it). */
+/** True when this tab was started with Skip permissions (the project switch alone does not count: it restarts idle tabs only). */
+const tabSkips = (tabId) => WG.skipsPrompts({ startedSkip: skipStarted.has(tabId) });
+/** True when every running tab of the project was started with Skip permissions (the project-level wait has no tab). */
 function projectSkips(projectId) {
-  const p = P.findProject(state, projectId);
-  return Boolean(p) && WG.skipsPrompts({ skip: P.skipPermissionsOf(p), startedSkip: skipStarted.has(projectId) });
+  const flags = [];
+  for (const id of terms.keys()) if (id === projectId || id.startsWith(`${projectId}:`)) flags.push(tabSkips(id));
+  return WG.tabsAllSkip(flags);
 }
 function liveTabsOf(projectId) {
   let tabs = 0, live;
-  const skips = projectSkips(projectId);
   for (const id of terms.keys()) {
     if (id !== projectId && !id.startsWith(`${projectId}:`)) continue;
     tabs++;
-    const l = WG.gateLive(liveStatusCache.get(id, () => liveStatusOf(id)), skips);
+    const l = WG.gateLive(liveStatusCache.get(id, () => liveStatusOf(id)), tabSkips(id));
     if (l === 'approval' || (l === 'working' && live !== 'approval')) live = l;
   }
   // v3.182 the running tabs that have a session: what a peer lists under the project
   const tabList = liveTabEntries(projectId).map((e) => {
-    const l = WG.gateLive(liveStatusCache.get(e.id, () => liveStatusOf(e.id)), skips);
+    const l = WG.gateLive(liveStatusCache.get(e.id, () => liveStatusOf(e.id)), tabSkips(e.id));
     return { sid: e.sid, label: e.label, status: l === 'approval' || l === 'working' ? l : 'idle' };
   });
   return { tabs, live, tabList };

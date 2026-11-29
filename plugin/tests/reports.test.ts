@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { assembleSummary, inFlightCount, readyText, REPORT_MAX, reportOf, ReportTracker, TASK_MAX_MS, taskContext, taskIdOf, taskTexts, typedTaskId, UNATTENDED_TASK_TEXT, writeReport } from '../hooks/reports'
+import { assembleSummary, inFlightCount, readTranscriptTail, readyText, TRANSCRIPT_WINDOW, REPORT_MAX, reportOf, ReportTracker, TASK_MAX_MS, taskContext, taskIdOf, taskTexts, typedTaskId, UNATTENDED_TASK_TEXT, writeReport } from '../hooks/reports'
 import type { Host } from '../hooks/journal'
 
 // one boss (app contract v3.35): the plugin of the machine that runs a dispatched task writes its report; the
@@ -298,4 +298,39 @@ test('reportOf: the earlier message survives a last message that refers back; ol
   const huge = reportOf(t4.complete('z', 0, ['H' + 'a'.repeat(REPORT_MAX), 'b'.repeat(REPORT_MAX) + 'T'])!, [], 9)
   expect(huge.summary.length).toBeLessThanOrEqual(REPORT_MAX)
   expect(huge.truncated).toBe(true)
+})
+
+test('taskTexts: lines that are neither assistant entries nor the marked prompt are never parsed', () => {
+  const noise = Array.from({ length: 50 }, () => '{"type":"user","message":{"content":[{"type":"tool_result","content":"' + 'z'.repeat(100) + '"}]}}').join('\n')
+  expect(taskTexts(noise + '\n' + turn('abc123'), 'abc123', 0)).toEqual(['FULL RESULTS: 120 passed, 2 failed', 'Results are in my previous message.'])
+})
+
+test('assembleSummary stays bounded for a huge turn', () => {
+  const parts = Array.from({ length: 5000 }, (_, i) => `part ${i} ` + 'q'.repeat(2000))
+  const r = assembleSummary(parts, 2000)
+  expect(r.trimmed).toBe(true)
+  expect(r.text.length).toBeLessThanOrEqual(2000)
+})
+
+test('ReportTracker.prompt records the transcript offset of the task start', () => {
+  const tr = new ReportTracker()
+  tr.prompt(MARKED, 5, undefined, 's1', 1234)
+  expect(tr.pending?.offset).toBe(1234)
+})
+
+test('readTranscriptTail: reads only the bytes after the offset, tail window when over the cap, never throws', async () => {
+  const calls: string[][] = []
+  const host = (stdout: string, exitCode = 0): Host => ({
+    run: async argv => { calls.push([...argv]); return { exitCode, stdout, stderr: '' } },
+    stat: async () => ({ size: 0, mtimeMs: 0 }), read: async () => '', write: async () => undefined,
+  })
+  expect(await readTranscriptTail(host('{"a":1}\n'), '/t.jsonl', 1000, 992)).toBe('{"a":1}\n')
+  expect(calls[0]).toEqual(['tail', '-c', '8', '/t.jsonl'])
+  // over the window: the tail only, its cut first line dropped
+  const big = await readTranscriptTail(host('cut-line\nwhole\n'), '/t.jsonl', TRANSCRIPT_WINDOW * 3, 0)
+  expect(big).toBe('whole\n')
+  expect(calls[1][2]).toBe(String(TRANSCRIPT_WINDOW))
+  expect(await readTranscriptTail(host('', 1), '/t.jsonl', 100, 0)).toBe(undefined)
+  const boom: Host = { ...host(''), run: async () => { throw new Error('x') } }
+  expect(await readTranscriptTail(boom, '/t.jsonl', 100, 0)).toBe(undefined)
 })
