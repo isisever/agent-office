@@ -1,0 +1,53 @@
+{
+  "version": "1.0.0",
+  "items": [
+    {
+      "id": "phone-approvals",
+      "experience": "both",
+      "title": {
+        "en": "Approve and answer from your phone",
+        "tr": "Telefondan onayla ve yanıtla"
+      },
+      "body": {
+        "en": "Permission requests and questions from chat tabs, HQ and staff desks now reach your phone, including multi-question pickers and \"Other\". Terminal permission prompts can be approved or denied from the phone too; protected paths, mail-guard and blind prompts are deny-only, and several open prompts are all listed.",
+        "tr": "Sohbet sekmelerinden, HQ'dan ve personel masalarından gelen izin istekleri ve sorular artık telefonuna da ulaşıyor; çok soruluk seçiciler ve \"Diğer\" dahil. Terminal izin istemlerini de telefondan onaylayabilir veya reddedebilirsin; korumalı yollar, posta koruması ve görünmeyen istemler yalnızca reddedilebilir, birden fazla açık istem hepsi listelenir."
+      }
+    },
+    {
+      "id": "boss-model",
+      "experience": "both",
+      "title": {
+        "en": "A boss model per project",
+        "tr": "Proje başına yönetici modeli"
+      },
+      "body": {
+        "en": "Each project can have its own boss model, and changing it applies live to running tabs.",
+        "tr": "Her projenin kendi yönetici modeli olabilir; değiştirdiğinde çalışan sekmelere anında uygulanır."
+      }
+    },
+    {
+      "id": "staff-models",
+      "experience": "both",
+      "title": {
+        "en": "Primary and fallback model per team member",
+        "tr": "Ekip üyesi başına birincil ve yedek model"
+      },
+      "body": {
+        "en": "Every team member can have a primary model and a fallback model. Staff desks now also honor each member's skip and auto-approve settings.",
+        "tr": "Her ekip üyesinin birincil ve yedek modeli olabilir. Personel masaları artık her üyenin atlama ve otomatik onay ayarlarına da uyuyor."
+      }
+    },
+    {
+      "id": "team-scope",
+      "experience": "both",
+      "title": {
+        "en": "Team view scoped to the project",
+        "tr": "Projeye göre ekip görünümü"
+      },
+      "body": {
+        "en": "The Team page and the sidebar team list now show only the current project's team.",
+        "tr": "Ekip sayfası ve kenar çubuğundaki ekip listesi artık yalnızca geçerli projenin ekibini gösteriyor."
+      }
+    }
+  ]
+}
