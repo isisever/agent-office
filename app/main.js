@@ -5527,24 +5527,20 @@ ipcMain.handle('projects:setAutoDevelop', (_e, target, value) => {
   return { ok: true };
 });
 const actionItemsFile = () => path.join(hqDir(), 'action-items.json');
-function loadActionItems() { try { const a = JSON.parse(fs.readFileSync(actionItemsFile(), 'utf8')); return Array.isArray(a) ? a.slice(-200) : []; } catch { return []; } }
-function saveActionItems(list) { try { fs.mkdirSync(hqDir(), { recursive: true }); fs.writeFileSync(actionItemsFile(), JSON.stringify(list.slice(-200), null, 1)); } catch (e) { console.error('action items:', e.message); } }
+function loadActionItems() { try { const a = JSON.parse(fs.readFileSync(actionItemsFile(), 'utf8')); return Array.isArray(a) ? TMA.recoverSending(a).slice(-200) : []; } catch { return []; } }
+function saveActionItems(list) { try { fs.mkdirSync(hqDir(), { recursive: true }); fs.writeFileSync(actionItemsFile(), JSON.stringify(TMA.pruneItems(list, (loadHqBoard().tasks || []).map((t) => t.id)), null, 1)); } catch (e) { console.error('action items:', e.message); } }
 async function sendActionItem(item, project) {
-  return hqDispatch({ project: project.name, ...(item.staffId ? { staff: item.staffId } : {}), title: item.text.slice(0, 80), task: TMA.orderTask(item), type: 'feature' });
+  // Only the explicit Approve dispatches; the order goes to the project's manager (no staff routing) and the person already consented.
+  return hqDispatch({ project: project.name, title: item.text.slice(0, 80), task: TMA.orderTask(item), type: 'feature' }, { approved: true, consentGiven: true });
 }
-/** Called with a finished teammate report: plans its action items, dispatches the safe ones (bypass + toggle on), keeps the rest waiting. */
+/** Called with a finished teammate report: plans its action items and queues ALL of them as waiting. Nothing is dispatched here;
+ *  only the person's Approve (autodev:approve) sends an order, so no dialog or task appears unasked. */
 async function ingestTeammateReport({ projectId, staffId = '', reportPath = '', markdown = '' }) {
   const project = P.findProject(state, projectId);
   if (!project || project.hq) return [];
-  const items = TMA.planItems({ markdown, project: { ...project, skipPermissions: P.skipPermissionsOf(project), autoApprove: P.autoApproveOf(project) }, staffId, reportPath });
-  const keep = [];
-  for (const it of items) {
-    const rec = { ...it, id: `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`, projectId, at: Date.now() };
-    if (it.route === 'dispatch') {
-      try { const r = await sendActionItem(rec, project); if (r && r.status !== 'rejected') { keep.push({ ...rec, ...(r.id ? { taskId: r.id } : {}), state: 'sent' }); continue; } } catch (e) { console.error('action item:', e.message); }
-    }
-    keep.push({ ...rec, state: 'waiting' });
-  }
+  if (!TMA.autoDevelopOf(project)) return [];   // off by default: the feature is opt-in per project
+  const items = TMA.planItems({ markdown, project, staffId, reportPath });
+  const keep = items.map((it) => ({ ...it, id: `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`, projectId, at: Date.now(), state: 'waiting' }));
   if (keep.length) saveActionItems([...loadActionItems(), ...keep]);
   return keep;
 }

@@ -623,7 +623,7 @@ export function mountSidebar(el, on) {
 
   // Auto-develop teammate action items: shows the effective value (explicit choice, else on with skip permissions / auto-approve)
   function autoDevelopToggle(p) {
-    const on0 = typeof p.autoDevelop === 'boolean' ? p.autoDevelop : p.skipPermissions === true || p.autoApprove === true;
+    const on0 = p.autoDevelop === true;   // off unless explicitly turned on
     const box = h('input', {
       type: 'checkbox', class: 'sb-files', checked: on0, title: t('sidebar.autoDevelopTitle'),
       onclick: (e) => e.stopPropagation(),

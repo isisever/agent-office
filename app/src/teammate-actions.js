@@ -11,6 +11,7 @@ const LINE = /^\s{0,6}(?:[-*+]|\d{1,3}[.)])\s+(.*)$/;
 const GATED_MARK = /\[\s*gated\s*\]/i;
 const SAFE_MARK = /\[\s*safe\s*\]/i;   // a marker alone never makes an item safe: see classifyItem
 // outward-facing or irreversible: default to the person
+const GATED_SHELL = /(curl|wget|\bsh\b|bash|\bzsh\b|script|postinstall|preinstall|install|\bnpm\b|\bnpx\b|\bpip3?\b|\bbrew\b|sudo|\brm\b|chmod|chown|eval|\bexec\b|token|secret|password|passwd|credential|\bkeys?\b|deploy|publish|\bpush|release|https?:\/\/|\|\s*\w*sh\b)/i;
 const GATED_WORDS = /\b(delet\w*|remov\w*|drop|wipe\w*|purge\w*|destroy\w*|publish\w*|releas\w*|deploy\w*|ship\w*|push\w*|upload\w*|spend\w*|pay\w*|purchas\w*|buy|bill\w*|credential\w*|secret\w*|token\w*|password\w*|api[- ]?key\w*|notarize\w*|tag|email\w*|announce\w*|post|tweet\w*|force|rewrite history|migrat\w*|bundled|user-facing|public|production|prod)\b/i;
 const SAFE_WORDS = /\b(fix|add|test|tests|refactor|document\w*|docs?|readme|rename|lint|typo|cleanup|clean up|improve|update|implement|handle|guard|validate|cover\w*)\b/i;
 
@@ -44,17 +45,16 @@ function parseActionItems(markdown) {
 /** 'safe' only for a plain code/docs change; an explicit [gated] marker or any risky keyword → 'gated'; unsure → 'gated'. */
 function classifyItem(text) {
   const t = String(text ?? '');
-  if (GATED_MARK.test(t) || GATED_WORDS.test(t)) return 'gated';
+  if (GATED_MARK.test(t) || GATED_WORDS.test(t) || GATED_SHELL.test(t)) return 'gated';
   return SAFE_WORDS.test(t) || SAFE_MARK.test(t) ? 'safe' : 'gated';
 }
 
 /** Whether the project runs without permission prompts (Skip permissions or Auto-approve). */
 const bypassOf = (project) => Boolean(project) && (project.skipPermissions === true || project.autoApprove === true);
 
-/** The per-project toggle: an explicit choice wins; absent = on only when bypass is on. */
+/** The per-project toggle: off unless the person explicitly turned it on (never inherited from Full access / Auto-approve). */
 function autoDevelopOf(project) {
-  if (typeof project?.autoDevelop === 'boolean') return project.autoDevelop;
-  return bypassOf(project);
+  return project?.autoDevelop === true;
 }
 
 /** → 'dispatch' (safe item, bypass, toggle on) | 'waiting' (everything else). */
@@ -108,4 +108,21 @@ function claimItem(list, id) {
   return { list: all.map((i) => (i.id === id ? { ...i, state: 'sending' } : i)), item };
 }
 
-module.exports = { dismissItem, claimItem, reportKey, markSeen, MAX_ITEMS, MAX_TEXT, sanitize, parseActionItems, classifyItem, bypassOf, autoDevelopOf, routeItem, planItems, orderTask };
+/** On load: an item stuck in 'sending' (the app quit mid-approve) goes back to waiting. */
+function recoverSending(list) {
+  return (Array.isArray(list) ? list : []).map((i) => (i && i.state === 'sending' ? { ...i, state: 'waiting' } : i));
+}
+
+/** Keeps the newest `max` items, but never drops a 'sent' record whose task is still on the board (the loop guard). */
+function pruneItems(list, boardTaskIds, max = 200) {
+  const all = Array.isArray(list) ? list : [];
+  const live = new Set(boardTaskIds || []);
+  const pinned = (i) => i && i.state === 'sent' && i.taskId && live.has(i.taskId);
+  const room = Math.max(0, max - all.filter(pinned).length);
+  const unpinned = all.filter((i) => !pinned(i));
+  const keepFrom = unpinned.length - room;
+  let n = 0;
+  return all.filter((i) => pinned(i) || n++ >= keepFrom);
+}
+
+module.exports = { recoverSending, pruneItems,  dismissItem, claimItem, reportKey, markSeen, MAX_ITEMS, MAX_TEXT, sanitize, parseActionItems, classifyItem, bypassOf, autoDevelopOf, routeItem, planItems, orderTask };
