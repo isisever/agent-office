@@ -70,7 +70,7 @@ const LW = require('./src/link-wire.js');
 const { createCtlQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
 const HQ = require('./src/hq.js');
-const TA = require('./src/teammate-actions.js');
+const TMA = require('./src/teammate-actions.js');
 const HO = require('./src/hq-order.js');
 const CH = require('./src/hq-chain.js');
 const DR = require('./src/desk-rules.js');
@@ -5530,13 +5530,13 @@ const actionItemsFile = () => path.join(hqDir(), 'action-items.json');
 function loadActionItems() { try { const a = JSON.parse(fs.readFileSync(actionItemsFile(), 'utf8')); return Array.isArray(a) ? a.slice(-200) : []; } catch { return []; } }
 function saveActionItems(list) { try { fs.mkdirSync(hqDir(), { recursive: true }); fs.writeFileSync(actionItemsFile(), JSON.stringify(list.slice(-200), null, 1)); } catch (e) { console.error('action items:', e.message); } }
 async function sendActionItem(item, project) {
-  return hqDispatch({ project: project.name, ...(item.staffId ? { staff: item.staffId } : {}), title: item.text.slice(0, 80), task: TA.orderTask(item), type: 'feature' });
+  return hqDispatch({ project: project.name, ...(item.staffId ? { staff: item.staffId } : {}), title: item.text.slice(0, 80), task: TMA.orderTask(item), type: 'feature' });
 }
 /** Called with a finished teammate report: plans its action items, dispatches the safe ones (bypass + toggle on), keeps the rest waiting. */
 async function ingestTeammateReport({ projectId, staffId = '', reportPath = '', markdown = '' }) {
   const project = P.findProject(state, projectId);
   if (!project || project.hq) return [];
-  const items = TA.planItems({ markdown, project: { ...project, skipPermissions: P.skipPermissionsOf(project), autoApprove: P.autoApproveOf(project) }, staffId, reportPath });
+  const items = TMA.planItems({ markdown, project: { ...project, skipPermissions: P.skipPermissionsOf(project), autoApprove: P.autoApproveOf(project) }, staffId, reportPath });
   const keep = [];
   for (const it of items) {
     const rec = { ...it, id: `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`, projectId, at: Date.now() };
@@ -5559,7 +5559,7 @@ function autodevOnReport(task, report, mdFile) {
     let mtimeMs = 0; try { mtimeMs = fs.statSync(mdFile).mtimeMs; } catch { /* no file: the text hash decides */ }
     const markdown = String(report.summary || '');
     let seen = []; try { seen = JSON.parse(fs.readFileSync(autodevSeenFile(), 'utf8')); } catch { /* first report */ }
-    const r = TA.markSeen(seen, TA.reportKey({ reportPath: mdFile, mtimeMs, markdown }));
+    const r = TMA.markSeen(seen, TMA.reportKey({ reportPath: mdFile, mtimeMs, markdown }));
     if (!r.fresh) return;
     fs.mkdirSync(hqDir(), { recursive: true }); fs.writeFileSync(autodevSeenFile(), JSON.stringify(r.seen));
     ingestTeammateReport({ projectId: project.id, staffId: task.staffId || '', reportPath: mdFile, markdown }).catch((e) => console.error('autodev:', e.message));
@@ -5568,7 +5568,7 @@ function autodevOnReport(task, report, mdFile) {
 ipcMain.handle('autodev:ingest', (_e, args) => ingestTeammateReport(args || {}));
 ipcMain.handle('autodev:waiting', () => loadActionItems().filter((i) => i.state === 'waiting'));
 ipcMain.handle('autodev:approve', async (_e, id) => {
-  const claim = TA.claimItem(loadActionItems(), id);   // 'waiting' -> 'sending' before any await: a second approve finds nothing
+  const claim = TMA.claimItem(loadActionItems(), id);   // 'waiting' -> 'sending' before any await: a second approve finds nothing
   if (!claim.item) return { ok: false };
   saveActionItems(claim.list);
   const settle = (patch) => saveActionItems(loadActionItems().map((i) => (i.id === id ? { ...i, ...patch } : i)));
@@ -5579,7 +5579,7 @@ ipcMain.handle('autodev:approve', async (_e, id) => {
   return { ok: true };
 });
 ipcMain.handle('autodev:dismiss', (_e, id) => {
-  const r = TA.dismissItem(loadActionItems(), id);
+  const r = TMA.dismissItem(loadActionItems(), id);
   if (r.removed) saveActionItems(r.list);
   return { ok: r.removed };
 });
