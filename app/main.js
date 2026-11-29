@@ -1657,7 +1657,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
         const res = reviveTab(id, { exitCode, signal, sessionId: last || markSid || '', keepGui: gui });
         if (res.ok) return;
         // a refused revive (deliberate exit, setting off) must not make the manual restart send the prompt
-        if (res.reason === 'died-mid-turn' || res.reason === 'loop-guard') diedBusyTabs.set(id, last || markSid || '');
+        if (RV.keepsDiedNote(res.reason)) diedBusyTabs.set(id, last || markSid || '');
       }
       stoppedHere.set(id, Date.now());   // v3.99 ended in the tab itself: a paired machine's task does not start it again for 10 minutes
       activity.delete(id);
@@ -1955,6 +1955,8 @@ let launched = false;
 // times of each tab's automatic revives (loop guard)
 const diedBusyTabs = new Map();
 const reviveTimes = new Map();
+/** A removed or closed tab leaves no revive state behind. */
+function forgetRevive(id) { diedBusyTabs.delete(id); reviveTimes.delete(id); }
 /** Restarts a tab whose claude died mid-turn with --resume/--continue and, unless the person is typing, one carry-on prompt.
  * typing: the caller's own reading when the tab's activity is already gone (wake).
  * @returns {{ ok: boolean, reason: string }} ok: the tab was restarted (its pty:exit is not sent then) */
@@ -1988,7 +1990,11 @@ function reviveAfterWake() {
     const a = activity.get(id);   // read before killPty drops it
     const typing = RV.isTyping({ draft: a?.draft, inputAt: a?.inputAt });
     killPty(id);
-    if (!reviveTab(id, { exitCode: 1, sessionId: sid, typing }).ok) send('pty:exit', id, 1);
+    const res = reviveTab(id, { exitCode: 1, sessionId: sid, typing });
+    if (!res.ok) {
+      if (RV.keepsDiedNote(res.reason)) diedBusyTabs.set(id, sid || '');
+      send('pty:exit', id, 1);
+    }
   }
 }
 if (powerMonitor) {
@@ -3928,7 +3934,7 @@ function handoffDeps() {
       handoffLocks.delete(projectId);
       const p = P.findProject(state, projectId);
       if (!p) return;
-      for (const pid of P.allPtyIdsOf(p)) { killPty(pid); asleep.delete(pid); sizes.delete(pid); }
+      for (const pid of P.allPtyIdsOf(p)) { killPty(pid); asleep.delete(pid); sizes.delete(pid); forgetRevive(pid); }
       // v3.44: its own servers and their tokens stay on this machine (never sent), held for its folder until it is back
       state = { ...state, mcpServers: MS.holdProject(appServers(), p.id, p.dir) };
       commit(P.removeProject(state, projectId));
@@ -5416,6 +5422,7 @@ ipcMain.handle('projects:remove', (_e, id) => {
     killPty(pid);
     asleep.delete(pid);
     sizes.delete(pid);
+    forgetRevive(pid);
     if (p) try { fs.rmSync(path.join(usageRoot(), p.accountId, `${usageKey(pid)}.json`), { force: true }); } catch {}
   }
   const next = P.removeProject(state, id);
@@ -5959,6 +5966,7 @@ function dropTab(project, n) {
   killPty(id);
   asleep.delete(id);
   sizes.delete(id);
+  forgetRevive(id);
   for (const m of [deskFellBack, pendingModel]) m.delete(id);
   for (const m of [deskTail, pendingFails, guiPicks, activity]) m.delete(id);
   guiMailGuard.delete(id);

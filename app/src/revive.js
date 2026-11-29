@@ -70,4 +70,11 @@ function restartPrompt({ diedBusy, typing = false, resume = true, resumeWork = t
   return diedBusy && !typing && resume !== false && resumeWork !== false ? REVIVE_PROMPT : '';
 }
 
-module.exports = { died, REVIVE_PROMPT, REVIVE_WINDOW_MS, REVIVE_MAX, TYPING_QUIET_MS, isTyping, reviveDecision, noteRevive, deadBusyTabs, restartPrompt };
+/** Does a refused revive keep the died-mid-turn note (so the manual restart still carries the prompt)? Only a revivable
+ * death does: the loop guard stopped it, or it could not start; a deliberate exit or a setting off does not.
+ * @param {string} reason */
+function keepsDiedNote(reason) {
+  return reason === 'died-mid-turn' || reason === 'loop-guard';
+}
+
+module.exports = { keepsDiedNote, died, REVIVE_PROMPT, REVIVE_WINDOW_MS, REVIVE_MAX, TYPING_QUIET_MS, isTyping, reviveDecision, noteRevive, deadBusyTabs, restartPrompt };

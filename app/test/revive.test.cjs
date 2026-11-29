@@ -83,10 +83,14 @@ test('restartPrompt respects the settings', () => {
   assert.equal(V.restartPrompt({ diedBusy: true, resume: true, resumeWork: true }), V.REVIVE_PROMPT);
 });
 
-test('refusal reasons: only died-mid-turn and loop-guard keep the manual-restart note', () => {
-  const keeps = (o) => ['died-mid-turn', 'loop-guard'].includes(V.reviveDecision({ hadMark: true, now, ...o }).reason);
-  assert.equal(keeps({ exitCode: 0 }), false);
-  assert.equal(keeps({ exitCode: 1, resumeWork: false }), false);
-  assert.equal(keeps({ exitCode: 1, recent: [now - 1, now - 2] }), true);
-  assert.equal(keeps({ exitCode: 1 }), true);
+test('keepsDiedNote: only revivable deaths keep the manual-restart note', () => {
+  assert.equal(V.keepsDiedNote('died-mid-turn'), true);
+  assert.equal(V.keepsDiedNote('loop-guard'), true);
+  for (const r of ['idle', 'setting-off', 'deliberate-exit', 'login', 'unavailable', 'not-claude', '']) assert.equal(V.keepsDiedNote(r), false);
+});
+
+test('keepsDiedNote agrees with reviveDecision reasons', () => {
+  assert.equal(V.keepsDiedNote(V.reviveDecision({ hadMark: true, exitCode: 0, now }).reason), false);
+  assert.equal(V.keepsDiedNote(V.reviveDecision({ hadMark: true, exitCode: 1, resumeWork: false, now }).reason), false);
+  assert.equal(V.keepsDiedNote(V.reviveDecision({ hadMark: true, exitCode: 1, recent: [now - 1, now - 2], now }).reason), true);
 });
