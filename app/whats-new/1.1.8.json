@@ -62,18 +62,6 @@
       }
     },
     {
-      "id": "vpn-tool",
-      "experience": "both",
-      "title": {
-        "en": "Agents connect FortiClient themselves",
-        "tr": "Ajanlar FortiClient'a kendileri bağlanır"
-      },
-      "body": {
-        "en": "Agents connect FortiClient through Agent Office's VPN tool instead of asking you to click Connect.",
-        "tr": "Ajanlar sizden Bağlan'a tıklamanızı istemek yerine FortiClient'a Agent Office'in VPN aracıyla bağlanır."
-      }
-    },
-    {
       "id": "fixes-118",
       "experience": "both",
       "title": {
