@@ -105,6 +105,7 @@ class Link extends EventEmitter {
     this.log = o.log || ((...a) => console.warn('[link]', ...a));
     this.destroyed = false;
     this.ctlConns = new Map();   // v3.121 phone controllers: pub → { conn, sentJson, statuses }
+    this.awayOn = false;         // Away mode, pushed to phone controllers (setAway)
     this.ctlHq = 'idle';         // the HQ status the controller view shows (setCtlHq)
     this.ctlSeq = 0;
   }
@@ -122,6 +123,17 @@ class Link extends EventEmitter {
     this.swarm.on('connection', (conn) => this.onConnection(conn));
     for (const d of this.devices) if (this.secrets[d.pub]) this.swarm.join(C.pairTopic(this.secrets[d.pub]), { server: true, client: true });
     return this.swarm;
+  }
+  /** After a wake or an unlock: look every paired topic up again so a peer (the phone) that moved networks while the
+   *  Mac slept or was locked is found at once, instead of waiting for the next discovery round or the heartbeat timeout. */
+  nudge() {
+    if (!this.swarm || this.destroyed) return 0;
+    let n = 0;
+    for (const d of this.devices) {
+      if (!this.secrets[d.pub]) continue;
+      try { const disc = this.swarm.join(C.pairTopic(this.secrets[d.pub]), { server: true, client: true }); disc?.refresh?.()?.catch?.(() => {}); n++; } catch { /* the next round retries */ }
+    }
+    return n;
   }
   async maybeStopSwarm() {
     if (!this.swarm || this.devices.length || this.pairing) return;
@@ -1073,6 +1085,7 @@ class Link extends EventEmitter {
       // v3.180: a repeat hello on the same connection is the phone's Office refresh: send the current view again (own 2 s pace, not queryLimiter)
       const cc = this.ctlConns.get(d.pub);
       if (again && cc && (cc.refreshAt === undefined || this.now() - cc.refreshAt >= 2000)) { cc.refreshAt = this.now(); cc.sentJson = ''; this.flushCtl(); return; }
+      if (cc && this.ctl2(d.pub)) this.write(conn, { t: 'ctl-away-state', on: this.awayOn, at: this.now() });
       this.flushCtlAsks();   // a ctl2 phone that has just said hello gets the asks that are open now
       return;
     }
@@ -1120,6 +1133,12 @@ class Link extends EventEmitter {
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       // the host replies 'ok' or a refusal reason; send is only queued into the session, answer and stop are done
       this.emit('ctl-op', { device: d, op, id: m.id, project: m.t === 'ctl-retry' ? m.task : m.project, ...arg, late: (reason) => ack('rejected', W.CTL_ACK_REASONS.includes(reason) ? reason : 'failed'), delivered: () => ack('done'), reply: (r) => (r === 'queued' ? ack('queued', undefined, true) : r === 'ok' ? ack(op === 'send' ? 'queued' : 'done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
+    } else if (m.t === 'ctl-away') {   // cap 'ctl2', paired controller channel only (ctlSession checked isController before any message)
+      if (!this.ctl2(d.pub)) return onInvalid();
+      const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op: 'away', status, ...(reason ? { reason } : {}) }); };
+      if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');
+      if (!this.listenerCount('ctl-away')) return ack('rejected', 'failed');
+      this.emit('ctl-away', { device: d, authed: true, on: m.on, reply: (r) => (r === 'ok' ? ack('done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
     } else if (m.t === 'ctl-proj' && !m.proj && !m.error) {   // v3.178 cap 'ctl2': the project screen
       if (!this.ctl2(d.pub)) return onInvalid();
       const reply = (extra) => { const line = W.validateCtl({ t: 'ctl-proj', id: m.id, project: m.project, ...extra }); if (line && !conn.destroyed) this.write(conn, line); };
@@ -1149,6 +1168,13 @@ class Link extends EventEmitter {
     this.sessOut.set(key, { key, pub: d.pub, device: d.name, id: m.id, project: m.project, ...(m.sid ? { sid: m.sid } : {}), conn, seq: 0, keptAt: now, queue: [], cool: null });
     this.emit('sess-open', { key, device: d, id: m.id, project: m.project, ...(m.sid ? { sid: m.sid } : {}), controller: true, refuse: (reason) => this.endSess(key, reason, 'refused') });
     this.emit('change');
+  }
+  /** The host tells Away mode's state; every phone controller gets it at once (and with its next hello). */
+  setAway(on) {
+    on = !!on;
+    if (on === this.awayOn) return;
+    this.awayOn = on;
+    for (const c of this.ctlConns.values()) this.write(c.conn, { t: 'ctl-away-state', on, at: this.now() });
   }
   /** The host tells the HQ's status ('working' | 'idle' | 'approval'); controllers get it with the view. */
   setCtlHq(status) {

@@ -1,5 +1,5 @@
 // Agent Office shell: window, projects, accounts, one claude pty per project (several with tabs), and office data.
-const { app, BrowserWindow, ipcMain, dialog, clipboard, Menu, Notification, nativeImage, nativeTheme, safeStorage, powerMonitor, powerSaveBlocker, systemPreferences, shell: eShell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, clipboard, Menu, Notification, nativeImage, nativeTheme, safeStorage, powerMonitor, powerSaveBlocker, screen, systemPreferences, shell: eShell } = require('electron');
 const { execFile, spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -83,6 +83,7 @@ const OM = require('./src/office-mcp.js');
 const VPN = require('./src/vpn.js');
 const VMFA = require('./src/vpn-mfa.js');
 const VSEAL = require('./src/vpn-seal.js');
+const VAUTH = require('./src/vpn-auth.js');
 const AUTHN = require('./src/authenticator.js');
 const QR = require('./src/qr.js');
 const HQ = require('./src/hq.js');
@@ -94,6 +95,8 @@ const CH = require('./src/hq-chain.js');
 const DR = require('./src/desk-rules.js');
 const ROUT = require('./src/routines.js');
 const KA = require('./src/keep-awake.js');
+const SL = require('./src/screen-lock.js');
+const AM = require('./src/away-mode.js');
 const VC = require('./src/voice-core.js');   // v3.119 voice input
 const { createVoice } = require('./src/voice.js');
 const PTY = require('./src/pty-attach.js');
@@ -211,7 +214,7 @@ function notify(title, body, projectId) {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body });
   n.on('click', () => {
-    if (!win || win.isDestroyed()) return;
+    if (!win || win.isDestroyed() || away.isActive()) return; // never raise the window under the Away cover
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
@@ -574,7 +577,7 @@ function checkTurns() {
     if (busy) working++;
   }
   setMarks(next);
-  syncKeepAwake(working + routineRunsBusy());
+  syncKeepAwake(KA.countBusy({ working, routines: routineRunsBusy(), links: (() => { try { return linkHost?.link()?.conns?.size || 0; } catch { return 0; } })() }));
   checkMcp();
   guiSwitchIdle();   // v3.108 a tab left in the other mode by a chat view change moves once it is idle
   checkModelLeak();
@@ -2044,8 +2047,11 @@ function reviveAfterWake() {
   }
 }
 if (powerMonitor) {
+  // lock does not pause anything; it only matters to UI scripting (src/screen-lock.js)
+  powerMonitor.on('lock-screen', () => SL.setLocked(true));
+  powerMonitor.on('unlock-screen', () => SL.setLocked(false));
   // a short delay: the network and the pty's exit events settle first
-  const wakeRevive = () => setTimeout(() => { try { reviveAfterWake(); } catch (e) { console.error('revive after wake:', e.message); } }, 4000);
+  const wakeRevive = () => setTimeout(() => { try { linkHost?.link()?.nudge?.(); } catch (e) { console.error('link nudge:', e.message); } try { reviveAfterWake(); } catch (e) { console.error('revive after wake:', e.message); } }, 4000);
   powerMonitor.on('resume', wakeRevive);
   powerMonitor.on('unlock-screen', wakeRevive);
 }
@@ -2276,9 +2282,24 @@ const vpnBroker = VMFA.createCodeBroker({
     vpnCodeWin.show();
   },
 });
-const setVpnMfa = (id, mode, account = '') => {
+// Per-profile auth mode (src/vpn-auth.js): state.vpnAuth { [profileId]: mode }, sealed like the MFA modes; never a secret.
+// A remembered password (opt-in "Remember" in the card) lives only in userData/vpn-passwords, sealed with safeStorage (no plaintext fallback).
+const sealedAuth = () => VSEAL.trusted(vpnSeal, 'auth', VAUTH.normalizeAuth(state.vpnAuth), state.vpnAuthMac, {}, (v) => !Object.keys(v).length);
+const vpnPwStore = () => MS.tokenStore(path.join(app.getPath('userData'), 'vpn-passwords'), APNS.strictSafeStorage(safeStorage), SEALED.PURPOSE.VPN_PASSWORD);
+const vpnPwKey = (id) => require('node:crypto').createHash('sha256').update(String(id)).digest('hex');
+const vpnSecrets = {
+  load: (id) => { try { return APNS.canSeal(safeStorage) ? vpnPwStore().load(vpnPwKey(id)) : null; } catch { return null; } },
+  save: (id, pw) => APNS.canSeal(safeStorage) && vpnPwStore().save(vpnPwKey(id), pw),
+  remove: (id) => { try { vpnPwStore().remove(vpnPwKey(id)); } catch { /* nothing stored */ } },
+};
+const setVpnAuth = (id, mode) => {
+  const { vpnAuth: _a, vpnAuthMac: _am, ...rest } = state;
+  const next = VAUTH.withAuthMode(sealedAuth(), id, mode);
+  commit({ ...rest, ...(Object.keys(next).length ? { vpnAuth: next, vpnAuthMac: vpnSeal.sign('auth', next) } : {}) });
+};
+const setVpnMfa = (id, mode, account = '', append = false) => {
   const { vpnMfa: _m, vpnMfaMac: _mm, ...rest } = state;
-  const next = VMFA.withMode(sealedMfa(), id, mode, account);
+  const next = VMFA.withMode(sealedMfa(), id, mode, account, append);
   commit({ ...rest, ...(Object.keys(next).length ? { vpnMfa: next, vpnMfaMac: vpnSeal.sign('mfa', next) } : {}) });
 };
 async function confirmVpn(profile, info = {}) {
@@ -2294,22 +2315,26 @@ async function vpnTool(tab, _tool, args) {
     getConsent: sealedConsent,
     setConsent: setSealedConsent,
     setMfaMode: (id, mode) => setVpnMfa(id, mode),
-    mfa: (p, info) => VMFA.upWithMfa(p, { vpn: vpnApi, getMfa: mfaNow, broker: vpnBroker, tab }, info),
+    mfa: (p, info) => VMFA.upWithMfa(p, { vpn: vpnApi, getMfa: mfaNow, broker: vpnBroker, tab, authMode: (id) => VAUTH.authModeOf(sealedAuth(), id), secrets: APNS.canSeal(safeStorage) ? vpnSecrets : null }, info),
   });
   return r;
 }
 // Only our own windows (the main window and the native code window) may answer a code request.
 const vpnSender = (e) => VMFA.senderAllowed(e && e.sender, [win && !win.isDestroyed() ? win.webContents : null, vpnCodeWin && !vpnCodeWin.isDestroyed() ? vpnCodeWin.webContents : null]);
 ipcMain.handle('vpn:codeShown', (e, id) => vpnSender(e) && vpnBroker.shown(id));
-ipcMain.handle('vpn:codeSubmit', (e, id, code) => vpnSender(e) && vpnBroker.submit(id, code));   // the code is never logged or returned
+ipcMain.handle('vpn:codeSubmit', (e, id, code, remember) => vpnSender(e) && vpnBroker.submit(id, code, remember === true));   // the code is never logged or returned
 ipcMain.handle('vpn:codeCancel', (e, id) => vpnSender(e) && vpnBroker.cancel(id));
 ipcMain.handle('vpn:mfaGet', () => mfaNow());
+// Auth mode per profile + "forget saved password" (settings window only; no password ever returns to the renderer).
+ipcMain.handle('vpn:authGet', () => ({ modes: sealedAuth(), saved: Object.keys(sealedAuth()).filter((id) => Boolean(vpnSecrets.load(id))) }));
+ipcMain.handle('vpn:authSet', (_e, id, mode) => { setVpnAuth(String(id), String(mode)); return sealedAuth(); });
+ipcMain.handle('vpn:forgetPassword', (_e, id) => { vpnSecrets.remove(String(id)); return true; });
 // The account's link is the single source of truth for "auth": linking sets the mode (mfaNow derives it), leaving "auth" unlinks.
-ipcMain.handle('vpn:mfaSet', async (_e, id, mode, account) => {
+ipcMain.handle('vpn:mfaSet', async (_e, id, mode, account, append) => {
   id = String(id);
   if (mode === 'auth' && account) await authenticator.update(String(account), { vpnProfile: id });
   else for (const a of authMeta()) if (a.vpnProfile === id) await authenticator.update(a.id, { vpnProfile: '' });
-  setVpnMfa(id, String(mode) === 'auth' && account ? 'auth' : String(mode), String(account || ''));
+  setVpnMfa(id, String(mode) === 'auth' && account ? 'auth' : String(mode), String(account || ''), append === true);
   return mfaNow();
 });
 ipcMain.handle('auth:list', () => authenticator.list());
@@ -4004,6 +4029,31 @@ const phonePush = PP.createPhonePush({
   isConnected: (pub) => Boolean(linkHost?.link()?.ctlConns?.has(pub)),
   log: (...a) => console.warn('[push]', ...a),
 });
+// --- Away mode (src/away-mode.js): black cover windows, not a macOS lock; off after every restart (nothing but the PIN hash is stored)
+const awayPinFile = () => path.join(app.getPath('userData'), 'away-pin.json');
+const readAwayPin = () => { try { const r = JSON.parse(fs.readFileSync(awayPinFile(), 'utf8')).record; return typeof r === 'string' ? r : null; } catch { return null; } };
+let awaySink = null;   // the link host's setAway
+const away = AM.createAway({ BrowserWindow, screen, systemPreferences, app, ipcMain }, {
+  getPinRecord: readAwayPin,
+  onChange: (on) => { try { awaySink?.(on); } catch { /* best effort */ } send('away:state', { on }); },
+  onFailSafe: (why) => console.error('away mode fail-safe lock:', why),
+});
+/** Exposed for other modules (power code) that only need to know whether Away mode is on. */
+const isAwayActive = () => away.isActive();
+ipcMain.handle('away:state', () => ({ on: isAwayActive(), pin: !!readAwayPin(), touchId: away.hasLocalUnlock() && !readAwayPin() }));
+ipcMain.handle('away:set', (e, on) => (fromWin(e) ? AM.rendererSet(away, !!on) : { ok: false, reason: 'not-allowed' }));
+ipcMain.handle('away:setPin', (e, pin) => {
+  if (!fromWin(e) || away.isActive()) return { ok: false };
+  try {
+    if (pin === null || pin === '') { fs.rmSync(awayPinFile(), { force: true }); return { ok: true, pin: false }; }
+    const tmp = `${awayPinFile()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ record: AM.hashPin(pin) }), { mode: 0o600 });
+    fs.renameSync(tmp, awayPinFile());
+    return { ok: true, pin: true };
+  } catch { return { ok: false }; }
+});
+away.register();
+
 function startLink() {
   clearInterval(machineTimer);
   machineTimer = setInterval(() => { try { const m = machineData(); linkHost?.publishMachine(m.res, m.catalog, relayAccounts()); } catch (e) { console.error('link res:', e.message); } }, 10000);
@@ -4039,6 +4089,8 @@ function startLink() {
     // the owner's own typed turn: a live request id is minted (hqMintTyped) so HQ orders need no Mac consent dialog.
     ctlHq: (text, o) => { const r = ctlQueue.submit(HQ.HQ_ID, text, { late: o?.late }); return r === 'ok' || r === 'queued' ? 'queued' : r; },   // v3.179 a busy HQ queues the turn
     ctlOp,   // v3.178 ctl2: a phone sends, answers or stops
+    ctlAway: ({ authed, on }) => AM.handleAwayCommand(away, { authed, on }),   // a phone's away.set: only the paired controller channel passes authed
+    awayState: (sink) => { awaySink = sink; sink(away.isActive()); },
     ctlAsks: (sink) => { ctlAsksSink = sink; ctlAsksKey = ''; pushCtlAsks(); },
     ctlProj: ctlProjSessions,   // v3.178 a phone's project screen: running + recent sessions
     ctlBoard: (limit) => BM.needsYouRows(loadHqBoard(), limit),   // v3.181 the HQ tasks waiting on the person, for the phone's Needs-you strip
@@ -6347,9 +6399,11 @@ const sessionFileArgs = (argv, cwd = process.cwd()) =>
   argv.filter((a) => typeof a === 'string' && a.toLowerCase().endsWith(`.${TR.EXT}`)).map((a) => path.resolve(cwd, a)).filter(isFile);
 function openSessionFile(file) {
   if (!win || win.isDestroyed() || !isLoaded) { pendingImports.push(file); return; }
-  if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
+  if (!away.isActive()) { // never raise the window under the Away cover
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
   importSession(file);
 }
 function flushImports() {
@@ -7673,6 +7727,7 @@ async function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      backgroundThrottling: false,   // the window drives timers and streams; a locked, hidden or occluded window must not throttle them
       additionalArguments: [`--agent-office-home=${app.getPath('home')}`],   // preload's agentOffice.home (v3.18)
     },
   });
@@ -7906,6 +7961,7 @@ function buildMenu() {
   const withKey = (item, accelerator) => (accelerator ? { ...item, accelerator } : item);
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: name, submenu: [{ role: 'about' }, { label: T('main.checkUpdates'), click: () => checkUpdatesNow() }, { type: 'separator' }, ...hideRoles, process.platform === 'win32' ? { role: 'quit' } : quitItem()] },
+    { label: 'Away mode', submenu: [{ label: away.isActive() ? 'Turn off (unlock)' : 'Turn on (cover screens)', click: () => { if (away.isActive()) { away.tryUnlock(''); } else away.enable(); } }] },
     { label: T('main.file'), submenu: [
       { label: T('main.openSessionFile'), click: () => importSession(null) },
       { label: T('main.moveSession'), click: () => exportSession(state.activeId) },
@@ -8377,7 +8433,7 @@ if (isSecondInstance) app.exit(0);
 app.on('second-instance', (_e, argv, cwd) => {
   if (!state) return;
   const files = sessionFileArgs(argv.slice(1), cwd);
-  if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+  if (win && !win.isDestroyed() && !away.isActive()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }   // never raise the window under the Away cover
   for (const f of files) openSessionFile(f);
   if (files.length) return;
   const dir = argv.slice(1).filter((a) => !a.startsWith('-')).map((a) => path.resolve(cwd, a)).find((d) => isDir(d) && d !== path.resolve(cwd));
@@ -8463,4 +8519,5 @@ if (!isSecondInstance) app.whenReady().then(async () => {
 });
 app.on('activate', () => { if (!win && state) createWindow(); });
 app.on('window-all-closed', () => { killAll(); app.quit(); });
-app.on('before-quit', () => { appQuitting = true; for (const end of [...modelProbes.values()]) end(); killAll(); vpnCodeAdapters.killAll(); voice?.stop(); });
+app.on('will-quit', () => { away.onAppExit(); });   // a quit that got past the guard: lock for real
+app.on('before-quit', (e) => { if (away.blockQuit(e)) return; appQuitting = true; for (const end of [...modelProbes.values()]) end(); killAll(); vpnCodeAdapters.killAll(); voice?.stop(); });

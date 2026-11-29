@@ -131,6 +131,7 @@
     "working": "Working",
     "waiting": "Waiting for your approval",
     "groupMenuColor": "Color",
+    "groupColorCustom": "Custom color…",
     "groupColorNone": "No color",
     "groupRename": "Rename group",
     "groupHeadAria": "{name} group, {n} projects{color}",
@@ -252,7 +253,13 @@
       "vpnMfaNone": "No code",
       "vpnMfaAsk": "Ask me each time",
       "vpnMfaAuth": "Use authenticator account: {account}",
-      "vpnMfaHelp": "One-time code: \"Ask me each time\" shows a secure code box when the VPN needs a code, and the code goes straight to the VPN client (openfortivpn, openconnect, openvpn). Nothing is stored. The authenticator option keeps the key on this Mac instead. FortiClient-managed VPNs (macOS system profiles) show their own code prompt in FortiClient: Agent Office starts the connection and waits up to 2 minutes for you to enter the code there."
+      "vpnMfaHelp": "One-time code: \"Ask me each time\" shows a secure code box when the VPN needs a code, and the code goes straight to the VPN client (openfortivpn, openconnect, openvpn). Nothing is stored. The authenticator option keeps the key on this Mac instead. FortiClient-managed VPNs (macOS system profiles) show their own code prompt in FortiClient: Agent Office starts the connection and waits up to 2 minutes for you to enter the code there.",
+      "vpnAuth": "Sign-in",
+      "vpnAuth_saved": "Client keeps the login",
+      "vpnAuth_password": "Password",
+      "vpnAuth_password-otp": "Password + code appended",
+      "vpnAuth_otp": "Separate code",
+      "vpnForgetPw": "Forget saved password"
     },
     "team": {
       "me": "Me",
@@ -458,7 +465,7 @@
     "sleepOff": "Off",
     "sleepAfter": "after {n} min",
     "keepAwake": "Keep computer awake",
-    "keepAwakeTitle": "Stops the computer from going to sleep on its own. The display can still turn off, and closing the lid still sleeps a laptop.",
+    "keepAwakeTitle": "Stops the computer from going to sleep on its own. The display can still turn off, and closing the lid still sleeps a laptop. Keeps running while the screen is locked; closing the lid on battery still sleeps.",
     "keepAwakeOff": "Off",
     "keepAwakeWorking": "While agents work",
     "keepAwakeAlways": "Always",
@@ -1329,7 +1336,10 @@
       "code": "One-time code",
       "connect": "Connect",
       "cancel": "Cancel",
-      "left": "{s} s left. The code goes only to the VPN client; the agent never sees it."
+      "left": "{s} s left. The code goes only to the VPN client; the agent never sees it.",
+      "password": "VPN password",
+      "titlePassword": "VPN '{profile}' needs your password",
+      "remember": "Remember this password (encrypted on this Mac)"
     }
   },
   "main": {
@@ -2322,7 +2332,8 @@
       "hq": "HQ",
       "routines": "Reports and routines",
       "version": "Version",
-      "templates": "Order templates"
+      "templates": "Order templates",
+      "away": "Away mode"
     },
     "desc": {
       "lang": "The language of the whole app.",
@@ -2363,7 +2374,8 @@
       "bot": "The body colour of the office bots.",
       "version": "The running version of Agent Office.",
       "economy": "Spend fewer tokens: 150K context, Sonnet agents, Savings Strict, no shared MCP, longer idle sleep. A project can override it.",
-      "templates": "Saved HQ orders: rename or delete them. Use them from HQ's composer or ⌘K."
+      "templates": "Saved HQ orders: rename or delete them. Use them from HQ's composer or ⌘K.",
+      "away": "The screen goes black while your sessions keep running. Unlock from your phone, or with Touch ID or a PIN."
     }
   },
   "board": {
@@ -2531,5 +2543,28 @@
       "timeout": "took too long and was stopped; press Retry",
       "manual": "install it from the page that opened, then press Retry"
     }
+  },
+  "away": {
+    "stateOn": "Away mode is on.",
+    "stateOff": "Away mode is off.",
+    "enableNow": "Enable now",
+    "disableNow": "Turn off",
+    "touchIdYes": "Touch ID is available on this Mac.",
+    "touchIdNo": "Touch ID is not available on this Mac.",
+    "needAccessibility": "Allow Agent Office in System Settings > Privacy & Security > Accessibility, or Away mode cannot lock this Mac if the cover fails.",
+    "needUnlock": "Set an unlock PIN first (no Touch ID here), or Away mode cannot be turned on.",
+    "setPin": "Set unlock PIN",
+    "changePin": "Change PIN",
+    "removePin": "Remove PIN",
+    "pinNew": "PIN (4-8 digits)",
+    "pinAgain": "Repeat PIN",
+    "pinFormat": "The PIN must be 4 to 8 digits.",
+    "pinMismatch": "The two PINs do not match.",
+    "pinSaved": "PIN saved.",
+    "pinRemoved": "PIN removed.",
+    "failed": "Away mode could not be changed.",
+    "unavailable": "Not available in this build.",
+    "buttonOn": "Away mode is on. Click to turn it off.",
+    "buttonOff": "Away mode: the screen goes black, sessions keep running; unlock from your phone or with Touch ID or a PIN."
   }
 }

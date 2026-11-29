@@ -8,7 +8,7 @@
 import { studioGroups, currentProjectId, filterPalette, expandProject, sessionNames, canCloseSession } from '../src/studio-view.mjs';
 import { showAccountTags, projectRowView, projectHeadState, sessionRowState, newlyNeedingYou, escClearsFilter, projectClickTarget } from '../src/studio-projects.mjs';
 import { trackNeedsFade } from '../src/project-groups.mjs';
-import { GROUP_COLORS } from '../src/project-groups.mjs';
+import { GROUP_COLORS, groupCss } from '../src/project-groups.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
 import { groupRollup, groupToReveal } from '../src/studio-rollup.mjs';
 import { studioSections, planMove, dropSide, groupNameOf, focusTargetId, GROUP_MAX, dropOnGroup } from '../src/studio-order.mjs';
@@ -450,7 +450,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       ...(g.recent.length ? [el('div', { class: 'st-sub' }, t('studio.recent')), ...g.recent.map((/** @type {any} */ r) => recentRow(g, r))] : []),
       ...(closedSessions(g).length ? closedBlock(g) : []),
     ];
-    return el('div', { class: `st-group${g.current ? ' current' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: var(--grp-${color})` } : {}) }, ...(color ? [el('span', { class: 'st-grp-rail', 'aria-hidden': 'true' })] : []), head, budgetBar(g.id), ...kids);
+    return el('div', { class: `st-group${g.current ? ' current' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: ${groupCss(color)}` } : {}) }, ...(color ? [el('span', { class: 'st-grp-rail', 'aria-hidden': 'true' })] : []), head, budgetBar(g.id), ...kids);
   }
 
   // ---- v3.153 paired machines' projects as rows of the Projects list: same row shape, a small machine tag, dimmed while
@@ -529,7 +529,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       if (e.target instanceof HTMLInputElement) return;
       if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); const r = head.getBoundingClientRect(); remoteMenu(g, r.left, r.bottom, true); }
     });
-    return el('div', { class: `st-group st-remote-group${g.dim ? ' st-dim' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: var(--grp-${color})` } : {}) },
+    return el('div', { class: `st-group st-remote-group${g.dim ? ' st-dim' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: ${groupCss(color)}` } : {}) },
       ...(color ? [el('span', { class: 'st-grp-rail', 'aria-hidden': 'true' })] : []), head, ...kids);
   }
 
@@ -713,6 +713,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         { label: t('studio.groupRename'), onSelect: () => { editing = { name: sec.name }; draw(); } },
         { label: t('studio.groupMenuColor'), submenu: [
           ...GROUP_COLORS.map((id) => ({ label: t(`studio.groupColor_${id}`), swatch: `var(--grp-${id})`, checked: cur === id, onSelect: () => { api.projects?.setGroupColor?.(sec.name, id)?.then?.(refresh)?.then?.(() => focusGroupCaret(sec.name)); } })),
+          { label: t('studio.groupColorCustom'), picker: { value: cur.startsWith('#') ? cur : '#4f8cff', onPick: (hex) => { api.projects?.setGroupColor?.(sec.name, hex)?.then?.(refresh)?.then?.(() => focusGroupCaret(sec.name)); } } },
           { label: t('studio.groupColorNone'), swatch: 'none', checked: !cur, onSelect: () => { api.projects?.setGroupColor?.(sec.name, '')?.then?.(refresh)?.then?.(() => focusGroupCaret(sec.name)); } },
         ] },
         { label: t('studio.ungroup'), onSelect: () => { closedSect.delete(sec.name); api.projects?.renameGroup?.(sec.name, '')?.then?.(refresh); } },
@@ -731,11 +732,11 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   /** A group heading: collapse, rename (double click), color + ungroup (right click); a project dropped on it goes to the end of the group. */
   function sectionHead(/** @type {{ name: string, items: any[], color: string }} */ sec) {
     const shut = !query && Boolean(sec.name) && closedSect.has(sec.name);
-    const colorName = sec.color ? t(`studio.groupColor_${sec.color}`) : '';
+    const colorName = sec.color ? (GROUP_COLORS.includes(sec.color) ? t(`studio.groupColor_${sec.color}`) : sec.color) : '';
     const caret = sec.name ? el('button', { class: 'st-caret', 'aria-expanded': String(!shut), 'aria-haspopup': 'menu',
       'aria-label': t('studio.groupHeadAria', { name: sec.name, n: String(sec.items.length), color: colorName ? t('studio.groupHeadColor', { color: colorName }) : '' }),
       title: t('sidebar.groupToggle'), onclick: () => { if (closedSect.has(sec.name)) closedSect.delete(sec.name); else closedSect.add(sec.name); saveClosedSect(); draw(); } }, icon('chevron', 12)) : null;
-    const head = el('div', { class: 'st-sect-head', 'data-group': sec.name, ...(sec.color ? { style: `--grp: var(--grp-${sec.color})` } : {}) },
+    const head = el('div', { class: 'st-sect-head', 'data-group': sec.name, ...(sec.color ? { style: `--grp: ${groupCss(sec.color)}` } : {}) },
       caret,
       sec.color ? el('span', { class: 'st-grp-tag', 'aria-hidden': 'true' }) : null,
       editing && editing.name === sec.name && sec.name

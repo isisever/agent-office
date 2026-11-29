@@ -43,6 +43,17 @@ export const groupNames = (projects) => groupProjects(projects).map((g) => g.nam
 // groupKey(name) -> a color id; a group has no entity, so the key is the group name lowercased (Turkish-insensitive).
 export const GROUP_COLORS = Object.freeze(['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink']);
 
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+/** A valid stored color: a preset id (kept as is) or a #rrggbb hex (lowercased); '' for anything else. */
+export function normalizeGroupColor(v) {
+  return typeof v === 'string' ? (GROUP_COLORS.includes(v) ? v : HEX_COLOR.test(v) ? v.toLowerCase() : '') : '';
+}
+/** The CSS color of a stored group color: the theme variable of a preset, the hex itself, or '' for none. */
+export function groupCss(v) {
+  const c = normalizeGroupColor(v);
+  return !c ? '' : c.startsWith('#') ? c : `var(--grp-${c})`;
+}
+
 /** The key a group's color is kept under: the clean name, lowercased for Turkish; '' for no group. */
 export function groupKey(name) {
   return cleanGroup(name).toLocaleLowerCase('tr');

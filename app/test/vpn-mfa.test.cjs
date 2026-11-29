@@ -27,7 +27,7 @@ test('card flow: request -> shown -> submit resolves with the code for main only
   const { broker, sent } = rig();
   const p = broker.askCode({ profile: prof, tab: 't1' });
   assert.equal(sent[0][0], 'vpn:codeRequest');
-  assert.deepEqual(Object.keys(sent[0][1]).sort(), ['config', 'expiresAt', 'host', 'id', 'profile', 'profileId', 'tab']);
+  assert.deepEqual(Object.keys(sent[0][1]).sort(), ['canRemember', 'config', 'expiresAt', 'host', 'id', 'kind', 'profile', 'profileId', 'tab']);
   assert.equal(broker.shown('r1'), true);
   assert.equal(broker.submit('r1', 'abc'), false);   // malformed: the card stays
   assert.equal(broker.open().length, 1);

@@ -129,6 +129,7 @@ const sortTabs = (tabs) => ['approval', 'working', 'idle'].flatMap((s) => tabs.f
 
 // v3.183 project groups for the phone: a project's group name and the ordered list of groups with their color id.
 const GROUP_COLOR_IDS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
+const groupColorOf = (v) => (typeof v === 'string' ? (GROUP_COLOR_IDS.includes(v) ? v : /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : '') : '');   // a preset id or a #rrggbb hex
 // eslint-disable-next-line no-control-regex
 const groupLine = (g) => (typeof g === 'string' ? g.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) : '');
 const groupKeyOf = (g) => groupLine(g).toLocaleLowerCase('tr');
@@ -137,12 +138,12 @@ function groupsOf(projects, colors = {}) {
   const by = new Map();
   for (const p of projects) {
     const g = groupLine(p.group);
-    if (g && !by.has(groupKeyOf(g))) by.set(groupKeyOf(g), { name: g, color: GROUP_COLOR_IDS.includes(colors?.[groupKeyOf(g)]) ? colors[groupKeyOf(g)] : '' });
+    if (g && !by.has(groupKeyOf(g))) by.set(groupKeyOf(g), { name: g, color: groupColorOf(colors?.[groupKeyOf(g)]) });
   }
   return [...by.values()].sort((a, b) => a.name.localeCompare(b.name, 'tr', { sensitivity: 'base' }));
 }
 /** A received groups list reduced to known fields: at most 50 {name, color}. */
-const cleanGroups = (list) => (Array.isArray(list) ? list.slice(0, 50).map((g) => ({ name: groupLine(g?.name), color: GROUP_COLOR_IDS.includes(g?.color) ? g.color : '' })).filter((g) => g.name) : []);
+const cleanGroups = (list) => (Array.isArray(list) ? list.slice(0, 50).map((g) => ({ name: groupLine(g?.name), color: groupColorOf(g?.color) })).filter((g) => g.name) : []);
 
 /** A received snapshot reduced to the known fields (strings cleaned and cut); null when malformed. */
 function cleanSnapshot(s) {

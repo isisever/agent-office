@@ -992,7 +992,24 @@ body.studio .st-ctx .st-grp-tag { display: inline-block; flex: none; width: 10px
 body.studio .st-ctx .st-grp-none { background: transparent; box-shadow: inset 0 0 0 1.5px var(--st-label); }
 body.studio .st-ctx .st-ctx-row:focus-visible { outline: 2px solid var(--st-accent); outline-offset: -2px; }
 body.studio #studio-sidebar .st-in-grp { position: relative; }
-body.studio #studio-sidebar .st-grp-rail { position: absolute; left: -5px; top: 2px; bottom: 2px; width: 2px; border-radius: 1px; background: var(--grp); pointer-events: none; }
+body.studio #studio-sidebar .st-in-grp { margin-left: 10px; }
+body.studio #studio-sidebar .st-grp-rail { position: absolute; left: -6px; top: 1px; bottom: 1px; width: 2px; border-radius: 1px; background: color-mix(in srgb, var(--grp) 50%, transparent); pointer-events: none; }
+/* Group headers read as section labels, not project rows: small uppercase label, a tinted band, more air above, a count pill */
+body.studio #studio-sidebar .st-sect-head[data-group]:not([data-group=""]) {
+  --band: var(--grp, var(--st-label)); margin-top: 16px; min-height: 24px; padding: 0 6px 0 2px; gap: 6px;
+  font: 700 10.5px/1.2 var(--st-font); text-transform: uppercase; letter-spacing: .08em; color: var(--band);
+  background: color-mix(in srgb, var(--band) 9%, transparent);
+}
+body.studio #studio-sidebar .st-sect-head[data-group]:not([data-group=""]):hover { background: color-mix(in srgb, var(--band) 16%, transparent); }
+body.studio #studio-sidebar .st-sect-head[data-group]:not([data-group=""]) .st-caret { color: var(--band); }
+body.studio #studio-sidebar .st-sect-head[data-group]:not([data-group=""]) .st-sect-count {
+  flex: none; min-width: 16px; padding: 1px 6px; border-radius: 999px; text-align: center; font: 600 10px/1.3 var(--st-font); letter-spacing: 0;
+  color: var(--band); background: color-mix(in srgb, var(--band) 16%, transparent);
+}
+body.studio .st-ctx input.st-grp-custom { appearance: none; -webkit-appearance: none; padding: 0; border: 0; cursor: pointer; background: none; }
+body.studio .st-ctx input.st-grp-custom::-webkit-color-swatch-wrapper { padding: 0; }
+body.studio .st-ctx input.st-grp-custom::-webkit-color-swatch { border: 0; border-radius: 3px; }
+body.studio .st-ctx .st-ctx-hex { margin-left: auto; padding-left: 12px; color: var(--st-label); font: 500 11px/1 ui-monospace, Menlo, monospace; }
 body.studio #studio-sidebar .st-online { flex: none; margin-left: auto; color: var(--st-label); font: 500 10.5px/1.5 var(--st-font); }
 @media (forced-colors: active) {
   body.studio #studio-sidebar .st-grp-tag, body.studio .st-ctx .st-grp-tag { background: CanvasText; forced-color-adjust: none; }

@@ -47,3 +47,19 @@ test('renaming into an existing group keeps the target group color', () => {
   const t2 = { ...s, groupColors: { work: 'teal' } };   // the target has no color yet: it takes the source color
   assert.deepEqual(GC.moveGroupColor(t2, 'Work', 'Office').groupColors, { office: 'teal' });
 });
+
+test('free hex colors: valid #rrggbb is kept lowercased, presets stay, junk is dropped', async () => {
+  const { normalizeGroupColor, groupCss } = await import('../src/project-groups.mjs');
+  for (const f of [normalizeGroupColor, GC.normalizeGroupColor]) {
+    assert.equal(f('blue'), 'blue');
+    assert.equal(f('#A1B2C3'), '#a1b2c3');
+    for (const bad of ['#abc', '#12345g', 'a1b2c3', '#a1b2c3ff', 'red; x', '', null, 7, undefined]) assert.equal(f(bad), '');
+  }
+  assert.equal(groupCss('teal'), 'var(--grp-teal)');
+  assert.equal(groupCss('#00FF00'), '#00ff00');
+  assert.equal(groupCss('nope'), '');
+  const s1 = GC.setGroupColor({ projects: [] }, 'Work', '#AABBCC');
+  assert.equal(GC.colorOf(s1, 'work'), '#aabbcc');
+  assert.equal(GC.setGroupColor(s1, 'Work', '#zzz').groupColors, undefined);
+  assert.deepEqual(GC.cleanGroupColors({ a: '#ABCDEF', b: 'pink', c: 'x', d: '#12' }), { a: '#abcdef', b: 'pink' });
+});

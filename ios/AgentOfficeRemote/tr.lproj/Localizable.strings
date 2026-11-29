@@ -140,3 +140,12 @@
 "Try the demo" = "Demoyu dene";
 "Exit demo" = "Demodan çık";
 "This is sample data, not your Mac. Exit the demo to pair with a real Mac." = "Bunlar örnek verilerdir, Mac'in değil. Gerçek bir Mac ile eşleşmek için demodan çık.";
+"Away mode" = "Uzak mod";
+"Lock screen" = "Ekranı kilitle";
+"Unlock screen" = "Kilidi aç";
+"Blacks out and locks the Mac's screen. Unlocking needs Touch ID or the PIN on the Mac." = "Mac'in ekranını karartıp kilitler. Kilidi açmak için Mac'te Touch ID veya PIN gerekir.";
+"Touch ID or a PIN is not set up on this Mac" = "Mac'te Touch ID veya PIN ayarlı değil";
+"Too many requests, slow down" = "Çok fazla istek, yavaşla";
+"This phone is not allowed to do that" = "Bu telefonun buna izni yok";
+"Could not reach the Mac. Try again." = "Mac'e ulaşılamadı. Tekrar dene.";
+"Away mode could not be changed" = "Uzak mod değiştirilemedi";

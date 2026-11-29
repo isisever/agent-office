@@ -4,13 +4,15 @@
 //         { label, submenu: item[], disabled? }                 a row with a "›": opens a flyout to the right (left if it
 //                                                               would overflow) on hover, click, Enter or ArrowRight
 //         swatch (optional, on a row): a color chip before the label; a CSS color, or 'none' for an empty outlined chip
+//         picker (optional): a free color row: a native <input type=color> chip plus the current hex; the menu stays open while
+//                            the system picker is up and closes when a color is committed
 //         { title }                                             a muted heading (not focusable)
 // Keys: ArrowUp/Down move, ArrowRight/Enter open a submenu and focus its first row, ArrowLeft/Escape go back to the parent
 // row (Escape on the top menu closes it). Only one menu is open at a time. Every text goes in with textContent.
 
 import { flyoutPosition, stepIndex, FLYOUT_MARGIN, HOVER_INTENT_MS } from '../src/menu-flyout.mjs';
 
-/** @typedef {{ label?: string, title?: string, onSelect?: () => void, checked?: boolean, swatch?: string, disabled?: boolean, submenu?: MenuItem[] }} MenuItem */
+/** @typedef {{ label?: string, title?: string, onSelect?: () => void, checked?: boolean, swatch?: string, picker?: { value: string, onPick: (hex: string) => void }, disabled?: boolean, submenu?: MenuItem[] }} MenuItem */
 
 /** @type {(() => void) | null} */
 let closeCurrent = null;
@@ -24,13 +26,15 @@ export function openMenu(opts) {
   let timer;
   const view = () => ({ width: window.innerWidth, height: window.innerHeight });
 
+  let pickerUp = false;   // the native color picker is open: the window blur it causes must not close the menu
+  const onBlur = () => { if (!pickerUp) close(); };
   function close() {
     clearTimeout(timer);
     for (const p of stack) p.el.remove();
     stack.length = 0;
     document.removeEventListener('mousedown', onOutside, true);
     document.removeEventListener('keydown', onKey, true);
-    window.removeEventListener('blur', close);
+    window.removeEventListener('blur', onBlur);
     window.removeEventListener('resize', close);
     if (closeCurrent === close) closeCurrent = null;
     opts.onClose?.();
@@ -91,10 +95,32 @@ export function openMenu(opts) {
         if (item.swatch !== 'none') sw.style.setProperty('--grp', item.swatch);
         r.append(sw);
       }
+      /** @type {HTMLInputElement | null} */
+      let colorInput = null;
+      if (item.picker) {
+        colorInput = document.createElement('input');
+        colorInput.type = 'color';
+        colorInput.className = 'st-grp-tag st-grp-custom';
+        colorInput.value = item.picker.value;
+        colorInput.setAttribute('aria-label', item.label || '');
+        colorInput.tabIndex = -1;
+        const pick = item.picker;
+        const input = colorInput;
+        input.addEventListener('click', () => { pickerUp = true; });
+        input.addEventListener('change', () => { pickerUp = false; close(); pick.onPick(input.value.toLowerCase()); });
+        r.append(input);
+      }
       const label = document.createElement('span');
       label.className = 'st-ctx-label';
       label.textContent = item.label || '';
       r.append(label);
+      if (item.picker) {
+        const hex = document.createElement('span');
+        hex.className = 'st-ctx-hex';
+        hex.textContent = item.picker.value;
+        r.append(hex);
+        colorInput?.addEventListener('input', () => { hex.textContent = /** @type {HTMLInputElement} */ (colorInput).value; });
+      }
       if (item.submenu) {
         r.setAttribute('aria-haspopup', 'menu');
         r.setAttribute('aria-expanded', 'false');
@@ -115,6 +141,7 @@ export function openMenu(opts) {
       r.addEventListener('click', (e) => {
         e.stopPropagation();
         if (item.disabled) return;
+        if (colorInput) { if (e.target !== colorInput) { pickerUp = true; colorInput.click(); } return; }
         if (item.submenu) { clearTimeout(timer); openSub(depth, i, false); return; }
         close();
         item.onSelect?.();
@@ -173,7 +200,7 @@ export function openMenu(opts) {
   root.el.style.top = `${Math.max(FLYOUT_MARGIN, Math.min(opts.y, v.height - h - FLYOUT_MARGIN))}px`;
   document.addEventListener('mousedown', onOutside, true);
   document.addEventListener('keydown', onKey, true);
-  window.addEventListener('blur', close);
+  window.addEventListener('blur', onBlur);
   window.addEventListener('resize', close);
   closeCurrent = close;
   if (opts.focusFirst) { const i = root.rows.findIndex((r) => r.el); if (i >= 0) setActive(0, i); }

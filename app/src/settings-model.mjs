@@ -68,6 +68,7 @@ export const SETTINGS = Object.freeze([
   // Devices & phone
   { key: 'devices', section: 'devices', type: 'custom', studioOnly: true },
   { key: 'machines', section: 'devices', type: 'custom', studioOnly: true },
+  { key: 'away', section: 'devices', type: 'custom', studioOnly: true },   // Away mode (renderer/away-ui.js)
   // HQ & routines
   { key: 'hq', section: 'hq', type: 'custom', studioOnly: true },
   { key: 'routines', section: 'hq', type: 'custom', studioOnly: true },

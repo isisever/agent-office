@@ -264,18 +264,22 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   const vpnClose = () => { window.clearInterval(vpnTick); vpnReq = null; vpnCard.hidden = true; vpnCard.replaceChildren(); };
   const vpnDraw = (req) => {
     vpnReq = req;
-    const input = h('input', { class: 'chat-vpn-input', type: 'password', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '10', 'aria-label': t('chat.vpn.code') });
+    const isPw = req.kind === 'password';
+    const input = h('input', isPw ? { class: 'chat-vpn-input', type: 'password', autocomplete: 'off', maxlength: '256', 'aria-label': t('chat.vpn.password') }
+      : { class: 'chat-vpn-input', type: 'password', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '10', 'aria-label': t('chat.vpn.code') });
+    const remember = req.canRemember ? /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox' })) : null;
     const left = h('span', { class: 'chat-vpn-left' });
     const go = h('button', { class: 'chat-send', disabled: 'true', onclick: async () => {
       const v = input.value; input.value = ''; go.disabled = true;
-      if (!(await vpnApi.submitCode(req.id, v))) { input.focus(); }
+      if (!(await vpnApi.submitCode(req.id, v, Boolean(remember && remember.checked)))) { input.focus(); }
     } }, t('chat.vpn.connect'));
-    input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, ''); go.disabled = input.value.length < 4; });
+    input.addEventListener('input', () => { if (!isPw) input.value = input.value.replace(/\D/g, ''); go.disabled = isPw ? input.value.length < 1 : input.value.length < 4; });
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !go.disabled) go.click(); else if (e.key === 'Escape') vpnApi.cancelCode(req.id); });
     const where = h('div', { class: 'chat-vpn-where' }, ...[req.host ? t('chat.vpn.server', { host: req.host }) : '', req.config ? t('chat.vpn.config', { config: req.config }) : ''].filter(Boolean).map((x) => h('div', {}, x)));
     const tick = () => { left.textContent = t('chat.vpn.left', { s: Math.max(0, Math.ceil((req.expiresAt - Date.now()) / 1000)) }); };
     tick(); vpnTick = window.setInterval(tick, 1000);
-    vpnCard.replaceChildren(h('div', { class: 'chat-menu-title' }, t('chat.vpn.title', { profile: req.profile })), where, input, left,
+    vpnCard.replaceChildren(h('div', { class: 'chat-menu-title' }, t(isPw ? 'chat.vpn.titlePassword' : 'chat.vpn.title', { profile: req.profile })), where, input,
+      ...(remember ? [h('label', { class: 'chat-vpn-where' }, remember, ` ${t('chat.vpn.remember')}`)] : []), left,
       h('div', { class: 'chat-opts' }, go, h('button', { class: 'chat-cancel', onclick: () => vpnApi.cancelCode(req.id) }, t('chat.vpn.cancel'))));
     vpnCard.hidden = false; input.focus();
     vpnApi.codeShown(req.id);
