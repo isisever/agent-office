@@ -591,10 +591,11 @@ struct NeedsYouStrip: View {
                   Text("·"); Text(reasonText(item))
                   if item.at > 0 { Text("·"); Text(age(item.at)) }
                 }.font(.caption).foregroundColor(.secondary)
+                if let why = link.retryIssue[item.id] { Text(why).font(.caption).foregroundColor(.red) }
               }
               Spacer(minLength: Space.s)
               if item.task != nil {
-                if item.canRetry { Button("Retry") { link.retryTask(item) }.buttonStyle(.borderedProminent).controlSize(.small).disabled(!link.isOnline) }
+                if item.canRetry { Button("Retry") { link.retryTask(item) }.buttonStyle(.borderedProminent).controlSize(.small).disabled(!link.isOnline || link.busy.contains("retry:\(item.id)")) }
                 Button("Dismiss") { link.dismissNeeds(item) }.buttonStyle(.bordered).controlSize(.small)
               } else {
                 Text("Answer in Office").font(.caption).foregroundColor(Theme.accent)

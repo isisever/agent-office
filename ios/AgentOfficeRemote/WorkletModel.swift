@@ -160,7 +160,7 @@ struct SendIssue: Equatable {
 }
 
 private struct PendingAck {
-  var op: String              // send | answer | stop
+  var op: String              // send | answer | stop | retry
   var project: String
   var text: String?
   var askId: String?
@@ -206,6 +206,7 @@ final class WorkletModel: ObservableObject {
   private var watched: [String: Int] = [:]                // project id -> last ctl-proj request time (ms)
   @Published var board: [NeedsItem] = []
   /// Rows the person dismissed on this phone, kept across launches (newest 200 ids).
+  @Published var retryIssue: [String: String] = [:]   // needs-row id -> why the Mac refused its Retry
   @Published var dismissedNeeds: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "dismissedNeeds") ?? [])
   private var dismissedOrder: [String] = UserDefaults.standard.stringArray(forKey: "dismissedNeeds") ?? []
   private func rememberDismissed(_ id: String) {
@@ -353,11 +354,22 @@ final class WorkletModel: ObservableObject {
     return (board + approvals).filter { !dismissedNeeds.contains($0.id) }
   }
 
-  /// Retry uses the existing HQ order wire: HQ re-dispatches the task (no new protocol op).
+  /// Retry sends the idempotent ctl-retry op: the Mac retries the board task once (a repeat finds it handled). The row is
+  /// hidden only when the Mac says done; a refusal is kept in retryIssue (same wording as the desktop card).
   func retryTask(_ item: NeedsItem) {
-    guard let task = item.task else { return }
-    sendHq("Retry task #\(task): \(item.title)")
-    rememberDismissed(item.id)
+    guard isOnline, let task = item.task, !busy.contains("retry:\(item.id)") else { return }
+    retryIssue[item.id] = nil
+    request(PendingAck(op: "retry", project: item.id, askId: task), ["t": "ctl-retry", "task": task], busyKey: "retry:\(item.id)")
+  }
+
+  /// The desktop's hq.stage.refused.* wording for a refused retry (an unmapped reason reads as notResumable).
+  static func retryRefusal(_ reason: String?) -> String {
+    switch reason {
+    case "open-cap": return "Too many open tasks on the board. Try again when some have ended."
+    case "read-only": return "Agent Office cannot save its state right now, so nothing was sent."
+    case "offline", "rate-limited": return "Could not reach the Mac. Try again."
+    default: return "This stage can no longer be continued here."
+    }
   }
 
   /// The row label key for a wire state (each state has its own label; an unknown one reads as lost).
@@ -563,6 +575,9 @@ final class WorkletModel: ObservableObject {
         busy.remove("answer:\(askId)")
         if status == "done" || reason == "stale" { removeAsk(a.project, askId) }
       }
+    case "retry":
+      busy.remove("retry:\(a.project)")
+      if status == "rejected" { retryIssue[a.project] = WorkletModel.retryRefusal(reason) } else { rememberDismissed(a.project) }
     default: busy.remove("stop:\(a.project)")
     }
   }
