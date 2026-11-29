@@ -6174,7 +6174,7 @@ function linkHqSessionOf() {
  * project's main session by default → { file } | { reason }. Never HQ's session, a staff desk or a personal workspace.
  * A requested `sid`: a controller (the phone's project screen) may name any past session of the project folder; a peer
  * only a live tab of that project (main, extra or desk), read from that tab's own folder. Anything else → unknown-session
- * for a controller, the main session for a peer.
+ * for a controller and for a peer alike.
  */
 function linkSessionOf(id, sid, controller = false) {
   id = String(id);

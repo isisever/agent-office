@@ -670,7 +670,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     }
     await refresh();
     const next = focusTargetId(before, id, rowIds());   // the row (or its neighbour) keeps keyboard focus
-    if (next) focusProjectHead(next);
+    if (next && (document.activeElement === document.body || lists.contains(document.activeElement))) focusProjectHead(next);
   }
   function nameInput(/** @type {string} */ value, /** @type {string} */ placeholder, /** @type {(v: string) => void} */ commit) {
     let done = false;
@@ -724,7 +724,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       const act = dropOnGroup({ id: dragId, remoteKey: dragRemoteKey }, sec.name);
       if (!act) return;
       e.preventDefault(); dragId = ''; dragRemoteKey = ''; clearMarks();
-      if (act.kind === 'remote') setRemoteGroup(act.key, act.group, true); else applyMove(act.id, { group: act.group });
+      if (act.kind === 'remote') setRemoteGroup(act.key, act.group, false); else applyMove(act.id, { group: act.group });
     });
     return head;
   }
