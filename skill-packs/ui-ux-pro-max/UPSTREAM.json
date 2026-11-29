@@ -31,6 +31,22 @@
     {
       "file": "skills/design/references/design-routing.md",
       "why": "removed skills: drop references to the dropped brand, slides and banner-design skills"
+    },
+    {
+      "file": "skills/design/SKILL.md",
+      "why": "trim: the brand, slides and banner-design siblings are dropped, and tokens/UI styling belong to design-system and ui-styling; keep this description to the built-in sub-skills so triggers do not overlap"
+    },
+    {
+      "file": "skills/design/SKILL.md",
+      "why": "trim: the brand, slides and banner-design siblings are dropped, and tokens/UI styling belong to design-system and ui-styling; keep this description to the built-in sub-skills so triggers do not overlap"
+    },
+    {
+      "file": "skills/design/SKILL.md",
+      "why": "trim: the brand, slides and banner-design siblings are dropped, and tokens/UI styling belong to design-system and ui-styling; keep this description to the built-in sub-skills so triggers do not overlap"
+    },
+    {
+      "file": "skills/design/SKILL.md",
+      "why": "trim: the brand, slides and banner-design siblings are dropped, and tokens/UI styling belong to design-system and ui-styling; keep this description to the built-in sub-skills so triggers do not overlap"
     }
   ]
 }
