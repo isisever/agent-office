@@ -118,6 +118,8 @@ async function read(fetchFn, token, id) {
 
 const recips = (list) => list.map((address) => ({ emailAddress: { address } }));
 
+const GRAPH_INLINE_MAX = 3 * 1024 * 1024;
+
 /**
  * Sends an approved draft: a reply in its conversation (createReply → update → send) or a new message (sendMail).
  * @param {{ to: string[], cc: string[], subject: string, body: string, replyToId?: string, attachments?: { name: string, data: Buffer }[] }} d
@@ -125,12 +127,19 @@ const recips = (list) => list.map((address) => ({ emailAddress: { address } }));
 async function sendDraft(fetchFn, token, d) {
   const body = { contentType: 'Text', content: d.body };
   const files = (d.attachments || []).map((f) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: f.name, contentType: mimeTypeOf(f.name), contentBytes: Buffer.from(f.data).toString('base64') }));
+  // Graph takes inline attachments only up to about 3 MB per request: refuse clearly instead of failing halfway
+  if (files.reduce((n, f) => n + f.contentBytes.length * 0.75, 0) > GRAPH_INLINE_MAX) throw Object.assign(new Error('attachment-too-large'), { detail: 'graph-3mb' });
   if (d.replyToId && ID_RE.test(d.replyToId)) {
     const draft = await api(fetchFn, token, 'POST', `/me/messages/${encodeURIComponent(d.replyToId)}/createReply`, { body: {} });
     if (!draft?.id) throw new Error('graph');
-    await api(fetchFn, token, 'PATCH', `/me/messages/${encodeURIComponent(draft.id)}`, { body: { subject: d.subject, body, toRecipients: recips(d.to), ccRecipients: recips(d.cc) } });
-    for (const f of files) await api(fetchFn, token, 'POST', `/me/messages/${encodeURIComponent(draft.id)}/attachments`, { body: f });
-    await api(fetchFn, token, 'POST', `/me/messages/${encodeURIComponent(draft.id)}/send`);
+    try {
+      await api(fetchFn, token, 'PATCH', `/me/messages/${encodeURIComponent(draft.id)}`, { body: { subject: d.subject, body, toRecipients: recips(d.to), ccRecipients: recips(d.cc) } });
+      for (const f of files) await api(fetchFn, token, 'POST', `/me/messages/${encodeURIComponent(draft.id)}/attachments`, { body: f });
+      await api(fetchFn, token, 'POST', `/me/messages/${encodeURIComponent(draft.id)}/send`);
+    } catch (err) {
+      await api(fetchFn, token, 'DELETE', `/me/messages/${encodeURIComponent(draft.id)}`).catch(() => {});   // no orphan draft
+      throw err;
+    }
     return { ok: true };
   }
   await api(fetchFn, token, 'POST', '/me/sendMail', { body: { message: { subject: d.subject, body, toRecipients: recips(d.to), ccRecipients: recips(d.cc), ...(files.length ? { attachments: files } : {}) }, saveToSentItems: true } });

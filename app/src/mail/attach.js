@@ -71,7 +71,22 @@ function readAttachments(stored, opt = {}) {
   const v = validateAttachments((stored || []).map((a) => a.path), opt);
   if (v.error) return v;
   const f = opt.fsImpl || fs;
-  return { files: v.attachments.map((a) => ({ name: a.name, size: a.size, data: f.readFileSync(a.path) })) };
+  // open without following a final symlink, then fstat and read the SAME descriptor: the file cannot be swapped between check and read
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+  const files = [];
+  for (const a of v.attachments) {
+    let fd;
+    try {
+      fd = f.openSync(a.path, flags);
+      const st = f.fstatSync(fd);
+      if (!st.isFile()) return { error: 'attachment-not-file', detail: a.name };
+      if (st.size > FILE_MAX) return { error: 'attachment-too-large', detail: a.name };
+      const data = f.readFileSync(fd);
+      if (data.length > FILE_MAX) return { error: 'attachment-too-large', detail: a.name };
+      files.push({ name: a.name, size: data.length, data });
+    } catch { return { error: 'attachment-missing', detail: a.name }; } finally { if (fd !== undefined) try { f.closeSync(fd); } catch { /* already closed */ } }
+  }
+  return { files };
 }
 
 module.exports = { validateAttachments, readAttachments, FILE_MAX, TOTAL_MAX, COUNT_MAX };

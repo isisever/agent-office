@@ -5228,7 +5228,9 @@ ipcMain.handle('mail:save', async (_e, f) => {
   return { ok: true, account: mailAccountRow(account) };
 });
 /** Any provider: whether agents in the person's own sessions (not desks) may draft from the account. No secret involved. */
-ipcMain.handle('mail:setSessions', (_e, id, on) => {
+const mailSender = (e) => VMFA.senderAllowed(e && e.sender, [win && !win.isDestroyed() ? win.webContents : null]);   // only the main window may send, retry or change what sessions may draft
+ipcMain.handle('mail:setSessions', (e, id, on) => {
+  if (!mailSender(e)) return { ok: false, error: 'failed' };
   if (!stateWritable) return { ok: false, error: 'state' };
   const a = mailAccounts().find((x) => x.id === id);
   if (!a) return { ok: false, error: 'unknown' };
@@ -5297,7 +5299,8 @@ ipcMain.handle('mail:discard', (_e, id) => {
   return { ok: true };
 });
 /** The person's Send: the one way a mail leaves. The draft is checked again; a failure keeps it to retry or discard. */
-ipcMain.handle('mail:send', async (_e, id) => {
+ipcMain.handle('mail:send', async (e, id) => {
+  if (!mailSender(e)) return { ok: false, error: 'failed' };
   const d = loadOutbox().drafts.find((x) => x.id === id);
   const a = d && mailAccounts().find((x) => x.id === d.account);
   if (!d || d.status !== 'pending') return { ok: false, error: 'state' };
@@ -5328,7 +5331,8 @@ ipcMain.handle('mail:send', async (_e, id) => {
   }
 });
 /** A failed draft back to pending (to send again after fixing the account). */
-ipcMain.handle('mail:retry', (_e, id) => {
+ipcMain.handle('mail:retry', (e, id) => {
+  if (!mailSender(e)) return { ok: false, error: 'failed' };
   const r = MST.setStatus(loadOutbox(), String(id), 'pending', { error: undefined });
   if (r.error) return { ok: false, error: r.error };
   saveOutbox(r.outbox);
