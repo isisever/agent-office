@@ -213,7 +213,7 @@ function setupLink(d) {
           reply(why ? 'rejected' : 'queued', why || undefined);
         }, () => reply('rejected', 'failed'));
       });
-      if (d.ctlOp) link.on('ctl-op', ({ op, project, text, askId, answer, late, reply }) => { Promise.resolve().then(() => d.ctlOp(op, project, { text, askId, answer, late })).then((r) => reply(r), () => reply('failed')); });
+      if (d.ctlOp) link.on('ctl-op', ({ op, project, text, askId, answer, late, delivered, reply }) => { Promise.resolve().then(() => d.ctlOp(op, project, { text, askId, answer, late, delivered })).then((r) => reply(r), () => reply('failed')); });
       if (d.ctlAsks) d.ctlAsks((list) => link.setCtlAsks(list));   // the app calls this with its open asks whenever they change
       if (d.ctlProj) link.on('ctl-proj', ({ project, reply }) => { Promise.resolve().then(() => d.ctlProj(project)).then((r) => reply(r?.sessions, r?.pending), () => reply([])); });
       if (d.ctlBoard) link.on('ctl-board', ({ limit, reply }) => { Promise.resolve().then(() => d.ctlBoard?.(limit)).then(reply, () => reply([])); });   // v3.181

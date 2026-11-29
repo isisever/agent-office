@@ -331,6 +331,12 @@ struct SessionView: View {
   private var bottom: some View {
     VStack(spacing: Space.s) {
       ForEach(link.asksFor(projectId)) { AskCard(link: link, ask: $0) }
+      if let queued = link.queuedSend[projectId] {
+        VStack(alignment: .trailing, spacing: 3) {
+          Bubble(text: queued, mine: true, tint: Theme.accent.opacity(0.7))
+          HStack(spacing: 4) { Image(systemName: "clock"); Text("Queued") }.font(.caption2).foregroundColor(Theme.muted)
+        }.frame(maxWidth: .infinity, alignment: .trailing)
+      }
       if let issue = link.sendIssue[projectId] {
         HStack(spacing: Space.s) {
           Image(systemName: "exclamationmark.circle")

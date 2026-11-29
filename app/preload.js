@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     setAccount: (id, accountId) => ipcRenderer.invoke('projects:setAccount', id, accountId),
     setManager: (id, value) => ipcRenderer.invoke('projects:setManager', id, value),   // true | false | null (global setting); { restarted: pty ids } (v3.10)
     setBossModel: (id, value) => ipcRenderer.invoke('projects:setBossModel', id, value), // 'sonnet' | 'opus' | 'haiku' | null (Auto); { restarted: pty ids } (v3.27)
+    runningModel: (id) => ipcRenderer.invoke('projects:runningModel', id), // the model the project's GUI chat runs now ('' if none)
     effectiveModel: (id) => ipcRenderer.invoke('projects:effectiveModel', id), // what Auto runs on: { model, family, source, manager } | null (v3.53)
     setAgentModel: (id, value) => ipcRenderer.invoke('projects:setAgentModel', id, value), // 'sonnet' | 'haiku' | 'opus' | null (Auto); { restarted: pty ids } (v3.14)
     setContextCap: (id, value) => ipcRenderer.invoke('projects:setContextCap', id, value), // 100000 | 150000 | 200000 | 400000 | 1000000 | null (Auto = 200000); { restarted: pty ids } (v3.15, v3.127)
@@ -41,6 +42,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     setBudget: (id, value) => ipcRenderer.invoke('projects:setBudget', id, value), // { daily?, weekly?, unit: 'tokens' | 'usd' } | null; { ok, budget } (v3.133)
     budgetAct: (id, action) => ipcRenderer.invoke('budget:act', id, action), // 'raise' | 'ignore' (today); { ok, budget } (v3.133)
     setAutoApprove: (id, value) => ipcRenderer.invoke('projects:setAutoApprove', id, value), // true | false; { restarted: pty ids } (v3.71)
+    setAutoDevelop: (id, value) => ipcRenderer.invoke('projects:setAutoDevelop', id, value), // true | false | null (default)
     setSkipPermissions: (id, value) => ipcRenderer.invoke('projects:setSkipPermissions', id, value), // true | false; { restarted: pty ids } (v3.72)
     openFolder: (id) => ipcRenderer.invoke('projects:openFolder', id),   // opens the project's folder in the file manager → boolean
     menu: (id) => ipcRenderer.invoke('projects:menu', id),   // right click: native menu (move the session to another computer, v3.4)
@@ -264,6 +266,11 @@ contextBridge.exposeInMainWorld('agentOffice', {
     onChange: listen('link:changed'),
   },
   // v3.46 HQ: board, settings, report text (data), remote rows' manage actions
+  autodev: {
+    waiting: () => ipcRenderer.invoke('autodev:waiting'),
+    approve: (id) => ipcRenderer.invoke('autodev:approve', id),
+    dismiss: (id) => ipcRenderer.invoke('autodev:dismiss', id),
+  },
   hq: {
     get: () => ipcRenderer.invoke('hq:get'),
     setSettings: (patch) => ipcRenderer.invoke('hq:setSettings', patch),
@@ -275,6 +282,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     cancel: (id) => ipcRenderer.invoke('hq:cancel', id),
     resume: (id) => ipcRenderer.invoke('hq:resume', id),   // v3.92 Continue on a blocked stage
     retry: (id) => ipcRenderer.invoke('hq:retry', id),   // v0.22.57 send a lost/failed/expired task again
+    answer: (id, text) => ipcRenderer.invoke('hq:answer', id, text),   // reply to a card that waits for an answer
     dismiss: (id) => ipcRenderer.invoke('hq:dismiss', id),   // v0.22.57 mark it handled
     onBoard: listen('hq:board'),
   },

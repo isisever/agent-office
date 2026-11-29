@@ -68,9 +68,12 @@ const OCA = require('./src/oc-auth.js');
 const LH = require('./src/link-host.js');
 const LC = require('./src/link-core.js');
 const LW = require('./src/link-wire.js');
-const { createCtlQueue } = require('./src/ctl-queue.js');
+const { createCtlQueue, serializeQueue, loadQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
 const HQ = require('./src/hq.js');
+const { ctlRetry } = require('./src/ctl-retry.js');
+const HQA = require('./src/hq-answer.js');
+const TMA = require('./src/teammate-actions.js');
 const HO = require('./src/hq-order.js');
 const CH = require('./src/hq-chain.js');
 const DR = require('./src/desk-rules.js');
@@ -1441,7 +1444,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     state, project, packs: skillPacks(), boss: id === project.id && P.managerOf(state, project), owned: ownedOf(account), dirFor: skillPackDir,
   }).args;
   // v3.46 HQ: only the Agent Office plugin, strict MCP (agent-office only), --tools Read, Read auto-allowed in its folder
-  const hqArgs = project.hq ? HQ.launchArgs({ dir: cwd, mcpConfig: prepared.mcpConfig || '' }) : [];
+  const hqArgs = project.hq ? [...HQ.launchArgs({ dir: cwd, mcpConfig: prepared.mcpConfig || '' }), ...HQ.fallbackArgs(project)] : [];
   // v3.72 skip permissions: the project's switch adds --dangerously-skip-permissions here, for every Claude Code tab
   // start (fresh, --continue, --resume, worktree tabs, Windows); never the HQ session (P.skipPermissionsArgs)
   // v3.85 a mail session: Claude Code itself asks the person for every action beyond reading (ask rules for the
@@ -2483,7 +2486,7 @@ function updatePeerCache() {
 const hqSettings = () => HQ.normalizeHq(state.hq);
 /** v3.135 the open orders as strip items for HQ's live progress (app-side rows, never a prompt to HQ). */
 const hqOrderStrip = () => { try { return OTK.orderStrip(boardView().cards, hqWaits()); } catch { return []; } };
-const hqView = () => ({ board: loadHqBoard(), settings: hqSettings(), running: terms.has(HQ.HQ_ID), stopped: hqRestarter.stopped, paired: LC.offices(linkHost?.link()?.devices || []).length > 0, remotes: HQ.remoteRows(peerCache(), liveRemotes()), orders: hqOrderStrip(), waits: hqWaits() });   // v3.99 paired: the Board shows the paired-machines checkbox
+const hqView = () => { const board = loadHqBoard(); return { board, needsYou: BM.boardNeedsCount(board, loadBoardStore()), settings: hqSettings(), running: terms.has(HQ.HQ_ID), stopped: hqRestarter.stopped, paired: LC.offices(linkHost?.link()?.devices || []).length > 0, remotes: HQ.remoteRows(peerCache(), liveRemotes()), orders: hqOrderStrip(), waits: hqWaits() }; };   // v3.99 paired: the Board shows the paired-machines checkbox
 /** v3.46 amendment: why each queued local task waits → { [taskId]: { state, project, pos, len, expiresAt } }.
  *  v3.93: a local entry also names its `tab` and, when busy, `blockedBy` ('permission' | 'draft'); HQ.waitFields turns
  *  the same entry into what HQ's tools return, so the Board and HQ never disagree. */
@@ -2550,6 +2553,7 @@ function hqOnReport(id, report) {
     if (f && task) { fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 }); SF.writeAtomic(f, JSON.stringify(report)); SF.writeAtomic(HQ.taskFile(hqDir(), id, 'report.md'), HQ.reportMd(task, report)); }
   } catch (e) { console.error('hq report:', e.message); }
   saveHqBoard(board);
+  if (typeof autodevOnReport === 'function') autodevOnReport(task, report, HQ.taskFile(hqDir(), id, 'report.md'));   // teammate action items (src/teammate-actions.js)
   if (!P.isHqId(loadDispatches().get(id)?.tab)) hqRequestsDone(done);   // HQ's own dispatches: onOfficeReport writes the rows
   return done;
 }
@@ -3207,9 +3211,9 @@ ipcMain.handle('hq:get', () => hqView());
 ipcMain.handle('hq:setSettings', (_e, patch) => {
   const o = patch && typeof patch === 'object' ? patch : {};
   const next = HQ.normalizeHq({ ...(state.hq || {}), ...(typeof o.accountId === 'string' ? { accountId: o.accountId } : {}),
-    ...(typeof o.bossModel === 'string' && (o.bossModel === '' || HQ.hqBossModel(o.bossModel)) ? { bossModel: o.bossModel } : {}), ...(typeof o.askBeforeDispatch === 'boolean' ? { askBeforeDispatch: o.askBeforeDispatch } : {}),
+    ...(typeof o.bossModel === 'string' && (o.bossModel === '' || HQ.hqBossModel(o.bossModel)) ? { bossModel: o.bossModel } : {}), ...(typeof o.fallbackModel === 'string' && (o.fallbackModel === '' || HQ.hqBossModel(o.fallbackModel)) ? { fallbackModel: o.fallbackModel } : {}), ...(typeof o.askBeforeDispatch === 'boolean' ? { askBeforeDispatch: o.askBeforeDispatch } : {}),
     ...(typeof o.enabled === 'boolean' ? { enabled: o.enabled } : {}) });
-  const relaunch = next.accountId !== hqSettings().accountId || next.bossModel !== hqSettings().bossModel;
+  const relaunch = next.accountId !== hqSettings().accountId || next.bossModel !== hqSettings().bossModel || next.fallbackModel !== hqSettings().fallbackModel;
   commit({ ...state, hq: next });
   hqRestarter.reset();
   if (!next.enabled) killPty(HQ.HQ_ID);   // off: no HQ pty
@@ -3263,6 +3267,22 @@ ipcMain.handle('hq:retry', async (_e, id) => {
     dispatch: (args) => hqDispatch(args, { keepRequest: true }),
   }, id);
   return r.ok ? hqView() : { ...hqView(), refused: r.refused };
+});
+// Desktop Board "Answer": the typed reply goes where the phone's answer goes (ctlOpNow 'answer' for an open ask) or, with no
+// open ask left, through chat:send. → hqView() on success, { ...hqView(), refused } otherwise.
+ipcMain.handle('hq:answer', (_e, id, text) => {
+  if (typeof id !== 'string' || !HQA.canReply(loadHqBoard().tasks.find((t) => t.id === id))) return { ...hqView(), refused: 'not-answerable' };
+  if (!stateWritable) return { ...hqView(), refused: 'read-only' };
+  const body = HQA.cleanReply(text);
+  if (!body) return { ...hqView(), refused: 'empty' };
+  const rec = loadDispatches().get(id);
+  const into = rec && rec.pub === 'self' ? rec.into : '';
+  const r = into ? P.resolvePty(state, into) : null;
+  const t = into ? terms.get(into) : null;
+  if (!r || !t?.gui) return { ...hqView(), refused: 'not-running' };
+  const plan = HQA.replyPlan(t.asks(), body);
+  const res = plan.op === 'answer' ? ctlOpNow('answer', into, { askId: plan.askId, answer: plan.answer }, r, t) : chatSend(into, plan.text);
+  return res === 'ok' ? hqView() : { ...hqView(), refused: HQA.refusalOf(res) };
 });
 ipcMain.handle('hq:openFolder', () => eShell.openPath(hqDir()));
 ipcMain.handle('hq:report', (_e, id) => { const f = HQ.taskFile(hqDir(), String(id), 'report.md'); try { return f ? fs.readFileSync(f, 'utf8') : ''; } catch { return ''; } });
@@ -3721,7 +3741,7 @@ function startLink() {
     // v3.121 a phone controller's HQ turn, typed like the person's own (false = HQ is busy right now)
     // v3.121 a phone controller's HQ turn. Only with HQ on; refused while HQ is busy or an approval prompt is open. It is
     // the owner's own typed turn: a live request id is minted (hqMintTyped) so HQ orders need no Mac consent dialog.
-    ctlHq: (text, o) => { const r = ctlQueue.submit(HQ.HQ_ID, text, o?.late); return r === 'ok' ? 'queued' : r; },   // v3.179 a busy HQ queues the turn
+    ctlHq: (text, o) => { const r = ctlQueue.submit(HQ.HQ_ID, text, { late: o?.late }); return r === 'ok' || r === 'queued' ? 'queued' : r; },   // v3.179 a busy HQ queues the turn
     ctlOp,   // v3.178 ctl2: a phone sends, answers or stops
     ctlAsks: (sink) => { ctlAsksSink = sink; ctlAsksKey = ''; pushCtlAsks(); },
     ctlProj: ctlProjSessions,   // v3.178 a phone's project screen: running + recent sessions
@@ -5374,6 +5394,13 @@ ipcMain.handle('projects:effectiveModel', async (_e, id) => {
     home: app.getPath('home'), env: await EM.loginShellModel(), isLocalDir: EM.isDirAsync,
   });
 });
+// The model a project's GUI chat actually runs right now (from claude's stream-json events), '' when no chat reports one.
+ipcMain.handle('projects:runningModel', (_e, id) => {
+  const p = P.findProject(state, id);
+  if (!p) return '';
+  for (const pid of P.ptyIdsOf(p)) { const m = terms.get(pid)?.gui ? terms.get(pid).info?.().model : ''; if (m) return String(m); }
+  return '';
+});
 // Per-project subagent model (contract v3.14): 'sonnet' | 'haiku' | 'opus' pins every subagent, null = Auto (the
 // boss picks per agent). Applies like the manager setting: next start, idle tabs at once. Returns the restarted pty ids.
 ipcMain.handle('projects:setAgentModel', (_e, id, value) => {
@@ -5519,6 +5546,65 @@ function setSkipPermissionsOf(target, value) {
   return { restarted: p && P.engineOf(p) === 'claude' ? restartIdle(p) : [] };
 }
 ipcMain.handle('projects:setSkipPermissions', (_e, target, value) => setSkipPermissionsOf(target, value));
+// Teammate action items (src/teammate-actions.js). Per-project toggle: true | false | null (default: on only with bypass).
+ipcMain.handle('projects:setAutoDevelop', (_e, target, value) => {
+  const { next } = personalSetting(target, (s, pid) => P.setProjectAutoDevelop(s, pid, value));
+  if (next !== state) commit(next);
+  return { ok: true };
+});
+const actionItemsFile = () => path.join(hqDir(), 'action-items.json');
+function loadActionItems() { try { const a = JSON.parse(fs.readFileSync(actionItemsFile(), 'utf8')); return Array.isArray(a) ? TMA.recoverSending(a).slice(-200) : []; } catch { return []; } }
+function saveActionItems(list) { try { fs.mkdirSync(hqDir(), { recursive: true }); fs.writeFileSync(actionItemsFile(), JSON.stringify(TMA.pruneItems(list, (loadHqBoard().tasks || []).map((t) => t.id)), null, 1)); } catch (e) { console.error('action items:', e.message); } }
+async function sendActionItem(item, project) {
+  // Only the explicit Approve dispatches; the order goes to the project's manager (no staff routing) and the person already consented.
+  return hqDispatch({ project: project.name, title: item.text.slice(0, 80), task: TMA.orderTask(item), type: 'feature' }, { approved: true, consentGiven: true });
+}
+/** Called with a finished teammate report: plans its action items and queues ALL of them as waiting. Nothing is dispatched here;
+ *  only the person's Approve (autodev:approve) sends an order, so no dialog or task appears unasked. */
+async function ingestTeammateReport({ projectId, staffId = '', reportPath = '', markdown = '' }) {
+  const project = P.findProject(state, projectId);
+  if (!project || project.hq) return [];
+  if (!TMA.autoDevelopOf(project)) return [];   // off by default: the feature is opt-in per project
+  const items = TMA.planItems({ markdown, project, staffId, reportPath });
+  const keep = items.map((it) => ({ ...it, id: `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`, projectId, at: Date.now(), state: 'waiting' }));
+  if (keep.length) saveActionItems([...loadActionItems(), ...keep]);
+  return keep;
+}
+const autodevSeenFile = () => path.join(hqDir(), 'autodev-seen.json');
+/** Hook: a staff (teammate) task's report is known (hqOnReport). Server-side, once per report; never for HQ or for tasks this feature dispatched. */
+function autodevOnReport(task, report, mdFile) {
+  try {
+    if (!task || !task.staff || !report || report.partial) return;
+    const project = (task.projectId && P.findProject(state, task.projectId)) || byName(state.projects, task.project);
+    if (!project || project.hq) return;
+    if (loadActionItems().some((i) => i.taskId === task.id)) return;   // a task made from an action item: no chain reaction
+    let mtimeMs = 0; try { mtimeMs = fs.statSync(mdFile).mtimeMs; } catch { /* no file: the text hash decides */ }
+    const markdown = String(report.summary || '');
+    let seen = []; try { seen = JSON.parse(fs.readFileSync(autodevSeenFile(), 'utf8')); } catch { /* first report */ }
+    const r = TMA.markSeen(seen, TMA.reportKey({ reportPath: mdFile, mtimeMs, markdown }));
+    if (!r.fresh) return;
+    fs.mkdirSync(hqDir(), { recursive: true }); fs.writeFileSync(autodevSeenFile(), JSON.stringify(r.seen));
+    ingestTeammateReport({ projectId: project.id, staffId: task.staffId || '', reportPath: mdFile, markdown }).catch((e) => console.error('autodev:', e.message));
+  } catch (e) { console.error('autodev:', e.message); }
+}
+ipcMain.handle('autodev:ingest', (_e, args) => ingestTeammateReport(args || {}));
+ipcMain.handle('autodev:waiting', () => loadActionItems().filter((i) => i.state === 'waiting'));
+ipcMain.handle('autodev:approve', async (_e, id) => {
+  const claim = TMA.claimItem(loadActionItems(), id);   // 'waiting' -> 'sending' before any await: a second approve finds nothing
+  if (!claim.item) return { ok: false };
+  saveActionItems(claim.list);
+  const settle = (patch) => saveActionItems(loadActionItems().map((i) => (i.id === id ? { ...i, ...patch } : i)));
+  const project = P.findProject(state, claim.item.projectId);
+  const r = project ? await sendActionItem(claim.item, project).catch(() => null) : null;
+  if (!r || r.status === 'rejected') { settle({ state: 'waiting' }); return { ok: false }; }
+  settle({ ...(r.id ? { taskId: r.id } : {}), state: 'sent' });
+  return { ok: true };
+});
+ipcMain.handle('autodev:dismiss', (_e, id) => {
+  const r = TMA.dismissItem(loadActionItems(), id);
+  if (r.removed) saveActionItems(r.list);
+  return { ok: r.removed };
+});
 // Account delegates (contract v3.56): the account ids the project's claude boss may delegate to (never its own).
 // Applies at the next session start (the manifest + key files are prepared then); idle claude tabs restart to pick it up.
 ipcMain.handle('projects:setDelegates', (_e, projectId, ids) => {
@@ -6805,14 +6891,15 @@ function pushCtlAsks() {
   } catch (e) { console.error('ctl asks:', e.message); }
 }
 /** v3.178 a phone's ctl-send / ctl-answer / ctl-stop → 'ok' or an ack refusal reason. */
-function ctlOp(op, id, { text, askId, answer, late }) {
+function ctlOp(op, id, { text, askId, answer, late, delivered }) {
   id = String(id);
+  if (op === 'retry') return ctlRetry({ load: loadHqBoard, save: saveHqBoard, maxOpen: HQ.MAX_OPEN, writable: stateWritable, brief: (tid) => { const f = HQ.taskFile(hqDir(), tid, 'brief.md'); return f ? fs.readFileSync(f, 'utf8') : ''; }, dispatch: (args) => hqDispatch(args, { keepRequest: true }) }, id);   // a phone's HQ Retry: the id is a board task
   const r = P.resolvePty(state, id);
   // v3.190 an ANSWER may target any chat session (HQ, a personal workspace, a desk tab): the ask itself says where it runs
   if (!r || (op !== 'answer' && (r.tab || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID))) return 'unknown-project';   // HQ goes only through ctl-hq; a personal workspace is never remote
   if (op !== 'answer' && P.engineOf(r.project) !== 'claude') return 'engine';
   const t = terms.get(id);
-  if (op === 'send') return ctlQueue.submit(id, text, late);   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
+  if (op === 'send') return ctlQueue.submit(id, text, { late, delivered });   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
   return ctlOpNow(op, id, { askId, answer }, r, t);
 }
 /** One immediate attempt of a phone's ctl-send: 'ok', 'wait' (try again when the session takes input) or a hard refusal. */
@@ -6837,11 +6924,29 @@ const ctlQueue = createCtlQueue({
   attempt: (key, text) => (key === HQ.HQ_ID ? ctlHqNow(text) : ctlSendNow(key, text)),
   precheck: (key) => (key === HQ.HQ_ID && !(hqSettings().enabled && P.hqProject(state)) ? 'no-hq' : null),
   // a message acked 'queued' that is later dropped is told to the phone that sent it (meta = its late-reject callback)
-  onDrop: (key, text, reason, late) => {
+  onDrop: (key, text, reason, meta) => {
     console.error(`phone message for ${key} dropped (${reason}):`, String(text).slice(0, 80));
-    try { late?.(reason === 'expired' ? 'stale' : reason); } catch (e) { console.error('ctl late reject:', e.message); }
+    try { meta?.late?.(reason === 'expired' ? 'stale' : reason); } catch (e) { console.error('ctl late reject:', e.message); }
   },
+  // a message the phone was told is queued has now reached the session: tell the phone so it drops its "Queued" label
+  onDeliver: (key, text, meta) => { try { meta?.delivered?.(); } catch (e) { console.error('ctl delivered:', e.message); } },
+  onChange: () => ctlQueueSave(),
 });
+// The waiting phone messages survive an app restart: userData/ctl-queue.json (temp + rename), entries older than 24 h dropped on load.
+const ctlQueueFile = () => path.join(app.getPath('userData'), 'ctl-queue.json');
+function ctlQueueSave() {
+  const f = ctlQueueFile();
+  const tmp = `${f}.${process.pid}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(tmp, serializeQueue(ctlQueue.snapshot()));
+    fs.renameSync(tmp, f);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch {}
+    console.error('ctl queue could not be saved:', e.message);
+  }
+}
+try { ctlQueue.restore(loadQueue(fs.readFileSync(ctlQueueFile(), 'utf8'), Date.now())); } catch (e) { if (e.code !== 'ENOENT') console.error('ctl queue could not be loaded:', e.message); }
 setInterval(() => { try { ctlQueue.drain(); } catch (e) { console.error('ctl queue:', e.message); } }, 1000).unref();
 /** v3.179 a phone's HQ turn: 'ok', 'wait' while HQ is busy or an approval is open, or 'no-hq'. */
 function ctlHqNow(text) {
@@ -7279,6 +7384,50 @@ ipcMain.on('update:install', () => {
   try { updater.quitAndInstall(); } catch (e) { console.error('update install:', /** @type {any} */ (e)?.message || e); unquit(); }
 });
 
+// Cmd+Q needs three presses within 2 s (on-screen counter); the menu item clicked with the mouse, the Dock Quit, system
+// shutdown, the updater and internal app.quit() calls still quit at once.
+const quitGuard = require('./src/quit-guard.js').createQuitGuard();
+let quitHintTimer = null;
+/** @param {{ remaining: number, count: number, needed: number } | null} st null hides the overlay */
+function showQuitHint(st) {
+  const w = BrowserWindow.getFocusedWindow() || win;
+  if (!w || w.isDestroyed() || w.webContents.isDestroyed()) return;
+  const text = st ? T(st.remaining === 1 ? 'main.quitMoreOne' : 'main.quitMore', { n: st.remaining, key: IS_MAC ? '⌘Q' : 'Ctrl+Q' }) : '';
+  const dots = st ? Array.from({ length: st.needed }, (_, i) => i < st.count) : [];
+  w.webContents.executeJavaScript(`(() => {
+    const id = 'ao-quit-hint', text = ${JSON.stringify(text)}, dots = ${JSON.stringify(dots)};
+    let el = document.getElementById(id);
+    if (!text) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement('div'); el.id = id;
+      el.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483647;pointer-events:none;' +
+        'padding:18px 28px;border-radius:14px;background:rgba(20,20,24,.92);color:#fff;font:600 16px system-ui,sans-serif;' +
+        'text-align:center;box-shadow:0 8px 32px rgba(0,0,0,.45)';
+      document.body.appendChild(el);
+    }
+    el.replaceChildren();
+    const t = document.createElement('div'); t.textContent = text; el.appendChild(t);
+    const row = document.createElement('div'); row.style.cssText = 'margin-top:12px;display:flex;gap:8px;justify-content:center';
+    for (const on of dots) { const d = document.createElement('span'); d.style.cssText = 'width:10px;height:10px;border-radius:50%;background:' + (on ? '#fff' : 'rgba(255,255,255,.25)'); row.appendChild(d); }
+    el.appendChild(row);
+  })()`).catch(() => {});
+}
+/** The app-menu Quit item: the accelerator is guarded, a mouse click quits at once. */
+function quitItem() {
+  return {
+    label: T('main.quit', { name: app.getName() }), accelerator: 'CmdOrCtrl+Q', registerAccelerator: true,
+    click: (_item, _win, event) => {
+      if (!event?.triggeredByAccelerator) { app.quit(); return; }
+      const st = quitGuard.press();
+      if (st.ignored) return;
+      clearTimeout(quitHintTimer);
+      if (st.quit) { showQuitHint(null); app.quit(); return; }
+      showQuitHint(st);
+      quitHintTimer = setTimeout(() => { quitGuard.reset(); showQuitHint(null); }, quitGuard.windowMs);
+    },
+  };
+}
+
 function buildMenu() {
   const name = app.getName();
   // Linux and Windows: no hide/show roles; cut/copy/paste use Ctrl+Shift (Ctrl+C/V in the terminal go to claude,
@@ -7288,7 +7437,7 @@ function buildMenu() {
   /** @param {any} item @param {string | null} accelerator */
   const withKey = (item, accelerator) => (accelerator ? { ...item, accelerator } : item);
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: name, submenu: [{ role: 'about' }, { label: T('main.checkUpdates'), click: () => checkUpdatesNow() }, { type: 'separator' }, ...hideRoles, { role: 'quit' }] },
+    { label: name, submenu: [{ role: 'about' }, { label: T('main.checkUpdates'), click: () => checkUpdatesNow() }, { type: 'separator' }, ...hideRoles, process.platform === 'win32' ? { role: 'quit' } : quitItem()] },
     { label: T('main.file'), submenu: [
       { label: T('main.openSessionFile'), click: () => importSession(null) },
       { label: T('main.moveSession'), click: () => exportSession(state.activeId) },
@@ -7553,7 +7702,7 @@ function boardCardsTick(now = Date.now()) {
   let s = loadBoardStore();
   if (!P.hqProject(state)) {   // v3.159 typed requests still move without an HQ project; the rest of the board needs one
     const next = BM.detachGone(boardRequestsTick(s, now), new Set(terms.keys()), now);
-    if (next !== s && saveBoardStore(next)) send('board:cards', boardView());
+    if (next !== s && saveBoardStore(next)) pushBoardCards();
     return;
   }
   for (const [pid, tt] of terms) {
@@ -7587,7 +7736,7 @@ function boardCardsTick(now = Date.now()) {
   }
   s = boardRequestsTick(s, now);
   s = BM.detachGone(s, new Set(terms.keys()), now);   // a card whose tab is gone (closed, app quit) goes to Review
-  if (saveBoardStore(BM.autoClose(s, now))) send('board:cards', boardView());
+  if (saveBoardStore(BM.autoClose(s, now))) pushBoardCards();
 }
 /** v3.159 a request the person typed into a project chat becomes a card (HQ's chat, dispatched tasks and "/" commands never). */
 function boardNoteRequest(/** @type {string} */ id, /** @type {any} */ r, /** @type {string} */ body) {
@@ -7597,7 +7746,7 @@ function boardNoteRequest(/** @type {string} */ id, /** @type {any} */ r, /** @t
     const rec = { id: `q${crypto.randomBytes(6).toString('hex')}`, projectId: r.project.id, ptyId: id, project: r.project.name, account: A.accountOf(state, r.project).label,
       sessionId: STU.validSessionId(studioTabInfo(id)?.sessionId) || '', title: BM.RQ.titleOf(body, HQ.redact), type: BM.classify(body).type, typeBy: 'auto' };
     if (!rec.title) return;
-    if (saveBoardStore({ ...s, reqs: BM.RQ.add(s.reqs || [], rec, Date.now(), studioTabInfo(id)?.assistantAt || 0) })) send('board:cards', boardView());
+    if (saveBoardStore({ ...s, reqs: BM.RQ.add(s.reqs || [], rec, Date.now(), studioTabInfo(id)?.assistantAt || 0) })) pushBoardCards();
   } catch (e) { console.error('board request:', e.message); }
 }
 /** Each tab's live state (busy, waiting) moves its open request cards: running → waiting → done. */
@@ -7615,6 +7764,8 @@ function boardRequestsTick(/** @type {any} */ s, now = Date.now()) {
   return reqs === s.reqs ? s : { ...s, reqs };
 }
 const boardView = () => ({ ...BM.boardCards(loadHqBoard(), loadBoardStore()), types: BM.TYPES });
+/** Chat cards move the Needs-you column too, so the sidebar badge is pushed with them. */
+const pushBoardCards = () => { send('board:cards', boardView()); send('hq:board', hqView()); };
 /** A card id the board shows now (an order of board.json or a stored chat). */
 const boardCardKnown = (id) => BM.cardKnown(loadHqBoard(), loadBoardStore(), id);
 // board:cards() → { columns: [{ id, cards: [card ids] }], cards: [Card], types } | null
@@ -7626,6 +7777,7 @@ ipcMain.handle('board:setType', (e, id, type) => {
   const r = BM.setType(loadBoardStore(), id, type);
   if (!r.ok) return { ok: false, error: 'gone' };
   saveBoardStore(r.store);
+  pushBoardCards();
   return { ok: true, ...boardView() };
 });
 // board:done(id) → { ok: true, ...view } | { ok: false, error: 'invalid' | 'gone' }: the person closes a card
@@ -7635,6 +7787,7 @@ ipcMain.handle('board:done', (e, id) => {
   const r = BM.markDone(loadBoardStore(), id);
   if (!r.ok) return { ok: false, error: 'gone' };
   saveBoardStore(r.store);
+  pushBoardCards();
   return { ok: true, ...boardView() };
 });
 // --- v3.134 Order templates (src/order-templates.js): kept in state.json (saved atomically), at most 50. Using one only

@@ -1162,3 +1162,9 @@ body.studio .chat-empty-chip:hover { background: var(--st-hover); }
 /* a remote session row is a real button (keyboard reachable): same look as the div rows */
 body.studio #studio-sidebar button.st-row.st-session { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; display: flex; align-items: center; }
 body.studio #studio-sidebar button.st-row.st-session:hover { background: var(--st-hover); }
+
+/* v1.1 the Board row's needs-you count; hidden at 0 (the row omits it) */
+body.studio #studio-sidebar .st-needs-badge {
+  margin-left: auto; min-width: 16px; padding: 0 5px; border-radius: 8px; text-align: center; font-size: 10px; font-weight: 600; line-height: 16px;
+  font-variant-numeric: tabular-nums; background: var(--accent); color: var(--accent-fg, #fff);
+}

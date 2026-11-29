@@ -89,6 +89,7 @@ function normalizeHq(raw) {
     accountId: isStr(o.accountId) ? o.accountId : 'default',
     enabled: o.enabled !== false,
     ...(hqBossModel(o.bossModel) ? { bossModel: o.bossModel } : {}),
+    ...(hqBossModel(o.fallbackModel) && o.fallbackModel !== o.bossModel ? { fallbackModel: o.fallbackModel } : {}),
     ...(o.askBeforeDispatch === true ? { askBeforeDispatch: true } : {}),
   };
 }
@@ -96,8 +97,14 @@ function normalizeHq(raw) {
 /** The HQ as startPty sees it: a frozen project-like object, never in state.projects. */
 function hqProject(hq, dir) {
   const h = normalizeHq(hq);
-  return Object.freeze({ id: HQ_ID, dir, name: 'HQ', accountId: h.accountId, manager: true, engine: 'claude', hq: true, ...(h.bossModel ? { bossModel: h.bossModel } : {}) });
+  return Object.freeze({ id: HQ_ID, dir, name: 'HQ', accountId: h.accountId, manager: true, engine: 'claude', hq: true, ...(h.bossModel ? { bossModel: h.bossModel } : {}), ...(h.fallbackModel ? { fallbackModel: h.fallbackModel } : {}) });
 }
+
+/** `--fallback-model <m>` for the HQ session: only when a fallback is set and differs from the pinned main model (claude rejects equal values). */
+const fallbackArgs = (project) => {
+  const fb = hqBossModel(project?.fallbackModel) ? project.fallbackModel : '';
+  return fb && fb !== project?.bossModel ? ['--fallback-model', fb] : [];
+};
 
 /** Claude Code permission rule for "anything under dir" (absolute paths take a leading //). */
 const readRule = (dir) => `Read(//${String(dir).replace(/\\/g, '/').replace(/^\/+/, '')}/**)`;
@@ -869,7 +876,7 @@ module.exports = {
   HQ_ID, MAX_PER_REQUEST, MAX_OPEN, MAX_INITIATIVE, INITIATIVE_MS, HQ_TTL_MS, RETAIN_TASKS, RETAIN_MS, STATUSES, TERMINAL, HQ_TOOLS, HQ_DISALLOWED, HQ_READ_TOOLS, HQ_OFFICE_TOOLS, ADHOC, RETRYABLE, dismissTask, retryPlan, retryTask, relinkAfter, briefText,
   ROUTINE_MINT_MS, HELD_MS, takeHeld, expireHeld,
   createRestarter, renameTask, resolveRequest, writeMcpFile, REMOTE_ACTIONS, MANAGE_ACTIONS, HQ_CLAUDE_MD, HQ_CLAUDE_MD_PREVIOUS,
-  redact, normalizeHq, hqProject, launchArgs, createMinter, consentFor, followRefusal, initiativeFor, remoteSkips, takeInitiative, initiativeSent, holdsOffId, submitsTyped,
+  redact, normalizeHq, hqProject, fallbackArgs, launchArgs, createMinter, consentFor, followRefusal, initiativeFor, remoteSkips, takeInitiative, initiativeSent, holdsOffId, submitsTyped,
   emptyBoard, loadBoard, openTasks, capReason, depthRefused, addTask, setStatus, extractPrs, applyReport, finishRequests, markLost, prune,
   taskFile, requestFile, reportMd, boardView, remoteWaitFields, reportWaitFields, createPacer, mergePeerCache, remoteProjects, remoteKey, parseRemoteKey, remoteRows, remoteActionAllowed, remoteButtons, remoteOpSteps, runRemoteSteps, RETRY_REASONS, RESTART_RETRY_MS,
 };

@@ -20,6 +20,7 @@
     "newSession": "New session",
     "search": "Filter projects…",
     "hq": "HQ",
+    "boardNeeds": "{n} waiting on you",
     "reports": "Reports",
     "usage": "Usage & cost",
     "usageTitle": "Tokens and estimated cost of the current project",
@@ -539,6 +540,7 @@
     "bossModelOpus": "Opus",
     "bossModelHaiku": "Haiku",
     "bossModelAutoInherited": "Auto · {model} ({source})",
+    "bossModelAutoRunning": "Auto · {model} (running now)",
     "modelSourceAccount": "account default",
     "modelSourceProject": "project settings",
     "modelSourceEnv": "ANTHROPIC_MODEL",
@@ -560,6 +562,8 @@
     "autoApprove": "Auto-approve",
     "autoApproveTitle": "Auto-approve permission prompts: Agent Office answers Claude Code's permission dialogs with yes for this project, for the boss and its agents. Clearly destructive commands (sudo, rm -r on / or ~, git push --force, git reset --hard, git clean -f, disk tools, a download piped into a shell) and questions to you still ask, as do edits to Claude's own settings files. Tasks from your other machines are refused while this is on. Off by default. Applies from the next tab start; idle tabs restart right away.",
     "skipPermissions": "Full access (skip all permission prompts)",
+    "autoDevelop": "Auto-develop teammate action items",
+    "autoDevelopTitle": "When a teammate report lists action items, they are collected in your waiting list. Nothing is sent until you press Approve; then the order goes to this project's manager on its own branch (tests green, no merge or release). Default: off.",
     "skipPermissionsTitle": "Skip permissions: starts this project's Claude Code with --dangerously-skip-permissions (bypass mode). Permission prompts are skipped, destructive commands included (Auto-approve still asks for those), and the agents it starts inherit that. Only your own deny and ask rules and the removal of a critical path (rm on / or ~) still stop. Claude Code asks you to accept a warning the first time. With this on, Auto-approve has next to nothing left to answer. Tasks from your other machines are refused while this is on. Off by default. Applies from the next tab start; idle tabs restart right away.",
     "contextCap": "Context cap",
     "contextCapTitle": "How large this project's conversations may grow before Claude summarizes them (auto-compact), for the boss and its agents. Every step re-reads the whole conversation, so a lower cap means Claude summarizes earlier, each step re-reads less and the work costs less. The trade-off: details of earlier work are kept only as a summary. Auto is 200K; Full uses the model's whole window (1M tokens on a 1M model). Applies when the project's Claude starts next (idle tabs restart now).",
@@ -1115,6 +1119,8 @@
       "modelTitle": "Model for the next turns",
       "modeTitle": "Permission mode: what the manager may do without asking",
       "model": {
+        "auto": "Auto · {name}",
+        "running": "Running: {name}",
         "start": "Model as started",
         "default": "Default ({name})",
         "opus": "Opus",
@@ -1258,6 +1264,9 @@
     "updateFailed": "Could not check for updates.",
     "updateNoAnswer": "The update server gave no answer. You are running version {version}; try again later.",
     "checkUpdates": "Check for Updates…",
+    "quit": "Quit {name}",
+    "quitMore": "Press {key} {n} more times to quit",
+    "quitMoreOne": "Press {key} 1 more time to quit",
     "edit": "Edit",
     "undo": "Undo",
     "redo": "Redo",
@@ -1761,6 +1770,7 @@
     }
   },
   "hq": {
+    "autodev": { "approve": "Approve", "approveTip": "Dispatch this action item to the project's boss", "dismiss": "Dismiss" },
     "name": "HQ",
     "title": "HQ: the manager above your projects (⌘0)",
     "settings": "HQ settings",
@@ -1843,7 +1853,9 @@
         "notResumable": "This stage can no longer be continued here.",
         "tooOld": "Blocked more than 7 days ago: have the work dispatched again.",
         "openCap": "Too many open tasks on the board. Try again when some have ended.",
-        "readOnly": "Agent Office cannot save its state right now, so nothing was sent."
+        "readOnly": "Agent Office cannot save its state right now, so nothing was sent.",
+        "notRunning": "The session is not running here, so the reply could not be sent.",
+        "locked": "This chat is locked right now; try again in a moment."
       }
     },
     "view": {
@@ -1854,6 +1866,9 @@
     "dismiss": "Dismiss",
     "readReport": "Read report",
     "answer": "Answer",
+    "answerPlaceholder": "Type your reply",
+    "answerSend": "Send",
+    "answerCancel": "Cancel",
     "retryTip": "Send this task again as a new one",
     "dismissTip": "Mark this task as handled; it is not sent again"
   },
