@@ -51,3 +51,19 @@ test('malformed rows are dropped; local-only actions are never allowed on remote
   assert.equal(localActionAllowed(remoteGroup(row())), false);
   assert.equal(localActionAllowed({ id: 'local' }), true);
 });
+
+test('rowOpButtons maps allowed ops to icons and drops unknown ones', async () => {
+  const { rowOpButtons } = await import('../src/studio-remote.mjs');
+  assert.deepEqual(rowOpButtons({ buttons: ['sleep', 'bogus', 'restart', 'stop'] }).map((b) => [b.op, b.icon]), [['sleep', 'moon'], ['restart', 'restart'], ['stop', 'stop']]);
+  assert.deepEqual(rowOpButtons({}), []);
+  assert.equal(rowOpButtons({ buttons: ['start'] })[0].key, 'machines.op.start');
+});
+
+test('remote sessions: tabs become session rows; a peer without tabs keeps the count-only view', async () => {
+  const { remoteSessions } = await import('../src/studio-remote.mjs');
+  const g = remoteGroup(row({ tabs: [{ sid: 's1', label: 'Main', status: 'working' }, { sid: 's2', label: '#2', status: 'approval' }, { label: 'no sid' }] }));
+  assert.equal(g.running.length, 2);
+  assert.deepEqual([g.running[0].busy, g.running[1].waiting, g.running[0].remoteSid], [true, true, 's1']);
+  assert.deepEqual(remoteGroup(row()).running, []);
+  assert.deepEqual(remoteSessions('nope'), []);
+});

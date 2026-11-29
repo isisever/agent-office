@@ -113,6 +113,20 @@ const STATUS = ['working', 'idle', 'approval'];
 const CMD_STATUS = ['queued', 'delivered', 'rejected'];
 const REASONS = ['cancelled', 'not-allowed', 'unknown-project', 'engine', 'not-running', 'too-large', 'empty', 'not-text', 'rate-limited', 'queue-full', 'expired', 'removed', 'logged-out', 'offline', 'no-report', 'locked', 'stopped-here'];   // v3.35 reasons go only to peers with cap 'report'
 
+const MAX_TABS = 20;
+/** v3.182 a project's session tabs: at most 20 of `{ sid, label ≤60, status }`; anything malformed is dropped (older peers send none). */
+function cleanTabs(v) {
+  const out = [];
+  for (const t of Array.isArray(v) ? v : []) {
+    if (out.length >= MAX_TABS) break;
+    if (!t || !isId(t.sid) || !STATUS.includes(t.status)) continue;
+    out.push({ sid: t.sid, label: cleanLine(t.label, 60), status: t.status });
+  }
+  return out;
+}
+/** v3.182 active first: approval, then working, then idle (the sender's order inside a class is kept). */
+const sortTabs = (tabs) => ['approval', 'working', 'idle'].flatMap((s) => tabs.filter((t) => t.status === s));
+
 /** A received snapshot reduced to the known fields (strings cleaned and cut); null when malformed. */
 function cleanSnapshot(s) {
   if (!s || typeof s !== 'object' || !Array.isArray(s.projects) || s.projects.length > 50) return null;
@@ -124,6 +138,7 @@ function cleanSnapshot(s) {
       status: p.status, working: isInt(p.working, 999) ? p.working : 0, sessions: isInt(p.sessions, 999) ? p.sessions : 0, delivered: isInt(p.delivered, 99999) ? p.delivered : 0,
       attention: p.attention === 'permission' || p.attention === 'done' ? p.attention : null,
       ...(isStr(p.tool, 200) && p.tool ? { tool: cleanLine(p.tool, 60) } : {}),
+      ...(Array.isArray(p.tabs) ? { tabs: cleanTabs(p.tabs) } : {}),
     });
   }
   const ids = new Set(projects.map((p) => p.id));
@@ -526,7 +541,7 @@ const mayAccounts = (devices, secrets, remotePub) => isOwn(devices, secrets, rem
 // --- what this device publishes: from the same OfficeData the office renders, nothing else
 
 /**
- * @param {{ id: string, name: string, engine?: string, live?: string, tabs?: number }[]} projects state.projects (with engineOf applied)
+ * @param {{ id: string, name: string, engine?: string, live?: string, tabs?: number, tabList?: { sid: string, label: string, status: string }[] }[]} projects state.projects (with engineOf applied)
  * @param {any} office readOffice's result
  * @param {Map<string, string>} attention projectId → 'permission' | 'done'
  */
@@ -540,7 +555,8 @@ function snapshotOf(projects, office, attention = new Map()) {
     // sessions = open session files (hook) or running tabs, whichever is more; a busy main agent counts as one working
     const sessions = Math.max(o.sessions || 0, p.tabs || 0);
     const working = Math.max(o.working || 0, status === 'working' ? 1 : 0);
-    return { id: p.id, name: p.name, engine: p.engine || 'claude', status, working, sessions, delivered: o.delivered || 0, attention: attention.get(p.id) || null, ...(o.waiting?.tool ? { tool: o.waiting.tool } : {}) };
+    const tabs = sortTabs(cleanTabs(p.tabList));
+    return { id: p.id, name: p.name, engine: p.engine || 'claude', status, working, sessions, delivered: o.delivered || 0, attention: attention.get(p.id) || null, ...(o.waiting?.tool ? { tool: o.waiting.tool } : {}), ...(tabs.length ? { tabs } : {}) };
   });
   const workers = (office?.workers || []).filter((w) => idOf.has(w.project)).slice(0, 120).map((w) => ({
     id: String(w.id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 64) || 'w', project: idOf.get(w.project), type: w.type, description: w.description,
@@ -574,6 +590,7 @@ function ctlTurn({ enabled = true, busy, approval = false, type, start }) {
 const logEntry = (at, device, project, text, outcome) => ({ at: new Date(at).toISOString(), device, project, firstLine: cleanLine(String(text).split(/\r?\n/)[0], 120), outcome });
 
 module.exports = {
+  cleanTabs, sortTabs,
   PROTOCOL, CAPS, OUR_CAPS, HEARTBEAT_MS, HEARTBEAT_MISSES, PAIR_TTL_MS, MAX_FRAME, MAX_COMMAND, WORDS, CODE_WORDS, REASONS,
   MAX_BUNDLE, MAX_PACK, CHUNK, HANDOFF_REASONS, HANDOFF_STATUS, PROJ_OPS, PROJ_OP_REASONS,
   makeCode, normalizeCode, pairSecrets, pairProof, proofOk, pairTopic, hex, isHex, MAX_NAME,

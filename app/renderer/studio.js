@@ -23,7 +23,7 @@ import { accountChoices, accountToSet, pickerUseful } from '../src/studio-accoun
 import { relativeTime, firstName, START_MODELS, START_MODES, startPlan, startPickers, renameText, defaultModelName } from '../src/studio-ux.mjs';
 import { syncSelect, setProp } from './select-sync.js';
 import { remoteOpenArgs, acceptOpenRemote, OPEN_REMOTE_EVENT } from '../src/studio-remote-chat.mjs';
-import { remoteGroups, remoteState, machineTag } from '../src/studio-remote.mjs';
+import { remoteGroups, remoteState, machineTag, rowOpButtons } from '../src/studio-remote.mjs';
 import { mountRemoteView } from './remote-view.js';
 
 const REFRESH_MS = 5000;   // v3.120 Studio UX: the rows' live state (working, waiting) and the header follow within 5 s
@@ -416,7 +416,13 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       hs === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': t('studio.working') }) : null,
       hs === 'needs' ? needsLabel(stateText, t('studio.waiting')) : null,
       hs === 'needs-child' && v.expanded ? needsLabel(t('studio.waitingCount', { n: String(v.waitingCount) }), t('studio.waiting')) : null,
-      el('button', { class: 'st-add', title: `${t('studio.newSession')} · ${g.name}`, onclick: () => newSession({ projectId: g.id }) }, icon('plus', 14)));
+      ...(() => {
+        const main = (g.sessions || []).find((/** @type {any} */ s) => s.ptyId === g.id);
+        if (!(g.engine === 'claude' && api.projects?.sleepNow && (main?.isRunning || main?.isAsleep))) return [];
+        const wake = Boolean(main?.isAsleep);
+        return [rowIconBtn(icon(wake ? 'play' : 'moon', 13), wake ? t('studio.wakeNow') : t('studio.sleepNow'), () => sleepNow(g.id, wake ? 'wake' : 'sleep'))];
+      })(),
+      el('button', { class: 'st-add', title: `${t('studio.newSession')} · ${g.name}`, 'aria-label': `${t('studio.newSession')} · ${g.name}`, onclick: () => newSession({ projectId: g.id }) }, icon('plus', 14)));
     const kids = !v.expanded ? [] : [
       ...(() => { const names = sessionNames(g.running, t('studio.untitled')); return g.running.map((/** @type {any} */ s, /** @type {number} */ i) => sessionRow(g, s, i, names[i])); })(),
       ...(g.recent.length ? [el('div', { class: 'st-sub' }, t('studio.recent')), ...g.recent.map((/** @type {any} */ r) => recentRow(g, r))] : []),
@@ -439,6 +445,22 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const remoteOpen = /** @type {Set<string>} */ (new Set());   // expanded remote rows (this window)
   const remoteBusy = /** @type {Set<string>} */ (new Set());
   let remoteLink = /** @type {any} */ (null);
+  /** The one compact icon button of a project row (local and remote): tooltip and aria-label from `label`. */
+  function rowIconBtn(/** @type {Element} */ svg, /** @type {string} */ label, /** @type {() => void} */ run, /** @type {boolean} */ busy = false) {
+    return el('button', { type: 'button', class: 'st-add st-rowact', title: label, 'aria-label': label, disabled: busy ? 'disabled' : false,
+      onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); run(); } }, svg);
+  }
+  // v3.182 a session a peer lists under its project: the same row look as a local session; a click opens that session
+  function remoteSessionRow(/** @type {any} */ g, /** @type {any} */ s, /** @type {boolean} */ viewable) {
+    const rs = sessionRowState(s);
+    const stateText = rs === 'needs' ? t('studio.waitingShort') : rs === 'working' ? t('studio.working') : '';
+    const name = s.title || t('studio.untitled');
+    return el('div', { class: `st-row st-session${rs === 'needs' ? ' st-needs' : ''}${g.dim ? ' st-dim' : ''}`, title: name, ...(stateText ? { 'aria-label': rowAria(name, stateText) } : {}),
+      onclick: () => { const args = remoteOpenArgs(g, s.remoteSid); if (viewable && rview && args) { rview.open(args); draw(); } } },
+      rs === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': stateText }) : null,
+      el('span', { class: 'st-title' }, name),
+      rs === 'needs' ? needsLabel(stateText, t('studio.waiting')) : null);
+  }
   function remoteEl(/** @type {any} */ g) {
     const open = remoteOpen.has(g.key) || Boolean(query);
     const rst = remoteState(g);
@@ -458,19 +480,20 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       el('span', { class: 'st-proj-text', onclick: select },
         el('span', { class: 'st-project' }, g.name),
         el('span', { class: 'st-acct st-mach', title: t('studio.remote.runsOn', { machine: g.machine }) }, [machineTag(g), g.account].filter(Boolean).join(' · '))),
-      rst === 'needs' ? needsLabel(rText, t('studio.waiting')) : rst === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': rText }) : rst === 'asleep' ? el('span', { class: 'st-moon', role: 'img', 'aria-label': rText, title: rText }, icon('moon', 11)) : null);
+      rst === 'needs' ? needsLabel(rText, t('studio.waiting')) : rst === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': rText }) : rst === 'asleep' ? el('span', { class: 'st-moon', role: 'img', 'aria-label': rText, title: rText }, icon('moon', 11)) : null,
+      ...rowOpButtons(g).map((b) => rowIconBtn(icon(b.icon, 13), t(b.key), () => {
+        if (remoteBusy.has(g.key)) return;
+        remoteBusy.add(g.key); draw();
+        Promise.resolve(api.hq.remoteOp(g.key, b.op)).catch(() => {}).finally(() => { remoteBusy.delete(g.key); refresh(); });
+      }, remoteBusy.has(g.key))));
     const kids = [];
     if (open) {
+      for (const s of g.running) kids.push(remoteSessionRow(g, s, viewable));
       if (g.dim) kids.push(el('div', { class: 'st-sub' }, t('studio.remote.offline', { machine: g.machine })));
       if (!g.dim && g.engine && g.engine !== 'claude') kids.push(el('div', { class: 'st-sub' }, t('devices.claudeOnly')));
       for (const o of (remoteLink?.outgoing || []).filter((/** @type {any} */ o) => o.pub === g.pub && o.project === g.projectId).slice(0, 2)) {
         kids.push(el('div', { class: `st-sub cmd-${o.status}` }, `${o.firstLine} — ${o.status === 'rejected' ? t('devices.cmd.rejected', { reason: t(`devices.reason.${o.reason}`) }) : t(`devices.cmd.${o.status}`)}`));
       }
-      if (g.buttons.length) kids.push(el('div', { class: 'st-rops' }, ...g.buttons.map((/** @type {string} */ b) => el('button', { class: 'st-rop', disabled: remoteBusy.has(g.key) ? 'disabled' : false, onclick: () => {
-        if (remoteBusy.has(g.key)) return;
-        remoteBusy.add(g.key); draw();
-        Promise.resolve(api.hq.remoteOp(g.key, b)).catch(() => {}).finally(() => { remoteBusy.delete(g.key); refresh(); });
-      } }, b === 'restart' ? t('hq.restart') : t(`machines.op.${b}`)))));
     }
     return el('div', { class: `st-group st-remote-group${g.dim ? ' st-dim' : ''}` }, head, ...kids);
   }
