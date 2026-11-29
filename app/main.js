@@ -200,11 +200,15 @@ function notify(title, body, projectId) {
   });
   n.show();
 }
+let attnSettle = null;
 function updateAttention() {
   pushCtlAsks();   // v3.178 phones see an ask appear or go
   if (!lastOffice) return;
-  const r = N.nextAttention(attnState, state.projects, N.withWaits(lastOffice, guiWaits()), seenId(), sessionAliases());
+  const r = N.nextAttention(attnState, state.projects, N.withWaits(lastOffice, guiWaits()), seenId(), sessionAliases(), { settleMs: N.SETTLE_MS });
   attnState = r.state;
+  // a project that just went quiet is held busy for a moment (attention.js SETTLE_MS): look again once it is over
+  clearTimeout(attnSettle);
+  if (r.state.pending) attnSettle = setTimeout(() => { try { updateAttention(); } catch {} }, N.SETTLE_MS + 200);
   for (const ev of r.events) {
     const p = P.findProject(state, ev.id);
     if (!p) continue;
@@ -508,7 +512,7 @@ function syncKeepAwake(busy = keepAwakeBusy) {
   try { keepAwakeId = powerSaveBlocker.start('prevent-app-suspension'); } catch (e) { console.error('keep awake:', e.message); }
 }
 const endKeepAwake = () => { keepAwakeOver = true; stopKeepAwake(); };
-app.on('will-quit', endKeepAwake);
+app.on('will-quit', () => { clearTimeout(attnSettle); endKeepAwake(); });
 app.on('quit', endKeepAwake);
 /** Routine runs in progress (typed or running; one that waits for its turn or for consent keeps nothing awake). */
 function routineRunsBusy() {

@@ -99,6 +99,9 @@ function forgetMs(root = rootDir()) {
 // live session: everything in the file (running + finished within the forget window; the plugin prunes, filtered here too).
 // non-live session: only those finished within the forget window; ones still shown as "running" when the session ended
 // closed with the session (killed, endAt = endedAt). Running shells of an unfinished but stale session are not shown.
+// A running background shell holds its project busy only this long after it started (long-lived servers/watchers must
+// not suppress the 'done' notice forever).
+const SHELL_BUSY_MS = 10 * 60_000
 function shellsOf(s, isLive, now, forget) {
   const out = []
   for (const sh of Array.isArray(s.shells) ? s.shells : []) {
@@ -184,7 +187,7 @@ function readOffice(projects, now = Date.now(), root = rootDir(), aliases = null
   const table = new Map()
   const entry = name => {
     const key = slugOf(name)
-    if (!table.has(key)) table.set(key, { name: String(name ?? ''), sessions: 0, working: 0, delivered: 0, isBossBusy: false, waiting: null })
+    if (!table.has(key)) table.set(key, { name: String(name ?? ''), sessions: 0, working: 0, shells: 0, delivered: 0, isBossBusy: false, waiting: null })
     return table.get(key)
   }
   for (const p of list ?? []) entry(p)
@@ -260,6 +263,8 @@ function readOffice(projects, now = Date.now(), root = rootDir(), aliases = null
       return q.remote
     }
     for (const sh of shells) data.shells.push({ ...sh, project })
+    // a running background shell keeps the project busy, but only while it is young: a dev server or watcher never ends
+    p.shells += shells.filter(sh => sh.endAt == null && Number.isFinite(sh.startAt) && now - sh.startAt <= SHELL_BUSY_MS).length
     for (const w of workers) {
       if (!w || typeof w !== 'object') continue
       const away = awayOf(w.dir)
