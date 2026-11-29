@@ -184,10 +184,9 @@ function normalizeTabs(list) {
     seen.add(t.n);
     const tab = { n: t.n };
     // v3.83 a desk: a staff member's tab (src/staff.js); sessionId = the conversation it continues
-    if (isStr(t.staffId) && /^s-[0-9a-f]{6,16}$/.test(t.staffId) && t.shell !== true) {
-      tab.staffId = t.staffId;
-      if (isStr(t.sessionId) && /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/.test(t.sessionId)) tab.sessionId = t.sessionId;
-    }
+    if (isStr(t.staffId) && /^s-[0-9a-f]{6,16}$/.test(t.staffId) && t.shell !== true) tab.staffId = t.staffId;
+    // the conversation a Claude tab continues after a restart or an update (every non-shell tab, not only desks)
+    if (t.shell !== true && isStr(t.sessionId) && /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/.test(t.sessionId)) tab.sessionId = t.sessionId;
     const w = t.worktree;
     if (isStr(t.dir) && isObj(w) && isStr(w.root) && isStr(w.repo) && isStr(w.branch)) {
       tab.dir = t.dir;
@@ -596,11 +595,11 @@ function setParallel(state, id, value) {
 /** v3.83 a project's desks (staff tabs) → [{ n, staffId, sessionId? }]; deskOf: one member's desk there, or null. */
 const desksOf = (project) => tabsOf(project).filter((t) => t.staffId);
 const deskOf = (project, staffId) => desksOf(project).find((t) => t.staffId === staffId) || null;
-/** v3.83 the desk's conversation id, kept on the tab so the desk continues it after a restart. */
+/** The tab's conversation id, kept on it so it continues that conversation after a restart (desks v3.83; every extra Claude tab since the fix for chats going empty after an update). */
 function setDeskSession(state, projectId, n, sessionId) {
   const p = findProject(state, projectId);
   const t = tabsOf(p).find((x) => x.n === n);
-  if (!p || !t?.staffId || t.sessionId === sessionId) return state;
+  if (!p || !t || t.shell || t.sessionId === sessionId) return state;
   return { ...state, projects: state.projects.map((x) => (x.id !== projectId ? x : { ...x, tabs: tabsOf(x).map((y) => (y.n === n ? { ...y, sessionId } : y)) })) };
 }
 

@@ -452,7 +452,7 @@ function killPty(id) {
 // Quitting (window closed, Quit, the updater's quitAndInstall): one last look at which tabs are mid-turn, so they
 // resume at the next launch; then the ptys go without clearing their marks.
 function killAll() {
-  if (!quitting && state) checkTurns();
+  if (!quitting && state) { checkTurns(); try { persistTabSessions(); } catch {} }
   quitting = true;
   for (const id of [...terms.keys(), ...logins.keys()]) killPty(id);
   for (const t of relays.values()) { release(t); if (t.pid) dying.push(t.pid); try { t.kill(); } catch {} }
@@ -1415,7 +1415,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   const sl = usageStatusLine(project, configDir, cwd, usageKey(id));
   const settings = M.withMemorySetting(sl?.settings, isDir(cwd) ? projectMemoryDir(cwd, configDir) : null);
   // v3.83 a desk continues its own conversation (kept on the tab), when its transcript is still there
-  if (!sessionId && tab?.staffId && tab.sessionId && TIO.findTranscript(cwd, tab.sessionId, configDir, app.getPath('home'))) sessionId = tab.sessionId;
+  if (!sessionId && tab && !tab.shell && tab.sessionId && (tab.staffId || resume) && TIO.findTranscript(cwd, tab.sessionId, configDir, app.getPath('home'))) sessionId = tab.sessionId;
   const isResume = Boolean(sessionId) || (resume && (!tab || Boolean(tab.worktree)) && hasHistory(cwd, configDir));
   const resumeArgs = sessionId ? ['--resume', sessionId] : isResume ? ['--continue'] : [];
   // Default's plugins and MCP servers for other accounts, other projects' MCP servers (--plugin-dir each,
@@ -5249,10 +5249,13 @@ function deskStates() {
 }
 // every 3 s: a desk's conversation id is kept on its tab (it continues it after a restart); the renderer gets the states
 let deskKey = '';
-setInterval(() => {
+// Keeps the live conversation id of every extra Claude tab (not only desks) in state.json: after a restart or an update
+// the tab resumes it (--resume) instead of starting an empty session. Also called from killAll, before the ptys die.
+function persistTabSessions() {
   if (!state || !isLoaded) return;
   let next = state;
-  for (const p of state.projects) for (const t of P.desksOf(p)) {
+  for (const p of state.projects) for (const t of P.tabsOf(p)) {
+    if (t.shell || P.engineOf(p) !== 'claude') continue;
     const id = P.tabPtyId(p.id, t.n);
     const term = terms.get(id);
     if (!term) continue;
@@ -5261,6 +5264,10 @@ setInterval(() => {
     if (sid) next = P.setDeskSession(next, p.id, t.n, sid);
   }
   if (next !== state) commit(next);
+}
+setInterval(() => {
+  if (!state || !isLoaded) return;
+  persistTabSessions();
   const desks = deskStates();
   const k = JSON.stringify(desks);
   if (k !== deskKey) { deskKey = k; send('staff:desks', desks); }
