@@ -778,7 +778,7 @@ final class WorkletModel: ObservableObject {
       // A text the Mac queued gets a second ack when it is delivered (done) or dropped later (rejected).
       if let project = waitingAcks.removeValue(forKey: id) {
         let text = queuedById.removeValue(forKey: id)?.text
-        if let latest = queuedById.values.last(where: { $0.project == project }) { queuedSend[project] = latest.text } else { queuedSend[project] = nil }
+        if let latest = Array(queuedById.values).last(where: { $0.project == project }) { queuedSend[project] = latest.text } else { queuedSend[project] = nil }
         if status == "rejected" { sendIssue[project] = SendIssue(text: text ?? "", reason: msg["reason"] as? String ?? "failed") }
         break
       }
