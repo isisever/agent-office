@@ -575,7 +575,7 @@ test('v3.46 amendment: Cancel takes a queued task out of its project queue as re
 });
 
 test('v3.46 amendment: main wires waits, the push, Cancel (validated, queued local cards only) and revive for HQ only', () => {
-  assert.match(MAIN, /const hqView = \(\) => \(\{[^\n]*waits: hqWaits\(\) \}\);/);
+  assert.match(MAIN, /const hqView = \(\) => \{[^\n]*waits: hqWaits\(\) \}; \};/);
   assert.match(fnBody('hqWaits'), /t\.status !== 'queued' \|\| t\.machine !== 'self'/);
   assert.match(fnBody('hqTick'), /hqWaitsPush\(\);/);
   assert.match(MAIN, /const broadcast = \(\) => \{[^\n]*hqWaitsPush\(\)/);

@@ -20,6 +20,7 @@
     "newSession": "New session",
     "search": "Filter projects…",
     "hq": "HQ",
+    "boardNeeds": "{n} waiting on you",
     "reports": "Reports",
     "usage": "Usage & cost",
     "usageTitle": "Tokens and estimated cost of the current project",
