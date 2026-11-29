@@ -27,7 +27,8 @@ const MARKER = /^\[Agent Office: remote task #([A-Za-z0-9_.:-]{1,64}) from (?:"[
 
 // answer: the last non-empty main-turn answer; personPrompted: the person typed into the session while the task was
 // open; sid: the session the task was opened in ('' or absent: not known yet)
-export type PendingTask = { id: string; sinceMs: number; answer: string; personPrompted?: boolean; sid?: string }
+// parts: every assistant text of the task's turn(s), in order (the report joins them; absent on an older record: answer only)
+export type PendingTask = { id: string; sinceMs: number; answer: string; personPrompted?: boolean; sid?: string; parts?: string[] }
 export type TaskReport = { ok: boolean; partial: boolean; summary: string; commits: JournalCommit[]; at: number; truncated?: boolean; prs?: string[]; personPrompted?: boolean }
 
 /** The task id of a prompt the app typed for a dispatched task, or undefined. */
@@ -93,10 +94,13 @@ export class ReportTracker {
   }
 
   /** The main turn ended with `running` workers of this session still at work. → the task to report now, if any. */
-  complete(answer: string, running: number): PendingTask | undefined {
+  complete(answer: string, running: number, turnTexts?: string[]): PendingTask | undefined {
     const task = this.pending
     if (!task) return undefined
     if (answer.trim()) task.answer = answer
+    // turnTexts: every assistant text from the marked prompt on (it already holds earlier turns); else the answers seen so far
+    if (turnTexts && turnTexts.some(t => t.trim())) task.parts = [...turnTexts.filter(t => t.trim()), ...(answer.trim() && turnTexts[turnTexts.length - 1]?.trim() !== answer.trim() ? [answer] : [])]   // the transcript may lag: the turn's own answer is always last
+    else if (answer.trim() && task.parts?.[task.parts.length - 1] !== answer) task.parts = [...(task.parts ?? []), answer]
     if (running > 0) return undefined // its agents are still working: the turn after their notifications reports
     this.pending = undefined
     return task
@@ -111,12 +115,54 @@ export function inFlightCount(workers: { doneAt?: number }[], shells: { endAt?: 
   return workers.filter(w => w.doneAt === undefined).length + shells.filter(s => s.endAt === undefined).length
 }
 
-/** The report of a task: the answer redacted and cut, the commits, the time. */
+/**
+ * The assistant texts of the task's turn(s) in a transcript (JSONL): every text block of a main-chain assistant entry after
+ * the prompt that opened task `id` (the marker, `remote task #<id>`); if that prompt is not found, after `sinceMs`.
+ */
+export function taskTexts(jsonl: string, id: string, sinceMs: number): string[] {
+  const entries: { role: 'user' | 'assistant'; texts: string[]; prompt: string; at: number }[] = []
+  for (const line of jsonl.split('\n')) {
+    if (!line.trim()) continue
+    let o: any
+    try { o = JSON.parse(line) } catch { continue }
+    if (!o || o.isSidechain === true || (o.type !== 'user' && o.type !== 'assistant')) continue
+    const c = o.message?.content
+    const blocks: any[] = typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? c : []
+    const texts = blocks.filter(b => b && b.type === 'text' && typeof b.text === 'string' && b.text.trim()).map(b => b.text as string)
+    const at = Date.parse(o.timestamp)
+    entries.push({ role: o.type, texts, prompt: o.type === 'user' && !blocks.some(b => b?.type === 'tool_result') ? texts.join('\n') : '', at: Number.isFinite(at) ? at : 0 })
+  }
+  let from = -1
+  for (let i = entries.length - 1; i >= 0; i--) if (entries[i].prompt && taskIdOf(entries[i].prompt) === id) { from = i; break }
+  const out: string[] = []
+  entries.forEach((e, i) => {
+    if (e.role !== 'assistant' || !e.texts.length) return
+    if (from >= 0 ? i > from : e.at >= sinceMs) out.push(...e.texts)
+  })
+  return out
+}
+
+const TRIM_MARK = (n: number) => `\n\n[... ${n} characters trimmed from the middle ...]\n\n`
+
+/** Joins a turn's assistant texts in order within `max`: over it, the head and the tail are kept and the middle is trimmed. */
+export function assembleSummary(parts: string[], max = REPORT_MAX): { text: string; trimmed: boolean } {
+  const texts: string[] = []
+  for (const p of parts) { const t = p.trim(); if (t && texts[texts.length - 1] !== t) texts.push(t) }
+  const full = texts.join('\n\n')
+  if (full.length <= max) return { text: full, trimmed: false }
+  const room = Math.max(0, max - TRIM_MARK(full.length).length)
+  const head = Math.floor(room * 0.4)
+  const tail = room - head
+  return { text: full.slice(0, head) + TRIM_MARK(full.length - head - tail) + full.slice(full.length - tail), trimmed: true }
+}
+
+/** The report of a task: the answer(s) redacted and cut, the commits, the time. */
 export function reportOf(task: PendingTask, commits: JournalCommit[], now: number, partial = false): TaskReport {
-  const full = redact(task.answer.trim())
-  const summary = clip(full, REPORT_MAX) || '(the session gave no answer)'
+  const assembled = task.parts?.length ? assembleSummary(task.parts.map(p => redact(p.trim()))) : undefined
+  const full = assembled ? assembled.text : redact(task.answer.trim())
+  const summary = (assembled ? full : clip(full, REPORT_MAX)) || '(the session gave no answer)'
   const prs = [...new Set(full.match(PR_RE) || [])].slice(0, 10)
-  return { ok: true, partial, summary, commits: commits.slice(0, REPORT_COMMITS), at: now, ...(full.length > REPORT_MAX ? { truncated: true } : {}), ...(prs.length ? { prs } : {}), ...(task.personPrompted ? { personPrompted: true } : {}) }
+  return { ok: true, partial, summary, commits: commits.slice(0, REPORT_COMMITS), at: now, ...(assembled?.trimmed || full.length > REPORT_MAX ? { truncated: true } : {}), ...(prs.length ? { prs } : {}), ...(task.personPrompted ? { personPrompted: true } : {}) }
 }
 
 /** Writes <root>/reports/<id>.json for the app (never throws). */
