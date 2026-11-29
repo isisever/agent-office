@@ -15,6 +15,7 @@ const A = require('./src/accounts.js');
 const U = require('./src/usage.js');
 const EM = require('./src/effective-model.js');
 const N = require('./src/attention.js');
+const WG = require('./src/wait-gate.js');
 const OS = require('./src/platform.js');
 const PG = require('./src/pty-guard.js');
 const L = require('./src/locales.js');
@@ -4420,17 +4421,23 @@ function liveTabEntries(projectId) {
   return out;
 }
 /** Phone Office list: per project the busiest tab state and how many tabs are open (hook files may not exist for every account). */
+/** True when the project's tabs run in bypass mode (the switch, or a running tab started with it). */
+function projectSkips(projectId) {
+  const p = P.findProject(state, projectId);
+  return Boolean(p) && WG.skipsPrompts({ skip: P.skipPermissionsOf(p), startedSkip: skipStarted.has(projectId) });
+}
 function liveTabsOf(projectId) {
   let tabs = 0, live;
+  const skips = projectSkips(projectId);
   for (const id of terms.keys()) {
     if (id !== projectId && !id.startsWith(`${projectId}:`)) continue;
     tabs++;
-    const l = liveStatusCache.get(id, () => liveStatusOf(id));
+    const l = WG.gateLive(liveStatusCache.get(id, () => liveStatusOf(id)), skips);
     if (l === 'approval' || (l === 'working' && live !== 'approval')) live = l;
   }
   // v3.182 the running tabs that have a session: what a peer lists under the project
   const tabList = liveTabEntries(projectId).map((e) => {
-    const l = liveStatusCache.get(e.id, () => liveStatusOf(e.id));
+    const l = WG.gateLive(liveStatusCache.get(e.id, () => liveStatusOf(e.id)), skips);
     return { sid: e.sid, label: e.label, status: l === 'approval' || l === 'working' ? l : 'idle' };
   });
   return { tabs, live, tabList };
@@ -4458,6 +4465,8 @@ function startPolling() {
     if (!win.isFocused() && tick++ % 4 !== 0) return;
     try {
       const d = s.readOffice(state.projects.map((p) => p.name), undefined, undefined, sessionAliases(), P.projectPlaces(state.projects), agySessions());
+      // a project that runs with Skip permissions has no dialog that waits for the person (src/wait-gate.js)
+      d.projects = WG.gateOffice(d.projects, new Set(state.projects.filter((p) => projectSkips(p.id)).map((p) => p.name)));
       send('office:data', d);
       lastOffice = d.projects;
       updateAttention();

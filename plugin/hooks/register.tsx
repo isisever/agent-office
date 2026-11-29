@@ -1799,6 +1799,8 @@ export const register: Register = on => {
       const answer = await next(e)
       return answer.decision ? answer : { ...answer, decision: { behavior: 'allow' } }
     }
+    // bypass mode answers every call without a dialog: nothing waits for the person (a stale record would show a false ask)
+    if (e.permission_mode === 'bypassPermissions') return next(e)
     // what the phone may be shown and how many dialogs are open: parallel subagents each open their own
     const { detail, protectedPath } = permissionDetail(tool, e.tool_input)
     const mail = (await isMailSession($)) && mailGuardDecision(tool, typeof e.permission_mode === 'string' ? e.permission_mode : undefined, guardLang) !== undefined
