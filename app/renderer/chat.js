@@ -12,7 +12,7 @@ import { isFreeOption, liveStatus, openOnScreen, screenKey, mustUseTerminal } fr
 import { slashQuery, matchCommands } from '../src/slash-match.mjs';
 import { withReply, quoteExcerpt } from '../src/chat-reply.mjs';
 import { limitFlow } from '../src/chat-superseded.mjs';
-import { findPending } from '../src/chat-pending.mjs';
+import { findPending, staleAfterTurn } from '../src/chat-pending.mjs';
 import { blocks as mdBlocks } from '../src/chat-md.mjs';
 import { pathNodes, markCode, linkFiles } from './file-links-ui.js';
 import { chipInfo, addChips, dropText, withMentions, splitMentions, pickerState, managerOffNote, modelChoices, modeChoices } from '../src/composer.mjs';
@@ -412,7 +412,16 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     list.append(n);
     empty.hidden = true;
     list.scrollTop = list.scrollHeight;
-    setTimeout(() => { if (pending.includes(n)) { dropPending(n); n.remove(); } }, 120000);
+    setTimeout(() => { if (pending.includes(n) && !gui?.live.busy) { dropPending(n); n.remove(); } }, 120000);   // a long tool run keeps it queued
+  }
+  /** safety net: a turn ended, so anything sent during it that the transcript never echoed is dropped (no ghosts) */
+  let turnEndedAt = 0;
+  let sweepTimer = 0;
+  function sweepPending() {
+    clearTimeout(sweepTimer);
+    sweepTimer = setTimeout(() => {
+      for (const i of staleAfterTurn(pendingMeta, turnEndedAt, Date.now()).reverse()) { const n = pending[i]; dropPending(n); n.remove(); }
+    }, 3100);
   }
   // ---- a message's own buttons (shown on hover): copy its text, reply to it
   async function copyText(text, btn) {
@@ -785,7 +794,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   // ---- v3.108 GUI chat: the open request as a card, the live line, Stop
   function setGui(g) {
     const was = Boolean(gui);
+    const wasBusy = Boolean(gui?.live.busy);
     gui = g ? { ...g, asks: (g.asks || []).filter((a) => !answered.has(a.id)) } : null;
+    if (wasBusy && !gui?.live.busy) { turnEndedAt = Date.now(); sweepPending(); }
     drawPicks();
     if (gui && !was) { menu = null; menuShown = ''; texts(); }
     if (!gui) { if (was) { dropStream(); askShown = ''; card.hidden = true; syncJump(); card.replaceChildren(); stop.hidden = true; endBox.hidden = true; contBox.hidden = true; texts(); } return; }

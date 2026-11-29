@@ -64,7 +64,7 @@ jobs:
       - name: Studio file links (path detector, open policy)
         run: node --test app/test/file-links.test.mjs
       - name: Chat view (transcript items, menus, "/" commands, replies)
-        run: node --test app/test/chat.test.cjs app/test/tui-menu.test.mjs app/test/slash-commands.test.cjs
+        run: node --test app/test/chat.test.cjs app/test/chat-pending.test.mjs app/test/tui-menu.test.mjs app/test/slash-commands.test.cjs
       - name: GUI chat (SDK protocol, permission cards, auto-approve copy, held tabs, kept terminal choice)
         run: node --test app/test/gui-session.test.cjs app/test/gui-holds.test.cjs
       - name: 3D office (scene boxes)
