@@ -34,6 +34,8 @@
     "reports": "Reports",
     "usage": "Usage & cost",
     "usageTitle": "Tokens and estimated cost of the current project",
+    "mail": "Mail",
+    "mailTitle": "Draft mail from agents; you review and send",
     "routines": "Routines",
     "project": "Project",
     "running": "Running",

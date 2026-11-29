@@ -43,3 +43,11 @@ test('no MCP tool sends and mail:send stays pending-only', () => {
   assert.match(main, /MACC\.toolAllowed/);
   assert.ok(!/not-a-desk/.test(main));
 });
+test('Studio sidebar has a Mail row that shows the Mail panel; en and tr keys exist', () => {
+  const studio = fs.readFileSync(path.join(__dirname, '../renderer/studio.js'), 'utf8');
+  assert.match(studio, /showPanel\('#sb-panel-mail'\)/);
+  for (const l of ['en', 'tr']) {
+    const j = JSON.parse(fs.readFileSync(path.join(__dirname, `../locales/${l}.json`), 'utf8'));
+    assert.ok(j.studio.mail && j.studio.mailTitle, l);
+  }
+});
