@@ -10,13 +10,15 @@ const { execFile } = require('child_process');
 const taskkillArgs = (pid) => ['/pid', String(pid), '/T', '/F'];
 
 /**
- * @param {{ pid?: number, kill?: (signal?: string) => any } | null | undefined} child
+ * @param {{ pid?: number, exitCode?: number | null, signalCode?: string | null, kill?: (signal?: string) => any } | null | undefined} child
  * @param {{ platform?: string, signal?: string, exec?: Function, killGroup?: (pid: number, signal: string) => void }} [opts]
  *   exec: child_process.execFile (a test passes a fake); killGroup: process.kill (a test passes a fake)
  * @returns {'taskkill' | 'group' | 'child' | 'none'} what was used
  */
 function killTree(child, { platform = process.platform, signal = 'SIGKILL', exec = execFile, killGroup = process.kill } = {}) {
   if (!child) return 'none';
+  // Already exited: the pid may have been reused, so never signal it (taskkill would hit an unrelated process).
+  if (child.exitCode != null || child.signalCode != null) return 'none';
   const pid = child.pid;
   if (pid) {
     if (platform === 'win32') {

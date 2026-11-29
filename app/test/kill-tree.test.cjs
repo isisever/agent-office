@@ -44,3 +44,13 @@ test('POSIX: a group kill that throws falls back to child.kill; no pid or no chi
   assert.equal(killed, 'nopid-SIGKILL');
   assert.equal(killTree(null), 'none');
 });
+
+test('an already exited child is left alone on every platform', () => {
+  for (const platform of ['win32', 'darwin', 'linux']) {
+    const exec = () => assert.fail('no exec for an exited child');
+    const killGroup = () => assert.fail('no group kill for an exited child');
+    const kill = () => assert.fail('no child.kill for an exited child');
+    assert.equal(killTree({ pid: 5, exitCode: 0, signalCode: null, kill }, { platform, exec, killGroup }), 'none');
+    assert.equal(killTree({ pid: 5, exitCode: null, signalCode: 'SIGKILL', kill }, { platform, exec, killGroup }), 'none');
+  }
+});
