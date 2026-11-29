@@ -32,7 +32,7 @@ body.studio {
   --st-raised: #ffffff;      /* composer, cards */
   --st-bubble: #ebe7de;      /* the person's message */
   --st-text: #29261f;
-  --st-muted: #75716a;
+  --st-muted: #64605a;
   --st-faint: #a19c93;
   --st-label: #5f5b54;       /* readable group labels (5.8:1 on side) */
   --grp-red: #b3261e; --grp-orange: #a64b12; --grp-yellow: #856000; --grp-green: #2f7a3a; --grp-teal: #00756a; --grp-blue: #2a5db0; --grp-purple: #6b44b0; --grp-pink: #ad2f68;
