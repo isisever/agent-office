@@ -17,6 +17,7 @@ import { blocks as mdBlocks } from '../src/chat-md.mjs';
 import { chipInfo, addChips, dropText, withMentions, splitMentions, pickerState, managerOffNote, modelChoices, modeChoices } from '../src/composer.mjs';
 import { icon } from './studio-icons.js';
 import { modePicker } from './mode-picker.js';
+import { shouldShowFullAccessBanner, markShown, readShown, STORE_KEY as FA_KEY } from '../src/fa-banner.mjs';
 import { parseBang, blockScript, needsConfirm, appendCapped } from '../src/chat-bash.mjs';
 import { contextUsage, shortTokens, defaultModelName } from '../src/studio-ux.mjs';
 import { syncSelect, setProp } from './select-sync.js';
@@ -133,6 +134,18 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   const endBox = h('div', { class: 'chat-end' }, endText, endPre, h('div', { class: 'chat-menu-nav' }, endBtn));
   endBox.hidden = true;
   let endShown = '';
+  // One-time "Full access is on" banner (shown once per chat; src/fa-banner.mjs)
+  const faText = h('span', {});
+  const faBox = h('div', { class: 'chat-fa-banner', role: 'status' }, faText, h('button', { class: 'chat-image-x', type: 'button', 'aria-label': 'x', onclick: () => { faBox.hidden = true; } }, '✕'));
+  faBox.hidden = true;
+  function maybeFullAccessBanner(/** @type {string} */ mode) {
+    let shown = [];
+    try { shown = readShown(window.localStorage); } catch { /* storage unavailable: show nothing persistent */ }
+    if (!shouldShowFullAccessBanner(mode, String(ptyId), shown)) return;
+    try { window.localStorage.setItem(FA_KEY, JSON.stringify(markShown(shown, String(ptyId)))); } catch { /* ignore */ }
+    faText.textContent = t('chat.pick.fullAccessOn');
+    faBox.hidden = false;
+  }
   // v3.146 Studio: an interrupted session is offered a one-click Continue (main's offers; src/resume.js)
   const contText = h('div', { class: 'chat-end-title' });
   const contBtn = h('button', { class: 'chat-send', onclick: () => { contBox.hidden = true; api.work?.continueTab(ptyId); setTimeout(poll, 500); } });
@@ -221,7 +234,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   picker.hidden = true;
   agentView.tabIndex = -1;
   agentView.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeAgent(); } });
-  el.append(banner, fbBar, list, empty, agentView, picker, live, card, endBox, contBox, agentBar, replyBar, composer, why);
+  el.append(banner, fbBar, faBox, list, empty, agentView, picker, live, card, endBox, contBox, agentBar, replyBar, composer, why);
   // v3.120 Studio UX: "jump to latest" while the list is scrolled up
   const jump = h('button', { class: 'chat-jump chat-studio-only', type: 'button', title: t('chat.jumpLatest'), 'aria-label': t('chat.jumpLatest'), onclick: () => { list.scrollTo?.({ top: list.scrollHeight, behavior: 'smooth' }); } }, icon('down', 14), h('span', {}, t('chat.jumpLatest')));
   jump.hidden = true;
@@ -1085,7 +1098,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   async function setting(/** @type {'model' | 'mode'} */ key, /** @type {string} */ value) {
     let r = 'error';
     try { r = api.chat.setting ? await api.chat.setting(ptyId, key, value) : 'not-running'; } catch (e) { console.error(e); }
-    if (r === 'ok') { picks = { ...picks, [key]: value }; if (gui) gui.settings = { model: '', mode: '', ...(gui.settings || {}), [key]: value }; note(''); }
+    if (r === 'ok') { picks = { ...picks, [key]: value }; if (gui) gui.settings = { model: '', mode: '', ...(gui.settings || {}), [key]: value }; note(''); if (key === 'mode') maybeFullAccessBanner(value); }
     else {
       // claude's own error text when it refused; the pickers go back to what runs (drawPicks reads the unchanged state)
       const busyFull = r === 'busy' && key === 'mode' && value === 'bypassPermissions';
