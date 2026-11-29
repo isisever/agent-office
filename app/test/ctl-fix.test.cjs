@@ -73,3 +73,11 @@ test('iOS controller sends ctl2 messages only to a desktop that advertised ctl2'
   assert.match(src, /CTL2_ONLY\.has\(msg\.t\)[^]*waitCaps[^]*caps\?\.includes\('ctl2'\)[^]*mac-outdated/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', '..', 'ios', 'AgentOfficeRemote', 'tr.lproj', 'Localizable.strings'), 'utf8'), /"Update Agent Office on your Mac"/);
 });
+
+test('link-host passes the delivered callback of a ctl-op through to ctlOp (second done ack for queued sends)', () => {
+  const HOST = fs.readFileSync(path.join(__dirname, '..', 'src', 'link-host.js'), 'utf8');
+  const line = HOST.split('\n').find((l) => l.includes("link.on('ctl-op'"));
+  assert.ok(line);
+  assert.match(line, /answer, late, delivered, reply \}/);
+  assert.match(line, /d\.ctlOp\(op, project, \{ [^}]*\bdelivered\b[^}]* \}\)/);
+});
