@@ -30,7 +30,7 @@ const server = (raw, def) => (raw && HOST_RE.test(String(raw.host || '')) ? {
 } : null);
 
 /** One stored account → the account, or null. The password / token is never here (main's encrypted store). */
-function normalizeAccount(raw) {
+function normalizeAccountBase(raw) {
   if (!raw || typeof raw !== 'object' || !ACCOUNT_ID_RE.test(String(raw.id)) || !PROVIDERS.includes(raw.provider)) return null;
   const address = G.addressOf(raw.address);
   if (!address) return null;
@@ -49,6 +49,11 @@ function normalizeAccount(raw) {
   const smtp = server(raw.smtp || (host ? { host } : null), exchange ? { port: 587, security: 'starttls' } : { port: 465, security: 'tls' });
   if (!imap || !smtp) return null;
   return { id: raw.id, label, provider: exchange ? 'exchange' : 'imap', address, user: str(raw.user, 200) || address, imap, smtp };
+}
+/** An account; `sessions: true` = agents in the person's own sessions (not desks) may draft from it. */
+function normalizeAccount(raw) {
+  const a = normalizeAccountBase(raw);
+  return a && raw.sessions === true ? { ...a, sessions: true } : a;
 }
 const normalizeAccounts = (list) => {
   const out = [];
