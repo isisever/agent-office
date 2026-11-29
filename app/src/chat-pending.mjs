@@ -39,7 +39,7 @@ function matchRank(a, b) {
  * @param {number} now
  * @param {number} [windowMs]
  */
-export function findPending(pending, text, now, windowMs = 120000) {
+export function findPending(pending, text, now, windowMs = 6 * 3600 * 1000) {
   let partial = -1;
   for (let i = 0; i < pending.length; i++) {
     if (now - pending[i].at > windowMs) continue;
@@ -48,4 +48,20 @@ export function findPending(pending, text, now, windowMs = 120000) {
     if (rank === 1 && partial < 0) partial = i;
   }
   return partial;
+}
+
+/**
+ * Safety net: indexes of pending entries that must be dropped because the turn they were sent in has finished
+ * (`turnEndedAt`, ms) and the transcript had `graceMs` to echo them. An interrupted, injected or rewrapped message
+ * may never match by text; without this it would stay at the bottom as a ghost.
+ * @param {{ text: string, at: number }[]} pending
+ * @param {number} turnEndedAt
+ * @param {number} now
+ * @param {number} [graceMs]
+ */
+export function staleAfterTurn(pending, turnEndedAt, now, graceMs = 3000) {
+  const out = [];
+  if (!turnEndedAt || now - turnEndedAt < graceMs) return out;
+  for (let i = 0; i < pending.length; i++) if (pending[i].at <= turnEndedAt) out.push(i);
+  return out;
 }

@@ -1,7 +1,7 @@
 // Studio chat: a sent message's local bubble is reconciled with the transcript's copy by text, never by position.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeText, sameMessage, findPending } from '../src/chat-pending.mjs';
+import { normalizeText, sameMessage, findPending, staleAfterTurn } from '../src/chat-pending.mjs';
 
 const now = 1_000_000;
 
@@ -48,4 +48,16 @@ test('a long text truncated by the transcript (trailing ellipsis) still matches'
   const cut = `${long.slice(0, 20000)}…`;
   assert.equal(findPending([{ text: long, at: now }], cut, now), 0);
   assert.equal(sameMessage(`${long}…`, long), true);
+});
+
+test('a queued message still matches its echo after a long tool run (no 2 minute cut-off)', () => {
+  const pending = [{ text: 'stop and check the logs', at: now - 10 * 60 * 1000 }];
+  assert.equal(findPending(pending, 'stop and check the logs', now), 0);
+});
+
+test('staleAfterTurn drops only entries sent before the turn ended, after the grace period', () => {
+  const meta = [{ text: 'old', at: now - 5000 }, { text: 'new', at: now + 1000 }];
+  assert.deepEqual(staleAfterTurn(meta, now, now + 1000), []);
+  assert.deepEqual(staleAfterTurn(meta, now, now + 3500), [0]);
+  assert.deepEqual(staleAfterTurn(meta, 0, now + 9999), []);
 });
