@@ -1490,7 +1490,9 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // v3.85 a mail session: Claude Code itself asks the person for every action beyond reading (ask rules for the
   // built-in tools and every other MCP server of its file, bypass and auto mode off) and loads only the servers of
   // its --mcp-config file (no claude.ai connectors, no account servers: none of them could send mail behind the outbox)
-  const guarded = mailGuarded ? MG.guardSettings(settings, Object.keys(readJson(prepared.mcpConfig || '')?.mcpServers || {}).filter((n) => n !== MMCP.SERVER_NAME)) : deskAccountRules(r, account, settings);
+  const guarded0 = mailGuarded ? MG.guardSettings(settings, Object.keys(readJson(prepared.mcpConfig || '')?.mcpServers || {}).filter((n) => n !== MMCP.SERVER_NAME)) : deskAccountRules(r, account, settings);
+  // v3.86 every Claude Code session: deny rules for userData/mcp (per-tab tokens), best effort
+  const guarded = MG.withMcpDeny(guarded0, path.join(app.getPath('userData'), 'mcp'));
   // v3.94 a long rule list goes through the settings file too: one command line argument has a size limit
   let settingsArg = guarded;
   if (guarded && (IS_WIN || guarded.length > DR.MAX_ARG_CHARS)) {
@@ -1585,9 +1587,9 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       env.AGENT_OFFICE_STUDIO = '1';
       // v3.149 every GUI chat starts in auto mode (v3.120: Auto-approve projects only; never HQ, a desk, a guarded or a skip session)
       const startMode = STU.guiStartModeArgs({ gui: true, autoApprove: P.autoApproveOf(project), hq: Boolean(project.hq), modes: reportedModesOf(project),
-        lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: mailGuarded || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }) });
+        lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: mailGuarded || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded0 !== settings }) });
       // v3.162 a restart (idle restart, account move, resume) keeps what the person picked in the pickers
-      const kept = STU.restartPickArgs({ picks: guiPicks.get(id), modes: reportedModesOf(project), lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: mailGuarded || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }), models: ML.modelValues(ML.cachedModels(readModelCache(), ML.accountKey(configDir))) });
+      const kept = STU.restartPickArgs({ picks: guiPicks.get(id), modes: reportedModesOf(project), lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: mailGuarded || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded0 !== settings }), models: ML.modelValues(ML.cachedModels(readModelCache(), ML.accountKey(configDir))) });
       const guiArgv = [...GS.guiArgs(guiPrompt ? args.slice(0, -1) : args), ...(kept.mode.length ? kept.mode : startMode), ...kept.model];
       // v3.161 Windows: claude starts directly (its .cmd shim through cmd.exe), piped, no console window; no login shell there
       const winGui = IS_WIN ? windowsClaude(guiArgv, env) : null;
@@ -1618,7 +1620,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   if (!project.hq && (P.skipPermissionsOf(project) || P.autoApproveOf(project))) promptless.add(id); else promptless.delete(id);
   if (P.skipPermissionsArgs(project).length > 0) skipStarted.add(id); else skipStarted.delete(id);
   // v3.121 a mail desk, a staff desk or a session with extra permission rules keeps its mode; skip permissions is shown
-  guiModeLock.set(id, STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: mailGuarded || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }));
+  guiModeLock.set(id, STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: mailGuarded || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded0 !== settings }));
   // v3.116 inputAt: when something was last typed into the tab (a start prompt counts), for guiRecent
   activity.set(id, { at: startedAt, draft: false, inputAt: prompt ? startedAt : 0 });
   mcpPrint.set(id, { started: print, current: print });

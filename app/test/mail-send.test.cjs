@@ -66,3 +66,11 @@ test('the mail server alone never changes the mode, Auto-approve or connectors (
   assert.doesNotMatch(src, /if \(mailMcp\) \{\s*\n\s*env\.AGENT_OFFICE_MAIL_GUARD/);
   assert.doesNotMatch(src, /\.\.\.\(mailMcp \|\| prepared\.strict/);
 });
+test('withMcpDeny adds deny rules for the token folder and keeps existing rules (finding 3)', () => {
+  const G = require('../src/mail/guard.js');
+  const o = JSON.parse(G.withMcpDeny(JSON.stringify({ permissions: { deny: ['Read(x)'], allow: ['Bash(ls)'] } }), '/u/Agent Office/mcp'));
+  assert.ok(o.permissions.deny.includes('Read(x)') && o.permissions.allow.includes('Bash(ls)'));
+  for (const t of ['Read', 'Edit', 'Write']) assert.ok(o.permissions.deny.includes(`${t}(//u/Agent Office/mcp/**)`));
+  assert.ok(o.permissions.deny.some((r) => r.startsWith('Bash(') && r.includes('/u/Agent Office/mcp')));
+  assert.ok(JSON.parse(G.withMcpDeny(null, '/u/mcp')).permissions.deny.length);
+});

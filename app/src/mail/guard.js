@@ -173,8 +173,24 @@ function guardSettings(json, otherServers = []) {
   });
 }
 
+/**
+ * Finding 3, best effort: deny rules so no Claude Code session reads or edits the per-tab MCP token files in `dir`
+ * (userData/mcp). A same-user process outside Claude Code can still read them; see MAIL-SEND.md.
+ * @param {string | null} json settings JSON or null @param {string} dir absolute folder
+ */
+function withMcpDeny(json, dir) {
+  let obj = {};
+  try { obj = json ? JSON.parse(json) : {}; } catch { obj = {}; }
+  if (typeof dir !== 'string' || !dir.startsWith('/')) return json;
+  const perms = obj.permissions && typeof obj.permissions === 'object' ? obj.permissions : {};
+  const rel = dir.replace(/\/+$/, '');
+  const deny = [...new Set([...(Array.isArray(perms.deny) ? perms.deny : []),
+    ...['Read', 'Edit', 'Write', 'NotebookEdit'].map((t) => `${t}(/${rel}/**)`), `Bash(*${rel}*)`])];
+  return JSON.stringify({ ...obj, permissions: { ...perms, deny } });
+}
+
 module.exports = {
-  ASK_TOOLS, guardSettings,
+  ASK_TOOLS, guardSettings, withMcpDeny,
   BODY_MAX, SUBJECT_MAX, DRAFT_BODY_MAX, DRAFT_RECIPIENTS_MAX, INJECTION_PATTERNS,
   cleanText, cleanLine, flagsOf, wrapForModel, addressOf, checkDraft, draftWarnings,
 };
