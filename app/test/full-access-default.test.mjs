@@ -51,8 +51,9 @@ test('addProject call sites: only user-created ones pass the setting; member wor
   const calls = mainSrc.match(/P\.addProject\([^\n]*\)/g) || [];
   assert.ok(calls.length >= 6);
   const without = calls.filter((c) => !/newProjectOpts\(\)/.test(c));
-  assert.equal(without.length, 2, without.join('\n'));   // ensurePersonal (member workspace) and runImport
+  assert.equal(without.length, 3, without.join('\n'));   // ensurePersonal (member workspace), runImport and handoff adopt (handoff.js leaves skipPermissions out on purpose)
   assert.ok(without.some((c) => /m\.accountId/.test(c)));
+  assert.ok(without.some((c) => /accountId \? \{ accountId \}/.test(c)));
 });
 
 test('guiAsk does not blindly approve asks in a skip project', () => {
@@ -92,4 +93,13 @@ test('start screen: Full access is preselected when on, until a mode is picked',
   assert.equal(startModeDefault({ ...on, current: 'plan', touched: false }), 'plan');
   assert.equal(startModeDefault({ fullAccessDefault: false, modes: START_MODES, current: '', touched: false }), '');
   assert.equal(startModeDefault({ fullAccessDefault: true, modes: ['', 'plan'], current: '', touched: false }), '');
+  assert.equal(startModeDefault({ ...on, current: '', touched: false, noFullAccessDefault: true }), '');
+  assert.equal(startModeDefault({ ...on, current: '', touched: false, noFullAccessDefault: false }), 'bypassPermissions');
+});
+
+test('an adopted (handed-in) project has no skipPermissions even when the default is on', () => {
+  const opts = { accountId: 'default' };   // what the handoff adopt call site passes: no newProjectOpts()
+  const r = P.addProject({ ...base(), fullAccessDefault: true }, '/tmp/handed', opts);
+  assert.equal(r.project.skipPermissions, undefined);
+  assert.equal(P.skipPermissionsOf(r.project), false);
 });

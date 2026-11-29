@@ -97,11 +97,11 @@ export function startPickers(caps) {
 /**
  * The start screen's permission mode when the app-wide "New projects and chats start in Full access" setting is on:
  * Full access is preselected until the person has picked a mode themselves, and only when the account offers it.
- * @param {{ current: string, touched: boolean, fullAccessDefault: boolean, modes: string[] }} o
+ * @param {{ current: string, touched: boolean, fullAccessDefault: boolean, modes: string[], noFullAccessDefault?: boolean }} o
  * @returns {string}
  */
-export function startModeDefault({ current, touched, fullAccessDefault, modes }) {
-  if (touched || current || !fullAccessDefault) return current;
+export function startModeDefault({ current, touched, fullAccessDefault, modes, noFullAccessDefault }) {
+  if (touched || current || !fullAccessDefault || noFullAccessDefault) return current;
   return modes.includes(FULL_ACCESS) ? FULL_ACCESS : current;
 }
 

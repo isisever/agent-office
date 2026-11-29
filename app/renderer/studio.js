@@ -261,7 +261,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     try { r = await hooks.startSession(id, { ...plan, reuseN }, text); } catch (e) { console.error(e); }
     startBusy = false;
     startSend.disabled = false;
-    if (r.ok) { startTab = null; startText.value = ''; startNote.textContent = ''; starting = false; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
+    if (r.ok) { startTab = null; startText.value = ''; startNote.textContent = ''; starting = false; startModeTouched = false; startMode.value = ''; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
     startTab = r.n ? { projectId: id, tabMode: plan.tabMode, n: r.n } : null;
     // the prompt was not sent: it stays in the box, and the note names the step that failed and why
     if (!startText.value.trim()) startText.value = text;
@@ -684,7 +684,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const modeLabel = (/** @type {string} */ m) => (m ? modeText(m) : can.shownMode ? modeText(can.shownMode) : t('studio.start.modeDefault'));
     // v3.120 the account's reported modes (studio:models caps.modes), else START_MODES; Auto also turns on the project's Auto-approve
     const modes = Array.isArray(caps?.modes) && caps.modes.length ? ['', ...caps.modes] : START_MODES;
-    const dv = can.mode ? startModeDefault({ current: startMode.value, touched: startModeTouched, fullAccessDefault, modes }) : '';   // app-wide Full access default
+    const dv = can.mode ? startModeDefault({ current: startMode.value, touched: startModeTouched, fullAccessDefault, modes, noFullAccessDefault: caps?.noFullAccessDefault === true }) : '';   // app-wide Full access default
     syncSelect(startMode, (can.mode ? modes : ['']).map((m) => ({ value: m, label: modeLabel(m) })), dv);
     setProp(startMode, 'disabled', !can.mode);
     setProp(startMode, 'hidden', !can.model && !can.lock);
@@ -699,7 +699,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
    * v3.120 Studio UX: the start screen's models are the selected project's account's (main's per-account cache, filled
    * by a session or a short probe). Until the probe answers: only the default option and a loading line.
    */
-  /** @type {Map<string, { models: any[], loading: boolean, at: number, caps?: { gui: boolean, modeLock: string, modes?: string[], autoApprove?: boolean } | null }>} */
+  /** @type {Map<string, { models: any[], loading: boolean, at: number, caps?: { gui: boolean, modeLock: string, modes?: string[], autoApprove?: boolean, noFullAccessDefault?: boolean } | null }>} */
   const startLists = new Map();
   let startModelsAsked = '';
   let startModelsTimer = /** @type {any} */ (null);
@@ -720,7 +720,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     startModelsAsked = projectId;
     api.chat.startModels(projectId).then((/** @type {any} */ r) => {
       startModelsAsked = '';
-      const caps = r && typeof r.gui === 'boolean' ? { gui: r.gui, modeLock: typeof r.modeLock === 'string' ? r.modeLock : '', modes: Array.isArray(r.modes) ? r.modes.filter((/** @type {any} */ m) => typeof m === 'string') : [], autoApprove: r.autoApprove === true } : null;
+      const caps = r && typeof r.gui === 'boolean' ? { gui: r.gui, modeLock: typeof r.modeLock === 'string' ? r.modeLock : '', modes: Array.isArray(r.modes) ? r.modes.filter((/** @type {any} */ m) => typeof m === 'string') : [], autoApprove: r.autoApprove === true, noFullAccessDefault: r.noFullAccessDefault === true } : null;
       const had = JSON.stringify(startLists.get(projectId)?.caps || null);
       startLists.set(projectId, { models: Array.isArray(r?.models) ? r.models : [], loading: Boolean(r?.loading), at: Date.now(), caps });
       if (startProject.value === projectId) { if (had !== JSON.stringify(caps)) drawStart(current()); else drawStartModels(projectId); }

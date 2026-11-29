@@ -3811,7 +3811,7 @@ function handoffDeps() {
     adopt({ dir, settings, sessionIds, accountId }) {
       // addProject returns the project already at dir (with its own account) when there is one; the transcripts were
       // written under that same account by target(), so --resume finds them
-      const r = P.addProject(state, dir, { ...(accountId ? { accountId } : {}), ...newProjectOpts() });
+      const r = P.addProject(state, dir, { ...(accountId ? { accountId } : {}) });
       let next = { ...r.state, projects: r.state.projects.map((x) => (x.id === r.project.id ? { ...x, ...settings } : x)) };
       next = { ...next, ...P.normalizeState(next) };
       next = { ...next, mcpServers: MS.adoptHeld(next.mcpServers || [], r.project.dir, r.project.id) }; // v3.44 its servers again
@@ -6544,7 +6544,7 @@ ipcMain.handle('studio:models', (_e, projectId) => {
   probeModels(configDir);   // only when a list is missing and no probe runs or failed lately (ML.probeDue)
   const gui = guiTab('', { project: p, tab: null }, { studio: true });
   const modeLock = STU.modeLock({ skip: P.skipPermissionsArgs(p).length > 0 });
-  return { ...ML.startModels(readModelCache(), key, modelProbes.has(key)), gui, modeLock, modes: modesOf(p), autoApprove: !p.hq && P.autoApproveOf(p) };
+  return { ...ML.startModels(readModelCache(), key, modelProbes.has(key)), gui, modeLock, modes: modesOf(p), autoApprove: !p.hq && P.autoApproveOf(p), noFullAccessDefault: Boolean(p.staffOwner || p.mailMcp) };   // member workspaces and mail-guarded projects never get the app-wide Full access default
 });
 function guiInfo(id) {
   const t = terms.get(id);
