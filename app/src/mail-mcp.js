@@ -42,7 +42,7 @@ const TOOLS = [
   },
   {
     name: 'mail_draft',
-    description: 'Puts a draft in the person\'s outbox in Agent Office as a send card in the chat. It is NOT sent: you can never send it, the person reads it and clicks Send (or Discard). If you do not know the recipient\'s address, ASK the person for it first; never invent, guess or complete an address. Plain text only, at most 10 recipients. To attach files give attachments: absolute paths of regular files (max 20 MB each, 25 MB total; secrets folders such as ~/.ssh and ~/.claude are refused); they are read only when the person clicks Send. For a reply give reply_to (the id of the mail you answer): the draft stays in that conversation. Returns { draft_id, status: "awaiting-approval" } or a refusal.',
+    description: 'Puts a draft in the person\'s outbox in Agent Office as a send card in the chat. It is NOT sent: you can never send it, the person reads it and clicks Send (or Discard). If you do not know the recipient\'s address, ASK the person for it first; never invent, guess or complete an address. Plain text only, at most 10 recipients. To attach files give attachments: absolute paths of regular files (SMTP accounts: max 20 MB each, 25 MB total; Microsoft 365 accounts: 3 MB in total; secrets folders such as ~/.ssh and ~/.claude are refused); they are read only when the person clicks Send. For a reply give reply_to (the id of the mail you answer): the draft stays in that conversation. Returns { draft_id, status: "awaiting-approval" } or a refusal.',
     inputSchema: {
       type: 'object',
       properties: {

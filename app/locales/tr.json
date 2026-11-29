@@ -2118,7 +2118,10 @@
     "discard": "Sil",
     "discardConfirm": "Taslak silinsin mi?",
     "retry": "Tekrar dene",
+    "retryUnknownConfirm": "Bu mail zaten gönderilmiş olabilir. Önce Gönderilmiş klasörünü kontrol edin. Yine de tekrar gönderilsin mi?",
     "error": {
+      "send-unknown": "Gönderilmiş olabilir, Gönderilmiş klasörünüzü kontrol edin.",
+      "unknown-confirm": "Bu mail gönderilmiş olabilir: tekrar göndermeden önce onaylayın.",
       "no-secret": "Giriş bilgisi kayıtlı değil.",
       "auth": "Giriş reddedildi: kullanıcı adı ya da şifre yanlış, ya da bu hesapta IMAP/SMTP kapalı.",
       "refused": "Sunucu isteği reddetti.",

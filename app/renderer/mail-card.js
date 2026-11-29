@@ -46,8 +46,8 @@ export function mountMailCard({ ptyId, h }) {
     if (d.status === 'sent') return h('div', { class: 'chat-mail-card sent' }, head, ...rows, h('div', { class: 'chat-mail-note' }, t('mail.card.sent')),
       h('div', { class: 'chat-opts' }, h('button', { class: 'chat-cancel', onclick: () => { dismissed.add(d.id); draw(); } }, t('mail.card.dismiss'))));
     if (d.status === 'sending') { sendBtn.disabled = true; sendBtn.textContent = t('mail.sending'); discardBtn.disabled = true; }
-    if (d.status === 'failed') say(t('mail.card.failed', { reason: t(`mail.error.${d.error || 'failed'}`) }));
-    const retry = d.status === 'failed' ? h('button', { class: 'chat-send', onclick: async () => { const r = await mail.retry(d.id).catch(() => null); if (!r?.ok) say(err(r)); } }, t('mail.retry')) : null;
+    if (d.status === 'failed') say(t('mail.card.failed', { reason: t(`mail.error.${d.unknown && d.error === 'interrupted' ? 'send-unknown' : d.error || 'failed'}`) }));
+    const retry = d.status === 'failed' ? h('button', { class: 'chat-send', onclick: async () => { if (d.unknown && !confirm(t('mail.retryUnknownConfirm'))) return; const r = await mail.retry(d.id, d.unknown === true).catch(() => null); if (!r?.ok) say(err(r)); } }, t('mail.retry')) : null;
     return h('div', { class: `chat-mail-card ${d.status}` }, head, ...rows, note,
       h('div', { class: 'chat-opts' }, retry || sendBtn, discardBtn));
   };

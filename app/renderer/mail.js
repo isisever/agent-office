@@ -242,7 +242,7 @@ export function createMail(c) {
       },
     }, t('mail.send'));
     const discard = h('button', { class: 'sb-btn sb-warn', onclick: async () => { if (!confirm(t('mail.discardConfirm'))) return; const r = await api.discard(d.id).catch(() => null); if (r?.ok) c.closeModal(); } }, t('mail.discard'));
-    const retry = h('button', { class: 'sb-btn', onclick: async () => { const r = await api.retry(d.id).catch(() => null); if (r?.ok) c.closeModal(); } }, t('mail.retry'));
+    const retry = h('button', { class: 'sb-btn', onclick: async () => { if (d.unknown && !confirm(t('mail.retryUnknownConfirm'))) return; const r = await api.retry(d.id, d.unknown === true).catch(() => null); if (r?.ok) c.closeModal(); } }, t('mail.retry'));
     c.openModal(t('mail.reviewTitle'), [
       h('div', { class: 'sb-note' }, t('mail.reviewIntro', { name: d.staffName, project: d.projectName, when: when(d.createdAt) })),
       d.warnings?.length ? h('ul', { class: 'sb-mail-warnings' }, ...d.warnings.map((w) => h('li', {}, `⚠ ${t(`mail.warn.${w}`)}`))) : null,

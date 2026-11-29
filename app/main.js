@@ -5129,9 +5129,9 @@ async function mailMessage(a, id) {
   return MIME.parseMessage(raw);
 }
 
-const MAIL_ERRORS = ['no-secret', 'auth', 'refused', 'timeout', 'not-found', 'network', 'closed', 'greeting', 'dns', 'refused-port', 'cert', 'login-disabled', 'auth-method', 'tls', 'mailbox', 'bad', 'attachment-path', 'attachment-missing', 'attachment-blocked', 'attachment-not-file', 'attachment-too-large', 'attachment-total', 'attachment-count', 'attachment'];
+const MAIL_ERRORS = ['no-secret', 'auth', 'refused', 'timeout', 'not-found', 'network', 'closed', 'greeting', 'dns', 'refused-port', 'cert', 'login-disabled', 'auth-method', 'tls', 'mailbox', 'bad', 'attachment-path', 'attachment-missing', 'attachment-blocked', 'attachment-not-file', 'attachment-too-large', 'send-unknown', 'unknown-confirm', 'attachment-total', 'attachment-count', 'attachment'];
 /** A failure for the person: its code, which side (imap | smtp | graph), the server's words and, for `cert`, the certificate. */
-const mailFailure = (e, where) => ({ ok: false, error: MAIL_ERRORS.includes(e?.message) ? e.message : 'failed', where, detail: String(e?.detail || '').slice(0, 300), ...(e?.cert ? { cert: e.cert } : {}) });
+const mailFailure = (e, where) => ({ ok: false, error: MAIL_ERRORS.includes(e?.message) ? e.message : 'failed', where, detail: String(e?.detail || '').slice(0, 300), ...(e?.cert ? { cert: e.cert } : {}), ...(e?.unknown ? { unknown: true } : {}) });
 /**
  * Logs in on both sides without sending anything: IMAP (open the inbox read only) and SMTP (log in, quit); Graph
  * lists one message. → { ok: true } | mailFailure. An account is saved only after this passed.
@@ -5327,15 +5327,15 @@ ipcMain.handle('mail:send', async (e, id) => {
     return { ok: true };
   } catch (e) {
     const f = mailFailure(e, a.provider === 'm365' ? 'graph' : 'smtp');
-    saveOutbox(MST.setStatus(loadOutbox(), d.id, 'failed', { error: f.error, detail: f.detail }).outbox);
+    saveOutbox(MST.setStatus(loadOutbox(), d.id, 'failed', { error: f.error, detail: f.detail, ...(f.unknown ? { unknown: true } : {}) }).outbox);
     mailAudit({ person: 'send', draft: d.id, account: a.id, failed: f.error });
     return f;
   }
 });
 /** A failed draft back to pending (to send again after fixing the account). */
-ipcMain.handle('mail:retry', (e, id) => {
+ipcMain.handle('mail:retry', (e, id, confirmUnknown) => {
   if (!mailSender(e)) return { ok: false, error: 'failed' };
-  const r = MST.setStatus(loadOutbox(), String(id), 'pending', { error: undefined });
+  const r = MST.setStatus(loadOutbox(), String(id), 'pending', { error: undefined }, { confirmUnknown: confirmUnknown === true });
   if (r.error) return { ok: false, error: r.error };
   saveOutbox(r.outbox);
   return { ok: true };

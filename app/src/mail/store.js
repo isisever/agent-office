@@ -100,7 +100,7 @@ const emptyOutbox = () => ({ drafts: [] });
 function normalizeOutbox(raw) {
   const drafts = (Array.isArray(raw?.drafts) ? raw.drafts : []).filter((d) => d && DRAFT_ID_RE.test(String(d.id)) && ['pending', 'sent', 'discarded', 'failed', 'sending'].includes(d.status));
   // a send cut short by a crash is not known to have gone: it comes back as failed, for the person to check
-  return { drafts: drafts.map((d) => (d.status === 'sending' ? { ...d, status: 'failed', error: 'interrupted' } : d)).slice(0, KEEP) };
+  return { drafts: drafts.map((d) => (d.status === 'sending' ? { ...d, status: 'failed', error: 'interrupted', unknown: true } : d)).slice(0, KEEP) };
 }
 const pendingOf = (outbox) => outbox.drafts.filter((d) => d.status === 'pending');
 
@@ -133,12 +133,14 @@ function editDraft(outbox, id, form) {
   return { outbox: { drafts: outbox.drafts.map((x) => (x.id === id ? next : x)) }, draft: next };
 }
 
-/** Moves a draft on: pending → sending → sent | failed; pending | failed → discarded; failed → pending (retry). */
-function setStatus(outbox, id, status, extra = {}) {
+/** Moves a draft on: pending → sending → sent | failed; pending | failed → discarded; failed → pending (retry; an `unknown` draft only with opts.confirmUnknown). */
+function setStatus(outbox, id, status, extra = {}, opts = {}) {
   const d = outbox.drafts.find((x) => x.id === id);
   const ok = d && ({ sending: ['pending'], sent: ['sending'], failed: ['sending'], discarded: ['pending', 'failed'], pending: ['failed'] }[status] || []).includes(d.status);
   if (!ok) return { error: 'state' };
-  const next = { ...d, status, ...extra };
+  // a send that may have gone out is retried only on the person's explicit confirmation
+  if (status === 'pending' && d.unknown && opts.confirmUnknown !== true) return { error: 'unknown-confirm' };
+  const next = { ...d, status, ...extra, ...(status === 'pending' ? { unknown: undefined } : {}) };
   return { outbox: { drafts: outbox.drafts.map((x) => (x.id === id ? next : x)) }, draft: next };
 }
 

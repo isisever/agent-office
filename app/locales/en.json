@@ -2146,7 +2146,10 @@
     "discard": "Delete",
     "discardConfirm": "Delete the draft?",
     "retry": "Try again",
+    "retryUnknownConfirm": "This mail may already have been sent. Check your Sent folder first. Send it again anyway?",
     "error": {
+      "send-unknown": "May have been sent, check your Sent folder.",
+      "unknown-confirm": "This mail may have been sent: confirm before sending it again.",
       "no-secret": "No sign-in saved.",
       "auth": "Sign-in refused: wrong user name or password, or IMAP/SMTP is off for this account.",
       "refused": "The server refused.",

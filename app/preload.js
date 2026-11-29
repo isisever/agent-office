@@ -93,7 +93,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     edit: (id, form) => ipcRenderer.invoke('mail:edit', id, form),   // the person's changes to a pending draft
     send: (id) => ipcRenderer.invoke('mail:send', id),               // the one way a mail leaves → { ok } | { ok: false, error }
     discard: (id) => ipcRenderer.invoke('mail:discard', id),
-    retry: (id) => ipcRenderer.invoke('mail:retry', id),
+    retry: (id, confirmUnknown) => ipcRenderer.invoke('mail:retry', id, confirmUnknown === true),
   },
   // v3.84 the person's own roles (listed with the presets in staff.list) and the role wizard
   roles: {

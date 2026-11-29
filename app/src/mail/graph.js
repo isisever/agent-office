@@ -75,7 +75,7 @@ async function api(fetchFn, token, method, pathAndQuery, opts = {}) {
   if (r.status === 202 || r.status === 204) return {};
   let data = {};
   try { data = await r.json(); } catch { /* empty */ }
-  if (r.status >= 400) throw Object.assign(new Error(r.status === 401 ? 'auth' : r.status === 404 ? 'not-found' : 'graph'), { detail: String(data?.error?.message || r.status).slice(0, 300) });
+  if (r.status >= 400) throw Object.assign(new Error(r.status === 401 ? 'auth' : r.status === 404 ? 'not-found' : 'graph'), { detail: String(data?.error?.message || r.status).slice(0, 300), status: r.status });
   return data;
 }
 
@@ -118,6 +118,9 @@ async function read(fetchFn, token, id) {
 
 const recips = (list) => list.map((address) => ({ emailAddress: { address } }));
 
+/** An error for a send whose outcome is unknown: the caller must not retry without the person's confirmation. */
+const sendUnknown = (err) => Object.assign(new Error('send-unknown'), { detail: String(err?.detail || err?.message || '').slice(0, 300), unknown: true });
+
 const GRAPH_INLINE_MAX = 3 * 1024 * 1024;
 
 /**
@@ -132,17 +135,27 @@ async function sendDraft(fetchFn, token, d) {
   if (d.replyToId && ID_RE.test(d.replyToId)) {
     const draft = await api(fetchFn, token, 'POST', `/me/messages/${encodeURIComponent(d.replyToId)}/createReply`, { body: {} });
     if (!draft?.id) throw new Error('graph');
+    let sending = false;
     try {
       await api(fetchFn, token, 'PATCH', `/me/messages/${encodeURIComponent(draft.id)}`, { body: { subject: d.subject, body, toRecipients: recips(d.to), ccRecipients: recips(d.cc) } });
       for (const f of files) await api(fetchFn, token, 'POST', `/me/messages/${encodeURIComponent(draft.id)}/attachments`, { body: f });
+      sending = true;
       await api(fetchFn, token, 'POST', `/me/messages/${encodeURIComponent(draft.id)}/send`);
     } catch (err) {
+      // /send failed or timed out: Graph may have sent it. Keep the draft (no delete) and flag it so nothing retries by itself
+      if (sending) throw sendUnknown(err);
       await api(fetchFn, token, 'DELETE', `/me/messages/${encodeURIComponent(draft.id)}`).catch(() => {});   // no orphan draft
       throw err;
     }
     return { ok: true };
   }
-  await api(fetchFn, token, 'POST', '/me/sendMail', { body: { message: { subject: d.subject, body, toRecipients: recips(d.to), ccRecipients: recips(d.cc), ...(files.length ? { attachments: files } : {}) }, saveToSentItems: true } });
+  try {
+    await api(fetchFn, token, 'POST', '/me/sendMail', { body: { message: { subject: d.subject, body, toRecipients: recips(d.to), ccRecipients: recips(d.cc), ...(files.length ? { attachments: files } : {}) }, saveToSentItems: true } });
+  } catch (err) {
+    // a 4xx is a definite refusal; a timeout, network error or 5xx may still have sent it
+    if (!(err?.status >= 400 && err.status < 500)) throw sendUnknown(err);
+    throw err;
+  }
   return { ok: true };
 }
 
