@@ -53,6 +53,7 @@ const IMAP = require('./src/mail/imap.js');
 const SMTP = require('./src/mail/smtp.js');
 const GRAPH = require('./src/mail/graph.js');
 const MST = require('./src/mail/store.js');
+const MATT = require('./src/mail/attach.js');
 const MACC = require('./src/mail/access.js');
 const MMCP = require('./src/mail-mcp.js');
 const SLASH = require('./src/slash-commands.js');
@@ -5124,7 +5125,7 @@ async function mailMessage(a, id) {
   return MIME.parseMessage(raw);
 }
 
-const MAIL_ERRORS = ['no-secret', 'auth', 'refused', 'timeout', 'not-found', 'network', 'closed', 'greeting', 'dns', 'refused-port', 'cert', 'login-disabled', 'auth-method', 'tls', 'mailbox', 'bad'];
+const MAIL_ERRORS = ['no-secret', 'auth', 'refused', 'timeout', 'not-found', 'network', 'closed', 'greeting', 'dns', 'refused-port', 'cert', 'login-disabled', 'auth-method', 'tls', 'mailbox', 'bad', 'attachment-path', 'attachment-missing', 'attachment-blocked', 'attachment-not-file', 'attachment-too-large', 'attachment-total', 'attachment-count', 'attachment'];
 /** A failure for the person: its code, which side (imap | smtp | graph), the server's words and, for `cert`, the certificate. */
 const mailFailure = (e, where) => ({ ok: false, error: MAIL_ERRORS.includes(e?.message) ? e.message : 'failed', where, detail: String(e?.detail || '').slice(0, 300), ...(e?.cert ? { cert: e.cert } : {}) });
 /**
@@ -5176,10 +5177,12 @@ async function mailTool(tab, tool, args) {
       const replyId = typeof args.reply_to === 'string' && args.reply_to ? args.reply_to.slice(0, 400) : '';
       const source = replyId ? mailRead.get(tab)?.get(replyId) : null;
       if (replyId && !source) return { error: 'read-first', hint: 'Read the mail with mail_read in this session before answering it.' };
-      const r = MST.addDraft(loadOutbox(), { account: a, form: args, source, staff: d.staff, project: { id: d.project.id, name: d.project.name } });
+      const att = MATT.validateAttachments(args.attachments, { userData: app.getPath('userData') });
+      if (att.error) { mailAudit({ ...who, account: a.id, refused: att.error }); return { status: 'rejected', reason: att.error, ...(att.detail ? { file: att.detail } : {}) }; }
+      const r = MST.addDraft(loadOutbox(), { account: a, form: args, source, staff: d.staff, project: { id: d.project.id, name: d.project.name }, attachments: att.attachments });
       if (r.error) { mailAudit({ ...who, account: a.id, refused: r.error }); return { status: 'rejected', reason: r.error }; }
       saveOutbox(r.outbox);
-      mailAudit({ ...who, account: a.id, draft: r.draft.id, to: r.draft.to.length + r.draft.cc.length, warnings: r.draft.warnings });
+      mailAudit({ ...who, account: a.id, draft: r.draft.id, to: r.draft.to.length + r.draft.cc.length, attachments: att.attachments.length, warnings: r.draft.warnings });
       notify(T('main.mailDraft', { name: d.staff.name }), r.draft.subject, null);
       return { draft_id: r.draft.id, status: 'awaiting-approval', note: 'Not sent. The person decides in Agent Office.', warnings: r.draft.warnings };
     }
@@ -5295,11 +5298,13 @@ ipcMain.handle('mail:send', async (_e, id) => {
   if (started.error) return { ok: false, error: started.error };
   saveOutbox(started.outbox);
   try {
-    if (a.provider === 'm365') await GRAPH.sendDraft(fetch, await m365Token(a), { ...c.draft, replyToId: d.replyTo?.id });
+    const files = MATT.readAttachments(d.attachments, { userData: app.getPath('userData') });
+    if (files.error) throw new Error(files.error);
+    if (a.provider === 'm365') await GRAPH.sendDraft(fetch, await m365Token(a), { ...c.draft, replyToId: d.replyTo?.id, attachments: files.files });
     else {
       const password = mailSecrets().load(a.id);
       if (!password) throw new Error('no-secret');
-      const msg = MIME.buildMessage({ from: a.address, ...c.draft, inReplyTo: d.replyTo?.messageId || '', references: d.replyTo?.references || '' });
+      const msg = MIME.buildMessage({ from: a.address, ...c.draft, inReplyTo: d.replyTo?.messageId || '', references: d.replyTo?.references || '', attachments: files.files });
       await SMTP.send({ host: a.smtp.host, port: a.smtp.port, security: a.smtp.security, user: a.user, password, pin: a.smtp.pin, from: a.address, recipients: [...c.draft.to, ...c.draft.cc], raw: msg.raw });
     }
     saveOutbox(MST.setStatus(loadOutbox(), d.id, 'sent', { sentAt: Date.now() }).outbox);

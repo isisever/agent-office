@@ -4,6 +4,7 @@
 // consents; main keeps the refresh token encrypted (never in a session, the renderer or state.json). Reading uses GET
 // only (never marks as read); sending (the person's click in the app) is createReply/sendMail.
 'use strict';
+const { mimeTypeOf } = require('./mime.js');
 
 const LOGIN = 'https://login.microsoftonline.com';
 const GRAPH = 'https://graph.microsoft.com/v1.0';
@@ -119,18 +120,20 @@ const recips = (list) => list.map((address) => ({ emailAddress: { address } }));
 
 /**
  * Sends an approved draft: a reply in its conversation (createReply → update → send) or a new message (sendMail).
- * @param {{ to: string[], cc: string[], subject: string, body: string, replyToId?: string }} d
+ * @param {{ to: string[], cc: string[], subject: string, body: string, replyToId?: string, attachments?: { name: string, data: Buffer }[] }} d
  */
 async function sendDraft(fetchFn, token, d) {
   const body = { contentType: 'Text', content: d.body };
+  const files = (d.attachments || []).map((f) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: f.name, contentType: mimeTypeOf(f.name), contentBytes: Buffer.from(f.data).toString('base64') }));
   if (d.replyToId && ID_RE.test(d.replyToId)) {
     const draft = await api(fetchFn, token, 'POST', `/me/messages/${encodeURIComponent(d.replyToId)}/createReply`, { body: {} });
     if (!draft?.id) throw new Error('graph');
     await api(fetchFn, token, 'PATCH', `/me/messages/${encodeURIComponent(draft.id)}`, { body: { subject: d.subject, body, toRecipients: recips(d.to), ccRecipients: recips(d.cc) } });
+    for (const f of files) await api(fetchFn, token, 'POST', `/me/messages/${encodeURIComponent(draft.id)}/attachments`, { body: f });
     await api(fetchFn, token, 'POST', `/me/messages/${encodeURIComponent(draft.id)}/send`);
     return { ok: true };
   }
-  await api(fetchFn, token, 'POST', '/me/sendMail', { body: { message: { subject: d.subject, body, toRecipients: recips(d.to), ccRecipients: recips(d.cc) }, saveToSentItems: true } });
+  await api(fetchFn, token, 'POST', '/me/sendMail', { body: { message: { subject: d.subject, body, toRecipients: recips(d.to), ccRecipients: recips(d.cc), ...(files.length ? { attachments: files } : {}) }, saveToSentItems: true } });
   return { ok: true };
 }
 

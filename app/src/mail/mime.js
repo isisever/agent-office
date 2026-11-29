@@ -201,9 +201,13 @@ const safeHeader = (v) => { const s = String(v ?? ''); if (/[\r\n]/.test(s)) thr
 const encodeWord = (s) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);
 const wrap76 = (b64) => b64.replace(/.{1,76}/g, '$&\r\n').trimEnd();
 
+const TYPES = { pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', zip: 'application/zip', json: 'application/json', md: 'text/markdown', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
+/** A content type from the file's extension (octet-stream when unknown). */
+const mimeTypeOf = (name) => TYPES[String(name).split('.').pop().toLowerCase()] || 'application/octet-stream';
+
 /**
- * A plain-text message for SMTP. → { raw: string (CRLF), messageId }
- * @param {{ from: string, to: string[], cc?: string[], subject: string, body: string, inReplyTo?: string, references?: string, date?: Date, domain?: string }} m
+ * A plain-text message for SMTP, with optional attachments (multipart/mixed). → { raw: string (CRLF), messageId }
+ * @param {{ from: string, to: string[], cc?: string[], subject: string, body: string, inReplyTo?: string, references?: string, date?: Date, domain?: string, attachments?: { name: string, data: Buffer }[] }} m
  */
 function buildMessage(m, rand = crypto.randomBytes) {
   const domain = String(m.domain || (String(m.from).split('@')[1] || 'localhost')).replace(/[^\w.-]/g, '');
@@ -219,12 +223,25 @@ function buildMessage(m, rand = crypto.randomBytes) {
     ...(m.inReplyTo ? [`In-Reply-To: ${safeHeader(m.inReplyTo)}`] : []),
     ...(m.references || m.inReplyTo ? [`References: ${safeHeader([m.references, m.inReplyTo].filter(Boolean).join(' '))}`] : []),
     'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=utf-8',
-    'Content-Transfer-Encoding: base64',
     'X-Mailer: Agent Office',
   ];
   const body = wrap76(Buffer.from(String(m.body).replace(/\r\n?/g, '\n').replace(/\n/g, '\r\n'), 'utf8').toString('base64'));
-  return { raw: `${headers.join('\r\n')}\r\n\r\n${body}\r\n`, messageId };
+  const files = Array.isArray(m.attachments) ? m.attachments : [];
+  if (!files.length) {
+    headers.push('Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64');
+    return { raw: `${headers.join('\r\n')}\r\n\r\n${body}\r\n`, messageId };
+  }
+  const boundary = `=_ao_${rand(12).toString('hex')}`;
+  headers.push(`Content-Type: multipart/mixed; boundary="${boundary}"`);
+  const parts = [`--${boundary}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${body}\r\n`];
+  for (const f of files) {
+    const name = String(f.name || 'attachment').replace(/[\r\n]/g, '_');
+    const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+    const star = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    const type = mimeTypeOf(name);
+    parts.push(`--${boundary}\r\nContent-Type: ${type}; name="${ascii}"\r\nContent-Disposition: attachment; filename="${ascii}"; filename*=UTF-8''${star}\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap76(Buffer.from(f.data).toString('base64'))}\r\n`);
+  }
+  return { raw: `${headers.join('\r\n')}\r\n\r\n${parts.join('')}--${boundary}--\r\n`, messageId };
 }
 
-module.exports = { decodeBytes, decodeWords, parseHeaders, parseParams, htmlToText, parseMessage, buildMessage, encodeWord, fromQuotedPrintable };
+module.exports = { decodeBytes, decodeWords, parseHeaders, parseParams, htmlToText, parseMessage, buildMessage, mimeTypeOf, encodeWord, fromQuotedPrintable };

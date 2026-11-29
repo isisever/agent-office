@@ -107,12 +107,13 @@ const pendingOf = (outbox) => outbox.drafts.filter((d) => d.status === 'pending'
  * @param {{ account: any, form: any, source?: any, staff: { id: string, name: string }, project: { id: string, name: string }, now?: number }} o
  */
 function addDraft(outbox, o, newId = () => `d-${crypto.randomBytes(5).toString('hex')}`) {
-  const { account, form, source = null, staff, project, now = Date.now() } = o;
+  const { account, form, source = null, staff, project, now = Date.now(), attachments = [] } = o;
   const c = G.checkDraft(form);
   if (c.error) return { error: c.error };
   if (pendingOf(outbox).length >= PENDING_MAX) return { error: 'queue-full' };
   const draft = {
     id: newId(), status: 'pending', account: account.id, from: account.address, ...c.draft,
+    ...(attachments.length ? { attachments: attachments.map((a) => ({ path: a.path, name: a.name, size: a.size })) } : {}),
     ...(source ? { replyTo: { id: source.id, from: G.cleanLine(source.from, 200), subject: G.cleanLine(source.subject), messageId: source.messageId || '', references: source.references || '', flags: source.flags || [] } } : {}),
     warnings: G.draftWarnings(c.draft, account.address, source),
     staffId: staff.id, staffName: staff.name, projectId: project.id, projectName: project.name, createdAt: now,
