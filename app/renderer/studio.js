@@ -76,6 +76,8 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   let view = { user: { name: '', email: '', account: '' }, projects: [] };
   /** @type {any[]} */
   let devices = [];
+  /** v1.1 HQ tasks waiting on the person (the Board's Needs-you column), pushed by main on every board change */
+  let needsYouCount = 0;
   let picked = '';   // the project the person last chose in the sidebar (⌘1…9 and ⌘N act on it)
   let query = '';
   let timer = 0;
@@ -779,7 +781,8 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     search.placeholder = t('studio.search');
     pins.replaceChildren(
       el('div', { class: 'st-row st-pin', onclick: () => hooks.selectHq() }, icon('home'), el('span', { class: 'st-title' }, t('studio.hq'))),
-      el('div', { class: 'st-row st-pin', onclick: () => openBoard('board') }, icon('board'), el('span', { class: 'st-title' }, t('studio.board'))),
+      el('div', { class: 'st-row st-pin', onclick: () => openBoard('board') }, icon('board'), el('span', { class: 'st-title' }, t('studio.board')),
+        ...(needsYouCount > 0 ? [el('span', { class: 'st-needs-badge', title: t('studio.boardNeeds', { n: needsYouCount }) }, needsYouCount > 99 ? '99+' : String(needsYouCount))] : [])),
       el('div', { class: 'st-row st-pin', onclick: () => openBoard('reports') }, icon('report'), el('span', { class: 'st-title' }, t('studio.reports'))),
       // v3.141 the Office's Usage panel (tokens and cost) for the current project
       el('div', { class: 'st-row st-pin', title: t('studio.usageTitle'), onclick: () => hooks.showPanel('#usage-panel') }, icon('coins'), el('span', { class: 'st-title' }, t('studio.usage'))),
@@ -1036,6 +1039,16 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   }
   document.addEventListener('mousedown', (e) => { if (!menu.hidden && e.target instanceof Node && !menu.contains(e.target) && !account.contains(e.target)) menu.hidden = true; });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) menu.hidden = true; });
+
+  /** The Board badge: main pushes the count with every HQ board change (hq:board) and answers hq.get() for the first paint. */
+  const takeBoard = (/** @type {any} */ v) => {
+    const n = Number.isFinite(v?.needsYou) ? Math.max(0, Math.floor(v.needsYou)) : 0;
+    if (n === needsYouCount) return;
+    needsYouCount = n;
+    if (on) draw();
+  };
+  api.hq?.onBoard?.(takeBoard);
+  Promise.resolve(api.hq?.get?.()).then(takeBoard).catch(() => {});
 
   async function refresh() {
     if (!on) return;

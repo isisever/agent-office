@@ -5,6 +5,7 @@
 // No Electron; the spawn function is passed in (tested with a fake in test/gui-session.test.cjs).
 const GS = require('./gui-session.js');
 const ML = require('./model-list.js');
+const MR = require('./model-readout.js');
 
 const STDERR_MAX = 64 * 1024;
 const INIT_ID = 'ao-initialize';   // v3.120 Studio UX: the request id of the initialize sent at start
@@ -56,9 +57,9 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
     for (const msg of lines.push(chunk)) {
       if (msg.type === 'system' && msg.subtype === 'init' && typeof msg.session_id === 'string') sid = msg.session_id;
       // v3.120 Studio UX: the model the session runs (init, then each answer) and the last answer's usage (context ring)
-      if (msg.type === 'system' && msg.subtype === 'init' && typeof msg.model === 'string') info.model = msg.model.slice(0, 100);
+      const seen = MR.modelOfMessage(msg);
+      if (seen) info.model = seen;
       if (msg.type === 'assistant' && msg.parent_tool_use_id == null && msg.message && typeof msg.message === 'object') {
-        if (typeof msg.message.model === 'string' && msg.message.model && msg.message.model !== '<synthetic>') info.model = msg.message.model.slice(0, 100);
         const u = msg.message.usage;
         if (u && typeof u === 'object') info.usage = { input_tokens: Number(u.input_tokens) || 0, cache_read_input_tokens: Number(u.cache_read_input_tokens) || 0, cache_creation_input_tokens: Number(u.cache_creation_input_tokens) || 0 };
       }
@@ -88,7 +89,11 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
         const p = pending.get(id);
         pending.delete(id);
         clearTimeout(p.timer);
-        if (msg.response.subtype === 'success') { settings[p.key === 'model' ? 'model' : 'mode'] = p.value; p.done('ok'); }
+        if (msg.response.subtype === 'success') {
+          settings[p.key === 'model' ? 'model' : 'mode'] = p.value;
+          if (p.key === 'model') info.model = MR.modelAfterSet(p.value, info.models, info.model);   // shown at once; the next message confirms it
+          p.done('ok');
+        }
         else p.done(`error:${String(msg.response.error || 'claude refused the change').slice(0, 300)}`);
         continue;
       }

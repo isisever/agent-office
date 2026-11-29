@@ -1103,11 +1103,11 @@ class Link extends EventEmitter {
       if (!this.queryLimiter.take(d.pub)) return reply([], true);   // limited: true tells the phone to keep its list
       if (!this.listenerCount('ctl-board')) return reply([]);
       this.emit('ctl-board', { device: d, id: m.id, limit: m.limit, reply });
-    } else if (m.t === 'ctl-send' || m.t === 'ctl-answer' || m.t === 'ctl-stop') {   // v3.178 cap 'ctl2': a phone drives any project
+    } else if (m.t === 'ctl-send' || m.t === 'ctl-answer' || m.t === 'ctl-stop' || m.t === 'ctl-retry') {   // v3.178 cap 'ctl2': a phone drives any project
       if (!this.ctl2(d.pub)) return onInvalid();
       const op = m.t.slice(4);
-      const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op, status, ...(reason ? { reason } : {}) }); };
-      if (m.project.includes(':') && m.t !== 'ctl-answer') return ack('rejected', 'unknown-project');
+      const ack = (status, reason, waiting) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op, status, ...(reason ? { reason } : {}), ...(waiting ? { waiting: true } : {}) }); };
+      if (m.t !== 'ctl-retry' && m.project.includes(':') && m.t !== 'ctl-answer') return ack('rejected', 'unknown-project');
       if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');   // 16 burst, one per 2 s after
       let arg = null;
       if (m.t === 'ctl-send') {
@@ -1117,7 +1117,7 @@ class Link extends EventEmitter {
       } else if (m.t === 'ctl-answer') arg = { askId: m.askId, answer: m.answer };
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       // the host replies 'ok' or a refusal reason; send is only queued into the session, answer and stop are done
-      this.emit('ctl-op', { device: d, op, id: m.id, project: m.project, ...arg, late: (reason) => ack('rejected', W.CTL_ACK_REASONS.includes(reason) ? reason : 'failed'), reply: (r) => (r === 'ok' ? ack(op === 'send' ? 'queued' : 'done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
+      this.emit('ctl-op', { device: d, op, id: m.id, project: m.t === 'ctl-retry' ? m.task : m.project, ...arg, late: (reason) => ack('rejected', W.CTL_ACK_REASONS.includes(reason) ? reason : 'failed'), delivered: () => ack('done'), reply: (r) => (r === 'queued' ? ack('queued', undefined, true) : r === 'ok' ? ack(op === 'send' ? 'queued' : 'done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
     } else if (m.t === 'ctl-proj' && !m.proj && !m.error) {   // v3.178 cap 'ctl2': the project screen
       if (!this.ctl2(d.pub)) return onInvalid();
       const reply = (extra) => { const line = W.validateCtl({ t: 'ctl-proj', id: m.id, project: m.project, ...extra }); if (line && !conn.destroyed) this.write(conn, line); };

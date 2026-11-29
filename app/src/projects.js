@@ -68,6 +68,7 @@ function normalizeState(raw, { id = newId } = {}) {
       ...(p.shareMcp === true ? { shareMcp: true } : {}),   // v3.128 the project's opt-in to the office MCP share
       ...ecoFields,   // v3.133
       ...withSkipPermissions(p.skipPermissions),
+      ...(typeof p.autoDevelop === 'boolean' ? { autoDevelop: p.autoDevelop } : {}),   // teammate action items: an explicit choice only
       ...withSkillPacks(p.skillPacks), // v3.45 per-project skill pack overrides
       ...withBackup(p.backupAccount, known),
       ...withHome(p.homeAccount, known, accountId),
@@ -658,6 +659,18 @@ function setProjectSkipPermissions(state, id, value) {
   }) };
 }
 
+/** value: true | false (an explicit choice; null clears it back to the default: on only with bypass). */
+function setProjectAutoDevelop(state, id, value) {
+  const p = findProject(state, id);
+  const v = typeof value === 'boolean' ? value : null;
+  if (!p || (typeof p.autoDevelop === 'boolean' ? p.autoDevelop : null) === v) return state;
+  return { ...state, projects: state.projects.map((x) => {
+    if (x.id !== id) return x;
+    const { autoDevelop: _, ...rest } = x;
+    return v === null ? rest : { ...rest, autoDevelop: v };
+  }) };
+}
+
 /** Whether the project's Claude Code tabs start in bypass mode: Claude Code projects only. */
 const skipPermissionsOf = (project) => project?.skipPermissions === true && engineOf(project) === 'claude';
 
@@ -827,7 +840,7 @@ module.exports = {
   ENGINES, setProjectEngine, engineOf,
   setProjectFiles, projectFilesOf,
   setProjectAutoApprove, autoApproveOf, setProjectShareMcp,
-  SKIP_PERMISSIONS_FLAG, setProjectSkipPermissions, skipPermissionsOf, skipPermissionsArgs,
+  SKIP_PERMISSIONS_FLAG, setProjectAutoDevelop, setProjectSkipPermissions, skipPermissionsOf, skipPermissionsArgs,
   setProjectBackup, backupOf, fallbackTo, returnHome,
   setProjectDelegates, delegatesOf,
 };

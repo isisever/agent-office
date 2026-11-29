@@ -17,8 +17,9 @@ import { blocks as mdBlocks } from '../src/chat-md.mjs';
 import { chipInfo, addChips, dropText, withMentions, splitMentions, pickerState, managerOffNote, modelChoices, modeChoices } from '../src/composer.mjs';
 import { icon } from './studio-icons.js';
 import { modePicker } from './mode-picker.js';
+import { shouldShowFullAccessBanner, markShown, readShown, STORE_KEY as FA_KEY } from '../src/fa-banner.mjs';
 import { parseBang, blockScript, needsConfirm, appendCapped } from '../src/chat-bash.mjs';
-import { contextUsage, shortTokens, defaultModelName } from '../src/studio-ux.mjs';
+import { contextUsage, shortTokens, defaultModelName, modelName } from '../src/studio-ux.mjs';
 import { syncSelect, setProp } from './select-sync.js';
 
 const POLL_MS = 400;    // while shown (a read is a stat and the bytes added since)
@@ -133,6 +134,18 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   const endBox = h('div', { class: 'chat-end' }, endText, endPre, h('div', { class: 'chat-menu-nav' }, endBtn));
   endBox.hidden = true;
   let endShown = '';
+  // One-time "Full access is on" banner (shown once per chat; src/fa-banner.mjs)
+  const faText = h('span', {});
+  const faBox = h('div', { class: 'chat-fa-banner', role: 'status' }, faText, h('button', { class: 'chat-image-x', type: 'button', 'aria-label': 'x', onclick: () => { faBox.hidden = true; } }, '✕'));
+  faBox.hidden = true;
+  function maybeFullAccessBanner(/** @type {string} */ mode) {
+    let shown = [];
+    try { shown = readShown(window.localStorage); } catch { /* storage unavailable: show nothing persistent */ }
+    if (!shouldShowFullAccessBanner(mode, String(ptyId), shown)) return;
+    try { window.localStorage.setItem(FA_KEY, JSON.stringify(markShown(shown, String(ptyId)))); } catch { /* ignore */ }
+    faText.textContent = t('chat.pick.fullAccessOn');
+    faBox.hidden = false;
+  }
   // v3.146 Studio: an interrupted session is offered a one-click Continue (main's offers; src/resume.js)
   const contText = h('div', { class: 'chat-end-title' });
   const contBtn = h('button', { class: 'chat-send', onclick: () => { contBox.hidden = true; api.work?.continueTab(ptyId); setTimeout(poll, 500); } });
@@ -184,7 +197,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   // v3.120 the project's Auto-approve is on while this session runs another mode: the manager still answers
   const modeNote = h('span', { class: 'chat-pick-note' });
   modeNote.hidden = true;
-  const pickers = h('span', { class: 'chat-picks chat-studio-only' }, ctxRing, modelSel, modeSel, modeNote);
+  const runNote = h('span', { class: 'chat-pick-note chat-running-model', role: 'status' });   // the model the session reports now
+  runNote.hidden = true;
+  const pickers = h('span', { class: 'chat-picks chat-studio-only' }, ctxRing, runNote, modelSel, modeSel, modeNote);
   const modeUi = modePicker(modeSel);
   const moreTerm = h('button', { class: 'chat-more-item', type: 'button', role: 'menuitem', onclick: () => { moreMenu.hidden = true; onTerminal(); } }, icon('terminal'), h('span', {}));
   const moreMenu = h('div', { class: 'chat-more-menu', role: 'menu' }, moreTerm);
@@ -221,7 +236,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   picker.hidden = true;
   agentView.tabIndex = -1;
   agentView.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeAgent(); } });
-  el.append(banner, fbBar, list, empty, agentView, picker, live, card, endBox, contBox, agentBar, replyBar, composer, why);
+  el.append(banner, fbBar, faBox, list, empty, agentView, picker, live, card, endBox, contBox, agentBar, replyBar, composer, why);
   // v3.120 Studio UX: "jump to latest" while the list is scrolled up
   const jump = h('button', { class: 'chat-jump chat-studio-only', type: 'button', title: t('chat.jumpLatest'), 'aria-label': t('chat.jumpLatest'), onclick: () => { list.scrollTo?.({ top: list.scrollHeight, behavior: 'smooth' }); } }, icon('down', 14), h('span', {}, t('chat.jumpLatest')));
   jump.hidden = true;
@@ -1044,7 +1059,8 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
    * model the default stands for ("Default (Opus 5.5)"), else "Model as started". */
   function modelOptions(/** @type {string} */ picked) {
     const name = defaultModelName(gui?.models, gui?.info?.model, picked);
-    const first = name ? t('chat.pick.model.default', { name }) : t('chat.pick.model.start');
+    const running = modelName(gui?.info?.model);
+    const first = running ? t('chat.pick.model.auto', { name: running }) : name ? t('chat.pick.model.default', { name }) : t('chat.pick.model.start');
     return modelChoices(gui).map((m) => ({ value: m.value, title: m.description, label: m.value ? (m.label || t(`chat.pick.model.${m.value}`)) : first }));
   }
   /** Redrawn on every poll: a picker is only touched when its options or value changed and never while it is open
@@ -1056,7 +1072,10 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     setProp(modelSel, 'disabled', !st.enabled);
     setProp(modeSel, 'disabled', !st.modeEnabled);   // a desk's mode, a skip-permissions chat mid-turn (see modeChangeable)
     const why = st.why ? ` · ${t(`chat.pick.why.${st.why}`)}` : '';
-    setProp(modelSel, 'title', `${t('chat.pick.modelTitle')}${why}`);
+    const runName = modelName(gui?.info?.model);
+    runNote.textContent = runName;
+    runNote.hidden = !runName;
+    setProp(modelSel, 'title', `${t('chat.pick.modelTitle')}${runName ? ` · ${t('chat.pick.model.running', { name: runName })}` : ''}${why}`);
     const ctx = contextUsage(gui?.info?.usage, gui?.info?.model, gui?.contextCap);
     ctxRing.hidden = !ctx;
     if (ctx) {
@@ -1085,7 +1104,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   async function setting(/** @type {'model' | 'mode'} */ key, /** @type {string} */ value) {
     let r = 'error';
     try { r = api.chat.setting ? await api.chat.setting(ptyId, key, value) : 'not-running'; } catch (e) { console.error(e); }
-    if (r === 'ok') { picks = { ...picks, [key]: value }; if (gui) gui.settings = { model: '', mode: '', ...(gui.settings || {}), [key]: value }; note(''); }
+    if (r === 'ok') { picks = { ...picks, [key]: value }; if (gui) gui.settings = { model: '', mode: '', ...(gui.settings || {}), [key]: value }; note(''); if (key === 'mode') maybeFullAccessBanner(value); }
     else {
       // claude's own error text when it refused; the pickers go back to what runs (drawPicks reads the unchanged state)
       const busyFull = r === 'busy' && key === 'mode' && value === 'bypassPermissions';

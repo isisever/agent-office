@@ -9,6 +9,7 @@ import { OFFICE_ORDER } from '../src/settings-model.mjs';
 import { economyEffects, meterView, amountText } from '../src/economy-view.mjs';
 import { isBossHere, projectStatus } from '../src/project-status.mjs';
 import { BOSS_MODEL_CHOICES, bossModelChoices, cap, isCustomModelId } from '../src/engine-caps.mjs';
+import { modelName } from '../src/studio-ux.mjs';
 import { showHaikuManagerHint } from '../src/effective-model-hint.mjs';
 import { teamRows, openMemberEditor } from './staff.js';
 import { openRoleWizard } from './role-wizard.js';
@@ -501,6 +502,8 @@ export function mountSidebar(el, on) {
       const model = claudeModelLabel(eff.family) || eff.model;
       const source = t(eff.source === 'env' ? 'sidebar.modelSourceEnv' : eff.source === 'managed' ? 'sidebar.modelSourceManaged' : eff.source === 'project' ? 'sidebar.modelSourceProject' : 'sidebar.modelSourceAccount');
       autoOpt.textContent = t('sidebar.bossModelAutoInherited', { model, source });
+      // the model the chat runs right now wins over the configured one (it may differ after a switch)
+      Promise.resolve(on.runningModel?.(p.id)).then((run) => { if (run) autoOpt.textContent = t('sidebar.bossModelAutoRunning', { model: modelName(run) }); });
       const update = () => { hint.hidden = !showHaikuManagerHint(sel.value, eff); };
       sel.addEventListener('change', update);
       update();
@@ -619,6 +622,17 @@ export function mountSidebar(el, on) {
       onchange: (e) => queue('skipPermissions', () => on.setSkipPermissions?.(p.id, e.target.checked)),
     });
     return control(p, 'skipPermissions', t('sidebar.skipPermissions'), box);
+  }
+
+  // Auto-develop teammate action items: shows the effective value (explicit choice, else on with skip permissions / auto-approve)
+  function autoDevelopToggle(p) {
+    const on0 = p.autoDevelop === true;   // off unless explicitly turned on
+    const box = h('input', {
+      type: 'checkbox', class: 'sb-files', checked: on0, title: t('sidebar.autoDevelopTitle'),
+      onclick: (e) => e.stopPropagation(),
+      onchange: (e) => queue('autoDevelop', () => on.setAutoDevelop?.(p.id, e.target.checked)),
+    });
+    return control(p, 'autoDevelop', t('sidebar.autoDevelop'), box);
   }
 
   // The model the project's agents run on (contract v3.14): Auto (the boss picks per agent) or one pinned model.
@@ -896,7 +910,7 @@ export function mountSidebar(el, on) {
     badFields.clear();
     const body = [
       groupInput(p), accountSelect(p), managerSelect(p), bossModelSelect(p), agentModelSelect(p), projectFilesToggle(p), parallelToggle(p),
-      economySelect(p), budgetControl(p), contextCapSelect(p), savingsSelect(p), autoApproveToggle(p), skipPermissionsToggle(p), shareMcpToggle(p), backupSelect(p), limitModelSelect(p), delegatesControl(p), projectSkillsSection(p), projectToolsSection(p),
+      economySelect(p), budgetControl(p), contextCapSelect(p), savingsSelect(p), autoApproveToggle(p), skipPermissionsToggle(p), autoDevelopToggle(p), shareMcpToggle(p), backupSelect(p), limitModelSelect(p), delegatesControl(p), projectSkillsSection(p), projectToolsSection(p),
     ];
     const save = h('button', {
       class: 'sb-btn primary', onclick: async () => {
@@ -1601,7 +1615,7 @@ export function mountSidebar(el, on) {
       const body = h('div', { class: 'st-set-project' },
         group(t('studio.set.pgAccount'), accountSelect(p), economySelect(p), contextCapSelect(p)),
         group(t('studio.set.pgBudget'), budgetControl(p)),
-        group(t('studio.set.pgPermissions'), autoApproveToggle(p), skipPermissionsToggle(p)),
+        group(t('studio.set.pgPermissions'), autoApproveToggle(p), skipPermissionsToggle(p), autoDevelopToggle(p)),
         group(t('studio.set.pgMcp'), shareMcpToggle(p)));
       // the controls queue into `draft`: point it at this map before their own change handlers run (capture phase)
       for (const type of ['change', 'input']) body.addEventListener(type, () => { draft = map; }, true);
