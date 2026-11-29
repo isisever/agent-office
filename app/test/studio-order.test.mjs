@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { studioSections, planMove, dropSide } from '../src/studio-order.mjs';
+import { studioSections, planMove, dropSide, dropOnGroup } from '../src/studio-order.mjs';
 import { studioGroups } from '../src/studio-view.mjs';
 
 const require = createRequire(import.meta.url);
@@ -59,4 +59,15 @@ test('store: reorderProjects and renameGroup', () => {
   const un = P.renameGroup(st, 'ERP', '');
   assert.ok(un.projects.every((p) => p.group !== 'ERP' && p.group !== 'erp'));
   assert.equal(P.renameGroup(st, '', 'x'), st);
+});
+
+test('dropOnGroup tells a local drag from a remote one', () => {
+  assert.deepEqual(dropOnGroup({ id: 'p1', remoteKey: '' }, 'Work'), { kind: 'local', id: 'p1', group: 'Work' });
+  assert.deepEqual(dropOnGroup({ id: '', remoteKey: 'm:p1' }, 'Work'), { kind: 'remote', key: 'm:p1', group: 'Work' });
+  assert.deepEqual(dropOnGroup({ remoteKey: 'm:p1' }, ''), { kind: 'remote', key: 'm:p1', group: '' });
+});
+test('dropOnGroup ignores an empty or ambiguous drag', () => {
+  assert.equal(dropOnGroup({ id: '', remoteKey: '' }, 'Work'), null);
+  assert.equal(dropOnGroup({ id: 'p1', remoteKey: 'm:p1' }, 'Work'), null);
+  assert.equal(dropOnGroup(undefined, 'Work'), null);
 });
