@@ -206,3 +206,13 @@ export function defaultModelName(models, running = '', picked = '') {
   const def = Array.isArray(models) ? models.find((/** @type {any} */ m) => m && m.value === '') : null;
   return modelName(def?.resolved) || (picked ? '' : modelName(running));
 }
+
+/**
+ * The app-wide "start in Full access" switch: turning it ON needs the Full access confirm; turning it OFF never asks.
+ * Resolves to the value to save, or null when the person refused (the switch goes back).
+ * @param {boolean} on @param {() => Promise<boolean>} confirm @returns {Promise<boolean | null>}
+ */
+export async function fullAccessDefaultChoice(on, confirm) {
+  if (!on) return false;
+  return (await confirm()) ? true : null;
+}

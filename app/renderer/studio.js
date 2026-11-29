@@ -99,7 +99,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   // v3.120 Studio UX start screen: a centered composer with the project, its account, branch or new worktree, model
   // and permission mode; sending starts the session with those choices (tabs:add, then chat:setting, then the prompt)
   const startText = /** @type {HTMLTextAreaElement} */ (el('textarea', { class: 'st-start-input', rows: '3' }));
-  const startProject = /** @type {HTMLSelectElement} */ (el('select', { class: 'st-start-pick', onchange: () => { picked = startProject.value; draw(); } }));
+  const startProject = /** @type {HTMLSelectElement} */ (el('select', { class: 'st-start-pick', onchange: () => { picked = startProject.value; startModeTouched = false; startMode.value = ''; draw(); } }));
   const startAccount = el('span', { class: 'st-start-account' });
   const startWorktree = /** @type {HTMLInputElement} */ (el('input', { type: 'checkbox' }));
   const startWtLabel = el('span', {});
@@ -213,6 +213,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     expandProject(closed, currentId()); saveClosed();   // v3.140 a collapsed project opens so its sessions stay listed
     teamPage.close();
     starting = true;
+    startModeTouched = false; startMode.value = '';   // a fresh start screen: the app-wide default applies again
     startWorktree.checked = o.worktree === true;
     startNote.textContent = '';
     draw();
@@ -244,7 +245,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       try { r = await hooks.startDesk(who.projectId, who.staffId, text); } catch (e) { console.error(e); }
       startBusy = false;
       startSend.disabled = false;
-      if (r.ok) { startText.value = ''; startNote.textContent = ''; starting = false; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
+      if (r.ok) { startText.value = ''; startNote.textContent = ''; starting = false; startModeTouched = false; startMode.value = ''; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
       // the prompt was not sent: it stays in the box, and the note names why
       if (!startText.value.trim()) startText.value = text;
       const f = r.failed;

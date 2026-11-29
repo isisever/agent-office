@@ -15,7 +15,7 @@ import { icon } from './studio-icons.js';
 import { mountKeepAwake } from './keep-awake-button.js';
 import { mountEconomy } from './economy-button.js';
 import { mountBudgetBanner } from './budget-banner.js';
-import { startStep, startFailure } from '../src/studio-ux.mjs';
+import { startStep, startFailure, fullAccessDefaultChoice } from '../src/studio-ux.mjs';
 import { deskTarget, deskSend } from '../src/studio-team.mjs';
 import { studioKey, otherExperience, experienceSwitch } from '../src/studio-keys.mjs';
 import { chatShownFor, chatButtonFor } from '../src/chat-view.mjs';
@@ -1007,8 +1007,9 @@ sidebar = mountSidebar($('sidebar'), {
   setShareMcp: (on) => api.prefs?.set({ shareMcp: on }).then((p) => sidebar.setShareMcp(p?.shareMcp)).catch((e) => console.error(e)),
   setFullAccessDefault: async (on) => {
     // turning it ON asks once (the same Full access confirm as the mode picker); a refusal puts the switch back
-    if (on && !(await confirmFullAccess())) { sidebar.setFullAccessDefault(false); return; }
-    return api.prefs?.set({ fullAccessDefault: on }).then((p) => applyFullAccessDefault(p)).catch((e) => console.error(e));
+    const v = await fullAccessDefaultChoice(on, confirmFullAccess);
+    if (v === null) { sidebar.setFullAccessDefault(false); return; }
+    return api.prefs?.set({ fullAccessDefault: v }).then((p) => applyFullAccessDefault(p)).catch((e) => console.error(e));
   },
   setReloadMcp: (on) => api.prefs?.set({ reloadMcp: on }).then((p) => sidebar.setReloadMcp(p?.reloadMcp)).catch((e) => console.error(e)),
   setExperience: (v) => setExperience(v === 'studio' ? 'studio' : 'office'),   // v3.120

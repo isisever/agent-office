@@ -1335,12 +1335,10 @@ function guiTab(id, r, { studio = state.experience === 'studio' } = {}) {
 }
 /** A GUI tab's permission request: true when the app answers it (Auto-approve, v3.71 rules); else it waits for the person. */
 const guiMailGuard = new Set();   // GUI tabs whose project has the mail guard: their permission asks are deny-only from a phone
-function guiAsk(id, ask, input, { autoApprove, mailGuard, skip = false }) {
+function guiAsk(id, ask, input, { autoApprove, mailGuard }) {
   if (mailGuard) guiMailGuard.add(id); else guiMailGuard.delete(id);
   // v3.162 a mode the person picked (ask permission, plan, accept edits) is respected: the manager answers only in auto
   autoApprove = STU.managerAnswers({ autoApprove, mode: terms.get(id)?.settings?.().mode || '' });
-  // Full access (bypass) asks nothing itself; a stray ask for a non-question tool is allowed (the mail guard still wins)
-  if (skip && !mailGuard && !GS.QUESTION_TOOLS.includes(ask.tool)) return true;
   if (GS.autoAllows({ tool: ask.tool, input, autoApprove, mailGuard, canAutoApprove: AA ? AA.canAutoApprove : null })) return true;
   const a = activity.get(id);
   if (a) a.at = Date.now();
@@ -1542,7 +1540,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
         cwd: isDir(cwd) ? cwd : app.getPath('home'),
         env,
         spawnExtra: winGui ? { windowsHide: true, windowsVerbatimArguments: Boolean(winGui.verbatim) } : {},
-      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(deskView(P.findProject(state, project.id) || project)), mailGuard: Boolean(mailMcp), skip: P.skipPermissionsArgs(project).length > 0 }),
+      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(deskView(P.findProject(state, project.id) || project)), mailGuard: Boolean(mailMcp) }),
         onModels: (models) => noteModels(configDir, models) });
       if (!t.pid) throw new Error('claude did not start');
       // v3.151 an account with no cached modes starts in the default mode: probe it, noteModes then switches this chat to auto
@@ -5116,7 +5114,7 @@ function ensurePersonal(m) {
   // before, but the person sees Claude Code's trust dialog for it
   const appMade = PD.appMadeFolder(dir, Boolean(made));
   const active = state.activeId;
-  const r = P.addProject(state, dir, { ...(m.accountId ? { accountId: m.accountId } : {}), ...newProjectOpts() });
+  const r = P.addProject(state, dir, { ...(m.accountId ? { accountId: m.accountId } : {}) });
   commit({ ...r.state, activeId: active ?? r.state.activeId, projects: r.state.projects.map((p) => (p.id === r.project.id ? { ...p, staffOwner: m.id, ...(appMade ? { appMade: true } : {}) } : p)) });
   // v3.88 the permission switches the person chose in the member's popup before the workspace existed: applied with
   // the project's own setters, then gone from the member (off when never chosen)
@@ -5987,7 +5985,7 @@ async function runImport(file) {
     projectId = existing.id;
     commit(P.setActive(state, projectId));
   } else {
-    const r = P.addProject(state, dir, newProjectOpts());
+    const r = P.addProject(state, dir);
     projectId = r.project.id;
     commit(r.state);
   }

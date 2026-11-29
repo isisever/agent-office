@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { SETTINGS, OFFICE_ORDER } from '../src/settings-model.mjs';
-import { startModeDefault, START_MODES } from '../src/studio-ux.mjs';
+import { startModeDefault, START_MODES, fullAccessDefaultChoice } from '../src/studio-ux.mjs';
 
 const require = createRequire(import.meta.url);
 const P = require('../src/projects.js');
+const A = require('../src/accounts.js');
 const mainSrc = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
 const base = () => ({ projects: [], accounts: [{ id: P.DEFAULT_ID ?? 'default' }], activeId: null });
 
@@ -46,10 +47,42 @@ test('addProject: a new project gets skipPermissions only when asked; an existin
   assert.equal(kept.project.skipPermissions, undefined);
 });
 
-test('every addProject call site in main.js passes the setting', () => {
+test('addProject call sites: only user-created ones pass the setting; member workspaces and imports do not', () => {
   const calls = mainSrc.match(/P\.addProject\([^\n]*\)/g) || [];
   assert.ok(calls.length >= 6);
-  for (const c of calls) assert.match(c, /newProjectOpts\(\)/, c);
+  const without = calls.filter((c) => !/newProjectOpts\(\)/.test(c));
+  assert.equal(without.length, 2, without.join('\n'));   // ensurePersonal (member workspace) and runImport
+  assert.ok(without.some((c) => /m\.accountId/.test(c)));
+});
+
+test('guiAsk does not blindly approve asks in a skip project', () => {
+  assert.doesNotMatch(mainSrc, /if \(skip && !mailGuard/);
+});
+
+test('sessionEnv sets AGENT_OFFICE_FULL_ACCESS only for fullAccess true and deletes an inherited one', () => {
+  assert.equal(A.sessionEnv({}, { fullAccess: true }).AGENT_OFFICE_FULL_ACCESS, '1');
+  assert.equal('AGENT_OFFICE_FULL_ACCESS' in A.sessionEnv({}, { fullAccess: false }), false);
+  assert.equal('AGENT_OFFICE_FULL_ACCESS' in A.sessionEnv({}), false);
+  assert.equal('AGENT_OFFICE_FULL_ACCESS' in A.sessionEnv({ AGENT_OFFICE_FULL_ACCESS: '1' }, {}), false);
+  assert.equal('AGENT_OFFICE_FULL_ACCESS' in A.sessionEnv({ AGENT_OFFICE_FULL_ACCESS: '1' }, { fullAccess: 'yes' }), false);
+});
+
+test('HQ and non-Claude projects never get the skip flag (so never the env var)', () => {
+  const skip = { id: 'a', dir: '/tmp/a', skipPermissions: true };
+  assert.equal(P.skipPermissionsArgs(skip).length, 1);
+  assert.equal(P.skipPermissionsArgs({ ...skip, hq: true }).length, 0);
+  assert.equal(P.skipPermissionsArgs({ ...skip, engine: 'opencode' }).length, 0);
+  assert.equal(P.skipPermissionsArgs({ ...skip, engine: 'agy' }).length, 0);
+});
+
+test('turning the setting on needs the confirm; off never asks; a refusal saves nothing', async () => {
+  let asked = 0;
+  assert.equal(await fullAccessDefaultChoice(true, async () => { asked++; return true; }), true);
+  assert.equal(asked, 1);
+  assert.equal(await fullAccessDefaultChoice(true, async () => { asked++; return false; }), null);
+  assert.equal(asked, 2);
+  assert.equal(await fullAccessDefaultChoice(false, async () => { asked++; return true; }), false);
+  assert.equal(asked, 2);
 });
 
 test('start screen: Full access is preselected when on, until a mode is picked', () => {
