@@ -106,7 +106,7 @@ const pendingOf = (outbox) => outbox.drafts.filter((d) => d.status === 'pending'
 
 /**
  * A model's draft into the outbox. → { outbox, draft } | { error } (checkDraft's, or 'queue-full').
- * @param {{ account: any, form: any, source?: any, staff: { id: string, name: string }, project: { id: string, name: string }, now?: number }} o
+ * @param {{ account: any, form: any, source?: any, staff: { id: string, name: string }, project: { id: string, name: string }, now?: number, attachments?: any[], tab?: any }} o
  */
 function addDraft(outbox, o, newId = () => `d-${crypto.randomBytes(5).toString('hex')}`) {
   const { account, form, source = null, staff, project, now = Date.now(), attachments = [], tab = null } = o;

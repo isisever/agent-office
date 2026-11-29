@@ -37,7 +37,7 @@ const SECRET_NAME = /^(\.env(\..*)?|\.envrc|id_(rsa|dsa|ecdsa|ed25519)|.*\.(pem|
 /**
  * @param {unknown} list absolute paths
  * @param {{ home?: string, userData?: string, fsImpl?: typeof fs }} [opt]
- * @returns {{ attachments: { path: string, name: string, size: number }[] } | { error: string, detail?: string }}
+ * @returns {{ attachments?: { path: string, name: string, size: number, dev: number, ino: number }[], error?: string, detail?: string }}
  */
 function validateAttachments(list, opt = {}) {
   if (list == null) return { attachments: [] };
@@ -70,7 +70,10 @@ function validateAttachments(list, opt = {}) {
   return { attachments: out };
 }
 
-/** Reads the stored attachments for sending: validated again, then the bytes. → { files: { name, size, data }[] } | { error } */
+/**
+ * Reads the stored attachments for sending: validated again, then the bytes.
+ * @returns {{ files?: { name: string, size: number, data: Buffer }[], error?: string, detail?: string }}
+ */
 function readAttachments(stored, opt = {}) {
   const v = validateAttachments((stored || []).map((a) => a.path), opt);
   if (v.error) return v;
@@ -78,42 +81,6 @@ function readAttachments(stored, opt = {}) {
   const wasBy = new Map();
   for (const was of stored || []) if (was && typeof was.path === 'string') wasBy.set(was.path, was);
   for (const a of v.attachments) if (!wasBy.has(a.path)) return { error: 'attachment-changed', detail: a.name };
-  const f = opt.fsImpl || fs;
-  const rp = (p) => (f.realpathSync.native || f.realpathSync)(p);   // .native gives the on-disk case
-  const home = rp(opt.home || os.homedir());
-  const block = blockedRoots(home, opt.userData);
-  const seen = new Set();
-  const out = [];
-  let total = 0;
-  for (const raw of list) {
-    if (typeof raw !== 'string' || !path.isAbsolute(raw) || raw.includes('\0')) return { error: 'attachment-path' };
-    let real;
-    try { real = rp(raw); } catch { return { error: 'attachment-missing', detail: path.basename(raw) }; }
-    if (block.dirs.some((d) => inside(real, d)) || block.homePrefixes.some((p) => fold(real).startsWith(fold(p))) || SECRET_NAME.test(path.basename(real))) return { error: 'attachment-blocked', detail: path.basename(real) };
-    let st;
-    try { st = f.statSync(real); } catch { return { error: 'attachment-missing', detail: path.basename(real) }; }
-    if (!st.isFile()) return { error: 'attachment-not-file', detail: path.basename(real) };
-    // a hard link can point at a blocked file under an innocent name: refuse any file with more than one link
-    if (st.nlink > 1) return { error: 'attachment-blocked', detail: path.basename(real) };
-    if (st.size > FILE_MAX) return { error: 'attachment-too-large', detail: path.basename(real) };
-    if (seen.has(real)) continue;
-    seen.add(real);
-    total += st.size;
-    if (total > TOTAL_MAX) return { error: 'attachment-total' };
-    out.push({ path: real, name: path.basename(real).replace(/[\r\n"\\]/g, '_'), size: st.size, dev: st.dev, ino: st.ino });
-  }
-  return { attachments: out };
-}
-
-/** Reads the stored attachments for sending: validated again, then the bytes. → { files: { name, size, data }[] } | { error } */
-function readAttachments(stored, opt = {}) {
-  const v = validateAttachments((stored || []).map((a) => a.path), opt);
-  if (v.error) return v;
-  // the path must still resolve to exactly what the person approved (a swapped parent symlink changes the real path)
-  for (let i = 0; i < v.attachments.length; i++) {
-    const was = stored[i];
-    if (was && typeof was.path === 'string' && was.path !== v.attachments[i].path) return { error: 'attachment-changed', detail: v.attachments[i].name };
-  }
   const f = opt.fsImpl || fs;
   // open without following a final symlink, then fstat and read the SAME descriptor: the file cannot be swapped between check and read
   const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
@@ -127,7 +94,7 @@ function readAttachments(stored, opt = {}) {
       if (st.nlink > 1) return { error: 'attachment-blocked', detail: a.name };
       // the descriptor must be the very file recorded when the draft was made (device and inode), not a swapped one
       const was = wasBy.get(a.path);
-      if (was && was.ino !== undefined && (was.dev !== st.dev || was.ino !== st.ino)) return { error: 'attachment-changed', detail: a.name };
+      if (was && was.ino !== undefined && (String(was.dev) !== String(st.dev) || String(was.ino) !== String(st.ino))) return { error: 'attachment-changed', detail: a.name };
       if (st.size > FILE_MAX) return { error: 'attachment-too-large', detail: a.name };
       const data = f.readFileSync(fd);
       if (data.length > FILE_MAX) return { error: 'attachment-too-large', detail: a.name };

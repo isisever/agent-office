@@ -382,7 +382,7 @@ test('main.js: mail wiring — desks of members with accounts only, guard settin
   assert.match(fn, /P\.skipPermissionsOf\(member \? ST\.withMemberPermissions\(project, member, state\.projects\) : project\)/);
   assert.match(fn, /engine: P\.engineOf\(project\)|P\.engineOf\(project\)/);
   assert.match(MAIN, /const mailMcp = project\.hq \? null : mailServerFor\(id\)/);
-  assert.match(MAIN, /const guarded = mailGuarded \? MG\.guardSettings\(settings, /);
+  assert.match(MAIN, /const guarded0 = mailGuarded \? MG\.guardSettings\(settings, /);
   assert.match(MAIN, /\.\.\.\(mailGuarded \|\| prepared\.strict \? \['--strict-mcp-config'\] : \[\]\)/);   // v3.128 desks are strict too
   assert.match(MAIN, /env\.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'/);
   assert.match(MAIN, /delete env\.AGENT_OFFICE_AUTO_APPROVE;\s+\/\/ and Agent Office never answers/);
