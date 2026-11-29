@@ -1,0 +1,29 @@
+{
+  "version": "1.1.6",
+  "items": [
+    {
+      "id": "studio-long-chat-text",
+      "experience": "both",
+      "title": {
+        "en": "Long Studio chats show text again",
+        "tr": "Uzun Studio sohbetleri yeniden metin gösteriyor"
+      },
+      "body": {
+        "en": "In very long sessions the chat could show only tool cards. Text messages are shown again.",
+        "tr": "Çok uzun oturumlarda sohbet yalnızca araç kartlarını gösterebiliyordu. Metin mesajları yeniden görünüyor."
+      }
+    },
+    {
+      "id": "project-rename-persist",
+      "experience": "both",
+      "title": {
+        "en": "Project renames survive a restart",
+        "tr": "Proje yeniden adlandırmaları yeniden başlatmadan sonra da kalır"
+      },
+      "body": {
+        "en": "A renamed project keeps its new name after Agent Office restarts.",
+        "tr": "Yeniden adlandırılan proje, Agent Office yeniden başlatıldığında yeni adını korur."
+      }
+    }
+  ]
+}
