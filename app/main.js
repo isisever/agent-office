@@ -4367,7 +4367,6 @@ function liveStatusOf(id) {
   } catch { return undefined; }
 }
 const liveStatusCache = R.ttlCache(2000);
-/** Phone Office list: per project the busiest tab state and how many tabs are open (hook files may not exist for every account). */
 /** v3.182 the running GUI tabs of a project that have a session: { id, sid, label }. Desk tabs are labelled by their branch. */
 function liveTabEntries(projectId) {
   const out = [];
@@ -4380,6 +4379,7 @@ function liveTabEntries(projectId) {
   }
   return out;
 }
+/** Phone Office list: per project the busiest tab state and how many tabs are open (hook files may not exist for every account). */
 function liveTabsOf(projectId) {
   let tabs = 0, live;
   for (const id of terms.keys()) {
@@ -6160,9 +6160,12 @@ function linkHqSessionOf() {
 }
 /**
  * v3.100 the transcript a paired device may read (src/link-host.js, "Allow reading sessions from this device"): a
- * project's MAIN tab only → { file } | { reason }. Never HQ's session, a staff desk, an extra tab or a personal workspace.
+ * project's main session by default → { file } | { reason }. Never HQ's session, a staff desk or a personal workspace.
+ * A requested `sid`: a controller (the phone's project screen) may name any past session of the project folder; a peer
+ * only a live tab of that project (main, extra or desk), read from that tab's own folder. Anything else → unknown-session
+ * for a controller, the main session for a peer.
  */
-function linkSessionOf(id, sid) {
+function linkSessionOf(id, sid, controller = false) {
   id = String(id);
   const p = state.projects.find((x) => x.id === id);
   if (!p || p.hq || p.staffOwner || id === HQ.HQ_ID) return { reason: 'unknown-project' };
@@ -6171,14 +6174,18 @@ function linkSessionOf(id, sid) {
   if (P.engineOf(p) !== 'claude') return { reason: 'engine' };
   const { configDir } = A.accountOf(state, p);
   if (sid != null) {   // v3.178 a recent session picked on the phone's project screen
-    // a peer may only name a live tab of this project, read from that tab's own folder (no global lookup);
-    // anything else falls back to the project's main session
+    if (controller) {   // v3.178 a past session of this project's folder, never searched elsewhere
+      const cf = validSid(sid) ? TIO.findTranscriptIn(r.dir, sid, configDir, app.getPath('home'))?.file : null;
+      return cf ? { file: cf } : { reason: 'unknown-session' };
+    }
+    // a peer may only name a live tab of this project, read from that tab's own folder (no global lookup)
     const live = liveTabEntries(id).map((e) => {
       const rr = P.resolvePty(state, e.id);
       return rr ? { sid: e.sid, dir: rr.dir, configDir: A.accountOf(state, rr.project).configDir } : null;
     }).filter(Boolean);
     const f = validSid(sid) ? TIO.peerTranscript(live, sid, app.getPath('home'))?.file : null;
     if (f) return { file: f };
+    return { reason: 'unknown-session' };   // a tab that closed: the read ends instead of jumping to the main session
   }
   const msid = chatSession(id, r, configDir);
   if (!msid) return { reason: 'no-session' };

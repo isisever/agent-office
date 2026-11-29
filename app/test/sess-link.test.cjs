@@ -337,7 +337,7 @@ test('sess wiring: main gives the main tab only, preload and the Devices popup c
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   const main = read('main.js');
   assert.match(main, /sessionOf: linkSessionOf,/);
-  const fn = main.slice(main.indexOf('function linkSessionOf(id, sid) {'), main.indexOf("ipcMain.handle('chat:read'"));
+  const fn = main.slice(main.indexOf('function linkSessionOf(id, sid, controller = false) {'), main.indexOf("ipcMain.handle('chat:read'"));
   assert.match(fn, /p\.hq \|\| p\.staffOwner \|\| id === HQ\.HQ_ID/);   // never HQ or a personal workspace
   assert.match(fn, /!r \|\| r\.tab /);                                  // never a desk or an extra tab
   assert.match(fn, /engineOf\(p\) !== 'claude'/);

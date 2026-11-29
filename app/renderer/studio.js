@@ -535,9 +535,9 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   /** @type {{ name?: string, fresh?: boolean, projectId?: string } | null} */
   let editing = null;   // a group heading being renamed, or the "new group" box
   const ordered = () => (view.projects || []).map((/** @type {any} */ p) => ({ id: p.id, group: p.group || '' }));
-  async function applyMove(/** @type {string} */ id, /** @type {any} */ to) {
+  async function applyMove(/** @type {string} */ id, /** @type {any} */ to, /** @type {boolean} */ byKey = false) {
     const plan = planMove(ordered(), id, to);
-    if (plan) { await api.projects?.move?.(id, plan.order, plan.group); await refresh(); focusProjectHead(id); }
+    if (plan) { await api.projects?.move?.(id, plan.order, plan.group); await refresh(); if (byKey) focusProjectHead(id); }
   }
   const clearMarks = () => lists.querySelectorAll('.st-drop-before, .st-drop-after, .st-drop-into').forEach((e) => e.classList.remove('st-drop-before', 'st-drop-after', 'st-drop-into'));
   const endDrag = () => { dragId = ''; clearMarks(); draw(); };
@@ -598,9 +598,9 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const main = (g.sessions || []).find((/** @type {any} */ s) => s.ptyId === g.id);
     const canSleep = g.engine === 'claude' && Boolean(api.projects?.sleepNow) && Boolean(main?.isRunning || main?.isAsleep);
     const groupItems = [
-      ...names.map((n) => ({ label: n, checked: n === g.group, onSelect: () => { if (n !== g.group) applyMove(g.id, { group: n }); } })),
+      ...names.map((n) => ({ label: n, checked: n === g.group, onSelect: () => { if (n !== g.group) applyMove(g.id, { group: n }, true); } })),
       { label: t('studio.newGroup'), onSelect: () => { editing = { fresh: true, projectId: g.id }; draw(); } },
-      ...(g.group ? [{ label: t('studio.removeFromGroup', { group: g.group }), onSelect: () => applyMove(g.id, { group: '' }) }] : []),
+      ...(g.group ? [{ label: t('studio.removeFromGroup', { group: g.group }), onSelect: () => applyMove(g.id, { group: '' }, true) }] : []),
     ];
     openMenu({
       x, y, focusFirst: byKey, onClose: () => { if (byKey) focusProjectHead(g.id); },
