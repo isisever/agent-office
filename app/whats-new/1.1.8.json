@@ -1,0 +1,89 @@
+{
+  "version": "1.1.8",
+  "items": [
+    {
+      "id": "desk-mcp-servers",
+      "experience": "both",
+      "title": {
+        "en": "Desk sessions load your MCP servers",
+        "tr": "Masa oturumları MCP sunucularınızı yükler"
+      },
+      "body": {
+        "en": "Desk sessions now load your account's MCP servers and claude.ai connectors (for example Postiz). A per-member lean MCP checkbox restores the old strict mode.",
+        "tr": "Masa oturumları artık hesabınızın MCP sunucularını ve claude.ai bağlayıcılarını (ör. Postiz) yükler. Üye başına \"hafif MCP\" kutusu eski katı modu geri getirir."
+      }
+    },
+    {
+      "id": "hq-mcp",
+      "experience": "both",
+      "title": {
+        "en": "HQ can use your MCP servers",
+        "tr": "HQ MCP sunucularınızı kullanabilir"
+      },
+      "body": {
+        "en": "HQ can use your MCP servers. Project servers are used only if approved and the office MCP share is on.",
+        "tr": "HQ MCP sunucularınızı kullanabilir. Proje sunucuları yalnızca onaylıysa ve ofis MCP paylaşımı açıksa kullanılır."
+      }
+    },
+    {
+      "id": "sidebar-loaded-mcp",
+      "experience": "both",
+      "title": {
+        "en": "Sidebar shows loaded MCP servers",
+        "tr": "Kenar çubuğu yüklenen MCP sunucularını gösterir"
+      },
+      "body": {
+        "en": "The sidebar shows which MCP servers the running session actually loaded, with a restart hint.",
+        "tr": "Kenar çubuğu, çalışan oturumun gerçekte hangi MCP sunucularını yüklediğini yeniden başlatma ipucuyla gösterir."
+      }
+    },
+    {
+      "id": "main-account-save",
+      "experience": "both",
+      "title": {
+        "en": "Main account change saves first time",
+        "tr": "Ana hesap değişikliği ilk Kaydet'te kaydedilir"
+      },
+      "body": {
+        "en": "Changing a project's main account now saves on the first Save.",
+        "tr": "Bir projenin ana hesabını değiştirmek artık ilk Kaydet'te kaydediliyor."
+      }
+    },
+    {
+      "id": "mail-drafts",
+      "experience": "both",
+      "title": {
+        "en": "Safer mail",
+        "tr": "Daha güvenli e-posta"
+      },
+      "body": {
+        "en": "Mail drafts appear as cards with a send button, and sending needs your click. Microsoft 365 and SMTP sends that may have gone out are marked and ask before a retry. Attachments are handled more safely.",
+        "tr": "E-posta taslakları gönder düğmeli kartlar olarak görünür; göndermek için tıklamanız gerekir. Gitmiş olabilecek Microsoft 365 ve SMTP gönderimleri işaretlenir ve yeniden denemeden önce sorulur. Ekler daha güvenli işlenir."
+      }
+    },
+    {
+      "id": "vpn-tool",
+      "experience": "both",
+      "title": {
+        "en": "Agents connect FortiClient themselves",
+        "tr": "Ajanlar FortiClient'a kendileri bağlanır"
+      },
+      "body": {
+        "en": "Agents connect FortiClient through Agent Office's VPN tool instead of asking you to click Connect.",
+        "tr": "Ajanlar sizden Bağlan'a tıklamanızı istemek yerine FortiClient'a Agent Office'in VPN aracıyla bağlanır."
+      }
+    },
+    {
+      "id": "fixes-118",
+      "experience": "both",
+      "title": {
+        "en": "Fixes",
+        "tr": "Düzeltmeler"
+      },
+      "body": {
+        "en": "Fixed a ghost pending message in Studio and the member project scope.",
+        "tr": "Studio'daki hayalet bekleyen mesaj ve üye proje kapsamı düzeltildi."
+      }
+    }
+  ]
+}
