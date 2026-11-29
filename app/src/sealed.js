@@ -14,6 +14,7 @@ const PURPOSE = Object.freeze({
   MCP_TOKEN: 'mcp-token',               // userData/mcp-tokens/<id>.bin
   CONNECTOR_TOKEN: 'connector-token',   // userData/connector-tokens/<id>.bin (v3.43, migration only)
   MAIL_SECRET: 'mail-secret',           // userData/mail-secrets/<id>.bin
+  APNS_KEY: 'apns-key',                 // userData/apns-key/key.bin (the person's own APNs .p8, direct push mode)
   PUSH_SECRET: 'push-secret',           // userData/push-secrets/<phone pub>.bin (relay pushId and pushSecret per phone)
 });
 

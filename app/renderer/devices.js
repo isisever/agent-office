@@ -219,6 +219,23 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
     const relayRow = typeof api.prefs?.get === 'function' ? h('label', { class: 'sb-note sb-push-relay' }, `${t('devices.phones.pushRelay')} `,
       h('input', { class: 'sb-dev-name sb-push-relay-url', type: 'url', placeholder: 'https://', onchange: (/** @type {Event} */ e) => { api.prefs.set({ pushRelayUrl: /** @type {HTMLInputElement} */ (e.target).value.trim() }); } })) : null;
     if (relayRow) Promise.resolve(api.prefs.get()).then((pr) => { const i = relayRow.querySelector('input'); if (i && pr && typeof pr.pushRelayUrl === 'string') i.value = pr.pushRelayUrl; }).catch(() => {});
+    const direct = typeof api.prefs?.get === 'function' && typeof api.push?.chooseKey === 'function' ? (() => {
+      const field = (/** @type {string} */ key, /** @type {string} */ label, /** @type {string} */ ph) => h('label', { class: 'sb-note sb-push-direct' }, `${label} `,
+        h('input', { class: `sb-dev-name sb-apns-${key}`, type: 'text', placeholder: ph, spellcheck: false, onchange: (/** @type {Event} */ e) => { api.prefs.set({ [key]: /** @type {HTMLInputElement} */ (e.target).value.trim() }); } }));
+      const status = h('span', { class: 'sb-note sb-apns-status' });
+      const setStatus = (/** @type {any} */ r) => { status.textContent = t(r && r.keySet ? 'devices.phones.apnsKeyYes' : 'devices.phones.apnsKeyNo') + (r && r.error && r.error !== 'canceled' ? ` (${r.error})` : ''); };
+      const box = h('div', { class: 'sb-push-direct-box' },
+        h('div', { class: 'sb-note' }, t('devices.phones.apnsTitle')),
+        field('apnsKeyId', t('devices.phones.apnsKeyId'), 'ABC123DEFG'), field('apnsTeamId', t('devices.phones.apnsTeamId'), 'ABC123DEFG'), field('apnsTopic', t('devices.phones.apnsTopic'), 'com.example.app'),
+        h('button', { class: 'sb-x sb-apns-choose', onclick: () => { Promise.resolve(api.push.chooseKey()).then(setStatus).catch(() => {}); } }, t('devices.phones.apnsChoose')),
+        h('button', { class: 'sb-x sb-apns-remove', onclick: () => { Promise.resolve(api.push.removeKey()).then(setStatus).catch(() => {}); } }, t('devices.phones.apnsRemove')), status);
+      Promise.resolve(api.prefs.get()).then((pr) => {
+        if (!pr) return;
+        for (const k of ['apnsKeyId', 'apnsTeamId', 'apnsTopic']) { const i = box.querySelector(`.sb-apns-${k}`); if (i && typeof pr[k] === 'string') /** @type {HTMLInputElement} */ (i).value = pr[k]; }
+        setStatus({ keySet: pr.apnsKeySet === true });
+      }).catch(() => {});
+      return box;
+    })() : null;
     const canInvite = typeof api.link?.invitePhone === 'function';
     const blocker = phoneAddBlocker(view, canInvite);
     const addPhone = () => {
@@ -251,6 +268,7 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
       h('div', { class: 'sb-sub' }, t('devices.phones.title')),
       phones.length ? h('ul', { class: 'sb-list' }, rows) : h('div', { class: 'sb-note' }, t('devices.phones.none')),
       relayRow,
+      direct,
       pair,
     ];
   }
