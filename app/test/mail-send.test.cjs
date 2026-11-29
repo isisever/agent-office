@@ -74,3 +74,16 @@ test('withMcpDeny adds deny rules for the token folder and keeps existing rules 
   assert.ok(o.permissions.deny.some((r) => r.startsWith('Bash(') && r.includes('/u/Agent Office/mcp')));
   assert.ok(JSON.parse(G.withMcpDeny(null, '/u/mcp')).permissions.deny.length);
 });
+test('withMcpDeny accepts Windows paths and adds ~, $HOME and ${HOME} forms under the home folder', () => {
+  const G = require('../src/mail/guard.js');
+  const w = JSON.parse(G.withMcpDeny(null, 'C:\\Users\\me\\AppData\\Agent Office\\mcp', 'C:\\Users\\me'));
+  assert.ok(w.permissions.deny.includes('Read(//C:/Users/me/AppData/Agent Office/mcp/**)'));
+  assert.ok(w.permissions.deny.includes('Bash(*C:\\Users\\me\\AppData\\Agent Office\\mcp*)'));
+  assert.ok(w.permissions.deny.includes('Bash(*~/AppData/Agent Office/mcp*)'));
+  const o = JSON.parse(G.withMcpDeny(null, '/home/me/.config/ao/mcp/', '/home/me'));
+  for (const f of ['/home/me/.config/ao/mcp', '~/.config/ao/mcp', '$HOME/.config/ao/mcp', '${HOME}/.config/ao/mcp']) assert.ok(o.permissions.deny.includes(`Bash(*${f}*)`), f);
+  assert.ok(o.permissions.deny.includes('Read(//home/me/.config/ao/mcp/**)'));
+  const out = JSON.parse(G.withMcpDeny(null, '/srv/mcp', '/home/me'));
+  assert.ok(!out.permissions.deny.some((r) => r.includes('~') || r.includes('HOME')));
+  assert.equal(G.withMcpDeny('{"a":1}', 'relative/mcp'), '{"a":1}');
+});

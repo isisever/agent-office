@@ -7,6 +7,7 @@
 // here too (addresses, header injection, sizes) before the person sees them; sending is never the model's to do.
 'use strict';
 const crypto = require('crypto');
+const path = require('path');
 
 const BODY_MAX = 12000;          // characters of a mail's text given to a model
 const SUBJECT_MAX = 200;
@@ -178,14 +179,23 @@ function guardSettings(json, otherServers = []) {
  * (userData/mcp). A same-user process outside Claude Code can still read them; see MAIL-SEND.md.
  * @param {string | null} json settings JSON or null @param {string} dir absolute folder
  */
-function withMcpDeny(json, dir) {
+function withMcpDeny(json, dir, home = require('os').homedir()) {
   let obj = {};
   try { obj = json ? JSON.parse(json) : {}; } catch { obj = {}; }
-  if (typeof dir !== 'string' || !dir.startsWith('/')) return json;
+  if (typeof dir !== 'string' || !(path.posix.isAbsolute(dir) || path.win32.isAbsolute(dir))) return json;
   const perms = obj.permissions && typeof obj.permissions === 'object' ? obj.permissions : {};
-  const rel = dir.replace(/\/+$/, '');
-  const deny = [...new Set([...(Array.isArray(perms.deny) ? perms.deny : []),
-    ...['Read', 'Edit', 'Write', 'NotebookEdit'].map((t) => `${t}(/${rel}/**)`), `Bash(*${rel}*)`])];
+  const fwd = (p) => p.replace(/\\/g, '/').replace(/\/+$/, '');
+  const rel = fwd(dir);
+  const patterns = new Set([rel]);
+  if (rel !== dir.replace(/\/+$/, '')) patterns.add(dir.replace(/[\\/]+$/, ''));
+  // The same folder written relative to the home folder: ~/x, $HOME/x, ${HOME}/x (variables and globs can still bypass).
+  const h = typeof home === 'string' && home ? fwd(home) : '';
+  if (h && h !== '/' && (rel.toLowerCase().startsWith(`${h.toLowerCase()}/`))) {
+    const rest = rel.slice(h.length);
+    for (const prefix of ['~', '$HOME', '${HOME}']) patterns.add(`${prefix}${rest}`);
+  }
+  const fileRules = ['Read', 'Edit', 'Write', 'NotebookEdit'].map((t) => `${t}(${rel.startsWith('/') ? '/' : '//'}${rel}/**)`);
+  const deny = [...new Set([...(Array.isArray(perms.deny) ? perms.deny : []), ...fileRules, ...[...patterns].map((p) => `Bash(*${p}*)`)])];
   return JSON.stringify({ ...obj, permissions: { ...perms, deny } });
 }
 

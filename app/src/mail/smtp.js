@@ -92,9 +92,16 @@ async function send(o) {
     must(await cmd(`MAIL FROM:<${o.from}>`), [250], 'refused');
     for (const rcpt of o.recipients || []) must(await cmd(`RCPT TO:<${rcpt}>`), [250, 251], 'refused');
     must(await cmd('DATA'), [354], 'refused');
-    const final = expect();
-    sock.write(dotStuff(o.raw || ''));
-    const r = must(await final, [250], 'refused');
+    // From here on the server may accept and deliver the message: a connection that fails or times out before its
+    // final answer is an unknown outcome (like graph.js), never a definite failure the person may retry blindly.
+    const unknown = (e) => Object.assign(new Error('send-unknown'), { detail: String(e?.detail || e?.message || '').slice(0, 300), unknown: true });
+    let reply;
+    try {
+      const final = expect();
+      sock.write(dotStuff(o.raw || ''));
+      reply = await final;
+    } catch (e) { throw unknown(e); }
+    const r = must(reply, [250], 'refused');
     try { sock.write('QUIT\r\n'); } catch { /* closing */ }
     return { ok: true, response: r.text.slice(0, 200) };
   } finally {

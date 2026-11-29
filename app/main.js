@@ -5129,7 +5129,7 @@ async function mailMessage(a, id) {
   return MIME.parseMessage(raw);
 }
 
-const MAIL_ERRORS = ['no-secret', 'auth', 'refused', 'timeout', 'not-found', 'network', 'closed', 'greeting', 'dns', 'refused-port', 'cert', 'login-disabled', 'auth-method', 'tls', 'mailbox', 'bad', 'attachment-path', 'attachment-missing', 'attachment-blocked', 'attachment-not-file', 'attachment-too-large', 'send-unknown', 'unknown-confirm', 'attachment-total', 'attachment-count', 'attachment'];
+const MAIL_ERRORS = ['no-secret', 'auth', 'refused', 'timeout', 'not-found', 'network', 'closed', 'greeting', 'dns', 'refused-port', 'cert', 'login-disabled', 'auth-method', 'tls', 'mailbox', 'bad', 'attachment-path', 'attachment-missing', 'attachment-blocked', 'attachment-not-file', 'attachment-too-large', 'send-unknown', 'unknown-confirm', 'attachment-total', 'attachment-count', 'attachment-changed', 'attachment'];
 /** A failure for the person: its code, which side (imap | smtp | graph), the server's words and, for `cert`, the certificate. */
 const mailFailure = (e, where) => ({ ok: false, error: MAIL_ERRORS.includes(e?.message) ? e.message : 'failed', where, detail: String(e?.detail || '').slice(0, 300), ...(e?.cert ? { cert: e.cert } : {}), ...(e?.unknown ? { unknown: true } : {}) });
 /**
