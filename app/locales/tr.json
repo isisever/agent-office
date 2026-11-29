@@ -817,7 +817,18 @@
     "budgetEditTitle": "Günlük ve/veya haftalık sınır, milyon token ya da USD olarak (liste fiyatlarıyla tahmini). %80'de bir uyarı gelir; %100'de bu projeye HQ görevleri ve rutinler, siz artırana ya da bugün için yok sayana kadar bekler. Kendi yazdıklarınız hiç engellenmez. Boş = bütçe yok.",
     "budgetMeter": "Token bütçesi: {period} %{pct} ({used} / {limit})",
     "budget_daily": "bugün",
-    "budget_weekly": "son 7 gün"
+    "budget_weekly": "son 7 gün",
+    "mcpLiveHead": "Çalışan oturumda yüklü",
+    "mcpLiveRestart": "Yeni bağlanan sunucuları yüklemek için oturumu yeniden başlatın",
+    "mcpLiveConnector": "claude.ai bağlayıcısı",
+    "mcpLiveStatus": {
+      "connected": "bağlı",
+      "needs-auth": "giriş gerekli",
+      "failed": "başarısız",
+      "pending": "bekliyor",
+      "disabled": "kapalı",
+      "unknown": "bilinmiyor"
+    }
   },
   "panel": {
     "types": {

@@ -818,7 +818,18 @@
     "budgetEditTitle": "A daily and/or weekly limit, in millions of tokens or USD (estimated at list prices). At 80% you get a notice; at 100% HQ tasks and routines into this project wait until you raise it or ignore it for today. Your own typing is never blocked. Empty = no budget.",
     "budgetMeter": "Token budget: {pct}% of {period} ({used} of {limit})",
     "budget_daily": "today",
-    "budget_weekly": "the last 7 days"
+    "budget_weekly": "the last 7 days",
+    "mcpLiveHead": "Loaded in the running session",
+    "mcpLiveRestart": "Restart the session to load newly connected servers",
+    "mcpLiveConnector": "claude.ai connector",
+    "mcpLiveStatus": {
+      "connected": "connected",
+      "needs-auth": "needs-auth",
+      "failed": "failed",
+      "pending": "pending",
+      "disabled": "disabled",
+      "unknown": "unknown"
+    }
   },
   "panel": {
     "types": {

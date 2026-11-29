@@ -6,6 +6,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const P = require('./src/projects.js');
 const MS = require('./src/mcp-servers.js');
+const MCPL = require('./src/mcp-live.js');
 const SEALED = require('./src/sealed.js');
 const { renameRetry } = SEALED;
 const MF = require('./src/mcp-files.js');
@@ -4767,7 +4768,12 @@ ipcMain.handle('mcp:list', (_e, projectId) => {
   if (!p) return { servers: [] };
   try {
     // v3.69 another project's server: its origin folder becomes that project's id (originId) for the edit button
-    return { servers: listingOf(p).map((/** @type {any} */ { origin, ...s }) => {
+    const rows = listingOf(p);
+    // the servers the project's running chat really loaded (stream-json init); null when no chat reported yet
+    let live = null;
+    for (const pid of P.ptyIdsOf(p)) { const l = terms.get(pid)?.gui ? terms.get(pid).liveMcp?.() : null; if (l) { live = l; break; } }
+    const reaching = rows.filter((/** @type {any} */ s) => !s.shadowed && !s.away && !(s.source === 'project' && s.approved === false)).map((/** @type {any} */ s) => s.name);
+    return { live, liveStale: MCPL.liveDiffers(reaching, live), servers: rows.map((/** @type {any} */ { origin, ...s }) => {
       const from = origin ? state.projects.find((x) => x.dir === origin && x.id !== p.id) : null;
       return from ? { ...s, originId: from.id } : s;
     }) };
