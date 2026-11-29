@@ -436,6 +436,7 @@ function setExperience(value) {
   api.prefs?.set({ experience: value }).then((r) => { if (r && r.experience !== experience) applyExperience(r); }).catch((e) => console.error(e));
 }
 
+const closingTabs = new Set(); // pty ids whose close is under way (confirm dialog open): showActive must not wake them
 let shownId; // visible terminal; focus/resize only when it changes
 let shownSent; // last tab told to main (pty:shown): main types a routine into HQ only when HQ is not on screen
 function showActive() {
@@ -444,7 +445,8 @@ function showActive() {
   $('empty').hidden = projects.length > 0;
   renderTabs();
   // the shown tab always runs: a sleeping claude starts (and continues its session)
-  if (visible && isAsleep(visible)) api.pty.wake?.(visible);
+  // (not while the person is closing it: a sleeping tab closes as it is, nothing is started for it)
+  if (visible && isAsleep(visible) && !closingTabs.has(visible)) api.pty.wake?.(visible);
   if (shownSent !== visible) { shownSent = visible; api.pty.shown?.(visible || ''); }
   syncChat();
   if (shownId === visible) return;
@@ -573,12 +575,15 @@ async function startStudioSession(projectId, plan, text) {
   return failed ? { ok: false, n, failed } : { ok: true, n };
 }
 async function closeTab(projectId, n) {
+  const closingId = tabPtyId(projectId, n);
+  closingTabs.add(closingId);
   try {
     const r = await api.tabs?.close(projectId, n);
     // git did not remove the worktree: claude restarted in the same tab from its last session
     if (r?.restarted) panes.get(tabPtyId(projectId, n))?.term.reset({ restarting: true });
     applyProjects(await api.projects.list());
   } catch (e) { console.error(e); }
+  finally { closingTabs.delete(closingId); }
   focusActive();
 }
 /** ⇧⌘[ / ⇧⌘] (Linux: Ctrl+Shift+PageUp/PageDown): previous/next tab in the active project. */
