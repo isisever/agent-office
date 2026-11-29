@@ -131,6 +131,7 @@
     "working": "Working",
     "waiting": "Waiting for your approval",
     "groupMenuColor": "Color",
+    "groupColorCustom": "Custom color…",
     "groupColorNone": "No color",
     "groupRename": "Rename group",
     "groupHeadAria": "{name} group, {n} projects{color}",

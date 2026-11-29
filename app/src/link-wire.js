@@ -116,6 +116,7 @@ const CTL_HQ_STATUS = ['queued', 'delivered', 'rejected'];
 const CTL_REASONS = ['not-allowed', 'rate-limited', 'empty', 'too-large', 'not-text', 'no-hq', 'busy', 'offline', 'failed'];
 const CTL_PROJECTS = 50;
 const CTL_GROUP_COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
+const ctlGroupColor = (v) => (typeof v === 'string' ? (CTL_GROUP_COLORS.includes(v) ? v : /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : '') : '');   // a preset id or a #rrggbb hex
 const CTL_REPORTS = 20;
 const CTL_REPORT_TEXT = 4000;
 // v3.178 cap 'ctl2': project screen, live session of any project, send, approve and stop from the phone.
@@ -148,7 +149,7 @@ function cleanCtlView(v) {
   const projects = v.projects.map(cleanCtlProject);
   if (projects.some((p) => !p)) return null;
   const hq = v.hq && typeof v.hq === 'object' && CTL_STATUS.includes(v.hq.status) ? { status: v.hq.status } : null;
-  const groups = (Array.isArray(v.groups) ? v.groups.slice(0, 50) : []).map((g) => ({ name: cleanLine(g?.name, 40), color: CTL_GROUP_COLORS.includes(g?.color) ? g.color : '' })).filter((g) => g.name);   // v3.183
+  const groups = (Array.isArray(v.groups) ? v.groups.slice(0, 50) : []).map((g) => ({ name: cleanLine(g?.name, 40), color: ctlGroupColor(g?.color) })).filter((g) => g.name);   // v3.183
   return { name: deviceName(v.name, 'Agent Office'), projects, hq, delivered: isInt(v.delivered, 999999) ? v.delivered : 0, ...(groups.length ? { groups } : {}) };
 }
 function cleanCtlReport(r) {

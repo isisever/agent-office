@@ -6,13 +6,16 @@ const GROUP_MAX = 40;
 const cleanGroup = (n) => (typeof n === 'string' ? n.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, GROUP_MAX) : '');
 const GROUP_COLORS = Object.freeze(['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink']);
 const groupKey = (name) => cleanGroup(name).toLocaleLowerCase('tr');
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+/** A valid stored color: a preset id (kept as is) or a #rrggbb hex (lowercased); '' for anything else. */
+const normalizeGroupColor = (v) => (typeof v === 'string' ? (GROUP_COLORS.includes(v) ? v : HEX_COLOR.test(v) ? v.toLowerCase() : '') : '');
 
 /** A cleaned `groupColors` map: only known color ids under non-empty keys. */
 function cleanGroupColors(raw) {
   /** @type {Record<string, string>} */
   const out = {};
   if (!raw || typeof raw !== 'object') return out;
-  for (const [k, v] of Object.entries(raw)) if (k && typeof v === 'string' && GROUP_COLORS.includes(v)) out[k] = v;
+  for (const [k, v] of Object.entries(raw)) { const c = normalizeGroupColor(v); if (k && c) out[k] = c; }
   return out;
 }
 
@@ -20,7 +23,7 @@ function cleanGroupColors(raw) {
 function colorOf(state, name) {
   const k = groupKey(name);
   const v = k && state && state.groupColors ? state.groupColors[k] : '';
-  return typeof v === 'string' && GROUP_COLORS.includes(v) ? v : '';
+  return normalizeGroupColor(v);
 }
 
 /** State with the group's color set; an unknown id or '' removes it. Same object when nothing changes. */
@@ -29,7 +32,8 @@ function setGroupColor(state, name, id) {
   if (!k) return state;
   const cur = cleanGroupColors(state.groupColors);
   const next = { ...cur };
-  if (GROUP_COLORS.includes(id)) next[k] = id; else delete next[k];
+  const c = normalizeGroupColor(id);
+  if (c) next[k] = c; else delete next[k];
   if (JSON.stringify(next) === JSON.stringify(cur) && (state.groupColors !== undefined || !Object.keys(next).length)) return state;
   const { groupColors: _old, ...rest } = state;
   return Object.keys(next).length ? { ...rest, groupColors: next } : rest;
@@ -59,4 +63,4 @@ function moveGroupColor(state, from, to) {
 }
 
 
-module.exports = { GROUP_COLORS, groupKey, cleanGroupColors, colorOf, setGroupColor, pruneGroupColors, moveGroupColor };
+module.exports = { GROUP_COLORS, HEX_COLOR, normalizeGroupColor, groupKey, cleanGroupColors, colorOf, setGroupColor, pruneGroupColors, moveGroupColor };
