@@ -184,7 +184,7 @@ function readOffice(projects, now = Date.now(), root = rootDir(), aliases = null
   const table = new Map()
   const entry = name => {
     const key = slugOf(name)
-    if (!table.has(key)) table.set(key, { name: String(name ?? ''), sessions: 0, working: 0, delivered: 0, isBossBusy: false, waiting: null })
+    if (!table.has(key)) table.set(key, { name: String(name ?? ''), sessions: 0, working: 0, shells: 0, delivered: 0, isBossBusy: false, waiting: null })
     return table.get(key)
   }
   for (const p of list ?? []) entry(p)
@@ -260,6 +260,7 @@ function readOffice(projects, now = Date.now(), root = rootDir(), aliases = null
       return q.remote
     }
     for (const sh of shells) data.shells.push({ ...sh, project })
+    p.shells += shells.filter(sh => sh.endAt == null).length   // a running background shell keeps the project busy
     for (const w of workers) {
       if (!w || typeof w !== 'object') continue
       const away = awayOf(w.dir)

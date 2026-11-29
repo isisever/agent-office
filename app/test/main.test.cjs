@@ -5129,3 +5129,35 @@ test('ttlCache reuses a value within the ttl and recomputes after it', () => {
   t += 2; assert.equal(c.get('a', f), 3);
   assert.equal(calls, 3);
 });
+
+test('nextAttention: a finished subagent or shell does not make the project wait for the person while the boss resumes', () => {
+  const projects = [{ id: 'a', name: 'alpha' }];
+  const off = (o) => [{ name: 'alpha', working: 0, shells: 0, delivered: 0, isBossBusy: false, waiting: null, ...o }];
+  const opts = (now) => ({ now, settleMs: 6000 });
+  // false case 1: the last agent finishes, the boss's next turn starts a moment later: never 'done'
+  let r = N.nextAttention(N.emptyAttention(), projects, off({ working: 1 }), null, null, opts(1000));
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(2000));
+  assert.deepEqual(r.events, []);
+  assert.deepEqual([...r.attention], []);
+  assert.equal(r.state.pending, true);
+  r = N.nextAttention(r.state, projects, off({ isBossBusy: true }), null, null, opts(3000));
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(9000));   // the resumed turn ended for real
+  assert.deepEqual(r.events, [], 'the quiet period restarts when the resumed turn ends');
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(16000));
+  assert.deepEqual(r.events, [{ kind: 'done', id: 'a' }]);
+  // false case 2: the boss's turn ended but a background shell still runs: busy, not waiting
+  r = N.nextAttention(N.emptyAttention(), projects, off({ isBossBusy: true }), null, null, opts(1000));
+  r = N.nextAttention(r.state, projects, off({ shells: 1 }), null, null, opts(60000));
+  assert.deepEqual(r.events, []);
+  assert.deepEqual([...r.attention], []);
+  // true case: nothing runs and the quiet period passed: one 'done', the marker stays
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(61000));
+  assert.deepEqual(r.events, []);
+  r = N.nextAttention(r.state, projects, off({}), null, null, opts(68000));
+  assert.deepEqual(r.events, [{ kind: 'done', id: 'a' }]);
+  assert.deepEqual([...r.attention], [['a', 'done']]);
+  // an open approval is never held back by the quiet period
+  r = N.nextAttention(N.emptyAttention(), projects, off({ isBossBusy: true }), null, null, opts(1000));
+  r = N.nextAttention(r.state, projects, off({ waiting: { tool: 'Bash', since: 5 } }), null, null, opts(1500));
+  assert.deepEqual([...r.attention], [['a', 'permission']]);
+});

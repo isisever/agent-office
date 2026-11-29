@@ -200,11 +200,15 @@ function notify(title, body, projectId) {
   });
   n.show();
 }
+let attnSettle = null;
 function updateAttention() {
   pushCtlAsks();   // v3.178 phones see an ask appear or go
   if (!lastOffice) return;
-  const r = N.nextAttention(attnState, state.projects, N.withWaits(lastOffice, guiWaits()), seenId(), sessionAliases());
+  const r = N.nextAttention(attnState, state.projects, N.withWaits(lastOffice, guiWaits()), seenId(), sessionAliases(), { settleMs: N.SETTLE_MS });
   attnState = r.state;
+  // a project that just went quiet is held busy for a moment (attention.js SETTLE_MS): look again once it is over
+  clearTimeout(attnSettle);
+  if (r.state.pending) attnSettle = setTimeout(() => { try { updateAttention(); } catch {} }, N.SETTLE_MS + 200);
   for (const ev of r.events) {
     const p = P.findProject(state, ev.id);
     if (!p) continue;
