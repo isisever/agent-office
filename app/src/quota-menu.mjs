@@ -1,0 +1,81 @@
+// The title bar's account-quota menu (renderer/quota-menu.js): the pure parts. Reads the same account objects the
+// sidebar's accounts panel renders (`accounts:list`, each with `usage: { fiveHour, sevenDay, limited, updatedAt }`),
+// so there is no second data source. Nothing here touches tokens, e-mail addresses or headers.
+
+export const WARN_PCT = 80;
+export const CRIT_PCT = 95;
+
+/** @param {any} w a quota window `{ pct, resetsAt }` */
+const finite = (w) => w && Number.isFinite(w.pct);
+
+/**
+ * The windows of one account that count right now: a window whose reset time has passed reads 0 %.
+ * @param {any} usage
+ * @param {number} now
+ * @returns {{ key: 'fiveHour' | 'week' | 'limit', pct: number, resetsAt: number | null, reset: boolean }[]}
+ */
+export function windowsOf(usage, now) {
+  if (!usage) return [];
+  /** @type {{ key: 'fiveHour' | 'week' | 'limit', pct: number, resetsAt: number | null, reset: boolean }[]} */
+  const out = [];
+  for (const [key, w] of /** @type {const} */ ([['fiveHour', usage.fiveHour], ['week', usage.sevenDay]])) {
+    if (!finite(w)) continue;
+    const reset = w.resetsAt != null && w.resetsAt <= now;
+    out.push({ key, pct: reset ? 0 : Math.min(100, Math.max(0, Math.round(w.pct))), resetsAt: w.resetsAt ?? null, reset });
+  }
+  const l = usage.limited;
+  if (l && l.resetsAt > now && !out.some((x) => x.pct >= 100)) out.push({ key: 'limit', pct: 100, resetsAt: l.resetsAt, reset: false });
+  return out;
+}
+
+/** Highest usage % over every logged-in account's windows, or null when there is no reading. */
+export function maxUsagePct(accounts, now) {
+  let max = null;
+  for (const a of accounts || []) {
+    if (a?.auth?.state && a.auth.state !== 'in') continue;
+    for (const w of windowsOf(a?.usage, now)) if (max == null || w.pct > max) max = w.pct;
+  }
+  return max;
+}
+
+/** @returns {'normal' | 'warn' | 'crit'} */
+export function levelOf(pct) {
+  if (pct == null || !Number.isFinite(pct)) return 'normal';
+  return pct >= CRIT_PCT ? 'crit' : pct >= WARN_PCT ? 'warn' : 'normal';
+}
+
+/**
+ * Time left until a reset as `{ unit, h, m }` for the locale to word: under a minute counts as 1 minute.
+ * @returns {{ d: number, h: number, m: number } | null} null when the time is unknown or has passed
+ */
+export function untilReset(resetsAt, now) {
+  if (resetsAt == null || !Number.isFinite(resetsAt) || resetsAt <= now) return null;
+  const mins = Math.max(1, Math.ceil((resetsAt - now) / 60000));
+  return { d: Math.floor(mins / 1440), h: Math.floor((mins % 1440) / 60), m: mins % 60 };
+}
+
+/** "2h 10m", "45m", "1d 3h" (units are compact and the same in every language). */
+export function resetDuration(resetsAt, now) {
+  const x = untilReset(resetsAt, now);
+  if (!x) return '';
+  if (x.d) return x.h ? `${x.d}d ${x.h}h` : `${x.d}d`;
+  if (x.h) return x.m ? `${x.h}h ${x.m}m` : `${x.h}h`;
+  return `${x.m}m`;
+}
+
+/**
+ * The menu's blocks: accounts with a reading and a logged-in state, the active project's account first.
+ * @param {any[]} accounts
+ * @param {string | null} activeAccountId
+ * @param {number} now
+ */
+export function blocksOf(accounts, activeAccountId, now) {
+  const rows = [];
+  for (const a of accounts || []) {
+    if (a?.auth?.state && a.auth.state !== 'in') continue;
+    const windows = windowsOf(a?.usage, now);
+    if (!windows.length) continue;
+    rows.push({ id: a.id, label: a.label, engine: a.engine || 'claude', active: a.id === activeAccountId, windows });
+  }
+  return rows.sort((x, y) => Number(y.active) - Number(x.active));
+}

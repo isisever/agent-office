@@ -13,6 +13,7 @@ import { modLabel, isModKey, keyOf, isMac, platform as osPlatform } from './plat
 import { mountStudio } from './studio.js';
 import { icon } from './studio-icons.js';
 import { mountKeepAwake } from './keep-awake-button.js';
+import { mountQuotaMenu } from './quota-menu.js';
 import { mountEconomy } from './economy-button.js';
 import { mountBudgetBanner } from './budget-banner.js';
 import { startStep, startFailure } from '../src/studio-ux.mjs';
@@ -1535,6 +1536,18 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   isMac,
 } });
 mountKeepAwake({ button: $('keep-awake'), t, control: () => sidebar?.settingControl('keepAwake') || null });
+// v3.182 account quotas in the title bar: the same account list as the accounts panel (usage included)
+mountQuotaMenu({
+  button: $('quota-menu'), t,
+  accounts: () => accounts.map((/** @type {any} */ a) => ({ ...a, label: a.id === 'default' ? t('sidebar.defaultLabel') : a.label })),
+  activeAccountId: () => {
+    const id = (studioOn && studio?.currentProject?.()) || activeId;
+    const p = projects.find((/** @type {any} */ x) => x.id === id);
+    return p ? (p.accountId || 'default') : null;
+  },
+  refresh: () => refreshAccounts(),
+  openAccounts: () => { if (studioOn && studio) studioCommands(studio.currentProject() || '').find((c) => c.id === 'accounts')?.run(); else sidebar?.openSettings(); },
+});
 // v3.133 the leaf next to it: the global economy switch (the same checkbox as Settings), and the budget banner
 mountEconomy({ button: $('economy'), t, control: () => sidebar?.settingControl('economy') || null });
 mountBudgetBanner({ api, t, names: () => new Map((sidebar?.projectList?.() || []).map((/** @type {any} */ p) => [p.id, p.name])) });
