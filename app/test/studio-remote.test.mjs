@@ -51,3 +51,10 @@ test('malformed rows are dropped; local-only actions are never allowed on remote
   assert.equal(localActionAllowed(remoteGroup(row())), false);
   assert.equal(localActionAllowed({ id: 'local' }), true);
 });
+
+test('rowOpButtons maps allowed ops to icons and drops unknown ones', async () => {
+  const { rowOpButtons } = await import('../src/studio-remote.mjs');
+  assert.deepEqual(rowOpButtons({ buttons: ['sleep', 'bogus', 'restart', 'stop'] }).map((b) => [b.op, b.icon]), [['sleep', 'moon'], ['restart', 'restart'], ['stop', 'stop']]);
+  assert.deepEqual(rowOpButtons({}), []);
+  assert.equal(rowOpButtons({ buttons: ['start'] })[0].key, 'machines.op.start');
+});

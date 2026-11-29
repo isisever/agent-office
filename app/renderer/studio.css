@@ -1040,8 +1040,8 @@ body.studio #studio-sidebar .st-mach { color: var(--st-faint); }
 body.studio #studio-sidebar .st-rcmd { display: flex; gap: 4px; padding: 2px 8px 4px 28px; }
 body.studio #studio-sidebar .st-rcmd input { flex: 1 1 0; min-width: 0; font: 400 12px/1.3 var(--st-font); }
 body.studio #studio-sidebar .st-remote-group .st-sub { padding-left: 28px; }
-body.studio #studio-sidebar .st-rops { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 8px 6px 28px; }
-body.studio #studio-sidebar .st-rop { font: 500 11px/1.2 var(--st-font); padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+body.studio #studio-sidebar .st-rowact:disabled { opacity: .4; cursor: default; }
+body.studio #studio-sidebar .st-rowact:focus-visible { outline: 2px solid var(--st-accent, currentColor); outline-offset: -2px; }
 
 /* ---- v3.154 "!" commands and Run buttons: colours come from the theme tokens, so light and dark need no override */
 body.studio .chat-code-run { position: absolute; top: 4px; right: 38px; display: inline-flex; align-items: center; gap: 6px; }

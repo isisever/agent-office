@@ -69,3 +69,21 @@ export function remoteState(g) {
  * @param {{ remote?: boolean } | null} g
  */
 export const localActionAllowed = (g) => !(g && g.remote);
+
+/** Icon and locale key of each row action (the same compact icon buttons on local and remote project rows). */
+const ROW_OPS = {
+  start: { icon: 'play', key: 'machines.op.start' },
+  wake: { icon: 'play', key: 'machines.op.wake' },
+  sleep: { icon: 'moon', key: 'machines.op.sleep' },
+  restart: { icon: 'restart', key: 'hq.restart' },
+  stop: { icon: 'stop', key: 'machines.op.stop' },
+};
+
+/**
+ * The icon buttons of a remote row: one per allowed op, in the peer's order; unknown ops are dropped.
+ * @param {{ buttons?: string[] }} g
+ * @returns {{ op: string, icon: string, key: string }[]}
+ */
+export function rowOpButtons(g) {
+  return (Array.isArray(g?.buttons) ? g.buttons : []).filter((b) => Object.hasOwn(ROW_OPS, b)).map((b) => ({ op: b, ...ROW_OPS[b] }));
+}
