@@ -42,3 +42,9 @@ test('Turkish spellings of one group collapse to the canonical name; HQ and pers
   assert.deepStrictEqual(snap.projects.map((p) => p.group), ['İş', 'İş', 'IŞIK', 'IŞIK', undefined]);
   assert.deepStrictEqual(snap.groups.map((g) => g.name), ['IŞIK', 'İş']);
 });
+
+test('an unlisted project sharing a group name with a listed one gets no group', () => {
+  const snap = C.snapshotOf([{ id: 'a1', name: 'a', group: 'İş' }, { id: 'b1', name: 'b', group: 'iş', listed: false }], office);
+  assert.deepStrictEqual(snap.projects.map((p) => p.group), ['İş', undefined]);
+  assert.deepStrictEqual(snap.groups.map((g) => g.name), ['İş']);
+});
