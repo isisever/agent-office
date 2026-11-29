@@ -297,12 +297,14 @@ function argProject() {
   return dir ? path.resolve(dir) : null;
 }
 
+/** A start folder for dialogs that always exists (Desktop may be redirected or missing on Windows). */
+const dialogStart = (preferred) => PL.dialogStartDir({ preferred, desktop: app.getPath('desktop'), home: os.homedir() });
 async function pickFolder() {
   const r = await dialog.showOpenDialog(win, {
     title: T('main.pickFolder'),
     buttonLabel: T('main.pickButton'),
     properties: ['openDirectory', 'createDirectory'],
-    defaultPath: P.findProject(state, state.activeId)?.dir,
+    defaultPath: dialogStart(P.findProject(state, state.activeId)?.dir),
   });
   return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
 }
@@ -5776,7 +5778,7 @@ function pickTabMode({ git: inRepo = false, staff = [] } = {}) {
           label: T('main.tabShellFolder'),
           click: async () => {
             folderPicking = true;
-            const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
+            const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: dialogStart() });
             finish(!r.canceled && r.filePaths[0] ? { shell: r.filePaths[0] } : null);
           },
         },
@@ -5996,6 +5998,7 @@ async function pickImportDir(m) {
     title: T('main.importPick', { name: m.source.projectName || '' }),
     buttonLabel: T('main.importPickButton'),
     properties: ['openDirectory', 'createDirectory'],
+    defaultPath: dialogStart(),
   });
   return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
 }

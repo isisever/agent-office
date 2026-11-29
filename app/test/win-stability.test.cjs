@@ -39,3 +39,11 @@ test('renameRetry retries transient Windows errors and throws the rest', () => {
   const bad = { platform: 'win32', sleepMs() {}, renameSync() { throw Object.assign(new Error('nope'), { code: 'ENOENT' }); } };
   assert.throws(() => renameRetry('a', 'b', bad), { code: 'ENOENT' });
 });
+
+test('dialogStartDir: the first existing of preferred and Desktop, else home (redirected or missing Desktop)', () => {
+  const { dialogStartDir } = require('../src/platform.js');
+  const has = (...ok) => (p) => ok.includes(p);
+  assert.equal(dialogStartDir({ preferred: '/p', desktop: '/d', home: '/h', exists: has('/p', '/d') }), '/p');
+  assert.equal(dialogStartDir({ preferred: '/p', desktop: '/d', home: '/h', exists: has('/d') }), '/d');
+  assert.equal(dialogStartDir({ preferred: undefined, desktop: '/d', home: '/h', exists: has() }), '/h');
+});

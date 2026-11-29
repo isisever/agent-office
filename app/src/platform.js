@@ -315,8 +315,18 @@ function dotPng(size, rgb) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
+/**
+ * Where a folder dialog starts: the first of `preferred`, the Desktop and the home folder that exists. Desktop is
+ * often redirected (OneDrive\\Desktop) or missing on Windows, and a missing defaultPath shows "Location is not available".
+ * @param {{ preferred?: string, desktop?: string, home: string, exists?: (p: string) => boolean }} o
+ */
+function dialogStartDir({ preferred, desktop, home, exists = (p) => require('node:fs').existsSync(p) }) {
+  for (const d of [preferred, desktop]) if (d && exists(d)) return d;
+  return home;
+}
+
 module.exports = {
   isMac, isWindows, defaultShell, killTreePlan, delegateLauncherFiles, filesFromUriList, MAC_CLIPBOARD_FILES_JXA, filesFromMacPasteboard, linuxClipboardCommands, shortcuts, fileManagerLabelKey, openFolder, canSelfUpdate,
   envGet, withPathDir, findOnPath, findClaude, findAgy, findCommandCode, findOpenCode, cmdQuote, windowsCommand, findGitBash,
-  filesFromDropFiles, filesFromFileNameW, windowsClipboardKind, pickWindowsFiles, windowsImageType, POWERSHELL_FILES, filesFromLines, dotPng,
+  dialogStartDir, filesFromDropFiles, filesFromFileNameW, windowsClipboardKind, pickWindowsFiles, windowsImageType, POWERSHELL_FILES, filesFromLines, dotPng,
 };
