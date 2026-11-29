@@ -40,6 +40,15 @@ enum Theme {
   static let idle = Color.adaptive(light: 0x8A8982, dark: 0x8A8982)
   static let danger = Color.adaptive(light: 0xC93B3F, dark: 0xE5484D)
 
+  /// The desktop's group colors (--grp-* light / dark); nil for no color or an unknown id.
+  static func groupColor(_ id: String) -> Color? {
+    let table: [String: (UInt32, UInt32)] = [
+      "red": (0xB3261E, 0xF28B82), "orange": (0xA64B12, 0xF2A066), "yellow": (0x856000, 0xE3BD4F), "green": (0x2F7A3A, 0x7CC487),
+      "teal": (0x00756A, 0x5CC6B6), "blue": (0x2A5DB0, 0x86AEF0), "purple": (0x6B44B0, 0xB79CF0), "pink": (0xAD2F68, 0xF08CBA)]
+    guard let c = table[id] else { return nil }
+    return Color.adaptive(light: c.0, dark: c.1)
+  }
+
   static func color(for status: String) -> Color {
     switch status {
     case "working": return working

@@ -127,6 +127,23 @@ function cleanTabs(v) {
 /** v3.182 active first: approval, then working, then idle (the sender's order inside a class is kept). */
 const sortTabs = (tabs) => ['approval', 'working', 'idle'].flatMap((s) => tabs.filter((t) => t.status === s));
 
+// v3.183 project groups for the phone: a project's group name and the ordered list of groups with their color id.
+const GROUP_COLOR_IDS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
+// eslint-disable-next-line no-control-regex
+const groupLine = (g) => (typeof g === 'string' ? g.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) : '');
+const groupKeyOf = (g) => groupLine(g).toLocaleLowerCase('tr');
+/** The groups in use, in the Studio sidebar's order (by name, case and Turkish letters ignored), each with its color id ('' = none). */
+function groupsOf(projects, colors = {}) {
+  const by = new Map();
+  for (const p of projects) {
+    const g = groupLine(p.group);
+    if (g && !by.has(groupKeyOf(g))) by.set(groupKeyOf(g), { name: g, color: GROUP_COLOR_IDS.includes(colors?.[groupKeyOf(g)]) ? colors[groupKeyOf(g)] : '' });
+  }
+  return [...by.values()].sort((a, b) => a.name.localeCompare(b.name, 'tr', { sensitivity: 'base' }));
+}
+/** A received groups list reduced to known fields: at most 50 {name, color}. */
+const cleanGroups = (list) => (Array.isArray(list) ? list.slice(0, 50).map((g) => ({ name: groupLine(g?.name), color: GROUP_COLOR_IDS.includes(g?.color) ? g.color : '' })).filter((g) => g.name) : []);
+
 /** A received snapshot reduced to the known fields (strings cleaned and cut); null when malformed. */
 function cleanSnapshot(s) {
   if (!s || typeof s !== 'object' || !Array.isArray(s.projects) || s.projects.length > 50) return null;
@@ -139,6 +156,7 @@ function cleanSnapshot(s) {
       attention: p.attention === 'permission' || p.attention === 'done' ? p.attention : null,
       ...(isStr(p.tool, 200) && p.tool ? { tool: cleanLine(p.tool, 60) } : {}),
       ...(Array.isArray(p.tabs) ? { tabs: cleanTabs(p.tabs) } : {}),
+      ...(groupLine(p.group) ? { group: groupLine(p.group) } : {}),
     });
   }
   const ids = new Set(projects.map((p) => p.id));
@@ -151,7 +169,8 @@ function cleanSnapshot(s) {
       ...(isInt(w.doneAt) ? { doneAt: w.doneAt, isOk: w.isOk !== false } : {}),
     });
   }
-  return { projects, workers, delivered: isInt(s.delivered, 999999) ? s.delivered : 0 };
+  const groups = cleanGroups(s.groups);
+  return { projects, workers, delivered: isInt(s.delivered, 999999) ? s.delivered : 0, ...(groups.length ? { groups } : {}) };
 }
 
 // --- v3.32 machine resources and the project catalog (display only)
@@ -541,13 +560,17 @@ const mayAccounts = (devices, secrets, remotePub) => isOwn(devices, secrets, rem
 // --- what this device publishes: from the same OfficeData the office renders, nothing else
 
 /**
- * @param {{ id: string, name: string, engine?: string, live?: string, tabs?: number, tabList?: { sid: string, label: string, status: string }[] }[]} projects state.projects (with engineOf applied)
+ * @param {{ id: string, name: string, engine?: string, group?: string, listed?: boolean, live?: string, tabs?: number, tabList?: { sid: string, label: string, status: string }[] }[]} projects state.projects (with engineOf applied)
  * @param {any} office readOffice's result
  * @param {Map<string, string>} attention projectId → 'permission' | 'done'
  */
-function snapshotOf(projects, office, attention = new Map()) {
+function snapshotOf(projects, office, attention = new Map(), groupColors = {}) {
   const byName = new Map((office?.projects || []).map((p) => [p.name, p]));
   const idOf = new Map(projects.map((p) => [p.name, p.id]));
+  // v3.184 only the projects the sidebar lists (`listed: false` = HQ, personal workspace) take part in groups
+  const grouped = projects.map((p) => (p.listed === false ? { ...p, group: '' } : p));
+  const groupList = groupsOf(grouped, groupColors);
+  const canon = new Map(groupList.map((g) => [groupKeyOf(g.name), g.name]));
   const list = projects.slice(0, 50).map((p) => {
     const o = byName.get(p.name) || {};
     // v3.179 `live` is the tab's own state (a GUI chat's open ask / running turn): it counts before the transcript shows it
@@ -556,13 +579,14 @@ function snapshotOf(projects, office, attention = new Map()) {
     const sessions = Math.max(o.sessions || 0, p.tabs || 0);
     const working = Math.max(o.working || 0, status === 'working' ? 1 : 0);
     const tabs = sortTabs(cleanTabs(p.tabList));
-    return { id: p.id, name: p.name, engine: p.engine || 'claude', status, working, sessions, delivered: o.delivered || 0, attention: attention.get(p.id) || null, ...(o.waiting?.tool ? { tool: o.waiting.tool } : {}), ...(tabs.length ? { tabs } : {}) };
+    const group = p.listed === false ? '' : (canon.get(groupKeyOf(p.group)) || '');   // v3.184 the canonical spelling, so the phone matches names exactly
+    return { id: p.id, name: p.name, engine: p.engine || 'claude', status, working, sessions, delivered: o.delivered || 0, attention: attention.get(p.id) || null, ...(o.waiting?.tool ? { tool: o.waiting.tool } : {}), ...(tabs.length ? { tabs } : {}), ...(group ? { group } : {}) };
   });
   const workers = (office?.workers || []).filter((w) => idOf.has(w.project)).slice(0, 120).map((w) => ({
     id: String(w.id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 64) || 'w', project: idOf.get(w.project), type: w.type, description: w.description,
     ...(w.tool ? { tool: w.tool } : {}), ...(w.spawnAt ? { spawnAt: w.spawnAt } : {}), ...(w.doneAt ? { doneAt: w.doneAt, isOk: w.isOk !== false } : {}),
   }));
-  return cleanSnapshot({ projects: list, workers, delivered: office?.delivered || 0 });
+  return cleanSnapshot({ projects: list, workers, delivered: office?.delivered || 0, groups: groupList });
 }
 
 /** v3.46 what one device gets: a device without the manage cap sees no worker descriptions (task text). */
@@ -595,7 +619,7 @@ module.exports = {
   MAX_BUNDLE, MAX_PACK, CHUNK, HANDOFF_REASONS, HANDOFF_STATUS, PROJ_OPS, PROJ_OP_REASONS,
   makeCode, normalizeCode, pairSecrets, pairProof, proofOk, pairTopic, hex, isHex, MAX_NAME,
   cleanLine, sanitizeCommand, markedCommand, markedTask, cleanReport, fitReport, REPORT_MAX, REPORT2_MAX, REPORT2_COMMITS, TRUNC_MARK, TASK_STATES, WAIT_STATES, TASK_TTL_MAX, deviceName, RateLimiter,
-  cleanSnapshot, validateMessage, validatePair, LineReader, encode,
+  cleanSnapshot, groupsOf, cleanGroups, groupLine, validateMessage, validatePair, LineReader, encode,
   normalizeDevices, ownKeys, sealOwn, ctlKeys, isController, offices, migrateOwn, isOwn, isPaused, OWN_VERSION, PAIR_CONFIRM_MS, trusted, mayCommand, mayRunUnattended, mayHandoff, mayManage, mayAccounts, maySessions,
   SESS_REASONS, SESS_BACKFILL_ITEMS, SESS_BACKFILL_BYTES, SESS_FRAME_BYTES, SESS_FRAME_ITEMS, SESS_FRAMES_PER_SEC, SESS_PER_DEVICE, SESS_PER_CONTROLLER, SESS_IDLE_MS, SESS_QUEUE_MAX, SESS_OPENS_PER_MIN,
   ctlHqStatus, ctlTurn,
