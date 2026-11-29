@@ -20,6 +20,7 @@ const OS = require('./src/platform.js');
 const KILL_TREE = require('./src/kill-tree.js');
 const PG = require('./src/pty-guard.js');
 const L = require('./src/locales.js');
+const PP = require('./src/phone-push.js');
 const UP = require('./src/updates.js');
 const M = require('./src/memory.js');
 const Z = require('./src/sleep.js');
@@ -219,6 +220,7 @@ function updateAttention() {
   for (const ev of r.events) {
     const p = P.findProject(state, ev.id);
     if (!p) continue;
+    try { phonePush.notifyWait({ id: p.id, name: p.name }); } catch { /* push is best effort */ }   // phones that are not connected-and-foreground
     notify(p.name, ev.kind === 'permission' ? (ev.tool ? T('main.notifyPermissionTool', { tool: ev.tool }) : T('main.notifyPermission')) : T('main.notifyDone'), p.id);
     // Windows: the taskbar button flashes until the window is focused
     if (IS_WIN && win && !win.isDestroyed() && !win.isFocused()) win.flashFrame(true);
@@ -3730,12 +3732,22 @@ function machineData() {
   return { res: r.res, catalog };
 }
 let machineTimer = null;
+// --- phone push (src/phone-push.js): the relay URL is the setting pushRelayUrl (empty = off); {pushId, pushSecret} per phone
+// are kept encrypted in userData/push-secrets, like the other link secrets
+const pushStore = () => MS.tokenStore(path.join(app.getPath('userData'), 'push-secrets'), safeStorage, SEALED.PURPOSE.PUSH_SECRET);
+const phonePush = PP.createPhonePush({
+  relayUrl: () => state.pushRelayUrl || '',
+  body: (name) => T('main.pushWaiting', { project: name }),
+  store: { load: (id) => pushStore().load(id), save: (id, s) => pushStore().save(id, s), remove: (id) => pushStore().remove(id), ids: () => pushStore().ids() },
+  isConnected: (pub) => Boolean(linkHost?.link()?.ctlConns?.has(pub)),
+  log: (...a) => console.warn('[push]', ...a),
+});
 function startLink() {
   clearInterval(machineTimer);
   machineTimer = setInterval(() => { try { const m = machineData(); linkHost?.publishMachine(m.res, m.catalog, relayAccounts()); } catch (e) { console.error('link res:', e.message); } }, 10000);
   machineTimer.unref?.();
   linkHost = LH.setupLink({
-    app, safeStorage, ipcMain, send, T,
+    app, safeStorage, ipcMain, send, T, push: phonePush,
     notify: (title, body) => notify(title, body, null),
     projects: () => state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p) })),
     // v3.83 HQ's task for a staff member goes to the member's desk tab: the queue knows it by its tab id (local only)
@@ -7527,7 +7539,7 @@ const newProjectOpts = () => (state.fullAccessDefault === true ? { skipPermissio
 // office3d = the office drawn in 3D (contract v3.81); off unless set, and unset is not written
 // teamMode = the TEAM panel (contract v3.83); off unless set, and unset is not written
 const themeSetting = (v) => (TH ? TH.normalizeThemeSetting(v) : 'auto');
-const prefs = () => ({ resume: state.resume !== false, resumeWork: state.resumeWork !== false, theme: themeSetting(state.theme), ...appearance(), manager: state.manager !== false, shareMcp: state.shareMcp === true, reloadMcp: state.reloadMcp !== false, fallback: state.fallback !== false, sleepMinutes: sleepMinutes(), economy: state.economy === true, keepAwake: keepAwakePref(), showAgyAccount: typeof state.showAgyAccount === 'boolean' ? state.showAgyAccount : null, showCmdAccount: typeof state.showCmdAccount === 'boolean' ? state.showCmdAccount : null, showOcAccount: typeof state.showOcAccount === 'boolean' ? state.showOcAccount : null, chatView: state.chatView === true, experience: STU.normalizeExperience(state.experience), termTabs: [...termTabs], office3d: state.office3d === true, teamMode: state.teamMode === true, fullAccessDefault: state.fullAccessDefault === true });
+const prefs = () => ({ resume: state.resume !== false, resumeWork: state.resumeWork !== false, theme: themeSetting(state.theme), ...appearance(), manager: state.manager !== false, shareMcp: state.shareMcp === true, reloadMcp: state.reloadMcp !== false, fallback: state.fallback !== false, sleepMinutes: sleepMinutes(), economy: state.economy === true, keepAwake: keepAwakePref(), showAgyAccount: typeof state.showAgyAccount === 'boolean' ? state.showAgyAccount : null, showCmdAccount: typeof state.showCmdAccount === 'boolean' ? state.showCmdAccount : null, showOcAccount: typeof state.showOcAccount === 'boolean' ? state.showOcAccount : null, chatView: state.chatView === true, experience: STU.normalizeExperience(state.experience), termTabs: [...termTabs], office3d: state.office3d === true, teamMode: state.teamMode === true, fullAccessDefault: state.fullAccessDefault === true, pushRelayUrl: PP.normalizeRelayUrl(state.pushRelayUrl) });
 // --- voice input (contract v3.119): audio stays in memory in src/voice.js and never leaves the machine
 /** @type {ReturnType<typeof createVoice> | null} */
 let voice = null;
@@ -7892,6 +7904,7 @@ ipcMain.handle('board:report', (e, range, groupBy) => {
 });
 
 ipcMain.handle('prefs:set', (_e, p) => {
+  if (p && typeof p.pushRelayUrl === 'string') { const u = PP.normalizeRelayUrl(p.pushRelayUrl); if (u !== PP.normalizeRelayUrl(state.pushRelayUrl)) commit({ ...state, pushRelayUrl: u }); }   // phone push: empty = off
   if (p && typeof p.resume === 'boolean' && p.resume !== prefs().resume) commit({ ...state, resume: p.resume });
   if (p && typeof p.resumeWork === 'boolean' && p.resumeWork !== prefs().resumeWork) commit({ ...state, resumeWork: p.resumeWork });
   if (p && typeof p.manager === 'boolean' && p.manager !== prefs().manager) commit({ ...state, manager: p.manager });

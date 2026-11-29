@@ -247,6 +247,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     setPaused: (id, on) => ipcRenderer.invoke('link:setPaused', id, on),   // v3.101 the one control per device: nothing is accepted from a paused one
     remove: (id) => ipcRenderer.invoke('link:remove', id),
     setAllowHandoff: (id, on) => ipcRenderer.invoke('link:setAllowHandoff', id, on),   // v3.29
+    setPush: (id, on) => ipcRenderer.invoke('link:setPush', id, on),   // phone push: per-phone toggle
     setAllowAccounts: (id, on) => ipcRenderer.invoke('link:setAllowAccounts', id, on), // v3.31: later account sign-in
     sessOpen: (id, project, sid) => ipcRenderer.invoke('link:sessOpen', id, project, sid),       // v3.100 → { ok, id?, reason? }
     sessKeep: (sessId) => ipcRenderer.invoke('link:sessKeep', sessId),
