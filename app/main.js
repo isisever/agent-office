@@ -1440,7 +1440,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     state, project, packs: skillPacks(), boss: id === project.id && P.managerOf(state, project), owned: ownedOf(account), dirFor: skillPackDir,
   }).args;
   // v3.46 HQ: only the Agent Office plugin, strict MCP (agent-office only), --tools Read, Read auto-allowed in its folder
-  const hqArgs = project.hq ? HQ.launchArgs({ dir: cwd, mcpConfig: prepared.mcpConfig || '' }) : [];
+  const hqArgs = project.hq ? [...HQ.launchArgs({ dir: cwd, mcpConfig: prepared.mcpConfig || '' }), ...HQ.fallbackArgs(project)] : [];
   // v3.72 skip permissions: the project's switch adds --dangerously-skip-permissions here, for every Claude Code tab
   // start (fresh, --continue, --resume, worktree tabs, Windows); never the HQ session (P.skipPermissionsArgs)
   // v3.85 a mail session: Claude Code itself asks the person for every action beyond reading (ask rules for the
@@ -3206,9 +3206,9 @@ ipcMain.handle('hq:get', () => hqView());
 ipcMain.handle('hq:setSettings', (_e, patch) => {
   const o = patch && typeof patch === 'object' ? patch : {};
   const next = HQ.normalizeHq({ ...(state.hq || {}), ...(typeof o.accountId === 'string' ? { accountId: o.accountId } : {}),
-    ...(typeof o.bossModel === 'string' && (o.bossModel === '' || HQ.hqBossModel(o.bossModel)) ? { bossModel: o.bossModel } : {}), ...(typeof o.askBeforeDispatch === 'boolean' ? { askBeforeDispatch: o.askBeforeDispatch } : {}),
+    ...(typeof o.bossModel === 'string' && (o.bossModel === '' || HQ.hqBossModel(o.bossModel)) ? { bossModel: o.bossModel } : {}), ...(typeof o.fallbackModel === 'string' && (o.fallbackModel === '' || HQ.hqBossModel(o.fallbackModel)) ? { fallbackModel: o.fallbackModel } : {}), ...(typeof o.askBeforeDispatch === 'boolean' ? { askBeforeDispatch: o.askBeforeDispatch } : {}),
     ...(typeof o.enabled === 'boolean' ? { enabled: o.enabled } : {}) });
-  const relaunch = next.accountId !== hqSettings().accountId || next.bossModel !== hqSettings().bossModel;
+  const relaunch = next.accountId !== hqSettings().accountId || next.bossModel !== hqSettings().bossModel || next.fallbackModel !== hqSettings().fallbackModel;
   commit({ ...state, hq: next });
   hqRestarter.reset();
   if (!next.enabled) killPty(HQ.HQ_ID);   // off: no HQ pty
