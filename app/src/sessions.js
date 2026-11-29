@@ -101,7 +101,7 @@ function forgetMs(root = rootDir()) {
 // closed with the session (killed, endAt = endedAt). Running shells of an unfinished but stale session are not shown.
 // A running background shell holds its project busy only this long after it started (long-lived servers/watchers must
 // not suppress the 'done' notice forever).
-const SHELL_BUSY_MS = 5 * 60_000
+const SHELL_BUSY_MS = 10 * 60_000
 function shellsOf(s, isLive, now, forget) {
   const out = []
   for (const sh of Array.isArray(s.shells) ? s.shells : []) {

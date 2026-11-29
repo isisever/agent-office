@@ -622,7 +622,7 @@ const shellShots = []
   const d = readOffice(['shop'], NOW, root)
   assert.equal(d.projects.find(p => p.name === 'shop').shells, 1, 'a young shell counts, a long-running dev server does not')
   assert.deepEqual(d.shells.map(sh => sh.id).sort(), ['server', 'young'], 'both stay listed')
-  assert.equal(readOffice(['shop'], NOW + 5 * 60_000, root).projects.find(p => p.name === 'shop').shells, 0, 'the young shell ages out of the busy count')
+  assert.equal(readOffice(['shop'], NOW + 10 * 60_000, root).projects.find(p => p.name === 'shop').shells, 0, 'the young shell ages out of the busy count')
   rmSync(root, { recursive: true })
 }
 
