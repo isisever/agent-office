@@ -11,8 +11,10 @@ function makeKv() {
   const m = new Map();
   return {
     m,
+    ttls: new Map(),
+    failPut: false,
     async get(k) { return m.has(k) ? m.get(k) : null; },
-    async put(k, v) { m.set(k, v); },
+    async put(k, v, o) { if (this.failPut && k.startsWith('rl:')) throw new Error('KV put limit'); m.set(k, v); this.ttls.set(k, o && o.expirationTtl); },
     async delete(k) { m.delete(k); },
   };
 }
@@ -185,3 +187,21 @@ test('register is rate limited per client', async () => {
 });
 
 test.after(() => { globalThis.fetch = realFetch; });
+
+test('a failing rate-limit counter write still sends the push (fail open)', async () => {
+  const reg = await register();
+  env.PUSH_KV.failPut = true;
+  const res = await req('POST', '/v1/notify', { pushId: reg.pushId, title: 'T', body: 'B' }, { authorization: `Bearer ${reg.pushSecret}` });
+  assert.equal(res.status, 200);
+  assert.equal(calls.length, 1);
+});
+
+test('device records carry a TTL, renewed by a delivered notify', async () => {
+  const reg = await register();
+  const key = `dev:${reg.pushId}`;
+  assert.equal(env.PUSH_KV.ttls.get(key), 60 * 24 * 3600);
+  env.PUSH_KV.ttls.delete(key);
+  const res = await req('POST', '/v1/notify', { pushId: reg.pushId, title: 'T', body: 'B' }, { authorization: `Bearer ${reg.pushSecret}` });
+  assert.equal(res.status, 200);
+  assert.equal(env.PUSH_KV.ttls.get(key), 60 * 24 * 3600);
+});

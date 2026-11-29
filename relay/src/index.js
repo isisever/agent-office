@@ -5,6 +5,7 @@
 const MAX_BODY_BYTES = 4096;
 const RATE_LIMIT_PER_MIN = 30;
 const REGISTER_LIMIT_PER_MIN = 20;
+const RECORD_TTL_S = 60 * 24 * 3600;   // a device record expires after 60 days without a register or a delivered notify
 const JWT_TTL_MS = 50 * 60 * 1000;
 const TOKEN_RE = /^[0-9a-fA-F]{32,200}$/;
 const PUSHID_RE = /^[0-9a-f]{32}$/;
@@ -74,7 +75,8 @@ async function allow(kv, name, limit) {
   const key = `rl:${name}:${Math.floor(Date.now() / 60000)}`;
   const n = Number((await kv.get(key)) || 0);
   if (n >= limit) return false;
-  await kv.put(key, String(n + 1), { expirationTtl: 120 });
+  // KV allows about one write per second per key: a failed counter write must not lose the push (fail open)
+  try { await kv.put(key, String(n + 1), { expirationTtl: 120 }); } catch { /* allow */ }
   return true;
 }
 
@@ -111,7 +113,7 @@ async function handleRegister(request, env) {
     secretHash: await sha256Hex(pushSecret),
     createdAt: Date.now(),
   };
-  await env.PUSH_KV.put(`dev:${pushId}`, JSON.stringify(entry));
+  await env.PUSH_KV.put(`dev:${pushId}`, JSON.stringify(entry), { expirationTtl: RECORD_TTL_S });
   return json(200, { pushId, pushSecret });
 }
 
@@ -200,7 +202,11 @@ async function handleNotify(request, env) {
   } catch {
     return json(502, { error: 'apns-unreachable' });
   }
-  if (res.ok) return json(200, { ok: true });
+  if (res.ok) {
+    // renew the record's lifetime; a failed renewal must not fail the delivered push
+    try { await env.PUSH_KV.put(`dev:${value.pushId}`, JSON.stringify(entry), { expirationTtl: RECORD_TTL_S }); } catch { /* keep the old expiry */ }
+    return json(200, { ok: true });
+  }
 
   let reason = '';
   try {

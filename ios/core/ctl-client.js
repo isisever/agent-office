@@ -55,6 +55,12 @@ class CtlClient {
       this.capWaits.push(w);
     });
   }
+  /** Like write, but resolves true once the line has left for the socket (false when there is no connection). */
+  writeFlush(m) {
+    const line = W.encode(m);
+    if (!line || !this.conn || this.conn.destroyed) return Promise.resolve(false);
+    return new Promise((resolve) => { try { this.conn.write(line, () => resolve(true)); } catch { resolve(false); } });
+  }
   write(m) { const line = W.encode(m); if (line && this.conn && !this.conn.destroyed) this.conn.write(line); }
 
   /** Pairs from a scanned `agentoffice://pair?...` URL. Resolves with { pub, secret, name } (store it sealed). */

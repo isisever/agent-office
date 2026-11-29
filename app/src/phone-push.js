@@ -4,24 +4,32 @@
 // secrets (a token store). When a project newly waits for the person, a phone that is not connected-and-foreground
 // gets a content-free notification through the relay. Every failure is silent: logged without secrets, never thrown.
 
+const crypto = require('crypto');
+
 const COALESCE_MS = 60000;
 const TIMEOUT_MS = 8000;
 const TOKEN_RE = /^[0-9a-fA-F]{32,200}$/;
 const ID_RE = /^[\w-]{1,128}$/;
 const SECRET_RE = /^[\w.~+/=-]{8,512}$/;
 
-/** The stored text for one phone: "<pushId>|<pushSecret>|<1|0>" (a token store refuses JSON, so no JSON). */
-function encodeReg(r) { return `${r.pushId}|${r.pushSecret}|${r.pushEnabled === false ? 0 : 1}`; }
+/** The stored text for one phone: "<pushId>|<pushSecret>|<1|0>|<tokenHash>" (a token store refuses JSON, so no JSON).
+ *  tokenHash = sha256 of env + token, so an unchanged token is not registered again; older entries have none. */
+function encodeReg(r) { return `${r.pushId}|${r.pushSecret}|${r.pushEnabled === false ? 0 : 1}${r.tokenHash ? `|${r.tokenHash}` : ''}`; }
 function decodeReg(text) {
-  const [pushId, pushSecret, flag] = String(text || '').split('|');
-  return ID_RE.test(pushId || '') && SECRET_RE.test(pushSecret || '') ? { pushId, pushSecret, pushEnabled: flag !== '0' } : null;
+  const [pushId, pushSecret, flag, hash] = String(text || '').split('|');
+  return ID_RE.test(pushId || '') && SECRET_RE.test(pushSecret || '') ? { pushId, pushSecret, pushEnabled: flag !== '0', tokenHash: /^[0-9a-f]{64}$/.test(hash || '') ? hash : '' } : null;
 }
+const hashToken = (token, env) => crypto.createHash('sha256').update(`${env}\n${String(token).toLowerCase()}`).digest('hex');
 
-/** A relay URL setting → a base URL without a trailing slash, or '' (feature off) when empty or not http(s). */
+/** A relay URL setting → a base URL without a trailing slash, or '' (feature off) when empty, not https, or http to anything but localhost. */
 function normalizeRelayUrl(s) {
   const v = String(s || '').trim().replace(/\/+$/, '');
   if (!v) return '';
-  try { const u = new URL(v); return u.protocol === 'https:' || u.protocol === 'http:' ? v : ''; } catch { return ''; }
+  try {
+    const u = new URL(v);
+    const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+    return u.protocol === 'https:' || (u.protocol === 'http:' && local) ? v : '';
+  } catch { return ''; }
 }
 
 /**
@@ -62,15 +70,25 @@ function createPhonePush(o) {
   }
 
   /** push-token from a phone: registers it with the relay (a new registration replaces the old). → registered */
-  async function onToken(pub, m) {
+  const chains = new Map();   // pub → the last queued registration (one at a time per phone)
+  function onToken(pub, m) {
+    const next = (chains.get(pub) || Promise.resolve()).then(() => registerToken(pub, m), () => registerToken(pub, m));
+    const tail = next.catch(() => {});
+    chains.set(pub, tail);
+    tail.then(() => { if (chains.get(pub) === tail) chains.delete(pub); });
+    return next;
+  }
+  async function registerToken(pub, m) {
     const url = base();
     if (!url) return false;
     if (!m || !TOKEN_RE.test(String(m.token || '')) || (m.env !== 'sandbox' && m.env !== 'production')) return false;
     const old = reg(pub);
+    const tokenHash = hashToken(m.token, m.env);
+    if (old && old.tokenHash === tokenHash) return true;   // the same token and env are already registered
     const res = await call('POST', `${url}/v1/register`, { deviceToken: m.token, env: m.env }, '');
     const j = res.json;
     if (!res.ok || !j || !ID_RE.test(String(j.pushId || '')) || !SECRET_RE.test(String(j.pushSecret || ''))) { log('push: register refused', res.status); return false; }
-    try { o.store.save(pub, encodeReg({ pushId: j.pushId, pushSecret: j.pushSecret, pushEnabled: old ? old.pushEnabled : true })); } catch { log('push: store failed'); return false; }
+    try { o.store.save(pub, encodeReg({ pushId: j.pushId, pushSecret: j.pushSecret, pushEnabled: old ? old.pushEnabled : true, tokenHash })); } catch { log('push: store failed'); return false; }
     if (old && old.pushId !== j.pushId) await call('DELETE', `${url}/v1/register`, { pushId: old.pushId }, old.pushSecret);
     return true;
   }

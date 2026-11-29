@@ -29,14 +29,22 @@ function createController(o) {
   // Push state kept across reconnects: the desktop registers the token with the relay (the phone never calls it).
   // Wire messages carry both `t` (this link's key) and `type` (the push contract's key) with the same value.
   const push = { token: null, env: 'production', off: false, appState: null };
-  const pushWrite = (m) => client?.write({ ...m, type: m.t });
-  function pushSync() {
-    if (push.off) pushWrite({ t: 'push-off' });
-    else if (push.token) pushWrite({ t: 'push-token', token: push.token, env: push.env });
-    if (push.appState) pushWrite({ t: 'app-state', state: push.appState });
+  // Push frames go only to a desktop that advertises the 'push' cap (an older Mac would count them as invalid frames).
+  // Resolves once the frame is flushed to the socket (false when it is not sent).
+  async function pushWrite(m) {
+    const c = client;
+    if (!c) return false;
+    const caps = c.peerCaps || (await c.waitCaps(3000));
+    if (!caps || !caps.includes('push') || c !== client) return false;
+    return c.writeFlush({ ...m, type: m.t });
+  }
+  async function pushSync() {
+    if (push.off) await pushWrite({ t: 'push-off' });
+    else if (push.token) await pushWrite({ t: 'push-token', token: push.token, env: push.env });
+    if (push.appState) await pushWrite({ t: 'app-state', state: push.appState });
   }
   function onEvent(e) {
-    if (e.t === 'online') { status('online'); return pushSync(); }
+    if (e.t === 'online') { status('online'); pushSync().catch(() => {}); return; }
     if (e.t === 'offline') return status('offline');
     emit({ t: 'recv', msg: e });
   }
@@ -97,26 +105,28 @@ function createController(o) {
     } else if (m.t === 'push-token') {
       if (!/^[0-9a-f]{32,400}$/i.test(String(m.token)) || !['sandbox', 'production'].includes(m.env)) return log('refused a malformed push-token');
       push.token = String(m.token).toLowerCase(); push.env = m.env; push.off = false;
-      pushWrite({ t: 'push-token', token: push.token, env: push.env });
+      await pushWrite({ t: 'push-token', token: push.token, env: push.env });
     } else if (m.t === 'push-off') {
       push.token = null; push.off = true;
-      pushWrite({ t: 'push-off' });
+      await pushWrite({ t: 'push-off' });
     } else if (m.t === 'app-state') {
       if (m.state !== 'foreground' && m.state !== 'background') return;
       push.appState = m.state;
-      pushWrite({ t: 'app-state', state: m.state });
+      await pushWrite({ t: 'app-state', state: m.state });
     } else if (m.t === 'suspend') {
       // tell the desktop first: once the swarm is suspended nothing can be written
       push.appState = 'background';
-      pushWrite({ t: 'app-state', state: 'background' });
+      await Promise.race([pushWrite({ t: 'app-state', state: 'background' }), new Promise((r) => setTimeout(r, 1500))]);   // flushed before the swarm stops
       await client.swarm.suspend?.().catch?.(() => {});
       status('suspended');
     } else if (m.t === 'resume') {
       await client.swarm.resume?.().catch?.(() => {});
       push.appState = 'foreground';
-      pushWrite({ t: 'app-state', state: 'foreground' });
+      pushWrite({ t: 'app-state', state: 'foreground' }).catch(() => {});
       status(client.conn ? 'online' : 'connecting');
     } else if (m.t === 'forget') {
+      // tell the desktop to drop the push registration before the pairing is cleared
+      if (client && state.paired) { push.token = null; push.off = true; await Promise.race([pushWrite({ t: 'push-off' }), new Promise((r) => setTimeout(r, 1500))]); }
       state.paired = null;
       await start();
     }

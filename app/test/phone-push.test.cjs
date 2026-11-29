@@ -30,7 +30,9 @@ test('url normalising and the stored text round trip', () => {
   assert.equal(normalizeRelayUrl(' https://r.example/// '), 'https://r.example');
   assert.equal(normalizeRelayUrl(''), '');
   assert.equal(normalizeRelayUrl('ftp://x'), '');
-  assert.deepEqual(decodeReg(encodeReg({ pushId: 'a1', pushSecret: 'sssssssss', pushEnabled: false })), { pushId: 'a1', pushSecret: 'sssssssss', pushEnabled: false });
+  assert.deepEqual(decodeReg(encodeReg({ pushId: 'a1', pushSecret: 'sssssssss', pushEnabled: false })), { pushId: 'a1', pushSecret: 'sssssssss', pushEnabled: false, tokenHash: '' });
+  const th = 'c'.repeat(64);
+  assert.equal(decodeReg(encodeReg({ pushId: 'a1', pushSecret: 'sssssssss', tokenHash: th })).tokenHash, th);
   assert.equal(decodeReg('junk'), null);
 });
 
@@ -144,4 +146,28 @@ test('link-wire whitelists exactly push-token, push-off and app-state with valid
   assert.equal(W.validatePush({ type: 'push-off' }), null);   // the key is `t`
   assert.equal(W.validatePush({ t: 'ctl-hq', id: 'a', text: 'x' }), null);
   assert.equal(W.validatePush(null), null);
+});
+
+test('http relay URLs are refused except localhost and 127.0.0.1', () => {
+  assert.equal(normalizeRelayUrl('http://relay.example'), '');
+  assert.equal(normalizeRelayUrl('http://192.168.1.5:8787'), '');
+  assert.equal(normalizeRelayUrl('http://localhost:8787/'), 'http://localhost:8787');
+  assert.equal(normalizeRelayUrl('http://127.0.0.1:8787'), 'http://127.0.0.1:8787');
+  assert.equal(normalizeRelayUrl('https://relay.example'), 'https://relay.example');
+});
+
+test('an unchanged token does not register again; a new token or env does', async () => {
+  const s = setup();
+  assert.equal(await s.p.handle('a', { t: 'push-token', token: TOKEN, env: 'sandbox' }), true);
+  assert.equal(await s.p.handle('a', { t: 'push-token', token: TOKEN.toUpperCase(), env: 'sandbox' }), true);
+  assert.equal(s.calls.length, 1);
+  await s.p.handle('a', { t: 'push-token', token: TOKEN, env: 'production' });
+  assert.equal(s.calls.filter((c) => c.method === 'POST').length, 2);
+});
+
+test('concurrent identical tokens produce one registration', async () => {
+  const s = setup();
+  const r = await Promise.all([1, 2, 3].map(() => s.p.handle('a', { t: 'push-token', token: TOKEN, env: 'sandbox' })));
+  assert.deepEqual(r, [true, true, true]);
+  assert.equal(s.calls.length, 1);
 });

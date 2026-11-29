@@ -6,7 +6,11 @@ import UserNotifications
 @MainActor
 final class PushCoordinator {
   static let shared = PushCoordinator()
-  weak var link: WorkletModel?
+  /// A tap that arrived before the link was set (a cold launch) waits here and is delivered when the link is set.
+  private var pendingProjectId: String?
+  weak var link: WorkletModel? {
+    didSet { if let link, let id = pendingProjectId { pendingProjectId = nil; link.openProjectId = id } }
+  }
   private let askedKey = "pushPermissionAsked"
   private let offKey = "pushOffSent"
 
@@ -41,6 +45,10 @@ final class PushCoordinator {
     link?.sendPushOff()
   }
 
+  func open(projectId: String) {
+    if let link { link.openProjectId = projectId } else { pendingProjectId = projectId }
+  }
+
   func didRegister(_ token: Data) {
     link?.sendPushToken(token.map { String(format: "%02x", $0) }.joined())
   }
@@ -68,7 +76,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                               withCompletionHandler completionHandler: @escaping () -> Void) {
     let id = response.notification.request.content.userInfo["projectId"] as? String
-    Task { @MainActor in if let id, !id.isEmpty { PushCoordinator.shared.link?.openProjectId = id } }
+    Task { @MainActor in if let id, !id.isEmpty { PushCoordinator.shared.open(projectId: id) } }
     completionHandler()
   }
 }
