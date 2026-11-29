@@ -215,7 +215,7 @@ function listSessions({ projects, status, recent, activeId = null, staff = [], a
  * v3.162 A project's Recent list after a restart: the entries Studio kept (state.json) first, then the sessions found in
  * Claude Code's transcript folders (chat.sessionList: [{ id, title, prompt, at }], newest first) that are neither
  * listed yet nor running. Newest first, at most `limit`. `exclude` = session ids of running tabs.
- * @param {{ sessionId: string, title: string, at: number, dir?: string }[]} kept
+ * @param {{ sessionId: string, title: string, at: number, dir?: string, closed?: boolean }[]} kept
  * @param {{ id: string, title?: string, prompt?: string, headless?: boolean, at: number }[]} history
  * @param {{ limit?: number, exclude?: Iterable<string>, names?: Record<string, string>, known?: Iterable<string> }} [o]
  */
