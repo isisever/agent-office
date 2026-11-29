@@ -4302,3 +4302,15 @@ No new frame or op. A repeat `hello` from a controller phone on the same connect
 
 ### v3.196 tabs keep their conversation across restarts
 - A Claude tab (main, extra or desk) keeps its conversation id in state.json (`project.sessionId` for the main tab, `tabs[].sessionId` otherwise). After a restart or update the tab resumes it with `--resume` when the transcript exists in the tab's own folder, the resume setting is on and no other tab of the project already has that id; otherwise the main tab falls back to the newest unclaimed session and an extra tab starts fresh. Decision logic: `app/src/resume-pick.js` (`pickResume`, `claimedFor`, `dedupeSessions`).
+
+### v3.197 Windows stability
+- Process trees end via `taskkill /T /F`; `ao-delegate` gets a `.cmd` twin; atomic writes retry the rename on EPERM/EACCES/EBUSY; the default shell is `ComSpec`. Folder dialogs start in the first existing of project folder, Desktop, home (`OS.dialogStartDir`); repo-root and transfer subfolder checks compare native (long-name) real paths; the repo checks out with LF (`.gitattributes`). Windows named pipes replace unix sockets for the office MCP; `secureDir` does not enforce 0700 on win32; transfer path maps follow the target platform's separator.
+
+### v3.198 no permission wait under Skip permissions
+- A project that runs with Skip permissions never reports a permission wait: office `waiting` and a tab's live "approval" are not published (snapshot status, attention badge, notification, task-status needs-approval). The plugin PermissionRequest hook records no waiting in bypassPermissions mode. Auto-approve alone does not hide real waits. Logic: `app/src/wait-gate.js`.
+
+### v3.199 report summary keeps all answers of the task turn
+- Report v3.35/v3.48: `summary` is the text of ALL the task turn's assistant messages from the marked prompt to the turn end, joined in order by a blank line (was: the last answer only). Over the 40 KB cap the middle is trimmed with a `[... N characters trimmed from the middle ...]` marker and `truncated: true` is set. Fields unchanged.
+
+### v3.200 Add phone always answers
+- `link:invitePhone` always resolves with the view; on failure it adds `phoneError` (`off` | link error key | `failed` | `nocode`) and optional `phoneErrorDetail`. Starting a device code or a phone code replaces any open pairing of the other kind. Logic: `app/src/phone-add.mjs`.
