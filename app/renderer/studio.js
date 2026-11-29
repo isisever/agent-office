@@ -10,6 +10,7 @@ import { showAccountTags, projectRowView, projectHeadState, sessionRowState, new
 import { trackNeedsFade } from '../src/project-groups.mjs';
 import { GROUP_COLORS } from '../src/project-groups.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
+import { groupRollup, groupToReveal } from '../src/studio-rollup.mjs';
 import { studioSections, planMove, dropSide, groupNameOf, focusTargetId, GROUP_MAX, dropOnGroup } from '../src/studio-order.mjs';
 import { icon } from './studio-icons.js';
 import { openMenu } from './studio-menu.js';
@@ -530,6 +531,8 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   }
   // ---- v3.142 project order and groups: the Office's own data (state.projects order, Project.group), changed through
   // projects:move / projects:renameGroup; the headings collapse with the Office's `ao.closedGroups` ----
+  let revealedFor = '';   // the current project the list last made visible
+  let revealScroll = '';  // a project row to scroll into view after the next draw
   const closedSect = (() => { try { return new Set(JSON.parse(localStorage.getItem('ao.closedGroups') || '[]')); } catch { return new Set(); } })();
   const saveClosedSect = () => { try { localStorage.setItem('ao.closedGroups', JSON.stringify([...closedSect])); } catch { /* storage off */ } };
   let dragId = '';   // the local project being dragged
@@ -699,6 +702,15 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       ],
     });
   }
+  /** A collapsed group's roll-up of its hidden projects: waiting > done > working, with its own count (not the project count). */
+  function rollupBadge(/** @type {{ name: string, items: any[] }} */ sec) {
+    const r = groupRollup(sec.items);
+    if (!r.state) return null;
+    const label = t(`studio.rollup_${r.state}`, { n: String(r.count) });
+    const lines = r.projects.map((p) => `${p.name} \u2014 ${t(`studio.rollupState_${p.state}`)}`);
+    return el('span', { class: `st-rollup st-rollup-${r.state}`, role: 'img', 'aria-label': `${label}: ${r.projects.map((p) => p.name).join(', ')}`, title: `${label}\n${lines.join('\n')}` },
+      r.state === 'working' ? el('span', { class: 'st-spin', 'aria-hidden': 'true' }) : null, el('span', { class: 'st-rollup-n' }, String(r.count)));
+  }
   /** A group heading: collapse, rename (double click), color + ungroup (right click); a project dropped on it goes to the end of the group. */
   function sectionHead(/** @type {{ name: string, items: any[], color: string }} */ sec) {
     const shut = !query && Boolean(sec.name) && closedSect.has(sec.name);
@@ -713,6 +725,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         ? nameInput(sec.name, sec.name, (v) => { if (closedSect.delete(sec.name)) { closedSect.add(v); saveClosedSect(); } api.projects?.renameGroup?.(sec.name, v)?.then?.(refresh); })
         : el('span', { class: 'st-sect-name', title: sec.name ? t('studio.renameGroup') : '', ondblclick: () => { if (sec.name) { editing = { name: sec.name }; draw(); } } }, sec.name || t('studio.ungrouped')),
       sec.items.length ? el('span', { class: 'st-sect-count', ...(sec.name ? { title: t('studio.groupCountTitle', { n: String(sec.items.length) }) } : {}) }, String(sec.items.length)) : null,
+      shut ? rollupBadge(sec) : null,
       sec.name ? el('button', { class: 'st-add st-ungroup', title: t('studio.ungroup'), onclick: () => { closedSect.delete(sec.name); api.projects?.renameGroup?.(sec.name, '')?.then?.(refresh); } }, icon('plus', 14)) : null);
     if (sec.name) {
       head.addEventListener('contextmenu', (e) => { e.preventDefault(); groupMenu(sec, e.clientX, e.clientY, caret); });
@@ -746,6 +759,14 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const tags = showAccountTags(groups);
     const sections = studioSections([...groups, ...remoteAll.filter((g) => g.group)], view.groupColors);   // v3.183 grouped remote rows sit in their group
     const flat = sections.length === 1 && !sections[0].name;
+    // a project that became current (a clicked notification selects it) inside a collapsed group opens that group and scrolls to the row
+    const curId = groups.find((/** @type {any} */ g) => g.current)?.id || '';
+    if (curId && curId !== revealedFor) {
+      revealedFor = curId;
+      const name = query ? '' : groupToReveal(sections, curId, closedSect);
+      if (name) { closedSect.delete(name); saveClosedSect(); }
+      if (name || !query) revealScroll = curId;
+    }
     return [heading, ...fresh, ...sections.flatMap((sec) => {
       const cards = (!query && sec.name && closedSect.has(sec.name)) ? [] : sec.items.map((g) => (g.remote ? remoteEl(g, sec.color) : withDrag(groupEl(g, tags, sec.color), g)));
       return flat ? cards : [sectionHead(sec), ...cards];
@@ -789,6 +810,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       el('div', { class: 'st-row st-pin', onclick: () => hooks.openBoard() }, icon('clock'), el('span', { class: 'st-title' }, t('studio.routines'))),
       el('div', { class: 'st-row st-pin', title: `${modLabel}K`, onclick: () => openPalette() }, icon('command'), el('span', { class: 'st-title' }, t('studio.commands')), el('span', { class: 'st-key' }, `${modLabel}K`)));
     lists.replaceChildren(...projectsList(studioGroups(view.projects, { query, currentId: rview?.active() ? '' : currentId(), ordered: true })));
+    if (revealScroll) { const row = lists.querySelector(`[data-project-id="${attrEsc(revealScroll)}"]`); if (row) { revealScroll = ''; /** @type {any} */ (row).scrollIntoView?.({ block: 'nearest' }); } }
     // paired machines: read-only (a remote target is send-as-task plus a read-only view, from HQ's board)
     machines.replaceChildren(...(devices.length ? [el('div', { class: 'st-head' }, t('studio.machines')),
       ...devices.map((d) => el('div', { class: `st-row st-device${d.online ? '' : ' st-dim'}`, title: d.online ? t('studio.online') : t('studio.offline') },
