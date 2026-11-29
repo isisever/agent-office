@@ -298,7 +298,7 @@ function argProject() {
 }
 
 /** A start folder for dialogs that always exists (Desktop may be redirected or missing on Windows). */
-const dialogStart = (preferred) => PL.dialogStartDir({ preferred, desktop: app.getPath('desktop'), home: os.homedir() });
+const dialogStart = (preferred) => OS.dialogStartDir({ preferred, desktop: (() => { try { return app.getPath('desktop'); } catch { return ''; } })(), home: require('node:os').homedir() });
 async function pickFolder() {
   const r = await dialog.showOpenDialog(win, {
     title: T('main.pickFolder'),
