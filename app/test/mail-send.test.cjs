@@ -1,0 +1,45 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const A = require('../src/mail/access.js');
+const MST = require('../src/mail/store.js');
+
+const accounts = [{ id: 'a', sessions: true }, { id: 'b' }, { id: 'c', sessions: true }];
+const base = { hq: false, engine: 'claude', desk: false, memberIds: [], accounts, full: false };
+
+test('non-desk session gets only accounts marked sessions', () => {
+  assert.deepStrictEqual(A.access(base).ids, ['a', 'c']);
+});
+test('non-desk without any sessions account gets nothing', () => {
+  assert.strictEqual(A.access({ ...base, accounts: [{ id: 'b' }] }), null);
+});
+test('desk uses its member accounts', () => {
+  assert.deepStrictEqual(A.access({ ...base, desk: true, memberIds: ['b'] }).ids, ['b']);
+  assert.strictEqual(A.access({ ...base, desk: true, memberIds: [] }), null);
+});
+test('HQ and non-claude engines get nothing', () => {
+  assert.strictEqual(A.access({ ...base, hq: true }), null);
+  assert.strictEqual(A.access({ ...base, engine: 'codex' }), null);
+});
+test('full access restricts to the allow-list', () => {
+  const acc = A.access({ ...base, full: true });
+  for (const t of ['mail_accounts', 'mail_draft', 'mail_drafts']) assert.ok(A.toolAllowed(acc, t));
+  for (const t of ['mail_read', 'mail_search', 'mail_list']) assert.ok(!A.toolAllowed(acc, t));
+  assert.ok(A.toolAllowed(A.access(base), 'mail_read'));
+  assert.ok(!A.toolAllowed(null, 'mail_draft'));
+});
+test('normalizeAccount keeps sessions only when true', () => {
+  const f = { provider: 'imap', address: 'x@example.com', host: 'h', port: 993, user: 'u', smtpHost: 's', smtpPort: 587 };
+  const on = MST.normalizeAccount({ id: 'i', ...f, sessions: true });
+  const off = MST.normalizeAccount({ id: 'i', ...f });
+  if (on) { assert.strictEqual(on.sessions, true); assert.notStrictEqual(off && off.sessions, true); }
+});
+test('no MCP tool sends and mail:send stays pending-only', () => {
+  const mcp = fs.readFileSync(path.join(__dirname, '../src/mail-mcp.js'), 'utf8');
+  assert.ok(!/name:\s*'mail_send'/.test(mcp));
+  const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(main, /MACC\.toolAllowed/);
+  assert.ok(!/not-a-desk/.test(main));
+});

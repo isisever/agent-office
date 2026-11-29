@@ -378,10 +378,10 @@ test('mail MCP: read and draft tools only — no tool sends, deletes, moves or m
 });
 
 test('main.js: mail wiring — desks of members with accounts only, guard settings, strict MCP, Send is the person\'s', () => {
-  const fn = MAIN.slice(MAIN.indexOf('function mailServerFor'), MAIN.indexOf('/** A fresh access token'));
-  assert.match(fn, /P\.skipPermissionsOf\(ST\.withMemberPermissions\(project, memberById\(tab\.staffId\), state\.projects\)\)\) return null/);
-  assert.match(fn, /P\.engineOf\(project\) !== 'claude'/);
-  assert.match(MAIN, /const mailMcp = project\.hq \? null : mailServerFor\(id, project, tab\)/);
+  const fn = MAIN.slice(MAIN.indexOf('function mailContext'), MAIN.indexOf('/** A fresh access token'));
+  assert.match(fn, /P\.skipPermissionsOf\(member \? ST\.withMemberPermissions\(project, member, state\.projects\) : project\)/);
+  assert.match(fn, /engine: P\.engineOf\(project\)|P\.engineOf\(project\)/);
+  assert.match(MAIN, /const mailMcp = project\.hq \? null : mailServerFor\(id\)/);
   assert.match(MAIN, /const guarded = mailMcp \? MG\.guardSettings\(settings, /);
   assert.match(MAIN, /\.\.\.\(mailMcp \|\| prepared\.strict \? \['--strict-mcp-config'\] : \[\]\)/);   // v3.128 desks are strict too
   assert.match(MAIN, /env\.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'/);

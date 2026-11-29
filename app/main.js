@@ -53,6 +53,7 @@ const IMAP = require('./src/mail/imap.js');
 const SMTP = require('./src/mail/smtp.js');
 const GRAPH = require('./src/mail/graph.js');
 const MST = require('./src/mail/store.js');
+const MACC = require('./src/mail/access.js');
 const MMCP = require('./src/mail-mcp.js');
 const SLASH = require('./src/slash-commands.js');
 const MR = require('./src/mcp-reload.js');
@@ -1460,7 +1461,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // v3.35 one boss: a manager-mode boss tab (the main tab) gets the agent-office MCP server; its token only in that file
   const officeMcp = officeServerFor(id, project);
   // v3.85 a desk whose member has mail accounts gets the mail server (and the plugin's guard, AGENT_OFFICE_MAIL_GUARD)
-  const mailMcp = project.hq ? null : mailServerFor(id, project, tab);
+  const mailMcp = project.hq ? null : mailServerFor(id);
   const bossMcp = officeMcp && mailMcp ? { ...officeMcp, ...mailMcp } : officeMcp || mailMcp;
   // v3.44 servers added in Agent Office, Claude Code only: into this tab's 0600 MCP file, unless the name is taken
   // v3.46 HQ: none of these (no Default/other projects' servers, no app servers, no skill packs): its own MCP file
@@ -5055,10 +5056,27 @@ function mailAudit(entry) {
 /** The member's mail accounts (ids that still exist). */
 const mailIdsOf = (m) => (Array.isArray(m?.mail) ? m.mail.filter((id) => mailAccounts().some((a) => a.id === id)) : []);
 
-/** The mail server for a desk's tab, or null: a Claude Code desk, its member given accounts, the project not skipping permissions. */
-function mailServerFor(id, project, tab) {
-  if (!tab?.staffId || !mailSock || !mailScript || P.engineOf(project) !== 'claude' || P.skipPermissionsOf(ST.withMemberPermissions(project, memberById(tab.staffId), state.projects))) return null;
-  if (!mailIdsOf(memberById(tab.staffId)).length) return null;
+/**
+ * What a tab may do with mail, or null: { ids, restricted, staff: { id, name }, project }. A desk uses its member's accounts;
+ * another Claude session (Studio chat, project main tab; never HQ) uses accounts marked `sessions`. Full access: restricted.
+ */
+function mailContext(tab) {
+  const r = P.resolvePty(state, tab);
+  if (!r || r.project.hq) return null;
+  const project = P.findProject(state, r.project.id) || r.project;
+  const member = r.tab?.staffId ? memberById(r.tab.staffId) : null;
+  if (r.tab?.staffId && !member) return null;
+  const acc = MACC.access({
+    hq: false, engine: P.engineOf(project), desk: Boolean(member), memberIds: member ? mailIdsOf(member) : [], accounts: mailAccounts(),
+    full: P.skipPermissionsOf(member ? ST.withMemberPermissions(project, member, state.projects) : project),
+  });
+  if (!acc) return null;
+  return { ...acc, project, staff: member ? { id: member.id, name: member.name } : { id: `s:${tab}`, name: project.name } };
+}
+
+/** The mail server for a tab (see mailContext), or null. */
+function mailServerFor(id) {
+  if (!mailSock || !mailScript || !mailContext(id)) return null;
   const token = mailSock.add(id);
   return { [MMCP.SERVER_NAME]: MMCP.serverConfig({ socket: mailSock.socketFile, token, script: mailScript }) };
 }
@@ -5106,12 +5124,6 @@ async function mailMessage(a, id) {
   return MIME.parseMessage(raw);
 }
 
-/** The desk's member and the project, for a tab; null when the tab is not a desk any more. */
-function deskOfTab(tab) {
-  const r = P.resolvePty(state, tab);
-  const m = r?.tab?.staffId ? memberById(r.tab.staffId) : null;
-  return m ? { member: m, project: P.findProject(state, r.project.id) || r.project } : null;
-}
 const MAIL_ERRORS = ['no-secret', 'auth', 'refused', 'timeout', 'not-found', 'network', 'closed', 'greeting', 'dns', 'refused-port', 'cert', 'login-disabled', 'auth-method', 'tls', 'mailbox', 'bad'];
 /** A failure for the person: its code, which side (imap | smtp | graph), the server's words and, for `cert`, the certificate. */
 const mailFailure = (e, where) => ({ ok: false, error: MAIL_ERRORS.includes(e?.message) ? e.message : 'failed', where, detail: String(e?.detail || '').slice(0, 300), ...(e?.cert ? { cert: e.cert } : {}) });
@@ -5134,12 +5146,13 @@ async function mailCheck(a, secret) {
 }
 /** The mail server's tools (the socket answers through here; every call is checked against the desk's member). */
 async function mailTool(tab, tool, args) {
-  const d = deskOfTab(tab);
-  if (!d) return { error: 'not-a-desk' };
-  const ids = mailIdsOf(d.member);
-  const who = { staff: d.member.name, project: d.project.name, tool };
+  const d = mailContext(tab);
+  if (!d) return { error: 'not-available' };
+  if (!MACC.toolAllowed(d, tool)) return { error: 'not-available' };   // Full access: no inbox reading
+  const ids = d.ids;
+  const who = { staff: d.staff.name, project: d.project.name, tool };
   if (tool === 'mail_accounts') return { accounts: MST.publicAccounts(mailAccounts(), ids) };
-  if (tool === 'mail_drafts') return { drafts: MST.draftsFor(loadOutbox(), d.member.id) };
+  if (tool === 'mail_drafts') return { drafts: MST.draftsFor(loadOutbox(), d.staff.id) };
   const a = MST.accountFor(mailAccounts(), ids, args.account);
   if (!a) { mailAudit({ ...who, refused: 'account' }); return { error: 'unknown-account', accounts: MST.publicAccounts(mailAccounts(), ids) }; }
   try {
@@ -5163,11 +5176,11 @@ async function mailTool(tab, tool, args) {
       const replyId = typeof args.reply_to === 'string' && args.reply_to ? args.reply_to.slice(0, 400) : '';
       const source = replyId ? mailRead.get(tab)?.get(replyId) : null;
       if (replyId && !source) return { error: 'read-first', hint: 'Read the mail with mail_read in this session before answering it.' };
-      const r = MST.addDraft(loadOutbox(), { account: a, form: args, source, staff: { id: d.member.id, name: d.member.name }, project: { id: d.project.id, name: d.project.name } });
+      const r = MST.addDraft(loadOutbox(), { account: a, form: args, source, staff: d.staff, project: { id: d.project.id, name: d.project.name } });
       if (r.error) { mailAudit({ ...who, account: a.id, refused: r.error }); return { status: 'rejected', reason: r.error }; }
       saveOutbox(r.outbox);
       mailAudit({ ...who, account: a.id, draft: r.draft.id, to: r.draft.to.length + r.draft.cc.length, warnings: r.draft.warnings });
-      notify(T('main.mailDraft', { name: d.member.name }), r.draft.subject, null);
+      notify(T('main.mailDraft', { name: d.staff.name }), r.draft.subject, null);
       return { draft_id: r.draft.id, status: 'awaiting-approval', note: 'Not sent. The person decides in Agent Office.', warnings: r.draft.warnings };
     }
     return { error: 'unknown-tool' };
