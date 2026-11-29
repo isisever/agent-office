@@ -317,6 +317,36 @@ final class WorkletModel: ObservableObject {
     send(["t": "forget"])
   }
 
+  /// Set by a tapped notification (its projectId); the Office tab opens that project and clears it.
+  @Published var openProjectId: String?
+
+  /// Push: the APNs token and the app state go to the desktop over the existing link; the desktop talks to the relay.
+  func sendPushToken(_ hex: String) {
+    send(["t": "push-token", "token": hex, "env": Self.apsEnvironment()])
+  }
+
+  /// The APNs environment the build is signed for: the aps-environment entitlement of the embedded provisioning profile
+  /// ("development" = sandbox, "production" = production). Builds without a profile (App Store, TestFlight, simulator)
+  /// fall back to the build configuration.
+  static func apsEnvironment() -> String {
+    if let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+       let data = try? Data(contentsOf: url),
+       let start = data.range(of: Data("<?xml".utf8)),
+       let end = data.range(of: Data("</plist>".utf8)),
+       start.lowerBound < end.upperBound,
+       let plist = try? PropertyListSerialization.propertyList(from: data.subdata(in: start.lowerBound..<end.upperBound), options: [], format: nil) as? [String: Any],
+       let entitlements = plist["Entitlements"] as? [String: Any],
+       let aps = entitlements["aps-environment"] as? String {
+      return aps == "production" ? "production" : "sandbox"
+    }
+    #if DEBUG
+    return "sandbox"
+    #else
+    return "production"
+    #endif
+  }
+  func sendPushOff() { send(["t": "push-off"]) }
+
   func suspend() {
     guard worklet != nil else { return }
     send(["t": "suspend"])

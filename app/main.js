@@ -20,6 +20,8 @@ const OS = require('./src/platform.js');
 const KILL_TREE = require('./src/kill-tree.js');
 const PG = require('./src/pty-guard.js');
 const L = require('./src/locales.js');
+const PP = require('./src/phone-push.js');
+const APNS = require('./src/apns-direct.js');
 const UP = require('./src/updates.js');
 const M = require('./src/memory.js');
 const Z = require('./src/sleep.js');
@@ -220,6 +222,7 @@ function updateAttention() {
   for (const ev of r.events) {
     const p = P.findProject(state, ev.id);
     if (!p) continue;
+    try { phonePush.notifyWait({ id: p.id, name: p.name }); } catch { /* push is best effort */ }   // phones that are not connected-and-foreground
     notify(p.name, ev.kind === 'permission' ? (ev.tool ? T('main.notifyPermissionTool', { tool: ev.tool }) : T('main.notifyPermission')) : T('main.notifyDone'), p.id);
     // Windows: the taskbar button flashes until the window is focused
     if (IS_WIN && win && !win.isDestroyed() && !win.isFocused()) win.flashFrame(true);
@@ -3731,12 +3734,32 @@ function machineData() {
   return { res: r.res, catalog };
 }
 let machineTimer = null;
+// --- phone push (src/phone-push.js): the relay URL is the setting pushRelayUrl (empty = off); {pushId, pushSecret} per phone
+// are kept encrypted in userData/push-secrets, like the other link secrets
+const pushStore = () => MS.tokenStore(path.join(app.getPath('userData'), 'push-secrets'), safeStorage, SEALED.PURPOSE.PUSH_SECRET);
+// Direct APNs mode (src/apns-direct.js): the person's own .p8 key, sealed with safeStorage in userData/apns-key (never plaintext, never in
+// state.json, never logged, never sent to the renderer); the ids and topic are plain settings.
+const apnsKeyStore = () => MS.tokenStore(path.join(app.getPath('userData'), 'apns-key'), safeStorage, SEALED.PURPOSE.APNS_KEY);
+const apnsKeySet = () => { try { return apnsKeyStore().has('key'); } catch { return false; } };
+const apnsDirect = APNS.createApnsDirect({
+  keyText: () => APNS.decodeKey(apnsKeyStore().load('key') || ''),
+  keyId: () => state.apnsKeyId || '', teamId: () => state.apnsTeamId || '', topic: () => state.apnsTopic || '',
+  log: (...a) => console.warn('[push]', ...a),
+});
+const phonePush = PP.createPhonePush({
+  direct: apnsDirect,
+  relayUrl: () => state.pushRelayUrl || '',
+  body: (name) => T('main.pushWaiting', { project: name }),
+  store: { load: (id) => pushStore().load(id), save: (id, s) => pushStore().save(id, s), remove: (id) => pushStore().remove(id), ids: () => pushStore().ids() },
+  isConnected: (pub) => Boolean(linkHost?.link()?.ctlConns?.has(pub)),
+  log: (...a) => console.warn('[push]', ...a),
+});
 function startLink() {
   clearInterval(machineTimer);
   machineTimer = setInterval(() => { try { const m = machineData(); linkHost?.publishMachine(m.res, m.catalog, relayAccounts()); } catch (e) { console.error('link res:', e.message); } }, 10000);
   machineTimer.unref?.();
   linkHost = LH.setupLink({
-    app, safeStorage, ipcMain, send, T,
+    app, safeStorage, ipcMain, send, T, push: phonePush,
     notify: (title, body) => notify(title, body, null),
     projects: () => state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p) })),
     // v3.83 HQ's task for a staff member goes to the member's desk tab: the queue knows it by its tab id (local only)
@@ -7590,7 +7613,7 @@ const newProjectOpts = () => (state.fullAccessDefault === true ? { skipPermissio
 // office3d = the office drawn in 3D (contract v3.81); off unless set, and unset is not written
 // teamMode = the TEAM panel (contract v3.83); off unless set, and unset is not written
 const themeSetting = (v) => (TH ? TH.normalizeThemeSetting(v) : 'auto');
-const prefs = () => ({ resume: state.resume !== false, resumeWork: state.resumeWork !== false, theme: themeSetting(state.theme), ...appearance(), manager: state.manager !== false, shareMcp: state.shareMcp === true, reloadMcp: state.reloadMcp !== false, fallback: state.fallback !== false, sleepMinutes: sleepMinutes(), economy: state.economy === true, keepAwake: keepAwakePref(), showAgyAccount: typeof state.showAgyAccount === 'boolean' ? state.showAgyAccount : null, showCmdAccount: typeof state.showCmdAccount === 'boolean' ? state.showCmdAccount : null, showOcAccount: typeof state.showOcAccount === 'boolean' ? state.showOcAccount : null, chatView: state.chatView === true, experience: STU.normalizeExperience(state.experience), termTabs: [...termTabs], office3d: state.office3d === true, teamMode: state.teamMode === true, fullAccessDefault: state.fullAccessDefault === true });
+const prefs = () => ({ resume: state.resume !== false, resumeWork: state.resumeWork !== false, theme: themeSetting(state.theme), ...appearance(), manager: state.manager !== false, shareMcp: state.shareMcp === true, reloadMcp: state.reloadMcp !== false, fallback: state.fallback !== false, sleepMinutes: sleepMinutes(), economy: state.economy === true, keepAwake: keepAwakePref(), showAgyAccount: typeof state.showAgyAccount === 'boolean' ? state.showAgyAccount : null, showCmdAccount: typeof state.showCmdAccount === 'boolean' ? state.showCmdAccount : null, showOcAccount: typeof state.showOcAccount === 'boolean' ? state.showOcAccount : null, chatView: state.chatView === true, experience: STU.normalizeExperience(state.experience), termTabs: [...termTabs], office3d: state.office3d === true, teamMode: state.teamMode === true, fullAccessDefault: state.fullAccessDefault === true, pushRelayUrl: PP.normalizeRelayUrl(state.pushRelayUrl), apnsKeyId: state.apnsKeyId || '', apnsTeamId: state.apnsTeamId || '', apnsTopic: state.apnsTopic || '', apnsKeySet: apnsKeySet() });
 // --- voice input (contract v3.119): audio stays in memory in src/voice.js and never leaves the machine
 /** @type {ReturnType<typeof createVoice> | null} */
 let voice = null;
@@ -7954,7 +7977,27 @@ ipcMain.handle('board:report', (e, range, groupBy) => {
   return BM.report(BM.boardCards(loadHqBoard(), loadBoardStore()).cards, { from, to, groupBy });
 });
 
+// Direct APNs key: the main process reads the picked .p8, checks it is an EC P-256 key and seals it; the renderer only learns ok / keySet.
+ipcMain.handle('push:chooseKey', async () => {
+  if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'no-keychain', keySet: apnsKeySet() };   // never store the key unencrypted
+  const r = await dialog.showOpenDialog(win, { title: T('main.apnsPickKey'), properties: ['openFile'], filters: [{ name: 'APNs key', extensions: ['p8'] }] });
+  if (r.canceled || !r.filePaths[0]) return { ok: false, error: 'canceled', keySet: apnsKeySet() };
+  let text = '';
+  try { text = fs.statSync(r.filePaths[0]).size <= 4096 ? fs.readFileSync(r.filePaths[0], 'utf8') : ''; } catch { /* unreadable */ }
+  if (!APNS.parseP8(text)) return { ok: false, error: 'bad-key', keySet: apnsKeySet() };
+  const saved = apnsKeyStore().save('key', APNS.encodeKey(text));
+  apnsDirect.reset();
+  return { ok: saved !== false, error: saved === false ? 'save-failed' : '', keySet: apnsKeySet() };
+});
+ipcMain.handle('push:removeKey', () => { try { apnsKeyStore().remove('key'); } catch { /* none */ } apnsDirect.reset(); return { ok: true, keySet: apnsKeySet() }; });
 ipcMain.handle('prefs:set', (_e, p) => {
+  /** @type {Array<{ k: 'apnsKeyId' | 'apnsTeamId' | 'apnsTopic', re: RegExp }>} */
+  const apnsFields = [{ k: 'apnsKeyId', re: APNS.KEY_ID_RE }, { k: 'apnsTeamId', re: APNS.TEAM_ID_RE }, { k: 'apnsTopic', re: APNS.TOPIC_RE }];
+  for (const { k, re } of apnsFields) {   // direct APNs settings: empty clears, a malformed value is ignored
+    const raw = p ? /** @type {any} */ (p)[k] : undefined;
+    if (typeof raw === 'string') { const v = raw.trim(); if ((v === '' || re.test(v)) && v !== (/** @type {any} */ (state)[k] || '')) { commit({ ...state, [k]: v }); apnsDirect.reset(); } }
+  }
+  if (p && typeof p.pushRelayUrl === 'string') { const u = PP.normalizeRelayUrl(p.pushRelayUrl); if (u !== PP.normalizeRelayUrl(state.pushRelayUrl)) commit({ ...state, pushRelayUrl: u }); }   // phone push: empty = off
   if (p && typeof p.resume === 'boolean' && p.resume !== prefs().resume) commit({ ...state, resume: p.resume });
   if (p && typeof p.resumeWork === 'boolean' && p.resumeWork !== prefs().resumeWork) commit({ ...state, resumeWork: p.resumeWork });
   if (p && typeof p.manager === 'boolean' && p.manager !== prefs().manager) commit({ ...state, manager: p.manager });
