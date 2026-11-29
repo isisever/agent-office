@@ -2254,9 +2254,9 @@ VMFA.sweepTemp(app.getPath('temp'));   // copies left by a crash or a forced qui
 const vpnCodeAdapters = VMFA.codeAdapters({ which: (b) => VPN.whichIn(b), tmpdir: app.getPath('temp') });
 const vpnApi = VPN.createVpn({ authenticator, extraAdapters: vpnCodeAdapters });
 // Sealed settings (state.vpnConsent / state.vpnMfa): a value whose seal does not hold is ignored (no consent, mode "ask").
-const sealedConsent = () => VSEAL.trusted(vpnSeal, 'consent', VPN.normalizeConsent(state.vpnConsent), state.vpnConsentMac, [], (v) => !v.length);
+const sealedConsent = () => VPN.pruneStaleConsent(VSEAL.trusted(vpnSeal, 'consent', VPN.normalizeConsent(state.vpnConsent), state.vpnConsentMac, [], (v) => !v.length));
 const setSealedConsent = (list) => { const { vpnConsent: _v, vpnConsentMac: _m, ...rest } = state; commit(list.length ? { ...rest, vpnConsent: list, vpnConsentMac: vpnSeal.sign('consent', list) } : rest); };
-const sealedMfa = () => VSEAL.trusted(vpnSeal, 'mfa', VMFA.normalizeMfa(state.vpnMfa), state.vpnMfaMac, {}, (v) => !Object.keys(v).length);
+const sealedMfa = () => VPN.pruneStaleMfa(VSEAL.trusted(vpnSeal, 'mfa', VMFA.normalizeMfa(state.vpnMfa), state.vpnMfaMac, {}, (v) => !Object.keys(v).length));
 const authMeta = () => VSEAL.guardMeta(vpnSeal, AUTHN.normalizeMeta(state.authenticator), state.authenticatorMac);   // metadata only: list() would read every key from the keychain
 const mfaNow = () => VMFA.syncLink(sealedMfa(), authMeta());
 // MFA: per-profile mode in state.vpnMfa ({ [profileId]: { mode: 'none'|'ask'|'auth', account? } }, no secret). The one-time code is

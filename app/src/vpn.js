@@ -13,6 +13,7 @@ const fs = require('node:fs');
 
 const EXEC_MS = 30000;
 const NAME_MAX = 200;
+const UI_MS = 120000;   // the first osascript run waits for the Automation / Accessibility prompt
 
 /** Promise wrapper over an execFile-style function. Rejects with a short message (never the argument list). */
 function run(execFile, file, args, opts = {}) {
@@ -71,6 +72,27 @@ function parseFortiProfiles(json) {
   return Object.keys(o && typeof o === 'object' ? o : {}).map(cleanName).filter(Boolean).sort((a, b) => a.localeCompare(b));
 }
 
+/** Profile name -> [server hosts] from the same JSON. Only the Server field is read (host part, no port, no scheme). */
+function parseFortiServers(json) {
+  let o; try { o = JSON.parse(json); } catch { return {}; }
+  const out = {};
+  for (const [name, v] of Object.entries(o && typeof o === 'object' ? o : {})) {
+    const raw = v && typeof v === 'object' && typeof v.Server === 'string' ? v.Server : '';
+    out[cleanName(name)] = raw.split(/[;,\s]+/).map((h) => h.replace(/^[a-z]+:\/\//i, '').replace(/[/:].*$/, '').toLowerCase()).filter((h) => h.length > 2);
+  }
+  return out;
+}
+/** The one profile whose server host appears in the service text; null when none or several do (cannot tell). */
+function activeFortiProfile(servers, text) {
+  const t = String(text || '').toLowerCase();
+  const hit = Object.keys(servers).filter((n) => servers[n].some((h) => t.includes(h)));
+  return hit.length === 1 ? hit[0] : null;
+}
+/** Consent / MFA ids from 1.1.7 that named FortiClient's shared service instead of a profile. */
+const STALE_IDS = new Set(['forticlient:VPN', 'scutil:VPN']);
+const pruneStaleConsent = (list) => normalizeConsent(list).filter((x) => !STALE_IDS.has(idOf(x)));
+const pruneStaleMfa = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => !STALE_IDS.has(k)));
+
 /**
  * System Events script that drives the FortiClient window (its web UI is exposed through AXManualAccessibility).
  * argv: action ('connect' | 'disconnect') and the profile name; the name is data (an argv item), never spliced into code.
@@ -80,7 +102,10 @@ const FORTI_UI_SCRIPT = [
   'on run argv',
   '  set act to item 1 of argv',
   '  set prof to item 2 of argv',
-  '  tell application "FortiClient" to activate',
+  '  tell application "FortiClient"',
+  '    reopen',
+  '    activate',
+  '  end tell',
   '  tell application "System Events"',
   '    repeat 20 times',
   '      if exists process "FortiClient" then exit repeat',
@@ -95,6 +120,9 @@ const FORTI_UI_SCRIPT = [
   '        delay 0.5',
   '      end repeat',
   '      if (count of windows) is 0 then error "FortiClient window not available"',
+  '      try',
+  '        set miniaturized of window 1 to false',
+  '      end try',
   '      delay 1',
   '      set els to entire contents of group 1 of window 1',
   '      if act is "disconnect" then',
@@ -132,7 +160,8 @@ const FORTI_UI_SCRIPT = [
   '          end try',
   '        end repeat',
   '        if not picked then error "FortiClient profile not found in the selector"',
-  '        delay 0.5',
+  '        delay 1',
+  '        set els to entire contents of group 1 of window 1',
   '      end if',
   '      repeat with e in els',
   '        try',
@@ -158,23 +187,42 @@ const FORTI_UI_SCRIPT = [
 function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), settleMs = 1500, tries = 30, confPath = FORTI_CONF } = {}) {
   const nc = (...a) => run(execFile, '/usr/sbin/scutil', ['--nc', ...a]);
   const service = async () => parseScutilList((await nc('list')).stdout).find((x) => x.forti);
-  const ui = (action, name) => run(execFile, '/usr/bin/osascript', ['-e', FORTI_UI_SCRIPT, action, name]).catch((e) => {
-    if (/not allowed assistive|1002|-25211/.test(e.message)) throw new Error('Agent Office needs the Accessibility permission (System Settings > Privacy & Security > Accessibility) to drive FortiClient');
+  const ui = (action, name) => run(execFile, '/usr/bin/osascript', ['-e', FORTI_UI_SCRIPT, action, name], { timeout: UI_MS }).catch((e) => {
+    if (/not allowed assistive|\(-?(1002|25211|1719)\)/.test(e.message)) throw new Error('Agent Office needs the Accessibility permission (System Settings > Privacy & Security > Accessibility) to drive FortiClient');
     throw e;
   });
-  const profiles = async () => parseFortiProfiles((await run(execFile, '/usr/bin/plutil', ['-extract', 'Profiles', 'json', '-o', '-', confPath])).stdout);
+  const conf = async () => (await run(execFile, '/usr/bin/plutil', ['-extract', 'Profiles', 'json', '-o', '-', confPath])).stdout;
+  const profiles = async () => parseFortiProfiles(await conf());
+  let lastUp = null;   // fallback when the service text does not reveal the server
+  // The profile whose tunnel is up: matched by server host in the service text, else the one this adapter started.
+  const active = async (svc) => {
+    let text = '';
+    try { text = `${(await nc('show', svc.name)).stdout}\n${(await nc('status', svc.name)).stdout}`; } catch { /* use the fallback */ }
+    return activeFortiProfile(parseFortiServers(await conf()), text) || lastUp;
+  };
   return {
     id: 'forticlient',
     available: () => true,
     list: async () => ((await service()) ? profiles() : []),
-    // The service is shared by every profile, so this is the state of FortiClient's tunnel as a whole.
-    status: async () => { const s = await service(); return s ? parseScutilStatus((await nc('status', s.name)).stdout) : 'unknown'; },
+    // One shared service: it is "connected" for a profile only when that profile is the active one.
+    status: async (name) => {
+      const svc = await service();
+      if (!svc) return 'unknown';
+      const st = parseScutilStatus((await nc('status', svc.name)).stdout);
+      if (st !== 'connected' && st !== 'connecting') { lastUp = null; return st; }
+      const act = await active(svc);
+      return act === name ? st : (act ? 'disconnected' : 'unknown');
+    },
     up: async (name) => {
       const svc = await service();
       if (!svc) throw new Error('FortiClient VPN service not found');
       if (!(await profiles()).includes(name)) throw new Error(`FortiClient profile not found: ${name}`);
-      if (svc.state === 'connected') return;   // one tunnel at a time; disconnect first to switch profiles
-      if (svc.state !== 'connecting') await ui('connect', name);
+      if (svc.state === 'connected') {
+        const act = await active(svc);
+        if (act === name) return;
+        throw new Error(act ? `FortiClient is connected to another profile (${act}); disconnect it first` : 'FortiClient is connected, but its profile could not be determined; disconnect it first');
+      }
+      if (svc.state !== 'connecting') { await ui('connect', name); lastUp = name; }
       let last = 'unknown';
       let seenActive = false;
       for (let i = 0; i < tries; i++) {
@@ -182,7 +230,7 @@ function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTi
         last = parseScutilStatus((await nc('status', svc.name)).stdout);
         if (last === 'connected') return;
         if (last === 'connecting') seenActive = true;
-        else if (last === 'disconnected' && seenActive) throw new Error('FortiClient could not bring the tunnel up; check the profile in FortiClient (saved password, token prompt)');
+        else if (last === 'disconnected' && seenActive) { lastUp = null; throw new Error('FortiClient could not bring the tunnel up; check the profile in FortiClient (saved password, token prompt)'); }
       }
       throw new Error(`FortiClient is still ${last === 'connecting' ? 'connecting' : last} after ${Math.round(tries * settleMs / 1000)}s (waiting for a login prompt or token in FortiClient?); not connected`);
     },
@@ -190,7 +238,10 @@ function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTi
       const svc = await service();
       if (!svc) throw new Error('FortiClient VPN service not found');
       if (svc.state === 'disconnected') return;
+      const act = await active(svc);
+      if (act && act !== name) throw new Error(`FortiClient is connected to ${act}, not ${name}; nothing disconnected`);
       try { await ui('disconnect', name); } catch { await nc('stop', svc.name); }
+      lastUp = null;
     },
   };
 }
@@ -381,6 +432,6 @@ async function runCommand({ action, profile } = /** @type {{ action?: string, pr
 
 module.exports = {
   run, parseScutilList, parseScutilStatus, parseRasList, parseRasdialStatus, parseTailscaleStatus, whichIn,
-  scutilAdapter, forticlientAdapter, parseFortiProfiles, FORTI_UI_SCRIPT, rasdialAdapter, wgAdapter, tailscaleAdapter, adaptersFor, createVpn,
+  scutilAdapter, forticlientAdapter, parseFortiProfiles, parseFortiServers, activeFortiProfile, pruneStaleConsent, pruneStaleMfa, FORTI_UI_SCRIPT, rasdialAdapter, wgAdapter, tailscaleAdapter, adaptersFor, createVpn,
   normalizeConsent, consentIds, idOf, decide, grant, revoke, runCommand, ACTIONS,
 };
