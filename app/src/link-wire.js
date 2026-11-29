@@ -281,7 +281,7 @@ function validateCtl(m) {
       return isId(m.id) && typeof m.text === 'string' && m.text.length <= MAX_COMMAND * 4 ? { t: 'ctl-hq', id: m.id, text: m.text } : null;
     case 'ctl-hq-status':   // desktop → phone
       return isId(m.id) && CTL_HQ_STATUS.includes(m.status) && (m.reason == null || CTL_REASONS.includes(m.reason))
-        ? { t: 'ctl-hq-status', id: m.id, status: m.status, ...(m.reason ? { reason: m.reason } : {}) } : null;
+        ? { t: 'ctl-hq-status', id: m.id, status: m.status, ...(m.reason ? { reason: m.reason } : {}), ...(m.waiting === true ? { waiting: true } : {}) } : null;
     case 'ctl-reports': {   // phone → desktop: a request (no `reports`); desktop → phone: the answer
       if (!isId(m.id)) return null;
       if (m.reports == null) return { t: 'ctl-reports', id: m.id, limit: isInt(m.limit, CTL_REPORTS) && m.limit > 0 ? m.limit : CTL_REPORTS };
@@ -326,7 +326,7 @@ function validateCtl(m) {
       return isId(m.id) && typeof m.task === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(m.task) ? { t: 'ctl-retry', id: m.id, task: m.task } : null;
     case 'ctl-ack':         // desktop → phone: the result of ctl-send / ctl-answer / ctl-stop
       return isId(m.id) && CTL_ACK_OPS.includes(m.op) && CTL_ACK.includes(m.status) && (m.reason == null || CTL_ACK_REASONS.includes(m.reason))
-        ? { t: 'ctl-ack', id: m.id, op: m.op, status: m.status, ...(m.reason ? { reason: m.reason } : {}) } : null;
+        ? { t: 'ctl-ack', id: m.id, op: m.op, status: m.status, ...(m.reason ? { reason: m.reason } : {}), ...(m.waiting === true ? { waiting: true } : {}) } : null;
     default:
       return null;
   }
