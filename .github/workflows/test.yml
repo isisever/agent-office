@@ -72,7 +72,7 @@ jobs:
       - name: Team (staff, desks, departments, role wizard)
         run: node --test app/test/staff.test.cjs app/test/role-wizard.test.cjs app/test/desk-rules.test.cjs
       - name: Mail (IMAP/SMTP against fake servers, Graph, guard, outbox)
-        run: node --test app/test/mail.test.cjs
+        run: node --test app/test/mail.test.cjs app/test/mail-attach.test.cjs app/test/mail-card.test.cjs app/test/mail-send.test.cjs app/test/mail-unknown.test.cjs
       - name: Project groups
         run: node --test app/test/project-groups.test.mjs
       - name: Effective model (what Auto runs on)
