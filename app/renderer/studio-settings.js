@@ -182,17 +182,20 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
           if (!ids.length) { box.append(notice(t('studio.set.noVpn'))); return; }
           const api = /** @type {any} */ (window).agentOffice;
           box.append(notice(t('studio.set.vpnMfaHelp')));
-          Promise.all([api.vpn.mfa(), api.auth.list()]).then(([mfa, accounts]) => { for (const id of ids) {
+          Promise.all([api.vpn.mfa(), api.auth.list(), api.vpn.auth()]).then(([mfa, accounts, authState]) => { for (const id of ids) {
             const cur = mfa[id] || { mode: 'ask' };
             const sel = /** @type {HTMLSelectElement} */ (el('select', { class: 'st-set-input', 'aria-label': t('studio.set.vpnMfa'), onchange: async () => {
-              const v = sel.value; await api.vpn.setMfa(id, v.startsWith('auth:') ? 'auth' : v, v.startsWith('auth:') ? v.slice(5) : '', app.checked); } },
+              const v = sel.value; await api.vpn.setMfa(id, v.startsWith('auth:') ? 'auth' : v, v.startsWith('auth:') ? v.slice(5) : '', false); } },
               el('option', { value: 'none' }, t('studio.set.vpnMfaNone')), el('option', { value: 'ask' }, t('studio.set.vpnMfaAsk')),
               ...accounts.map((a) => el('option', { value: `auth:${a.id}` }, t('studio.set.vpnMfaAuth', { account: a.issuer ? `${a.issuer} ${a.label}` : a.label })))));
             sel.value = cur.mode === 'auth' ? `auth:${cur.account}` : cur.mode;
-            // OpenVPN: the code is appended to the password (one password field, no separate challenge)
-            const app = /** @type {HTMLInputElement} */ (el('input', { type: 'checkbox', 'aria-label': t('studio.set.vpnMfaAppend'), title: t('studio.set.vpnMfaAppend'), onchange: () => sel.onchange?.(/** @type {any} */ (null)) }));
-            app.checked = cur.append === true;
-            box.append(el('div', { class: 'st-set-item' }, el('span', { class: 'st-set-item-name' }, id), sel, el('label', { class: 'st-set-hint' }, app, ` ${t('studio.set.vpnMfaAppend')}`),
+            // One auth-mode selector for GlobalProtect and OpenVPN (src/vpn-auth.js); a remembered password can be forgotten here.
+            const authSel = /** @type {HTMLSelectElement} */ (el('select', { class: 'st-set-input', 'aria-label': t('studio.set.vpnAuth'), onchange: async () => { await api.vpn.setAuth(id, authSel.value); } },
+              ...['saved', 'password', 'password-otp', 'otp'].map((m) => el('option', { value: m }, t(`studio.set.vpnAuth_${m}`)))));
+            authSel.value = (authState.modes || {})[id] || 'saved';
+            const forget = /** @type {HTMLButtonElement} */ (button(t('studio.set.vpnForgetPw'), async () => { await api.vpn.forgetPassword(id); draw(); }));
+            forget.disabled = !(authState.saved || []).includes(id);
+            box.append(el('div', { class: 'st-set-item' }, el('span', { class: 'st-set-item-name' }, id), sel, authSel, forget,
               button(t('studio.set.revokeVpn'), async () => { await api.vpn.revoke(id); draw(); })));
           } }).catch(() => {});
         }).catch(() => {});

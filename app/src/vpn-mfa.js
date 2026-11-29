@@ -208,7 +208,7 @@ function codeAdapters({ spawn = cp.spawn, which, home = os.homedir(), readdir, n
   const ov = which('openvpn');
   if (ov) {
     const cfgs = () => configsIn([path.join(home, '.config', 'openvpn'), '/opt/homebrew/etc/openvpn', '/usr/local/etc/openvpn'], ['.ovpn'], readdir);
-    const upWith = async (name, code, expected, o = /** @type {{ append?: boolean, pass?: string }} */ ({})) => {
+    const upWith = async (name, code, expected, o = /** @type {{ append?: boolean, pass?: string, answer?: boolean }} */ ({})) => {
       const f = cfgs().get(name); if (!f) throw new Error('no such openvpn config');
       const pinned = pin(f, expected, 'openvpn');
       const dir = tempDir('ao-ovpn-');
@@ -225,7 +225,7 @@ function codeAdapters({ spawn = cp.spawn, which, home = os.homedir(), readdir, n
       // Always release the management hold, with or without a code: otherwise openvpn waits for it forever.
       let creds = {}; try { creds = authUserPass(f, (x) => (x === f ? pinned.text : readFile(x))); } catch { /* none */ }
       if (o.pass) creds = { ...creds, pass: o.pass };   // a password the app keeps itself wins over the config's file
-      try { await feedManagement(netMod, sock, code || null, { append: Boolean(o.append), creds, failed: () => failed }); } catch (e) { try { child.kill('SIGTERM'); } catch { /* gone */ } children.delete(key); cleanup(); throw new Error(failed || e.message); }
+      try { await feedManagement(netMod, sock, o.answer || code ? String(code || '') : null, { append: Boolean(o.append), creds, failed: () => failed }); } catch (e) { try { child.kill('SIGTERM'); } catch { /* gone */ } children.delete(key); cleanup(); throw new Error(failed || e.message); }
       if (failed) throw new Error(failed);
     };
     list.push({ id: 'openvpn', acceptsCode: true, available: () => true, list: async () => [...cfgs().keys()], status: status('openvpn'), describe: describe('openvpn', cfgs),
@@ -264,7 +264,7 @@ async function feedManagement(netMod, sock, code, { append = false, creds = /** 
     const t = setTimeout(finish, 30000);
     conn.on('close', finish); conn.on('error', finish);
     conn.write('hold release\n');
-    if (!code) { setTimeout(finish, 300); return; }
+    if (code === null) { setTimeout(finish, 300); return; }
     conn.on('data', (d) => {
       buf += d;
       const m = /Need '([^']+)' (username\/password|password)([^\n]*)/i.exec(buf);
@@ -357,25 +357,39 @@ async function upWithMfa(p, deps, info = {}) {
   const mfa = modeOf(deps.getMfa(), p.id);
   const a = deps.vpn.adapterOf(p);
   const say = (s) => ({ ok: true, text: `${p.id}: ${s}` });
-  if (a && a.acceptsCode && mfa.mode !== 'none') {
-    let code = null;
-    if (mfa.mode === 'auth') {
-      code = await deps.vpn.codeFor(p);
-      if (!code) return { ok: false, error: `no authenticator account is linked to '${p.name}'` };
-    } else {
-      const r = await deps.broker.askCode({ profile: p, tab: deps.tab, info });
-      if (r.status !== 'ok') return { ok: false, error: `${p.id}: ${r.status}` };
-      code = r.code;
-    }
-    let pass = mfa.append && deps.getPassword ? await deps.getPassword(p.id) : '';
-    try { await a.upWithCode(p.name, code, info.hash || '', { append: Boolean(mfa.append), pass: pass || '' }); } finally { code = null; pass = ''; }
+  // One per-profile auth mode (vpn-auth.js) for GlobalProtect and OpenVPN: saved | password | password-otp | otp.
+  const authMode = deps.authMode ? deps.authMode(p.id) : 'saved';
+  const needsCode = authMode === 'password-otp' || authMode === 'otp' || (authMode === 'saved' && mfa.mode !== 'none');
+  if (a && a.acceptsCode && (needsCode || authMode === 'password')) {
+    let code = '', pass = '';
+    try {
+      if (authMode === 'password' || authMode === 'password-otp') {
+        const g = await AUTH.obtainPassword(p, { broker: deps.broker, tab: deps.tab, secrets: deps.secrets }, info);
+        if (!g.ok) return g;
+        pass = g.pw;
+      } else if (mfa.append && deps.getPassword) pass = (await deps.getPassword(p.id)) || '';   // legacy flag, kept for old callers
+      if (needsCode) {
+        if (mfa.mode === 'auth') {
+          code = await deps.vpn.codeFor(p);
+          if (!code) return { ok: false, error: `no authenticator account is linked to '${p.name}'` };
+        } else {
+          const r = await deps.broker.askCode({ profile: p, tab: deps.tab, info });
+          if (r.status !== 'ok') return { ok: false, error: `${p.id}: ${r.status}` };
+          code = r.code;
+        }
+      }
+      // password / password-otp: the password (plus the code) is ONE password, joined in memory only
+      const append = authMode === 'password' || authMode === 'password-otp' || Boolean(mfa.append);
+      await a.upWithCode(p.name, code, info.hash || '', { append, pass, answer: true });
+    } finally { code = ''; pass = ''; }
     return await settle(p, deps, say);
   }
   await deps.vpn.up(p, { hash: info.hash || '' });
   if (a && a.acceptsCode) return await settle(p, deps, say);   // a code-capable client started without a code (mode none)
   // GlobalProtect asked for a password / code: the person is asked in the secure card, the secret goes to stdin of the filler.
-  if (a && a.acceptsLogin && a.loginKind() === 'password' && deps.authMode && deps.authMode(p.id) !== 'saved') {
-    const r = await AUTH.login(p, deps.authMode(p.id), a, { broker: deps.broker, tab: deps.tab, secrets: deps.secrets, otpFor: deps.vpn.codeFor ? (q) => deps.vpn.codeFor(q) : null }, info);
+  // Mode "saved" with a login form on screen means the client kept no password: fall back to asking for it.
+  if (a && a.acceptsLogin && a.loginKind() === 'password') {
+    const r = await AUTH.login(p, authMode === 'saved' ? 'password' : authMode, a, { broker: deps.broker, tab: deps.tab, secrets: deps.secrets, otpFor: deps.vpn.codeFor ? (q) => deps.vpn.codeFor(q) : null }, info);
     if (!r.ok) return r;
     const slp = deps.sleep || sleep, now = deps.now || Date.now, until = now() + (deps.connectWaitMs === undefined ? 30000 : deps.connectWaitMs);
     for (;;) {

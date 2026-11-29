@@ -249,7 +249,10 @@ contextBridge.exposeInMainWorld('agentOffice', {
     onCodeRequest: listen('vpn:codeRequest'),   // { id, tab, profile, expiresAt } (never a code)
     onCodeDone: listen('vpn:codeDone'),         // { id }
     codeShown: (id) => ipcRenderer.invoke('vpn:codeShown', id),
-    submitCode: (id, code) => ipcRenderer.invoke('vpn:codeSubmit', id, code),   // → boolean; the code goes to main only
+    submitCode: (id, code, remember) => ipcRenderer.invoke('vpn:codeSubmit', id, code, remember === true),
+    auth: () => ipcRenderer.invoke('vpn:authGet'),   // { modes: { [profileId]: 'password'|'password-otp'|'otp' }, saved: string[] } (no secret)
+    setAuth: (id, mode) => ipcRenderer.invoke('vpn:authSet', id, mode),
+    forgetPassword: (id) => ipcRenderer.invoke('vpn:forgetPassword', id),   // → boolean; the code goes to main only
     cancelCode: (id) => ipcRenderer.invoke('vpn:codeCancel', id),   // string[] left
   },
   prefs: {

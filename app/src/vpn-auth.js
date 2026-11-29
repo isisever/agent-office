@@ -32,6 +32,20 @@ const validPassword = (v) => typeof v === 'string' && v.length > 0 && v.length <
 const validOtp = (v) => typeof v === 'string' && OTP_RE.test(v);
 
 /**
+ * The password of a profile: the remembered one (sealed store) or, when none, the secure card (with a Remember box when a
+ * store exists). Resolves { ok:true, pw } | { ok:false, error }. The secret only travels in the returned object.
+ */
+async function obtainPassword(p, deps, info = {}) {
+  let pw = null;
+  try { pw = deps.secrets ? await deps.secrets.load(p.id) : null; } catch { pw = null; }
+  if (validPassword(pw)) return { ok: true, pw };
+  const r = await deps.broker.askCode({ profile: p, tab: deps.tab, info, kind: 'password', canRemember: Boolean(deps.secrets) });
+  if (r.status !== 'ok') return { ok: false, error: `${p.id}: ${r.status}` };
+  pw = r.code;
+  if (r.remember && deps.secrets && validPassword(pw)) { try { await deps.secrets.save(p.id, pw); } catch { /* not remembered */ } }
+  return { ok: true, pw };
+}
+/**
  * Runs the login of one profile after the client asked for credentials. deps:
  *   broker.askCode({ profile, tab, info, kind: 'password'|'code', canRemember }) -> { status, code, remember }
  *   secrets: { load(id), save(id, pw), remove(id) } | null   (sealed store; null/failing = no remembering)
@@ -43,14 +57,9 @@ async function login(p, mode, adapter, deps, info = {}) {
   let pw = null, otp = null, secret = null;
   try {
     if (mode === 'password' || mode === 'password-otp') {
-      try { pw = deps.secrets ? await deps.secrets.load(p.id) : null; } catch { pw = null; }
-      if (!validPassword(pw)) {
-        pw = null;
-        const r = await deps.broker.askCode({ profile: p, tab: deps.tab, info, kind: 'password', canRemember: Boolean(deps.secrets) });
-        if (r.status !== 'ok') return { ok: false, error: `${p.id}: ${r.status}` };
-        pw = r.code;
-        if (r.remember && deps.secrets && validPassword(pw)) { try { await deps.secrets.save(p.id, pw); } catch { /* not remembered */ } }
-      }
+      const g = await obtainPassword(p, deps, info);
+      if (!g.ok) return g;
+      pw = g.pw;
     }
     if (mode === 'otp' || mode === 'password-otp') {
       otp = deps.otpFor ? await deps.otpFor(p).catch(() => null) : null;
@@ -68,4 +77,4 @@ async function login(p, mode, adapter, deps, info = {}) {
 /** Forget a remembered password (a wrong password must not be retried forever). */
 async function forget(p, deps) { try { await deps.secrets?.remove(p.id); } catch { /* nothing stored */ } }
 
-module.exports = { AUTH_MODES, PW_MAX, normalizeAuth, authModeOf, withAuthMode, validPassword, validOtp, login, forget };
+module.exports = { AUTH_MODES, PW_MAX, normalizeAuth, authModeOf, withAuthMode, validPassword, validOtp, obtainPassword, login, forget };

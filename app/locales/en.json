@@ -253,7 +253,13 @@
       "vpnMfaNone": "No code",
       "vpnMfaAsk": "Ask me each time",
       "vpnMfaAuth": "Use authenticator account: {account}",
-      "vpnMfaHelp": "One-time code: \"Ask me each time\" shows a secure code box when the VPN needs a code, and the code goes straight to the VPN client (openfortivpn, openconnect, openvpn). Nothing is stored. The authenticator option keeps the key on this Mac instead. FortiClient-managed VPNs (macOS system profiles) show their own code prompt in FortiClient: Agent Office starts the connection and waits up to 2 minutes for you to enter the code there."
+      "vpnMfaHelp": "One-time code: \"Ask me each time\" shows a secure code box when the VPN needs a code, and the code goes straight to the VPN client (openfortivpn, openconnect, openvpn). Nothing is stored. The authenticator option keeps the key on this Mac instead. FortiClient-managed VPNs (macOS system profiles) show their own code prompt in FortiClient: Agent Office starts the connection and waits up to 2 minutes for you to enter the code there.",
+      "vpnAuth": "Sign-in",
+      "vpnAuth_saved": "Client keeps the login",
+      "vpnAuth_password": "Password",
+      "vpnAuth_password-otp": "Password + code appended",
+      "vpnAuth_otp": "Separate code",
+      "vpnForgetPw": "Forget saved password"
     },
     "team": {
       "me": "Me",
@@ -1330,7 +1336,10 @@
       "code": "One-time code",
       "connect": "Connect",
       "cancel": "Cancel",
-      "left": "{s} s left. The code goes only to the VPN client; the agent never sees it."
+      "left": "{s} s left. The code goes only to the VPN client; the agent never sees it.",
+      "password": "VPN password",
+      "titlePassword": "VPN '{profile}' needs your password",
+      "remember": "Remember this password (encrypted on this Mac)"
     }
   },
   "main": {
