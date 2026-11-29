@@ -107,12 +107,11 @@ function setRemoteGroup(state, key, group) {
   if (g) next[key] = g; else delete next[key];
   return PG.pruneGroupColors({ ...rest, ...(Object.keys(next).length ? { remoteGroups: next } : {}) });
 }
-/** v3.183 state without the remote group memberships of machines that are not paired (`pubs`); the same object when nothing changes. */
-function pruneRemoteGroups(state, pubs) {
-  const keep = new Set(pubs);
+/** v3.183 state without the remote group memberships of ONE machine (`pub`), run only when that machine is forgotten; the same object when it had none. */
+function dropMachineGroups(state, pub) {
   const cur = cleanRemoteGroups(state.remoteGroups);
-  const next = Object.fromEntries(Object.entries(cur).filter(([k]) => keep.has(k.slice(0, k.indexOf(':')))));
-  if (Object.keys(next).length === Object.keys(state.remoteGroups || {}).length) return state;
+  const next = Object.fromEntries(Object.entries(cur).filter(([k]) => k.slice(0, k.indexOf(':')) !== pub));
+  if (Object.keys(next).length === Object.keys(cur).length) return state;
   const { remoteGroups: _old, ...rest } = state;
   return PG.pruneGroupColors({ ...rest, ...(Object.keys(next).length ? { remoteGroups: next } : {}) });
 }
@@ -816,7 +815,7 @@ module.exports = {
   historyDir,
   MAIN_TAB, normalizeTabs, tabsOf, tabPtyId, parsePtyId, ptyIdsOf, allPtyIdsOf, tabDir, resolvePty, followsProjectAccount,
   nextTabNumber, worktreeRoot, worktreeBranch, worktreeDir, addTab, removeTab, sessionAliases, projectPlaces,
-  setParallel, desksOf, deskOf, setDeskSession, setGroup, setRemoteGroup, pruneRemoteGroups, cleanRemoteGroups, setGroupColor: PG.setGroupColor, reorderProjects, renameGroup, renameProject, nameTaken, cleanName, NAME_MAX,
+  setParallel, desksOf, deskOf, setDeskSession, setGroup, setRemoteGroup, dropMachineGroups, cleanRemoteGroups, setGroupColor: PG.setGroupColor, reorderProjects, renameGroup, renameProject, nameTaken, cleanName, NAME_MAX,
   newId, projectName, findProject, setHqDir, hqProject, isHqId,
   /** state.hq (v3.46) normalized next to the rest */
   normalizeState: (raw, o) => ({ ...normalizeState(raw, o), hq: HQ.normalizeHq(raw?.hq), routines: ROUT.normalizeRoutines(raw?.routines), routinesCfg: ROUT.normalizeCfg(raw?.routinesCfg) }), findByDir,

@@ -2472,8 +2472,6 @@ function liveRemotes() {
 function updatePeerCache() {
   const v = linkHost?.link()?.view();
   if (!v) return;
-  const pruned = P.pruneRemoteGroups(state, v.devices.map((dv) => dv.id));   // v3.183 a forgotten machine's group memberships go with it
-  if (pruned !== state) { commit(pruned); broadcast(); }
   const next = HQ.mergePeerCache(peerCache(), v.devices.map((dv) => ({ pub: dv.id, name: dv.name, online: dv.online, manage: dv.caps.includes('manage'),
     projects: v.remotes.find((r) => r.device === dv.id)?.projects || null, catalog: dv.catalog || null, at: v.remotes.find((r) => r.device === dv.id)?.at || 0 })));   // v3.96 last-known state, status, engine, account label, asOf
   const strip = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).map(([k, x]) => [k, { ...x, lastSeen: 0 }])));
@@ -3704,6 +3702,7 @@ function startLink() {
       return m ? { id: String(id), name: `${r.project.name} · ${m.name}`, engine: P.engineOf(r.project) } : null;
     },
     tabState: linkTabState,
+    onForget: (id) => { const next = P.dropMachineGroups(state, String(id)); if (next !== state) { commit(next); broadcast(); } },   // v3.183 only an explicit forget drops that machine's group memberships
     asleep: (id) => asleep.has(id), attentionOf: (id) => attention.get(id) || '',   // v3.48 task-status for a device's task
     hqDesk: (id) => hqDesks.has(String(id)),   // v3.126
     deskLock: (id) => deskLockOf(String(id)),   // v3.126 the project's lock holds on the start and restart paths too

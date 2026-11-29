@@ -77,11 +77,18 @@ test('stateFile: an emptied remoteGroups / groupColors does not come back from t
   assert.equal(f2.remoteGroups, undefined);
   assert.equal(f2.groupColors, undefined);
 });
-test('pruneRemoteGroups drops memberships of machines that are no longer paired, and their orphan colors', () => {
+test('dropMachineGroups (forget) drops only that machine and orphaned colors; an unrelated state is untouched', () => {
   const s0 = { ...base(), groupColors: { play: 'blue', work: 'red' }, remoteGroups: { [K1]: 'Work', [K2]: 'Play' } };
-  const s1 = P.pruneRemoteGroups(s0, [PUB]);
+  const s1 = P.dropMachineGroups(s0, PUB2);
   assert.deepEqual(s1.remoteGroups, { [K1]: 'Work' });
   assert.deepEqual(s1.groupColors, { work: 'red' });
-  assert.equal(P.pruneRemoteGroups(s0, [PUB, PUB2]), s0);
-  assert.equal(P.pruneRemoteGroups(s0, []).remoteGroups, undefined);
+  assert.equal(P.dropMachineGroups(s0, 'c'.repeat(64)), s0);
+  assert.equal(P.dropMachineGroups(s1, PUB).remoteGroups, undefined);
+});
+test('updatePeerCache never touches memberships (no pruning by device list in main.js)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  const body = src.slice(src.indexOf('function updatePeerCache'), src.indexOf('const hqSettings'));
+  assert.ok(!/remoteGroups|dropMachineGroups|pruneRemoteGroups/.test(body));
+  assert.ok(/onForget: \(id\) => \{ const next = P\.dropMachineGroups/.test(src));
 });
