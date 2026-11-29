@@ -13,22 +13,21 @@ struct ProjectSection: Equatable {
   var ids: [String]
 }
 
-/// Pure grouping of the Office list, in the desktop Studio sidebar's order: ungrouped first, then each group in the
+/// Pure grouping (names match exactly: the desktop sends each project the canonical group name) of the Office list, in the desktop Studio sidebar's order: ungrouped first, then each group in the
 /// order the desktop listed it. `rows` is (id, group) in the order wanted inside a section. Without `groups` (an older
 /// desktop) there is one flat section, so the list looks as before.
 enum ProjectGrouping {
   static func sections(rows: [(id: String, group: String?)], groups: [ProjectGroup]) -> [ProjectSection] {
     if groups.isEmpty { return rows.isEmpty ? [] : [ProjectSection(name: "", color: "", ids: rows.map { $0.id })] }
-    func key(_ s: String) -> String { s.lowercased() }
     var free: [String] = []
     var by: [String: [String]] = [:]
     for r in rows {
       let g = r.group ?? ""
-      if g.isEmpty || !groups.contains(where: { key($0.name) == key(g) }) { free.append(r.id) } else { by[key(g), default: []].append(r.id) }
+      if g.isEmpty || !groups.contains(where: { $0.name == g }) { free.append(r.id) } else { by[g, default: []].append(r.id) }
     }
     var out: [ProjectSection] = []
     if !free.isEmpty { out.append(ProjectSection(name: "", color: "", ids: free)) }
-    for g in groups { if let ids = by[key(g.name)] { out.append(ProjectSection(name: g.name, color: g.color, ids: ids)) } }
+    for g in groups { if let ids = by[g.name] { out.append(ProjectSection(name: g.name, color: g.color, ids: ids)) } }
     return out
   }
 }

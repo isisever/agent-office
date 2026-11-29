@@ -560,13 +560,17 @@ const mayAccounts = (devices, secrets, remotePub) => isOwn(devices, secrets, rem
 // --- what this device publishes: from the same OfficeData the office renders, nothing else
 
 /**
- * @param {{ id: string, name: string, engine?: string, group?: string, live?: string, tabs?: number, tabList?: { sid: string, label: string, status: string }[] }[]} projects state.projects (with engineOf applied)
+ * @param {{ id: string, name: string, engine?: string, group?: string, listed?: boolean, live?: string, tabs?: number, tabList?: { sid: string, label: string, status: string }[] }[]} projects state.projects (with engineOf applied)
  * @param {any} office readOffice's result
  * @param {Map<string, string>} attention projectId → 'permission' | 'done'
  */
 function snapshotOf(projects, office, attention = new Map(), groupColors = {}) {
   const byName = new Map((office?.projects || []).map((p) => [p.name, p]));
   const idOf = new Map(projects.map((p) => [p.name, p.id]));
+  // v3.184 only the projects the sidebar lists (`listed: false` = HQ, personal workspace) take part in groups
+  const grouped = projects.slice(0, 50).map((p) => (p.listed === false ? { ...p, group: '' } : p));
+  const groupList = groupsOf(grouped, groupColors);
+  const canon = new Map(groupList.map((g) => [groupKeyOf(g.name), g.name]));
   const list = projects.slice(0, 50).map((p) => {
     const o = byName.get(p.name) || {};
     // v3.179 `live` is the tab's own state (a GUI chat's open ask / running turn): it counts before the transcript shows it
@@ -575,13 +579,14 @@ function snapshotOf(projects, office, attention = new Map(), groupColors = {}) {
     const sessions = Math.max(o.sessions || 0, p.tabs || 0);
     const working = Math.max(o.working || 0, status === 'working' ? 1 : 0);
     const tabs = sortTabs(cleanTabs(p.tabList));
-    return { id: p.id, name: p.name, engine: p.engine || 'claude', status, working, sessions, delivered: o.delivered || 0, attention: attention.get(p.id) || null, ...(o.waiting?.tool ? { tool: o.waiting.tool } : {}), ...(tabs.length ? { tabs } : {}), ...(groupLine(p.group) ? { group: groupLine(p.group) } : {}) };
+    const group = canon.get(groupKeyOf(p.group)) || '';   // v3.184 the canonical spelling, so the phone matches names exactly
+    return { id: p.id, name: p.name, engine: p.engine || 'claude', status, working, sessions, delivered: o.delivered || 0, attention: attention.get(p.id) || null, ...(o.waiting?.tool ? { tool: o.waiting.tool } : {}), ...(tabs.length ? { tabs } : {}), ...(group ? { group } : {}) };
   });
   const workers = (office?.workers || []).filter((w) => idOf.has(w.project)).slice(0, 120).map((w) => ({
     id: String(w.id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 64) || 'w', project: idOf.get(w.project), type: w.type, description: w.description,
     ...(w.tool ? { tool: w.tool } : {}), ...(w.spawnAt ? { spawnAt: w.spawnAt } : {}), ...(w.doneAt ? { doneAt: w.doneAt, isOk: w.isOk !== false } : {}),
   }));
-  return cleanSnapshot({ projects: list, workers, delivered: office?.delivered || 0, groups: groupsOf(list, groupColors) });
+  return cleanSnapshot({ projects: list, workers, delivered: office?.delivered || 0, groups: groupList });
 }
 
 /** v3.46 what one device gets: a device without the manage cap sees no worker descriptions (task text). */

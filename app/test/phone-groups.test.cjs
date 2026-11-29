@@ -14,7 +14,7 @@ const projects = [
 
 test('snapshot carries each project group and the ordered groups with colors', () => {
   const snap = C.snapshotOf(projects, office, new Map(), { work: 'blue', 'çalışma': 'nope' });
-  assert.deepStrictEqual(snap.projects.map((p) => p.group), ['Work', 'Çalışma', 'work', undefined]);
+  assert.deepStrictEqual(snap.projects.map((p) => p.group), ['Work', 'Çalışma', 'Work', undefined]);
   assert.deepStrictEqual(snap.groups, [{ name: 'Çalışma', color: '' }, { name: 'Work', color: 'blue' }]);
 });
 
@@ -32,4 +32,13 @@ test('an older snapshot without group fields still cleans and has no group keys'
   assert.ok(!('group' in snap.projects[0]));
   const view = W.cleanCtlView({ name: 'Mac', hq: null, projects: [{ id: 'd1', name: 'delta', engine: 'claude', status: 'idle' }] });
   assert.ok(!('groups' in view) && !('group' in view.projects[0]));
+});
+
+test('Turkish spellings of one group collapse to the canonical name; HQ and personal projects take no part', () => {
+  const snap = C.snapshotOf([
+    { id: 'a1', name: 'a', group: 'İş' }, { id: 'b1', name: 'b', group: 'iş' }, { id: 'c1', name: 'c', group: 'IŞIK' }, { id: 'd1', name: 'd', group: 'ışık' },
+    { id: 'e1', name: 'e', group: 'Hidden', listed: false },
+  ], office);
+  assert.deepStrictEqual(snap.projects.map((p) => p.group), ['İş', 'İş', 'IŞIK', 'IŞIK', undefined]);
+  assert.deepStrictEqual(snap.groups.map((g) => g.name), ['IŞIK', 'İş']);
 });

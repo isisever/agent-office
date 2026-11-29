@@ -26,7 +26,7 @@ if m("a", "b", "zzz", false).display != "a b zzz" { failures += 1; print("FAIL d
 func checkSections(_ name: String, _ got: [ProjectSection], _ want: [ProjectSection]) {
   if got != want { failures += 1; print("FAIL \(name): got \(got) want \(want)") } else { print("ok   \(name)") }
 }
-let rows: [(id: String, group: String?)] = [("a", "Work"), ("b", nil), ("c", "play"), ("d", "work"), ("e", "")]
+let rows: [(id: String, group: String?)] = [("a", "Work"), ("b", nil), ("c", "play"), ("d", "Work"), ("e", "")]
 let gs = [ProjectGroup(name: "play", color: "red"), ProjectGroup(name: "Work", color: "blue")]
 checkSections("grouped: ungrouped first, desktop group order", ProjectGrouping.sections(rows: rows, groups: gs),
   [ProjectSection(name: "", color: "", ids: ["b", "e"]), ProjectSection(name: "play", color: "red", ids: ["c"]), ProjectSection(name: "Work", color: "blue", ids: ["a", "d"])])
@@ -34,4 +34,7 @@ checkSections("older desktop: flat list", ProjectGrouping.sections(rows: rows, g
   [ProjectSection(name: "", color: "", ids: ["a", "b", "c", "d", "e"])])
 checkSections("empty", ProjectGrouping.sections(rows: [], groups: gs), [])
 checkSections("unknown group falls to ungrouped", ProjectGrouping.sections(rows: [("x", "ghost")], groups: gs), [ProjectSection(name: "", color: "", ids: ["x"])])
+let tr = [ProjectGroup(name: "İş", color: ""), ProjectGroup(name: "IOS", color: ""), ProjectGroup(name: "ışık", color: "")]
+checkSections("Turkish letters match exactly", ProjectGrouping.sections(rows: [("1", "İş"), ("2", "IOS"), ("3", "ışık"), ("4", "iş")], groups: tr),
+  [ProjectSection(name: "", color: "", ids: ["4"]), ProjectSection(name: "İş", color: "", ids: ["1"]), ProjectSection(name: "IOS", color: "", ids: ["2"]), ProjectSection(name: "ışık", color: "", ids: ["3"])])
 exit(failures == 0 ? 0 : 1)
