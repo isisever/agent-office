@@ -31,11 +31,11 @@ test('relativeParts and relativeTime', () => {
 });
 
 test('startPlan maps the start screen choices to a tab mode and settings', () => {
-  assert.deepEqual(startPlan({}), { tabMode: 'same', settings: [] });
-  assert.deepEqual(startPlan(null), { tabMode: 'same', settings: [] });
-  assert.deepEqual(startPlan({ worktree: true, model: 'opus', mode: 'plan' }), { tabMode: 'worktree', settings: [['model', 'opus'], ['mode', 'plan']] });
-  assert.deepEqual(startPlan({ model: 'gpt', mode: 'bypassPermissions' }), { tabMode: 'same', settings: [['mode', 'bypassPermissions']] });
-  assert.deepEqual(startPlan({ worktree: 'yes', mode: 'acceptEdits' }), { tabMode: 'same', settings: [['mode', 'acceptEdits']] });
+  assert.deepEqual(startPlan({}), { tabMode: 'same', settings: [], fullAccess: false });
+  assert.deepEqual(startPlan(null), { tabMode: 'same', settings: [], fullAccess: false });
+  assert.deepEqual(startPlan({ worktree: true, model: 'opus', mode: 'plan' }), { tabMode: 'worktree', settings: [['model', 'opus'], ['mode', 'plan']], fullAccess: false });
+  assert.deepEqual(startPlan({ model: 'gpt', mode: 'bypassPermissions' }), { tabMode: 'same', settings: [], fullAccess: true });   // Full access is never a chat:setting on a new tab
+  assert.deepEqual(startPlan({ worktree: 'yes', mode: 'acceptEdits' }), { tabMode: 'same', settings: [['mode', 'acceptEdits']], fullAccess: false });
 });
 
 test('modelName reads model ids', () => {
@@ -138,7 +138,10 @@ test('v3.120 start screen: a mode from the account\'s list (Auto included), Full
   const caps = { gui: true, modeLock: '', modes: ['auto', 'default', 'dontAsk', 'bypassPermissions'] };
   assert.deepEqual(startPlan({ mode: 'auto' }, undefined, caps).settings, [['mode', 'auto']]);
   assert.deepEqual(startPlan({ mode: 'dontAsk' }, undefined, caps).settings, [['mode', 'dontAsk']]);
-  assert.deepEqual(startPlan({ mode: 'bypassPermissions' }, undefined, caps).settings, [['mode', 'bypassPermissions']]);
+  assert.deepEqual(startPlan({ mode: 'bypassPermissions' }, undefined, caps).settings, [], 'Full access is not a chat:setting on a new tab');
+  assert.equal(startPlan({ mode: 'bypassPermissions' }, undefined, caps).fullAccess, true);
+  assert.equal(startPlan({ mode: 'bypassPermissions' }, undefined, { ...caps, modeLock: 'desk' }).fullAccess, false, 'a desk keeps its mode');
+  assert.equal(startPlan({ mode: 'bypassPermissions' }, undefined, { ...caps, modes: ['auto'] }).fullAccess, false, 'only when the account offers it');
   assert.deepEqual(startPlan({ mode: 'auto' }, undefined, { gui: true, modeLock: '' }).settings, [['mode', 'auto']], 'fallback has auto');
   assert.deepEqual(startPlan({ mode: 'auto' }, undefined, { ...caps, modeLock: 'desk' }).settings, [], 'a desk keeps its mode');
 });

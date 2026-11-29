@@ -6597,7 +6597,13 @@ ipcMain.handle('chat:setting', async (e, id, key, value) => {
     const kept = { ...(guiPicks.get(String(id)) || {}) };
     delete kept.mode;   // the restart carries --dangerously-skip-permissions; a kept mode pick must not be re-applied
     guiPicks.set(String(id), kept);
-    setSkipPermissionsOf(project.id, true);
+    const turnedOn = setSkipPermissionsOf(project.id, true);
+    // Skip permissions may already be on (another chat of the project): nothing restarted, so restart this chat itself
+    if (!turnedOn.restarted.includes(String(id))) {
+      const sid = idleSession(String(id));
+      if (!sid) return 'busy';
+      startPty(String(id), { sessionId: sid, resume: true });
+    }
     return 'ok';
   }
   if (!STU.settingAllowed(lock, String(key))) return 'locked';

@@ -124,6 +124,7 @@ export function modePicker(select, opts = {}) {
       const row = mk('button', { class: 'mode-row', type: 'button', role: 'option', tabindex: '-1', 'data-value': m, 'data-tone': MODE_TONE[m] || 'neutral', 'aria-selected': 'false' },
         mk('span', { class: 'mode-dot', 'aria-hidden': 'true' }), mk('span', { class: 'mode-name' }, o.textContent || label(m)), rec);
       const i = !m ? null : mk('button', { class: 'mode-i', type: 'button', tabindex: '-1', 'aria-label': infoLabel(m), 'aria-expanded': 'false', 'data-value': m }, 'i');
+      i?.addEventListener('blur', () => i.setAttribute('tabindex', '-1'));   // ArrowRight made it tabbable: back out of the Tab order
       row.addEventListener('click', () => pick(m));
       row.addEventListener('focus', () => { if (!m) return hideTip(); row.setAttribute('aria-describedby', 'mode-tip'); showTip(row, info(m, false)); });
       row.addEventListener('blur', () => { if (tipFor === row) hideTip(); });

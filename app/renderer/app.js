@@ -528,13 +528,19 @@ async function addTab(projectId, mode) {
  * the prompt is sent, so a prompt never runs with a mode or model other than the one chosen. plan.reuseN: the tab an
  * earlier failed start of the same project created (used again instead of a second tab while it is still open).
  * → { ok, n, failed?: { step: 'tab' | 'model' | 'mode' | 'prompt', why, detail } }
- * @param {string} projectId @param {{ tabMode: 'same' | 'worktree', settings: [string, string][], reuseN?: number }} plan @param {string} text
+ * @param {string} projectId @param {{ tabMode: 'same' | 'worktree', settings: [string, string][], fullAccess?: boolean, reuseN?: number }} plan @param {string} text
  */
 async function startStudioSession(projectId, plan, text) {
   leaveBoard();
   selectProject(projectId);
   const p = projects.find((x) => x.id === projectId);
   const reuse = plan.reuseN && p && tabsOf(p).some((x) => x.n === plan.reuseN) ? plan.reuseN : 0;
+  // Full access: the project's Skip permissions first (main restarts idle tabs), so the new tab is born in bypass
+  if (plan.fullAccess) {
+    const skip = await api.projects.setSkipPermissions?.(projectId, true).catch(() => null);
+    if (!skip) return { ok: false, n: 0, failed: { step: 'mode', why: 'other', detail: '' } };
+    for (const id of skip.restarted || []) panes.get(id)?.term.reset({ restarting: true });
+  }
   const n = reuse || await addTab(projectId, plan.tabMode);
   if (!n) return { ok: false, n: 0, failed: { step: 'tab', why: 'other', detail: '' } };
   if (reuse) selectTab(projectId, n);

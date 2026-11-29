@@ -61,7 +61,7 @@ export function relativeTime(at, now, lang = 'en', nowLabel = '') {
  * @param {string[]} [models] the model values offered (v3.120 the account's reported list; START_MODELS by default)
  * @param {{ gui?: boolean, modeLock?: string, modes?: string[] } | null} [caps] what a new tab can apply (startPickers);
  *   modes: the account's reported permission modes (START_MODES when none)
- * @returns {{ tabMode: 'same' | 'worktree', settings: [ 'model' | 'mode', string ][] }}
+ * @returns {{ tabMode: 'same' | 'worktree', settings: [ 'model' | 'mode', string ][], fullAccess: boolean }}
  */
 export function startPlan(choice, models = START_MODELS, caps = null) {
   const c = choice && typeof choice === 'object' ? choice : {};
@@ -70,8 +70,11 @@ export function startPlan(choice, models = START_MODELS, caps = null) {
   const settings = [];
   if (can.model && typeof c.model === 'string' && c.model && models.includes(c.model)) settings.push(['model', c.model]);
   const modes = Array.isArray(caps?.modes) && caps.modes.length ? caps.modes : START_MODES;
-  if (can.mode && typeof c.mode === 'string' && c.mode && modes.includes(c.mode)) settings.push(['mode', c.mode]);
-  return { tabMode: c.worktree === true ? 'worktree' : 'same', settings };
+  // Full access cannot be switched into mid-session (a new tab has no idle session to restart): the start turns the
+  // project's Skip permissions on before the tab is created, so the tab is born in bypass and no setting is sent
+  const fullAccess = can.mode && c.mode === 'bypassPermissions' && modes.includes(c.mode);
+  if (can.mode && typeof c.mode === 'string' && c.mode && c.mode !== 'bypassPermissions' && modes.includes(c.mode)) settings.push(['mode', c.mode]);
+  return { tabMode: c.worktree === true ? 'worktree' : 'same', settings, fullAccess };
 }
 
 /**
