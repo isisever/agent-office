@@ -349,6 +349,7 @@ function adaptersFor({ execFile = cp.execFile, platform = process.platform, whic
   const list = [];
   if (platform === 'darwin') list.push(scutilAdapter(execFile), forticlientAdapter(execFile));
   if (platform === 'win32') list.push(rasdialAdapter(execFile));
+  list.push(...require('./vpn-openvpn.js').openvpnAdapters({ execFile, platform }));   // Tunnelblick / OpenVPN GUI (own file)
   for (const a of [wgAdapter(execFile, { readdir, which }), tailscaleAdapter(execFile, { which })]) if (a.available()) list.push(a);
   return list;
 }
