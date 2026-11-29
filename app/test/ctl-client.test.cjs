@@ -99,3 +99,31 @@ test('hq() and reports() settle as offline: with no connection, and when the con
   assert.deepEqual(await reps, { id: 'r2', status: 'rejected', reason: 'offline' });
   assert.equal(c.hqWaits.size, 0);
 });
+
+test('first connect: the swarm is rebuilt when nothing connects, then the attempt fails as unreachable', { skip }, async () => {
+  const swarms = [];
+  const Hyperswarm = function Hyperswarm() { const s = new FakeSwarm(); s.destroyed = false; s.destroy = () => { s.destroyed = true; return Promise.resolve(); }; swarms.push(s); return s; };
+  const c = new CtlClient({ Hyperswarm, crypto, keyPair: keyPair(), name: 'iPhone' });
+  const p = c.pair(url('acid-aged-also-area-army'), { ttlMs: 60000, rebuildAtMs: [10, 20], giveUpMs: 60 });
+  await assert.rejects(p, /unreachable/);
+  assert.equal(swarms.length, 3);                       // the original plus two rebuilds
+  assert.equal(swarms[0].destroyed && swarms[1].destroyed, true);
+  assert.equal(swarms[1].joined.length, 1);             // each rebuild looks the code's topic up again
+  assert.equal(swarms[2].joined.length, 1);
+  assert.equal(c.pairing, null);
+  // a rebuilt swarm still accepts the connection of the desktop named by the QR
+  assert.equal(swarms[2].listenerCount('connection'), 1);
+});
+
+test('first connect: once the desktop proved its code the swarm is left alone', { skip }, async () => {
+  let n = 0;
+  const Hyperswarm = function Hyperswarm() { n++; return new FakeSwarm(); };
+  const c = new CtlClient({ Hyperswarm, crypto, keyPair: keyPair(), name: 'iPhone' });
+  const p = c.pair(url('acid-aged-also-area-army'), { ttlMs: 60000, rebuildAtMs: [10], giveUpMs: 30 });
+  c.pairing.proved = true;   // the Mac is asking its person: no rebuild, no give-up
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(n, 1);
+  assert.notEqual(c.pairing, null);
+  c.cancelPair('cancelled');
+  await assert.rejects(p, /cancelled/);
+});
