@@ -21,6 +21,8 @@ const isHqId = (id) => id === HQ.HQ_ID;
 
 const newId = () => crypto.randomBytes(6).toString('hex');
 const projectName = (dir) => path.basename(dir);
+// A saved display name that is still valid (one line, 1-NAME_MAX chars); anything else falls back to the folder name.
+const savedName = (n) => { const c = cleanName(n); return c && c.length <= NAME_MAX ? c : ''; };
 
 // Cleans what was read from state.json; the old single-project version's `lastProject` becomes the first project.
 function normalizeState(raw, { id = newId } = {}) {
@@ -49,7 +51,7 @@ function normalizeState(raw, { id = newId } = {}) {
     projects.push({
       id: typeof p.id === 'string' && p.id ? p.id : id(),
       dir: p.dir,
-      name: projectName(p.dir),
+      name: savedName(p.name) || projectName(p.dir),   // a rename (v3.200) is kept; the folder name is only the default
       accountId,
       ...(Number.isFinite(p.addedAt) ? { addedAt: p.addedAt } : {}), // v3.13; projects from before have none
       ...withManager(p.manager),
