@@ -58,6 +58,7 @@ const SLASH = require('./src/slash-commands.js');
 const MR = require('./src/mcp-reload.js');
 const SP = require('./src/skill-packs.js');
 const R = require('./src/resume.js');
+const RV = require('./src/revive.js');
 const TU = require('./src/token-usage.js');
 const PD = require('./src/project-data.js');
 const PS = require('./src/project-settings.js');
@@ -1386,6 +1387,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // every start of a personal desk (open, restore, wake, restart on another account): its folder is trusted in the account it runs on
   trustPersonalDesk(id);
   trustDeskWorktree(id);   // v3.94 the same for a desk's worktree the app made
+  diedBusyTabs.delete(id);   // v3.205 a start of any kind settles the died-mid-turn note
   trustDeskProjectFolder(id);   // and the project's own folder, for a desk on its member's own account
   stoppedHere.delete(id);   // v3.99 started again: the person's earlier stop no longer holds
   guiEnded.delete(id);      // v3.108 a new start: the last end's note goes
@@ -1628,7 +1630,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       watchLimit(id, d, startedAt);
       send('pty:data', id, d);
     },
-    onExit: ({ exitCode }) => {   // killed on purpose (restart/removal): silent (the id guard)
+    onExit: ({ exitCode, signal }) => {   // killed on purpose (restart/removal): silent (the id guard)
       terms.delete(id);
       setImmediate(pushCtlAsks);   // v3.178 its open asks are gone with it
       mcpPrint.delete(id);
@@ -1639,6 +1641,9 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       // the session it was in, for Enter-restart: the pid file may still be there, else the last poll's
       const last = validSid(readJson(Z.claudePidFile(configDir, app.getPath('home'), t.pid))?.sessionId);
       if (last) lastSid.set(id, last);
+      // v3.205 it was mid-turn (mark set at the last poll) and died by itself: revive it below instead of dropping the work
+      const diedBusy = Object.prototype.hasOwnProperty.call(marks(), id);
+      const markSid = validSid(marks()[id]);
       setMarks(R.clearInterrupted(marks(), [id])); // claude ended while the app runs: nothing to resume later
       removeMcpFile(id);
       // v3.108 a GUI tab has no terminal on show: how it ended (exit code, the end of claude's stderr) goes to its chat
@@ -1647,6 +1652,12 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       if (isResume && exitCode !== 0 && Date.now() - startedAt < RESUME_GRACE_MS) {
         if (!imported) return startPty(id, { keepGui: gui });
         importResumeFailed(sessionId, configDir);
+      }
+      if (diedBusy && !(isResume && exitCode !== 0 && Date.now() - startedAt < RESUME_GRACE_MS)) {
+        const res = reviveTab(id, { exitCode, signal, sessionId: last || markSid || '', keepGui: gui });
+        if (res.ok) return;
+        // a refused revive (deliberate exit, setting off) must not make the manual restart send the prompt
+        if (RV.keepsDiedNote(res.reason)) diedBusyTabs.set(id, last || markSid || '');
       }
       stoppedHere.set(id, Date.now());   // v3.99 ended in the tab itself: a paired machine's task does not start it again for 10 minutes
       activity.delete(id);
@@ -1940,6 +1951,58 @@ function startOpenCode(id, { project, tab, dir: cwd }, { resume = false, prompt 
 // Tabs whose claude was mid-turn when the app went away start right away and are told to carry on (src/resume.js),
 // once per launch; marks left over (a setting off, a tab that cannot resume) are dropped.
 let launched = false;
+// v3.205 a claude that died mid-turn while the app runs (src/revive.js): tabs that died busy (pty id -> session id), the
+// times of each tab's automatic revives (loop guard)
+const diedBusyTabs = new Map();
+const reviveTimes = new Map();
+/** A removed or closed tab leaves no revive state behind. */
+function forgetRevive(id) { diedBusyTabs.delete(id); reviveTimes.delete(id); }
+/** Restarts a tab whose claude died mid-turn with --resume/--continue and, unless the person is typing, one carry-on prompt.
+ * typing: the caller's own reading when the tab's activity is already gone (wake).
+ * @returns {{ ok: boolean, reason: string }} ok: the tab was restarted (its pty:exit is not sent then) */
+function reviveTab(id, { exitCode = 1, signal = 0, sessionId = '', keepGui = false, typing = undefined } = {}) {
+  if (!state || quitting || appQuitting || terms.has(id)) return { ok: false, reason: 'unavailable' };
+  const r = P.resolvePty(state, id);
+  if (!r || P.engineOf(r.project) !== 'claude') return { ok: false, reason: 'not-claude' };
+  if (A.loginAccountId(id) !== null) return { ok: false, reason: 'login' };   // a login tab restarts by hand (pty:restart)
+  const now = Date.now();
+  const a = activity.get(id);
+  const d = RV.reviveDecision({ hadMark: true, exitCode, signal, resume: state.resume !== false, resumeWork: state.resumeWork !== false,
+    typing: typing ?? RV.isTyping({ draft: a?.draft, inputAt: a?.inputAt, now }), recent: reviveTimes.get(id) || [], now });
+  if (!d.revive) return { ok: false, reason: d.reason };
+  const continues = !r.tab || Boolean(r.tab.worktree);
+  /** @type {{ sessionId?: string, resume?: boolean, prompt?: string, keepGui: boolean }} */
+  const opts = { ...MR.restartOptions({ sessionId: validSid(sessionId) || null, continues }), keepGui };
+  if (!opts.sessionId && !opts.resume) return { ok: false, reason: d.reason };   // nothing to continue: an extra tab without a session id starts fresh by hand
+  reviveTimes.set(id, RV.noteRevive(reviveTimes.get(id) || [], now));
+  if (d.prompt) { opts.resume = true; opts.prompt = RV.REVIVE_PROMPT; }
+  startPty(id, opts);
+  return { ok: true, reason: d.reason };
+}
+/** After the machine wakes or the screen unlocks: a tab that was mid-turn whose process is gone is revived without
+ * waiting for its pty exit event. A late exit event of the killed pty is ignored (killPty releases its handlers). */
+function reviveAfterWake() {
+  if (!state || quitting || appQuitting) return;
+  const alive = (t) => { try { process.kill(t.pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  const tabs = [...terms].filter(([, t]) => !t.gui && t.pid).map(([id, t]) => ({ id, alive: alive(t) }));
+  for (const id of RV.deadBusyTabs(marks(), tabs)) {
+    const sid = validSid(marks()[id]) || validSid(lastSid.get(id));
+    const a = activity.get(id);   // read before killPty drops it
+    const typing = RV.isTyping({ draft: a?.draft, inputAt: a?.inputAt });
+    killPty(id);
+    const res = reviveTab(id, { exitCode: 1, sessionId: sid, typing });
+    if (!res.ok) {
+      if (RV.keepsDiedNote(res.reason)) diedBusyTabs.set(id, sid || '');
+      send('pty:exit', id, 1);
+    }
+  }
+}
+if (powerMonitor) {
+  // a short delay: the network and the pty's exit events settle first
+  const wakeRevive = () => setTimeout(() => { try { reviveAfterWake(); } catch (e) { console.error('revive after wake:', e.message); } }, 4000);
+  powerMonitor.on('resume', wakeRevive);
+  powerMonitor.on('unlock-screen', wakeRevive);
+}
 /** v3.146 interrupted tabs waiting for the person's Continue: pty id → session id ('' unknown). In memory: per launch. */
 const offers = new Map();
 /** Continue an offered tab: a running chat of that session gets the prompt, else it starts with --resume. */
@@ -3871,7 +3934,7 @@ function handoffDeps() {
       handoffLocks.delete(projectId);
       const p = P.findProject(state, projectId);
       if (!p) return;
-      for (const pid of P.allPtyIdsOf(p)) { killPty(pid); asleep.delete(pid); sizes.delete(pid); }
+      for (const pid of P.allPtyIdsOf(p)) { killPty(pid); asleep.delete(pid); sizes.delete(pid); forgetRevive(pid); }
       // v3.44: its own servers and their tokens stay on this machine (never sent), held for its folder until it is back
       state = { ...state, mcpServers: MS.holdProject(appServers(), p.id, p.dir) };
       commit(P.removeProject(state, projectId));
@@ -5359,6 +5422,7 @@ ipcMain.handle('projects:remove', (_e, id) => {
     killPty(pid);
     asleep.delete(pid);
     sizes.delete(pid);
+    forgetRevive(pid);
     if (p) try { fs.rmSync(path.join(usageRoot(), p.accountId, `${usageKey(pid)}.json`), { force: true }); } catch {}
   }
   const next = P.removeProject(state, id);
@@ -5902,6 +5966,7 @@ function dropTab(project, n) {
   killPty(id);
   asleep.delete(id);
   sizes.delete(id);
+  forgetRevive(id);
   for (const m of [deskFellBack, pendingModel]) m.delete(id);
   for (const m of [deskTail, pendingFails, guiPicks, activity]) m.delete(id);
   guiMailGuard.delete(id);
@@ -7165,7 +7230,13 @@ ipcMain.on('pty:restart', (_e, id) => {
   const acc = A.loginAccountId(id);
   if (acc === null) {
     const r = P.resolvePty(state, id);
-    return startPty(id, MR.restartOptions({ sessionId: terms.has(id) ? null : lastSid.get(id), continues: !r?.tab || Boolean(r.tab.worktree) }));
+    const diedBusy = !terms.has(id) && diedBusyTabs.has(id);
+    const diedSid = diedBusyTabs.get(id) || '';
+    const a = activity.get(id);
+    const prompt = RV.restartPrompt({ diedBusy, typing: RV.isTyping({ draft: a?.draft, inputAt: a?.inputAt }), resume: state.resume !== false, resumeWork: state.resumeWork !== false });
+    diedBusyTabs.delete(id);
+    const opts = MR.restartOptions({ sessionId: terms.has(id) ? null : lastSid.get(id) || diedSid, continues: !r?.tab || Boolean(r.tab.worktree) });
+    return startPty(id, prompt && (opts.sessionId || opts.resume) ? { ...opts, resume: true, prompt } : opts);
   }
   killPty(id);
   startLogin(acc);
