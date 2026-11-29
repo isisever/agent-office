@@ -11,6 +11,7 @@ import { trackNeedsFade } from '../src/project-groups.mjs';
 import { GROUP_COLORS } from '../src/project-groups.mjs';
 import { studioSections, planMove, dropSide, groupNameOf, GROUP_MAX } from '../src/studio-order.mjs';
 import { icon } from './studio-icons.js';
+import { openMenu } from './studio-menu.js';
 import { modePicker } from './mode-picker.js';
 import { meterView, amountText } from '../src/economy-view.mjs';
 import { mountSettingsPage } from './studio-settings.js';
@@ -546,28 +547,32 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     });
     return node;
   }
-  /** A project's right-click menu: move it to a group in use, a new group, or out of its group. */
+  /** A project's right-click menu: Rename, Move to group and Change account (both flyouts), Sleep / Wake. */
   function projectMenu(/** @type {any} */ g, /** @type {number} */ x, /** @type {number} */ y) {
-    document.querySelector('.st-ctx')?.remove();
     const names = studioSections(ordered()).map((x2) => x2.name).filter(Boolean);
-    const row = (/** @type {string} */ label, /** @type {() => void} */ run) => el('div', { class: 'st-ctx-row', onclick: () => { menuEl.remove(); run(); } }, label);
     // v3.171 change account (the header picker's path: setProjectAccount) and Sleep / Wake (projects:sleepNow)
     const choices = accountChoices(hooks.accounts?.() || [], g.account || '');
-    const accountRows = pickerUseful(choices)
-      ? choices.filter((c) => !c.current).map((c) => row(c.label + (c.signedOut ? ` (${t('studio.accountSignedOut')})` : ''), () => { const id = accountToSet(choices, c.id, Boolean(g.home)); if (id) hooks.setProjectAccount?.(g.id, id); })) : [];
+    const accountItems = pickerUseful(choices)
+      ? choices.map((c) => ({
+        label: c.label + (c.signedOut ? ` (${t('studio.accountSignedOut')})` : ''), checked: Boolean(c.current),
+        onSelect: () => { if (c.current) return; const id = accountToSet(choices, c.id, Boolean(g.home)); if (id) hooks.setProjectAccount?.(g.id, id); },
+      })) : [];
     const main = (g.sessions || []).find((/** @type {any} */ s) => s.ptyId === g.id);
     const canSleep = g.engine === 'claude' && Boolean(api.projects?.sleepNow) && Boolean(main?.isRunning || main?.isAsleep);
-    const menuEl = el('div', { class: 'st-ctx', style: `left:${x}px;top:${y}px` },
-      row(t('studio.renameProject'), () => { renamingProject = g.id; draw(); }),
-      el('div', { class: 'st-ctx-title' }, t('studio.moveToGroup')),
-      ...names.filter((n) => n !== g.group).map((n) => row(n, () => applyMove(g.id, { group: n }))),
-      row(t('studio.newGroup'), () => { editing = { fresh: true, projectId: g.id }; draw(); }),
-      ...(g.group ? [row(t('studio.removeFromGroup', { group: g.group }), () => applyMove(g.id, { group: '' }))] : []),
-      ...(accountRows.length ? [el('div', { class: 'st-ctx-title' }, t('studio.changeAccount')), ...accountRows] : []),
-      ...(canSleep ? [row(main?.isAsleep ? t('studio.wakeNow') : t('studio.sleepNow'), () => sleepNow(g.id, main?.isAsleep ? 'wake' : 'sleep'))] : []));
-    document.body.append(menuEl);
-    const off = (/** @type {Event} */ e) => { if (e.target instanceof Node && menuEl.contains(e.target)) return; menuEl.remove(); document.removeEventListener('mousedown', off, true); };
-    document.addEventListener('mousedown', off, true);
+    const groupItems = [
+      ...names.map((n) => ({ label: n, checked: n === g.group, onSelect: () => { if (n !== g.group) applyMove(g.id, { group: n }); } })),
+      { label: t('studio.newGroup'), onSelect: () => { editing = { fresh: true, projectId: g.id }; draw(); } },
+      ...(g.group ? [{ label: t('studio.removeFromGroup', { group: g.group }), onSelect: () => applyMove(g.id, { group: '' }) }] : []),
+    ];
+    openMenu({
+      x, y,
+      items: [
+        { label: t('studio.renameProject'), onSelect: () => { renamingProject = g.id; draw(); } },
+        { label: t('studio.moveToGroup'), submenu: groupItems },
+        ...(accountItems.length ? [{ label: t('studio.changeAccount'), submenu: accountItems }] : []),
+        ...(canSleep ? [{ label: main?.isAsleep ? t('studio.wakeNow') : t('studio.sleepNow'), onSelect: () => sleepNow(g.id, main?.isAsleep ? 'wake' : 'sleep') }] : []),
+      ],
+    });
   }
   async function sleepNow(/** @type {string} */ id, /** @type {'sleep'|'wake'} */ op) {
     const r = await api.projects.sleepNow(id, op).catch(() => null);
