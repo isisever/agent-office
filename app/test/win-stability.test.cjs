@@ -27,6 +27,16 @@ test('ao-delegate launcher: sh script everywhere, a .cmd twin only on Windows', 
   assert.match(OS.delegateLauncherFiles('C:\\100%\\x.js', 'win32', 'C:\\App\\Agent Office.exe')[1].content, /100%%\\x\.js/);
 });
 
+test('Windows ao-delegate sh script runs the app exe as node, quoted for sh, cygpath when present', () => {
+  const sh = OS.delegateLauncherFiles("C:\\App\\Bob's Office.exe".replace('Office', 'Office'), 'win32', "C:\\App\\Agent Office.exe")[0].content;
+  assert.match(sh, /^#!\/bin\/sh\n/);
+  assert.match(sh, /exe='C:\/App\/Agent Office\.exe'\n/);
+  assert.match(sh, /cli='C:\/App\/Bob'\\''s Office\.exe'\n/);
+  assert.match(sh, /command -v cygpath .*cygpath -u "\$exe".*cygpath -u "\$cli"/);
+  assert.match(sh, /ELECTRON_RUN_AS_NODE=1 exec "\$exe" "\$cli" "\$@"\n$/);
+  assert.doesNotMatch(sh, /exec node/);
+});
+
 test('renameRetry retries transient Windows errors and throws the rest', () => {
   let n = 0;
   const flaky = { platform: 'win32', sleepMs() {}, renameSync() { if (++n < 3) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); } };
