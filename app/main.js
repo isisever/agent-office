@@ -4427,7 +4427,7 @@ function startPolling() {
       lastOffice = d.projects;
       updateAttention();
       runningAgents = (d.workers || []).filter((w) => !w.doneAt).length;
-      linkHost?.publish(state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p), ...liveTabsOf(p.id) })), d, attention);
+      linkHost?.publish(state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p), group: p.group || '', ...liveTabsOf(p.id) })), d, attention, state.groupColors || {});
     } catch (e) { console.error('readOffice:', e.message); }
   }, 500);
 }

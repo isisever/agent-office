@@ -53,6 +53,7 @@ struct Project: Identifiable, Equatable {
   var sessions: Int
   var attention: String?      // permission | done
   var tool: String?
+  var group: String? = nil    // the desktop's group name; nil when ungrouped or an older desktop
 }
 
 /// One row of the HQ "Needs you" strip: a lost or blocked HQ task, or a project waiting for an approval.
@@ -175,6 +176,7 @@ final class WorkletModel: ObservableObject {
   @Published private(set) var paired: PairedDesktop?
   @Published private(set) var pairError: String?
   @Published private(set) var projects: [Project] = []
+  @Published private(set) var groups: [ProjectGroup] = []              // desktop group order with colors; empty on an older desktop
   @Published private(set) var hasView = false
   @Published private(set) var macOutdated = false                       // the Mac has no ctl2: project screens cannot work
   @Published private(set) var hqStatus: String?
@@ -630,6 +632,10 @@ final class WorkletModel: ObservableObject {
     case "ctl-view":
       guard let view = msg["view"] as? [String: Any] else { return }
       projects = (view["projects"] as? [[String: Any]] ?? []).compactMap(Self.project)
+      groups = (view["groups"] as? [[String: Any]] ?? []).compactMap { g in
+        guard let n = g["name"] as? String, !n.isEmpty else { return nil }
+        return ProjectGroup(name: n, color: g["color"] as? String ?? "")
+      }
       hqStatus = (view["hq"] as? [String: Any])?["status"] as? String
       delivered = view["delivered"] as? Int ?? 0
       if let n = view["name"] as? String, var p = paired, p.name != n { p.name = n; paired = p }
@@ -755,11 +761,11 @@ final class WorkletModel: ObservableObject {
     guard let id = p["id"] as? String, let status = p["status"] as? String else { return nil }
     return Project(id: id, name: p["name"] as? String ?? "?", engine: p["engine"] as? String ?? "claude", status: status,
                    working: p["working"] as? Int ?? 0, sessions: p["sessions"] as? Int ?? 0,
-                   attention: p["attention"] as? String, tool: p["tool"] as? String)
+                   attention: p["attention"] as? String, tool: p["tool"] as? String, group: p["group"] as? String)
   }
 
   private func resetData() {
-    projects = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; busy = []
+    projects = []; groups = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; busy = []
     outbox = []; reports = []; reportsLoaded = false; openIds = [:]; wanted = [:]; watched = [:]; pendingAcks = [:]
     keepTask?.cancel(); keepTask = nil
   }

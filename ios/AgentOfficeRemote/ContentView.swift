@@ -73,6 +73,24 @@ struct OfflineBanner: View {
 
 // MARK: - Office
 
+/// A group heading in the Office list: the desktop's group color as a dot, the name and the project count.
+struct GroupHeader: View {
+  let name: String
+  let color: String
+  let count: Int
+  var body: some View {
+    HStack(spacing: Space.s) {
+      if let c = Theme.groupColor(color) { Circle().fill(c).frame(width: 9, height: 9) }
+      Text(name).font(.footnote.weight(.semibold)).foregroundColor(Theme.muted).lineLimit(1)
+      Text("\(count)").font(.footnote.monospacedDigit()).foregroundColor(Theme.faint)
+      Spacer()
+    }
+    .padding(.top, Space.s).padding(.horizontal, Space.xs)
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.isHeader)
+  }
+}
+
 struct OfficeView: View {
   @ObservedObject var link: WorkletModel
   // Demo/screenshot hook: launch with `-uiProject YES` (or `-uiSession YES`) to open the first project that needs approval.
@@ -81,6 +99,11 @@ struct OfficeView: View {
   private var sorted: [Project] {
     let rank = ["approval": 0, "working": 1, "idle": 2]
     return link.projects.sorted { (rank[$0.status] ?? 3, $0.name) < (rank[$1.status] ?? 3, $1.name) }
+  }
+
+  /// Sections in the desktop's order (ungrouped first); one flat section when the desktop sends no groups.
+  private var sections: [ProjectSection] {
+    ProjectGrouping.sections(rows: sorted.map { ($0.id, $0.group) }, groups: link.groups)
   }
 
   var body: some View {
@@ -93,8 +116,13 @@ struct OfficeView: View {
             if link.projects.isEmpty {
               EmptyState(icon: "tray", title: "No projects yet", detail: "Projects you open in Agent Office show up here.")
             } else {
-              ForEach(sorted) { p in
-                NavigationLink { ProjectView(link: link, projectId: p.id) } label: { ProjectCard(project: p) }.buttonStyle(.plain)
+              ForEach(sections, id: \.name) { s in
+                if !s.name.isEmpty { GroupHeader(name: s.name, color: s.color, count: s.ids.count) }
+                ForEach(s.ids, id: \.self) { id in
+                  if let p = link.projects.first(where: { $0.id == id }) {
+                    NavigationLink { ProjectView(link: link, projectId: p.id) } label: { ProjectCard(project: p) }.buttonStyle(.plain)
+                  }
+                }
               }
             }
           } else if link.isOnline || link.state == "connecting" || link.state == "starting" {

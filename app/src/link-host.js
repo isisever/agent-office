@@ -929,7 +929,7 @@ function setupLink(d) {
   if (fs.existsSync(devicesFile)) start();
 
   return {
-    publish(projects, office, attention) { if (link) link.publish(C.snapshotOf(projects, office, attention)); },
+    publish(projects, office, attention, groupColors) { if (link) link.publish(C.snapshotOf(projects, office, attention, groupColors)); },
     /** v3.32: this machine's resources (C.resOf) and project catalog; the link sends them by capability and opt-in. */
     publishMachine(res, catalog, accounts) { if (link) { link.publishRes(res); link.publishCatalog(catalog); if (accounts) link.publishAccounts(accounts); } },
     pump, dispatchLocal, dispatchRemote, scanReports, projOp,

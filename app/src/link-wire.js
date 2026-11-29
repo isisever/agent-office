@@ -115,6 +115,7 @@ const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3'];
 const CTL_HQ_STATUS = ['queued', 'delivered', 'rejected'];
 const CTL_REASONS = ['not-allowed', 'rate-limited', 'empty', 'too-large', 'not-text', 'no-hq', 'busy', 'offline', 'failed'];
 const CTL_PROJECTS = 50;
+const CTL_GROUP_COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'];
 const CTL_REPORTS = 20;
 const CTL_REPORT_TEXT = 4000;
 // v3.178 cap 'ctl2': project screen, live session of any project, send, approve and stop from the phone.
@@ -138,6 +139,7 @@ function cleanCtlProject(p) {
     working: isInt(p.working, 999) ? p.working : 0, sessions: isInt(p.sessions, 999) ? p.sessions : 0,
     attention: p.attention === 'permission' || p.attention === 'done' ? p.attention : null,
     ...(isStr(p.tool, 200) && p.tool ? { tool: cleanLine(p.tool, 60) } : {}),
+    ...(isStr(p.group, 200) && cleanLine(p.group, 40) ? { group: cleanLine(p.group, 40) } : {}),   // v3.183
   };
 }
 /** The read-only snapshot a controller gets: projects with status and session counts, and the HQ's status. */
@@ -146,7 +148,8 @@ function cleanCtlView(v) {
   const projects = v.projects.map(cleanCtlProject);
   if (projects.some((p) => !p)) return null;
   const hq = v.hq && typeof v.hq === 'object' && CTL_STATUS.includes(v.hq.status) ? { status: v.hq.status } : null;
-  return { name: deviceName(v.name, 'Agent Office'), projects, hq, delivered: isInt(v.delivered, 999999) ? v.delivered : 0 };
+  const groups = (Array.isArray(v.groups) ? v.groups.slice(0, 50) : []).map((g) => ({ name: cleanLine(g?.name, 40), color: CTL_GROUP_COLORS.includes(g?.color) ? g.color : '' })).filter((g) => g.name);   // v3.183
+  return { name: deviceName(v.name, 'Agent Office'), projects, hq, delivered: isInt(v.delivered, 999999) ? v.delivered : 0, ...(groups.length ? { groups } : {}) };
 }
 function cleanCtlReport(r) {
   if (!r || !isId(r.id) || !isInt(r.at)) return null;
