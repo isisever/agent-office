@@ -1463,6 +1463,8 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   const officeMcp = officeServerFor(id, project);
   // v3.85 a desk whose member has mail accounts gets the mail server (and the plugin's guard, AGENT_OFFICE_MAIL_GUARD)
   const mailMcp = project.hq ? null : mailServerFor(id);
+  // item 5: only a desk (a staff member's tab) is mail-guarded; any other session just gets the mail server as an extra MCP server
+  const mailGuarded = Boolean(mailMcp) && Boolean(P.resolvePty(state, id)?.tab?.staffId);
   const bossMcp = officeMcp && mailMcp ? { ...officeMcp, ...mailMcp } : officeMcp || mailMcp;
   // v3.44 servers added in Agent Office, Claude Code only: into this tab's 0600 MCP file, unless the name is taken
   // v3.46 HQ: none of these (no Default/other projects' servers, no app servers, no skill packs): its own MCP file
@@ -1488,7 +1490,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // v3.85 a mail session: Claude Code itself asks the person for every action beyond reading (ask rules for the
   // built-in tools and every other MCP server of its file, bypass and auto mode off) and loads only the servers of
   // its --mcp-config file (no claude.ai connectors, no account servers: none of them could send mail behind the outbox)
-  const guarded = mailMcp ? MG.guardSettings(settings, Object.keys(readJson(prepared.mcpConfig || '')?.mcpServers || {}).filter((n) => n !== MMCP.SERVER_NAME)) : deskAccountRules(r, account, settings);
+  const guarded = mailGuarded ? MG.guardSettings(settings, Object.keys(readJson(prepared.mcpConfig || '')?.mcpServers || {}).filter((n) => n !== MMCP.SERVER_NAME)) : deskAccountRules(r, account, settings);
   // v3.94 a long rule list goes through the settings file too: one command line argument has a size limit
   let settingsArg = guarded;
   if (guarded && (IS_WIN || guarded.length > DR.MAX_ARG_CHARS)) {
@@ -1496,7 +1498,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     if (!settingsArg && guarded.length <= DR.MAX_ARG_CHARS) settingsArg = guarded;
     else if (!settingsArg) console.error('desk starts without the extra account rules: the oversize settings file could not be written');
   }
-  const args = R.claudeArgs([...P.bossModelArgs(project), ...P.skipPermissionsArgs(project), ...hqArgs, ...(dir ? ['--plugin-dir', dir] : []), ...packs, ...shared, ...(mailMcp || prepared.strict ? ['--strict-mcp-config'] : []), ...(settingsArg ? ['--settings', settingsArg] : [])], resumeArgs, prompt, { always: forcePrompt });
+  const args = R.claudeArgs([...P.bossModelArgs(project), ...P.skipPermissionsArgs(project), ...hqArgs, ...(dir ? ['--plugin-dir', dir] : []), ...packs, ...shared, ...(mailGuarded || prepared.strict ? ['--strict-mcp-config'] : []), ...(settingsArg ? ['--settings', settingsArg] : [])], resumeArgs, prompt, { always: forcePrompt });
   // v3.108 GUI chat: claude on the SDK protocol (no terminal); a start prompt goes in as its first message instead of
   // the positional argument, always the last one claudeArgs adds (stream-json input takes no prompt argument)
   // keepGui: a restart by a backup-account move keeps a running chat a chat (GS.keepsGui), whatever the Office setting
@@ -1539,7 +1541,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   if (!project.hq && !tab?.staffId && teamOn()) { const rf = writeRoster(project); if (rf) env.AGENT_OFFICE_ROSTER = rf; }
   if (project.hq && state.hq?.askBeforeDispatch === true) env.AGENT_OFFICE_ASK = '1';   // v3.103 HQ gets the asking brief (default: it carries the request through)
   delete env.AGENT_OFFICE_MAIL_GUARD;
-  if (mailMcp) {
+  if (mailGuarded) {
     env.AGENT_OFFICE_MAIL_GUARD = '1';           // v3.85 the plugin's second layer and the mail rules section
     env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false';   // no claude.ai connector (a Gmail one could send behind the outbox)
     delete env.AGENT_OFFICE_AUTO_APPROVE;        // and Agent Office never answers its permission dialogs
@@ -1583,9 +1585,9 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       env.AGENT_OFFICE_STUDIO = '1';
       // v3.149 every GUI chat starts in auto mode (v3.120: Auto-approve projects only; never HQ, a desk, a guarded or a skip session)
       const startMode = STU.guiStartModeArgs({ gui: true, autoApprove: P.autoApproveOf(project), hq: Boolean(project.hq), modes: reportedModesOf(project),
-        lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }) });
+        lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: mailGuarded || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }) });
       // v3.162 a restart (idle restart, account move, resume) keeps what the person picked in the pickers
-      const kept = STU.restartPickArgs({ picks: guiPicks.get(id), modes: reportedModesOf(project), lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }), models: ML.modelValues(ML.cachedModels(readModelCache(), ML.accountKey(configDir))) });
+      const kept = STU.restartPickArgs({ picks: guiPicks.get(id), modes: reportedModesOf(project), lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: mailGuarded || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }), models: ML.modelValues(ML.cachedModels(readModelCache(), ML.accountKey(configDir))) });
       const guiArgv = [...GS.guiArgs(guiPrompt ? args.slice(0, -1) : args), ...(kept.mode.length ? kept.mode : startMode), ...kept.model];
       // v3.161 Windows: claude starts directly (its .cmd shim through cmd.exe), piped, no console window; no login shell there
       const winGui = IS_WIN ? windowsClaude(guiArgv, env) : null;
@@ -1594,7 +1596,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
         cwd: isDir(cwd) ? cwd : app.getPath('home'),
         env,
         spawnExtra: winGui ? { windowsHide: true, windowsVerbatimArguments: Boolean(winGui.verbatim) } : {},
-      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(deskView(P.findProject(state, project.id) || project)), mailGuard: Boolean(mailMcp) }),
+      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(deskView(P.findProject(state, project.id) || project)), mailGuard: mailGuarded }),
         onModels: (models) => noteModels(configDir, models) });
       if (!t.pid) throw new Error('claude did not start');
       // v3.151 an account with no cached modes starts in the default mode: probe it, noteModes then switches this chat to auto
@@ -1616,7 +1618,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   if (!project.hq && (P.skipPermissionsOf(project) || P.autoApproveOf(project))) promptless.add(id); else promptless.delete(id);
   if (P.skipPermissionsArgs(project).length > 0) skipStarted.add(id); else skipStarted.delete(id);
   // v3.121 a mail desk, a staff desk or a session with extra permission rules keeps its mode; skip permissions is shown
-  guiModeLock.set(id, STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }));
+  guiModeLock.set(id, STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: mailGuarded || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }));
   // v3.116 inputAt: when something was last typed into the tab (a start prompt counts), for guiRecent
   activity.set(id, { at: startedAt, draft: false, inputAt: prompt ? startedAt : 0 });
   mcpPrint.set(id, { started: print, current: print });

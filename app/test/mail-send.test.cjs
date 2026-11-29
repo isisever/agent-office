@@ -51,3 +51,12 @@ test('Studio sidebar has a Mail row that shows the Mail panel; en and tr keys ex
     assert.ok(j.studio.mail && j.studio.mailTitle, l);
   }
 });
+
+test('the mail server alone never changes the mode, Auto-approve or connectors (only a desk is guarded)', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(src, /const mailGuarded = Boolean\(mailMcp\) && Boolean\(P\.resolvePty\(state, id\)\?\.tab\?\.staffId\)/);
+  assert.doesNotMatch(src, /desk: Boolean\(mailMcp\)/);
+  assert.doesNotMatch(src, /mailGuard: Boolean\(mailMcp\)/);
+  assert.doesNotMatch(src, /if \(mailMcp\) \{\s*\n\s*env\.AGENT_OFFICE_MAIL_GUARD/);
+  assert.doesNotMatch(src, /\.\.\.\(mailMcp \|\| prepared\.strict/);
+});
