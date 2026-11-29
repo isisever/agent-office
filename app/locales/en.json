@@ -1085,7 +1085,7 @@
     "fileRemove": "Remove this file",
     "pick": {
       "modelTitle": "Model for the next turns",
-      "modeTitle": "Permission mode for the next turns",
+      "modeTitle": "Permission mode: what the manager may do without asking",
       "model": {
         "start": "Model as started",
         "default": "Default ({name})",
@@ -1094,13 +1094,45 @@
         "haiku": "Haiku"
       },
       "mode": {
-        "auto": "Auto",
-        "default": "Ask permissions",
-        "acceptEdits": "Accept edits",
-        "plan": "Plan mode",
-        "bypassPermissions": "Bypass permissions",
-        "dontAsk": "Don't ask"
+        "bypassPermissions": "Full access",
+        "auto": "Auto (safety check)",
+        "acceptEdits": "Edits only",
+        "default": "Ask every time",
+        "plan": "Plan only",
+        "dontAsk": "Pre-approved tools only"
       },
+      "modeChip": {
+        "bypassPermissions": "Full access",
+        "auto": "Auto",
+        "acceptEdits": "Edits only",
+        "default": "Ask",
+        "plan": "Plan",
+        "dontAsk": "Allowed only"
+      },
+      "modeInfo": {
+        "bypassPermissions": "Everything runs without asking, for the manager and its agents. Only your deny rules and rm on / or ~ are stopped.",
+        "auto": "Everything runs without asking, but a safety check blocks risky steps like force push, curl|bash or deploys. The manager answers what is still asked.",
+        "acceptEdits": "File edits and file commands (mkdir, mv, cp, rm) in the project run without asking. Other shell commands and anything outside the project ask you.",
+        "default": "Reading files runs without asking. Every edit, shell command and web access asks you first.",
+        "plan": "Claude only reads and writes a plan. Nothing is changed until you approve the plan.",
+        "dontAsk": "Never asks; anything not on your allow list is refused. Shell commands are usually refused too."
+      },
+      "modeInfoState": {
+        "bypassPermissions": "Agents inherit this.",
+        "dontAsk": "Blocked tools fail silently; switch to Auto to let the manager work."
+      },
+      "fullAccessConfirm": {
+        "title": "Turn on Full access?",
+        "body": "Nothing will ask for permission any more: the manager and its agents run every tool without prompts. This applies to the whole project, not just this chat. If this chat is idle it restarts to apply it.",
+        "ok": "Turn on Full access",
+        "cancel": "Cancel"
+      },
+      "modeInfoLabel": "About {mode}",
+      "recommended": "recommended",
+      "advanced": "Advanced",
+      "fullAccessBusy": "Wait until the turn is done before turning on Full access.",
+      "fullAccessOn": "Full access is on: the manager and its agents act without asking.",
+      "fullAccessWarn": "Full access is on",
       "why": {
         "terminal": "only in a running GUI chat (use /model in the terminal)",
         "busy": "wait until the turn is done",

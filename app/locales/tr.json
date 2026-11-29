@@ -1075,7 +1075,7 @@
     "fileRemove": "Bu dosyayı çıkar",
     "pick": {
       "modelTitle": "Sonraki turlar için model",
-      "modeTitle": "Sonraki turlar için izin modu",
+      "modeTitle": "İzin modu: müdür neyi sormadan yapabilir",
       "model": {
         "start": "Başlangıçtaki model",
         "default": "Varsayılan ({name})",
@@ -1084,13 +1084,45 @@
         "haiku": "Haiku"
       },
       "mode": {
-        "auto": "Otomatik",
-        "default": "İzin sor",
-        "acceptEdits": "Düzenlemeleri kabul et",
-        "plan": "Plan modu",
-        "bypassPermissions": "İzinleri atla",
-        "dontAsk": "Sorma"
+        "bypassPermissions": "Tam yetki",
+        "auto": "Otomatik (güvenlik denetimli)",
+        "acceptEdits": "Yalnız düzenlemeler",
+        "default": "Her adımda sor",
+        "plan": "Yalnız plan",
+        "dontAsk": "Yalnız izinli araçlar"
       },
+      "modeChip": {
+        "bypassPermissions": "Tam yetki",
+        "auto": "Otomatik",
+        "acceptEdits": "Düzenlemeler",
+        "default": "Sor",
+        "plan": "Plan",
+        "dontAsk": "İzinliler"
+      },
+      "modeInfo": {
+        "bypassPermissions": "Müdür ve ajanları için her şey sormadan çalışır. Yalnızca yasak kurallarınız ve / ya da ~ üzerinde rm durdurulur.",
+        "auto": "Her şey sormadan çalışır, ama güvenlik denetimi force push, curl|bash ya da deploy gibi riskli adımları durdurur. Yine sorulanları müdür yanıtlar.",
+        "acceptEdits": "Projedeki dosya düzenlemeleri ve dosya komutları (mkdir, mv, cp, rm) sormadan çalışır. Diğer komutlar ve proje dışındaki her şey size sorulur.",
+        "default": "Dosya okuma sormadan çalışır. Her düzenleme, komut ve web erişimi önce size sorulur.",
+        "plan": "Claude yalnızca okur ve plan yazar. Planı onaylayana kadar hiçbir şey değişmez.",
+        "dontAsk": "Hiç sormaz; izin listenizde olmayan her şey reddedilir. Kabuk komutları da genellikle reddedilir."
+      },
+      "modeInfoState": {
+        "bypassPermissions": "Ajanlar bunu devralır.",
+        "dontAsk": "Engellenen araçlar sessizce başarısız olur; müdürün çalışması için Otomatik'e geçin."
+      },
+      "fullAccessConfirm": {
+        "title": "Tam yetki açılsın mı?",
+        "body": "Artık hiçbir şey izin istemez: müdür ve ajanları her aracı sormadan çalıştırır. Bu yalnızca bu sohbeti değil, tüm projeyi etkiler. Sohbet boştaysa uygulamak için yeniden başlar.",
+        "ok": "Tam yetkiyi aç",
+        "cancel": "Vazgeç"
+      },
+      "modeInfoLabel": "{mode} hakkında",
+      "recommended": "önerilen",
+      "advanced": "Gelişmiş",
+      "fullAccessBusy": "Tam yetkiyi açmadan önce turun bitmesini bekleyin.",
+      "fullAccessOn": "Tam yetki açık: müdür ve ajanları sormadan işlem yapar.",
+      "fullAccessWarn": "Tam yetki açık",
       "why": {
         "terminal": "yalnızca çalışan bir GUI sohbetinde (terminalde /model kullanın)",
         "busy": "tur bitene kadar bekleyin",
