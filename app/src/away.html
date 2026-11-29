@@ -18,10 +18,10 @@
 <script>
   const pin = document.getElementById('pin'), msg = document.getElementById('msg');
   const q = new URLSearchParams(location.search);
-  const needPin = q.get('touchId') !== '1';
+  const needPin = q.get('touchId') !== '1' || q.get('pin') === '1';   // lid closed: only the phone/PIN unlocks, so show the PIN box whenever one is set
   if (needPin) pin.style.display = 'inline-block';
   async function go() {
-    const r = await window.away.unlock(needPin ? pin.value : '');
+    const r = await window.away.unlock(pin.value);
     pin.value = '';
     if (!r.ok) msg.textContent = r.reason === 'paused' ? 'Too many attempts, wait a moment' : r.reason === 'cancelled' ? '' : 'Could not unlock';
   }

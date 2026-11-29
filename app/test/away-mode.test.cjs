@@ -135,3 +135,45 @@ test('watchdog start writes a private state file and stop removes it (spawn mock
   w.stop();
   assert.ok(!fs.existsSync(w.file));
 });
+
+test('display-removed destroys that cover without tripping the fail-safe', () => {
+  const t = setup();
+  t.away.enable();
+  t.displays.pop();
+  t.screen.emit('display-removed');
+  assert.equal(t.away.coverCount(), 1); assert.ok(t.wins[1].destroyed);
+  assert.deepEqual(t.locks, []); assert.ok(t.away.isActive());
+});
+
+test('away:set off from the renderer is refused while active; on works', () => {
+  const t = setup();
+  assert.deepEqual(AM.rendererSet(t.away, false), { ok: true, on: false });
+  assert.deepEqual(AM.rendererSet(t.away, true), { ok: true, on: true });
+  assert.deepEqual(AM.rendererSet(t.away, false), { ok: false, reason: 'not-allowed' });
+  assert.ok(t.away.isActive()); assert.deepEqual(t.locks, []);
+});
+
+test('enable is refused without Accessibility (mockable check) and the phone gets no-accessibility', () => {
+  const a = AM.createAway({ BrowserWindow: function () { return mkWin(); }, screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [] }), systemPreferences: { canPromptTouchID: () => true }, app: {}, platform: 'darwin' },
+    { accessibilityOk: () => false, startWatchdog: () => ({ stop() {} }), lockNow: () => Promise.resolve() });
+  assert.deepEqual(a.enable(), { ok: false, reason: 'no-accessibility' });
+  assert.equal(a.isActive(), false);
+  assert.equal(AM.handleAwayCommand(a, { authed: true, on: true }), 'no-accessibility');
+});
+
+test('wrong-PIN lockouts back off exponentially and reset after an unlock', async () => {
+  let clock = 0;
+  const wins = [];
+  const away = AM.createAway({ BrowserWindow: function () { const w = mkWin(); wins.push(w); return w; }, screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1, height: 1 } }] }), systemPreferences: { canPromptTouchID: () => false }, app: {}, platform: 'darwin', now: () => clock },
+    { getPinRecord: () => AM.hashPin('1234'), startWatchdog: () => ({ stop() {} }), lockNow: () => Promise.resolve() });
+  away.enable();
+  const burst = async () => { let r; for (let i = 0; i < AM.MAX_FAILS; i++) r = await away.tryUnlock('0000'); return r; };
+  assert.equal((await burst()).retryMs, AM.PAUSE_MS);
+  clock += AM.PAUSE_MS;
+  assert.equal((await burst()).retryMs, AM.PAUSE_MS * 2);
+  clock += AM.PAUSE_MS * 2 - 1;
+  assert.equal((await away.tryUnlock('1234')).reason, 'paused');
+  clock += 1;
+  assert.equal((await burst()).retryMs, AM.PAUSE_MS * 4);
+  assert.equal(AM.pauseFor(50), 3_600_000);
+});

@@ -24,6 +24,15 @@ test('password mode asks once, remembers on request, then reuses without asking'
   assert.deepEqual(asked, []);
   assert.equal(calls[1].o.pass, PW);
 });
+test('a wrong remembered OpenVPN password is forgotten when the client stops', async () => {
+  const s = mem(), calls = [];
+  s.m.set(p.id, PW);
+  const d = mk('password', [], s, [], calls);
+  d.vpn.status = async () => 'disconnected';
+  const r = await VMFA.upWithMfa(p, d);
+  assert.equal(r.ok, false);
+  assert.equal(s.m.has(p.id), false);
+});
 test('password-otp asks the code every time and joins in memory only', async () => {
   const s = mem(), asked = [], calls = [];
   s.m.set(p.id, PW);

@@ -4040,9 +4040,8 @@ const away = AM.createAway({ BrowserWindow, screen, systemPreferences, app, ipcM
 });
 /** Exposed for other modules (power code) that only need to know whether Away mode is on. */
 const isAwayActive = () => away.isActive();
-SL.setAwayProbe(isAwayActive);   // Away mode is not a lock: the VPN screen-locked fast-fail must not trigger under it
 ipcMain.handle('away:state', () => ({ on: isAwayActive(), pin: !!readAwayPin(), touchId: away.hasLocalUnlock() && !readAwayPin() }));
-ipcMain.handle('away:set', (e, on) => (fromWin(e) ? (on ? away.enable() : away.disable()) : { ok: false, reason: 'not-allowed' }));
+ipcMain.handle('away:set', (e, on) => (fromWin(e) ? AM.rendererSet(away, !!on) : { ok: false, reason: 'not-allowed' }));
 ipcMain.handle('away:setPin', (e, pin) => {
   if (!fromWin(e) || away.isActive()) return { ok: false };
   try {
@@ -8432,7 +8431,7 @@ if (isSecondInstance) app.exit(0);
 app.on('second-instance', (_e, argv, cwd) => {
   if (!state) return;
   const files = sessionFileArgs(argv.slice(1), cwd);
-  if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+  if (win && !win.isDestroyed() && !away.isActive()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }   // never raise the window under the Away cover
   for (const f of files) openSessionFile(f);
   if (files.length) return;
   const dir = argv.slice(1).filter((a) => !a.startsWith('-')).map((a) => path.resolve(cwd, a)).find((d) => isDir(d) && d !== path.resolve(cwd));
