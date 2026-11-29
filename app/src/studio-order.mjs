@@ -83,3 +83,16 @@ export function focusTargetId(/** @type {string[]} */ before, /** @type {string}
   return '';
 }
 export { GROUP_MAX };
+
+/**
+ * What a drop on a group header does. A local drag carries a project id, a remote drag a
+ * machine:project key; they never mix. Returns null when nothing is being dragged.
+ * @param {{ id?: string, remoteKey?: string }} drag
+ * @param {string} group  the target group name ('' = ungroup)
+ * @returns {{ kind: 'local', id: string, group: string } | { kind: 'remote', key: string, group: string } | null}
+ */
+export function dropOnGroup(drag, group) {
+  if (drag?.remoteKey && !drag.id) return { kind: 'remote', key: drag.remoteKey, group };
+  if (drag?.id && !drag.remoteKey) return { kind: 'local', id: drag.id, group };
+  return null;
+}
