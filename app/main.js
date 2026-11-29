@@ -67,7 +67,7 @@ const OCA = require('./src/oc-auth.js');
 const LH = require('./src/link-host.js');
 const LC = require('./src/link-core.js');
 const LW = require('./src/link-wire.js');
-const { createCtlQueue } = require('./src/ctl-queue.js');
+const { createCtlQueue, serializeQueue, loadQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
 const HQ = require('./src/hq.js');
 const HO = require('./src/hq-order.js');
@@ -3720,7 +3720,7 @@ function startLink() {
     // v3.121 a phone controller's HQ turn, typed like the person's own (false = HQ is busy right now)
     // v3.121 a phone controller's HQ turn. Only with HQ on; refused while HQ is busy or an approval prompt is open. It is
     // the owner's own typed turn: a live request id is minted (hqMintTyped) so HQ orders need no Mac consent dialog.
-    ctlHq: (text, o) => { const r = ctlQueue.submit(HQ.HQ_ID, text, o?.late); return r === 'ok' ? 'queued' : r; },   // v3.179 a busy HQ queues the turn
+    ctlHq: (text, o) => { const r = ctlQueue.submit(HQ.HQ_ID, text, { late: o?.late }); return r === 'ok' || r === 'queued' ? 'queued' : r; },   // v3.179 a busy HQ queues the turn
     ctlOp,   // v3.178 ctl2: a phone sends, answers or stops
     ctlAsks: (sink) => { ctlAsksSink = sink; ctlAsksKey = ''; pushCtlAsks(); },
     ctlProj: ctlProjSessions,   // v3.178 a phone's project screen: running + recent sessions
@@ -6805,14 +6805,14 @@ function pushCtlAsks() {
   } catch (e) { console.error('ctl asks:', e.message); }
 }
 /** v3.178 a phone's ctl-send / ctl-answer / ctl-stop → 'ok' or an ack refusal reason. */
-function ctlOp(op, id, { text, askId, answer, late }) {
+function ctlOp(op, id, { text, askId, answer, late, delivered }) {
   id = String(id);
   const r = P.resolvePty(state, id);
   // v3.190 an ANSWER may target any chat session (HQ, a personal workspace, a desk tab): the ask itself says where it runs
   if (!r || (op !== 'answer' && (r.tab || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID))) return 'unknown-project';   // HQ goes only through ctl-hq; a personal workspace is never remote
   if (op !== 'answer' && P.engineOf(r.project) !== 'claude') return 'engine';
   const t = terms.get(id);
-  if (op === 'send') return ctlQueue.submit(id, text, late);   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
+  if (op === 'send') return ctlQueue.submit(id, text, { late, delivered });   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
   return ctlOpNow(op, id, { askId, answer }, r, t);
 }
 /** One immediate attempt of a phone's ctl-send: 'ok', 'wait' (try again when the session takes input) or a hard refusal. */
@@ -6837,11 +6837,29 @@ const ctlQueue = createCtlQueue({
   attempt: (key, text) => (key === HQ.HQ_ID ? ctlHqNow(text) : ctlSendNow(key, text)),
   precheck: (key) => (key === HQ.HQ_ID && !(hqSettings().enabled && P.hqProject(state)) ? 'no-hq' : null),
   // a message acked 'queued' that is later dropped is told to the phone that sent it (meta = its late-reject callback)
-  onDrop: (key, text, reason, late) => {
+  onDrop: (key, text, reason, meta) => {
     console.error(`phone message for ${key} dropped (${reason}):`, String(text).slice(0, 80));
-    try { late?.(reason === 'expired' ? 'stale' : reason); } catch (e) { console.error('ctl late reject:', e.message); }
+    try { meta?.late?.(reason === 'expired' ? 'stale' : reason); } catch (e) { console.error('ctl late reject:', e.message); }
   },
+  // a message the phone was told is queued has now reached the session: tell the phone so it drops its "Queued" label
+  onDeliver: (key, text, meta) => { try { meta?.delivered?.(); } catch (e) { console.error('ctl delivered:', e.message); } },
+  onChange: () => ctlQueueSave(),
 });
+// The waiting phone messages survive an app restart: userData/ctl-queue.json (temp + rename), entries older than 24 h dropped on load.
+const ctlQueueFile = () => path.join(app.getPath('userData'), 'ctl-queue.json');
+function ctlQueueSave() {
+  const f = ctlQueueFile();
+  const tmp = `${f}.${process.pid}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(tmp, serializeQueue(ctlQueue.snapshot()));
+    fs.renameSync(tmp, f);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch {}
+    console.error('ctl queue could not be saved:', e.message);
+  }
+}
+try { ctlQueue.restore(loadQueue(fs.readFileSync(ctlQueueFile(), 'utf8'), Date.now())); } catch (e) { if (e.code !== 'ENOENT') console.error('ctl queue could not be loaded:', e.message); }
 setInterval(() => { try { ctlQueue.drain(); } catch (e) { console.error('ctl queue:', e.message); } }, 1000).unref();
 /** v3.179 a phone's HQ turn: 'ok', 'wait' while HQ is busy or an approval is open, or 'no-hq'. */
 function ctlHqNow(text) {
