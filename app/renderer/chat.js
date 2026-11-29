@@ -246,7 +246,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   const jump = h('button', { class: 'chat-jump chat-studio-only', type: 'button', title: t('chat.jumpLatest'), 'aria-label': t('chat.jumpLatest'), onclick: () => { list.scrollTo?.({ top: list.scrollHeight, behavior: 'smooth' }); } }, icon('down', 14), h('span', {}, t('chat.jumpLatest')));
   jump.hidden = true;
   el.append(jump);
-  list.addEventListener('scroll', () => { jump.hidden = list.scrollHeight - list.scrollTop - list.clientHeight < 120; }, { passive: true });
+  // hidden while a permission card is open: the button floats over the card's approve button otherwise
+  const syncJump = () => { jump.hidden = !card.hidden || list.scrollHeight - list.scrollTop - list.clientHeight < 120; };
+  list.addEventListener('scroll', syncJump, { passive: true });
   card.hidden = true;
   banner.hidden = true;
   why.hidden = true;
@@ -845,6 +847,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   function drawAsk(ask) {
     askShown = ask?.id || '';
     card.hidden = !ask;
+    syncJump();
     if (!ask) { card.replaceChildren(); return; }
     const more = gui && gui.asks.length > 1 ? h('div', { class: 'chat-menu-ctx' }, t('chat.gui.more', { count: gui.asks.length - 1 })) : null;
     let kids;

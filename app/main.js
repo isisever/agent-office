@@ -1363,7 +1363,7 @@ function guiAsk(id, ask, input, { autoApprove, mailGuard }) {
   if (mailGuard) guiMailGuard.add(id); else guiMailGuard.delete(id);
   // v3.162 a mode the person picked (ask permission, plan, accept edits) is respected: the manager answers only in auto
   autoApprove = STU.managerAnswers({ autoApprove, mode: terms.get(id)?.settings?.().mode || '' });
-  if (GS.autoAllows({ tool: ask.tool, input, autoApprove, mailGuard, canAutoApprove: AA ? AA.canAutoApprove : null })) return true;
+  if (GS.autoAllows({ tool: ask.tool, input, autoApprove, mailGuard, fullAccess: guiModeLock.get(id) === 'bypass', canAutoApprove: AA ? AA.canAutoApprove : null })) return true;
   const a = activity.get(id);
   if (a) a.at = Date.now();
   setImmediate(() => { pushCtlAsks(); if (lastOffice) updateAttention(); });   // the project waits for the person (badge, notification)

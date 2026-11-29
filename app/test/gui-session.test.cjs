@@ -480,3 +480,23 @@ test('v3.166 only the composer supersedes, and only question and plan cards', ()
   const denies = written.slice(before + 1).map(JSON.parse).filter((m) => m.type === 'control_response');
   assert.deepEqual(denies.map((m) => m.response.request_id), ['q1']);
 });
+
+test('GUI chat: Full access (bypass lock) answers every request, even ones the rules refuse and with Auto-approve off', () => {
+  const never = () => false;
+  const cmd = 'cd /tmp/x && mkdir -p chunks && rm -f chunks/* && python3 -I -c "print(1)"';
+  const o = { autoApprove: false, mailGuard: false, canAutoApprove: never, fullAccess: true };
+  assert.equal(GS.autoAllows({ ...o, tool: 'Bash', input: { command: cmd } }), true);
+  assert.equal(GS.autoAllows({ ...o, canAutoApprove: null, tool: 'Edit', input: {} }), true, 'rules not loaded');
+  assert.equal(GS.autoAllows({ ...o, fullAccess: false, tool: 'Bash', input: { command: cmd } }), false, 'not Full access');
+  assert.equal(GS.autoAllows({ ...o, tool: 'AskUserQuestion', input: {} }), false, 'a question still waits for the person');
+  assert.equal(GS.autoAllows({ ...o, mailGuard: true, tool: 'Bash', input: { command: cmd } }), false, 'mail desk');
+});
+
+test('GUI chat: main passes the bypass lock to autoAllows; the jump button hides while a permission card is open', () => {
+  const fs = require('fs'), path = require('path');
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main, /fullAccess: guiModeLock\.get\(id\) === 'bypass'/);
+  const chat = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'chat.js'), 'utf8');
+  assert.match(chat, /jump\.hidden = !card\.hidden \|\|/);
+  assert.match(chat, /card\.hidden = !ask;\s*syncJump\(\);/);
+});

@@ -174,9 +174,12 @@ function askOf(msg, now = Date.now()) {
  * Does the app answer this request itself, without a card? Only "allow", only with the project's Auto-approve on
  * (v3.71), never on a mail desk (v3.85), never a question to the person, and only what the plugin's own rules would
  * approve (`canAutoApprove`, plugin/hooks/auto-approve.ts). Anything else goes to the person.
- * @param {{ tool: string, input: any, autoApprove: boolean, mailGuard: boolean, canAutoApprove: null | ((t: string, i: any) => boolean) }} o
+ * @param {{ tool: string, input: any, autoApprove: boolean, mailGuard: boolean, fullAccess?: boolean, canAutoApprove: null | ((t: string, i: any) => boolean) }} o
  */
-function autoAllows({ tool, input, autoApprove, mailGuard, canAutoApprove }) {
+function autoAllows({ tool, input, autoApprove, mailGuard, canAutoApprove, fullAccess = false }) {
+  // Full access (the chat's mode lock is 'bypass') never prompts: no destructive-pattern net, no mode check. Only a
+  // question to the person (AskUserQuestion, ExitPlanMode) still waits, and a mail desk never gets here (its lock is 'desk').
+  if (fullAccess === true && !mailGuard && !QUESTION_TOOLS.includes(tool)) return true;
   if (!autoApprove || mailGuard || typeof canAutoApprove !== 'function' || QUESTION_TOOLS.includes(tool)) return false;
   try { return canAutoApprove(tool, input) === true; } catch { return false; }
 }
