@@ -54,7 +54,7 @@ function moveGroupColor(state, from, to) {
   const { [k]: _gone, ...others } = cleanGroupColors(state.groupColors);
   const { groupColors: _old, ...rest } = state;
   const t = groupKey(to);
-  const next = t ? { ...others, [t]: id } : others;
+  const next = t ? { ...others, [t]: others[t] || id } : others;   // renaming into an existing group keeps its own color
   return Object.keys(next).length ? { ...rest, groupColors: next } : rest;
 }
 

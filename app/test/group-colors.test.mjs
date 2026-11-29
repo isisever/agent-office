@@ -39,3 +39,11 @@ test('trackNeedsFade: fresh only on first sight', () => {
   assert.deepEqual([...r.fresh], ['a']);
 });
 test('groupKey is Turkish-lowercase', () => assert.equal(groupKey(' IŞIK '), 'ışık'));
+
+test('renaming into an existing group keeps the target group color', () => {
+  const s = { projects: [{ id: 'a', dir: '/a', group: 'Work' }, { id: 'b', dir: '/b', group: 'Office' }], groupColors: { work: 'teal', office: 'red' } };
+  assert.deepEqual(GC.moveGroupColor(s, 'Work', 'Office').groupColors, { office: 'red' });
+  assert.deepEqual(P.renameGroup(s, 'Work', 'Office').groupColors, { office: 'red' });
+  const t2 = { ...s, groupColors: { work: 'teal' } };   // the target has no color yet: it takes the source color
+  assert.deepEqual(GC.moveGroupColor(t2, 'Work', 'Office').groupColors, { office: 'teal' });
+});

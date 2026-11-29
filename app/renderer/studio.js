@@ -455,7 +455,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const rs = sessionRowState(s);
     const stateText = rs === 'needs' ? t('studio.waitingShort') : rs === 'working' ? t('studio.working') : '';
     const name = s.title || t('studio.untitled');
-    return el('div', { class: `st-row st-session${rs === 'needs' ? ' st-needs' : ''}${g.dim ? ' st-dim' : ''}`, title: name, ...(stateText ? { 'aria-label': rowAria(name, stateText) } : {}),
+    return el('button', { type: 'button', class: `st-row st-session${rs === 'needs' ? ' st-needs' : ''}${g.dim ? ' st-dim' : ''}`, title: name, ...(stateText ? { 'aria-label': rowAria(name, stateText) } : {}),
       onclick: () => { const args = remoteOpenArgs(g, s.remoteSid); if (viewable && rview && args) { rview.open(args); draw(); } } },
       rs === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': stateText }) : null,
       el('span', { class: 'st-title' }, name),
@@ -537,7 +537,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const ordered = () => (view.projects || []).map((/** @type {any} */ p) => ({ id: p.id, group: p.group || '' }));
   async function applyMove(/** @type {string} */ id, /** @type {any} */ to) {
     const plan = planMove(ordered(), id, to);
-    if (plan) { await api.projects?.move?.(id, plan.order, plan.group); await refresh(); }
+    if (plan) { await api.projects?.move?.(id, plan.order, plan.group); await refresh(); focusProjectHead(id); }
   }
   const clearMarks = () => lists.querySelectorAll('.st-drop-before, .st-drop-after, .st-drop-into').forEach((e) => e.classList.remove('st-drop-before', 'st-drop-after', 'st-drop-into'));
   const endDrag = () => { dragId = ''; clearMarks(); draw(); };
@@ -545,7 +545,12 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   function withDrag(/** @type {HTMLElement} */ node, /** @type {any} */ g) {
     const head = /** @type {HTMLElement | null} */ (node.querySelector('.st-group-head'));
     if (!head) return node;
+    head.dataset.projectId = g.id;
     head.addEventListener('contextmenu', (e) => { e.preventDefault(); projectMenu(g, e.clientX, e.clientY); });
+    head.addEventListener('keydown', (e) => {   // Shift+F10 / the ContextMenu key on the head or its caret
+      if (e.target instanceof HTMLInputElement) return;
+      if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); const r = head.getBoundingClientRect(); projectMenu(g, r.left, r.bottom, true); }
+    });
     if (query) return node;
     head.draggable = true;
     head.addEventListener('dragstart', (e) => { dragId = g.id; if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', g.id); } });
@@ -571,7 +576,17 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     return node;
   }
   /** A project's right-click menu: Rename, Move to group and Change account (both flyouts), Sleep / Wake. */
-  function projectMenu(/** @type {any} */ g, /** @type {number} */ x, /** @type {number} */ y) {
+  const attrEsc = (/** @type {string} */ v) => String(v).replace(/["\\]/g, '\\$&');
+  /** Puts the keyboard focus back on a project head's caret (or the head) after the list was redrawn. */
+  function focusProjectHead(/** @type {string} */ id) {
+    const head = lists.querySelector(`[data-project-id="${attrEsc(id)}"]`);
+    /** @type {HTMLElement | null} */ (head?.querySelector('.st-caret') || head)?.focus?.();
+  }
+  /** Same for a group heading's caret. */
+  function focusGroupCaret(/** @type {string} */ name) {
+    /** @type {HTMLElement | null} */ (lists.querySelector(`[data-group="${attrEsc(name)}"] .st-caret`))?.focus();
+  }
+  function projectMenu(/** @type {any} */ g, /** @type {number} */ x, /** @type {number} */ y, /** @type {boolean} */ byKey = false) {
     const names = studioSections(ordered()).map((x2) => x2.name).filter(Boolean);
     // v3.171 change account (the header picker's path: setProjectAccount) and Sleep / Wake (projects:sleepNow)
     const choices = accountChoices(hooks.accounts?.() || [], g.account || '');
@@ -588,7 +603,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       ...(g.group ? [{ label: t('studio.removeFromGroup', { group: g.group }), onSelect: () => applyMove(g.id, { group: '' }) }] : []),
     ];
     openMenu({
-      x, y,
+      x, y, focusFirst: byKey, onClose: () => { if (byKey) focusProjectHead(g.id); },
       items: [
         { label: t('studio.renameProject'), onSelect: () => { renamingProject = g.id; draw(); } },
         { label: t('studio.moveToGroup'), submenu: groupItems },
@@ -626,8 +641,8 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       items: [
         { label: t('studio.groupRename'), onSelect: () => { editing = { name: sec.name }; draw(); } },
         { label: t('studio.groupMenuColor'), submenu: [
-          ...GROUP_COLORS.map((id) => ({ label: t(`studio.groupColor_${id}`), swatch: `var(--grp-${id})`, checked: cur === id, onSelect: () => { api.projects?.setGroupColor?.(sec.name, id)?.then?.(refresh); } })),
-          { label: t('studio.groupColorNone'), swatch: 'none', checked: !cur, onSelect: () => { api.projects?.setGroupColor?.(sec.name, '')?.then?.(refresh); } },
+          ...GROUP_COLORS.map((id) => ({ label: t(`studio.groupColor_${id}`), swatch: `var(--grp-${id})`, checked: cur === id, onSelect: () => { api.projects?.setGroupColor?.(sec.name, id)?.then?.(refresh)?.then?.(() => focusGroupCaret(sec.name)); } })),
+          { label: t('studio.groupColorNone'), swatch: 'none', checked: !cur, onSelect: () => { api.projects?.setGroupColor?.(sec.name, '')?.then?.(refresh)?.then?.(() => focusGroupCaret(sec.name)); } },
         ] },
         { label: t('studio.ungroup'), onSelect: () => { closedSect.delete(sec.name); api.projects?.renameGroup?.(sec.name, '')?.then?.(refresh); } },
       ],
