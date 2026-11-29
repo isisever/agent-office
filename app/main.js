@@ -6587,6 +6587,19 @@ ipcMain.handle('chat:setting', async (e, id, key, value) => {
     setSkipPermissionsOf(project.id, false);
     return 'ok';
   }
+  if (STU.entersBypass(lock, String(key), String(value ?? ''))) {
+    // Full access: Claude Code cannot switch into bypass mid-session, so (mirror of leavesBypass) the project's Skip
+    // permissions turns on (the Settings checkbox's own path, project-wide) and this idle chat restarts on its session
+    const found = P.resolvePty(state, String(id));
+    const project = found?.project || null;
+    if (!project || project.hq || P.engineOf(project) !== 'claude') return 'locked';
+    if (t.live().busy || t.asks().length || !idleSession(String(id))) return 'busy';
+    const kept = { ...(guiPicks.get(String(id)) || {}) };
+    delete kept.mode;   // the restart carries --dangerously-skip-permissions; a kept mode pick must not be re-applied
+    guiPicks.set(String(id), kept);
+    setSkipPermissionsOf(project.id, true);
+    return 'ok';
+  }
   if (!STU.settingAllowed(lock, String(key))) return 'locked';
   // v3.147 only the model waits for the turn's end; the permission mode is switched at runtime, mid-turn too
   if (String(key) !== 'mode' && (t.live().busy || t.asks().length)) return 'busy';

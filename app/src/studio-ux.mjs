@@ -6,7 +6,7 @@ import { pickerState } from './composer.mjs';
 
 /** The models and permission modes a start screen may choose ('' = the project's own default). */
 export const START_MODELS = ['', 'opus', 'sonnet', 'haiku'];
-export const START_MODES = ['', 'auto', 'default', 'acceptEdits', 'plan'];   // v3.120 fallback: caps.modes is the account's list
+export const START_MODES = ['', 'auto', 'acceptEdits', 'default', 'plan'];   // v3.120 fallback: caps.modes is the account's list
 
 const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
