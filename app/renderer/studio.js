@@ -10,7 +10,7 @@ import { showAccountTags, projectRowView, projectHeadState, sessionRowState, new
 import { trackNeedsFade } from '../src/project-groups.mjs';
 import { GROUP_COLORS } from '../src/project-groups.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
-import { studioSections, planMove, dropSide, groupNameOf, GROUP_MAX } from '../src/studio-order.mjs';
+import { studioSections, planMove, dropSide, groupNameOf, focusTargetId, GROUP_MAX, dropOnGroup } from '../src/studio-order.mjs';
 import { icon } from './studio-icons.js';
 import { openMenu } from './studio-menu.js';
 import { modePicker } from './mode-picker.js';
@@ -501,6 +501,11 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       }
     }
     head.dataset.remoteKey = g.key;
+    if (!query && api.projects?.setRemoteGroup) {   // drag onto a group header to join it (no reordering of remote rows)
+      head.draggable = true;
+      head.addEventListener('dragstart', (e) => { dragRemoteKey = g.key; if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', g.key); } });
+      head.addEventListener('dragend', endDrag);
+    }
     head.addEventListener('contextmenu', (e) => { e.preventDefault(); remoteMenu(g, e.clientX, e.clientY); });
     head.addEventListener('keydown', (e) => {   // Shift+F10 / the ContextMenu key on the head or its caret
       if (e.target instanceof HTMLInputElement) return;
@@ -525,7 +530,8 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   // projects:move / projects:renameGroup; the headings collapse with the Office's `ao.closedGroups` ----
   const closedSect = (() => { try { return new Set(JSON.parse(localStorage.getItem('ao.closedGroups') || '[]')); } catch { return new Set(); } })();
   const saveClosedSect = () => { try { localStorage.setItem('ao.closedGroups', JSON.stringify([...closedSect])); } catch { /* storage off */ } };
-  let dragId = '';   // the project being dragged
+  let dragId = '';   // the local project being dragged
+  let dragRemoteKey = '';   // the remote project (machine:project key) being dragged; never set together with dragId
   let renamingProject = '';
   /** @type {{ draft?: string, start?: number, end?: number }} */
   let projectDraft = {};   // the open project name box's text and caret, kept across sidebar redraws   // v3.200 the project whose name box is open (right-click → Rename)
@@ -554,7 +560,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     if (plan) { await api.projects?.move?.(id, plan.order, plan.group); await refresh(); if (byKey) focusProjectHead(id); }
   }
   const clearMarks = () => lists.querySelectorAll('.st-drop-before, .st-drop-after, .st-drop-into').forEach((e) => e.classList.remove('st-drop-before', 'st-drop-after', 'st-drop-into'));
-  const endDrag = () => { dragId = ''; clearMarks(); draw(); };
+  const endDrag = () => { dragId = ''; dragRemoteKey = ''; clearMarks(); draw(); };
   /** Makes a project's card draggable by its head; a drop on the card puts the dragged project before / after it. */
   function withDrag(/** @type {HTMLElement} */ node, /** @type {any} */ g) {
     const head = /** @type {HTMLElement | null} */ (node.querySelector('.st-group-head'));
@@ -639,7 +645,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const canSleep = g.engine === 'claude' && Boolean(api.projects?.sleepNow) && Boolean(main?.isRunning || main?.isAsleep);
     const groupItems = [
       ...names.map((n) => ({ label: n, checked: n === g.group, onSelect: () => { if (n !== g.group) applyMove(g.id, { group: n }, true); } })),
-      { label: t('studio.newGroup'), onSelect: () => { editing = { fresh: true, projectId: g.id }; draw(); } },
+      { label: t('studio.newGroup'), onSelect: () => { editing = { fresh: true, projectId: g.id, byKey }; draw(); } },
       ...(g.group ? [{ label: t('studio.removeFromGroup', { group: g.group }), onSelect: () => applyMove(g.id, { group: '' }, true) }] : []),
     ];
     openMenu({
@@ -653,6 +659,8 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     });
   }
   async function sleepNow(/** @type {string} */ id, /** @type {'sleep'|'wake'} */ op) {
+    const rowIds = () => [...lists.querySelectorAll('[data-project-id]')].map((e) => /** @type {HTMLElement} */ (e).dataset.projectId || '');
+    const before = rowIds();
     const r = await api.projects.sleepNow(id, op).catch(() => null);
     if (r && r.ok === false) {
       const why = t(`studio.sleepWhy_${r.reason}`);
@@ -660,7 +668,9 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       document.body.append(note);
       setTimeout(() => note.remove(), 4000);
     }
-    refresh();
+    await refresh();
+    const next = focusTargetId(before, id, rowIds());   // the row (or its neighbour) keeps keyboard focus
+    if (next && (document.activeElement === document.body || lists.contains(document.activeElement))) focusProjectHead(next);
   }
   function nameInput(/** @type {string} */ value, /** @type {string} */ placeholder, /** @type {(v: string) => void} */ commit) {
     let done = false;
@@ -708,9 +718,14 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); const r = caret.getBoundingClientRect(); groupMenu(sec, r.left, r.bottom, caret); }
       });
     }
-    head.addEventListener('dragover', (e) => { if (!dragId) return; e.preventDefault(); clearMarks(); head.classList.add('st-drop-into'); });
+    head.addEventListener('dragover', (e) => { if (!dragId && !dragRemoteKey) return; e.preventDefault(); clearMarks(); head.classList.add('st-drop-into'); });
     head.addEventListener('dragleave', () => head.classList.remove('st-drop-into'));
-    head.addEventListener('drop', (e) => { if (!dragId) return; e.preventDefault(); const id = dragId; dragId = ''; clearMarks(); applyMove(id, { group: sec.name }); });
+    head.addEventListener('drop', (e) => {
+      const act = dropOnGroup({ id: dragId, remoteKey: dragRemoteKey }, sec.name);
+      if (!act) return;
+      e.preventDefault(); dragId = ''; dragRemoteKey = ''; clearMarks();
+      if (act.kind === 'remote') setRemoteGroup(act.key, act.group, false); else applyMove(act.id, { group: act.group });
+    });
     return head;
   }
   /** The Projects heading with its "new group" button, the new-group box, and the project cards under group headings. */
@@ -722,7 +737,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const rKey = editing?.remoteKey || '';
     const rByKey = Boolean(editing?.byKey);
     const rTarget = rKey ? remoteGroups(view.remotes).find((r) => r.key === rKey) : null;
-    const fresh = editing?.fresh ? [el('div', { class: 'st-sect-head st-sect-new' }, nameInput('', t('studio.newGroupPh', { project: rTarget?.name || target?.name || '' }), (v) => { if (rKey) setRemoteGroup(rKey, v, rByKey); else if (target) applyMove(target.id, { group: v }); }))] : [];
+    const fresh = editing?.fresh ? [el('div', { class: 'st-sect-head st-sect-new' }, nameInput('', t('studio.newGroupPh', { project: rTarget?.name || target?.name || '' }), (v) => { if (rKey) setRemoteGroup(rKey, v, rByKey); else if (target) applyMove(target.id, { group: v }, rByKey); }))] : [];
     const remoteAll = remoteGroups(view.remotes, query);
     const remote = remoteAll.filter((g) => !g.group).map((g) => remoteEl(g));
     if (!groups.length && !remoteAll.length) return [heading, ...fresh, el('div', { class: 'st-empty' }, el('strong', {}, t('studio.noProjectsTitle')), el('span', {}, t('studio.noProjectsHint')), el('button', { type: 'button', onclick: () => { window.agentOffice.projects.add().catch((e) => console.error(e)); } }, t('studio.noProjectsAdd')))];
@@ -757,7 +772,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     fadeNow = r.fresh;
   }
   function draw() {
-    if (!on || dragId) return;
+    if (!on || dragId || dragRemoteKey) return;
     trackFade();
     newLabel.textContent = t('studio.newSession');
     newBtn.title = `${t('studio.newSession')} (${modLabel}N · ${t('studio.worktreeKey')} ${hooks.isMac ? '⌘⇧N' : 'Ctrl+Shift+Alt+N'})`;

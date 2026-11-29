@@ -6174,7 +6174,7 @@ function linkHqSessionOf() {
  * project's main session by default → { file } | { reason }. Never HQ's session, a staff desk or a personal workspace.
  * A requested `sid`: a controller (the phone's project screen) may name any past session of the project folder; a peer
  * only a live tab of that project (main, extra or desk), read from that tab's own folder. Anything else → unknown-session
- * for a controller, the main session for a peer.
+ * for a controller and for a peer alike.
  */
 function linkSessionOf(id, sid, controller = false) {
   id = String(id);
@@ -6185,18 +6185,14 @@ function linkSessionOf(id, sid, controller = false) {
   if (P.engineOf(p) !== 'claude') return { reason: 'engine' };
   const { configDir } = A.accountOf(state, p);
   if (sid != null) {   // v3.178 a recent session picked on the phone's project screen
-    if (controller) {   // v3.178 a past session of this project's folder, never searched elsewhere
-      const cf = validSid(sid) ? TIO.findTranscriptIn(r.dir, sid, configDir, app.getPath('home'))?.file : null;
-      return cf ? { file: cf } : { reason: 'unknown-session' };
-    }
-    // a peer may only name a live tab of this project, read from that tab's own folder (no global lookup)
-    const live = liveTabEntries(id).map((e) => {
+    // a controller: a past session of this project's folder, never searched elsewhere; a peer: only a live tab of this
+    // project, read from that tab's own folder (no global lookup). A tab that closed ends the read (unknown-session)
+    // instead of jumping to the main session.
+    const live = controller ? [] : liveTabEntries(id).map((e) => {
       const rr = P.resolvePty(state, e.id);
       return rr ? { sid: e.sid, dir: rr.dir, configDir: A.accountOf(state, rr.project).configDir } : null;
     }).filter(Boolean);
-    const f = validSid(sid) ? TIO.peerTranscript(live, sid, app.getPath('home'))?.file : null;
-    if (f) return { file: f };
-    return { reason: 'unknown-session' };   // a tab that closed: the read ends instead of jumping to the main session
+    return TIO.linkSidTranscript({ controller, sid: validSid(sid), dir: r.dir, configDir, liveTabs: live, home: app.getPath('home') });
   }
   const msid = chatSession(id, r, configDir);
   if (!msid) return { reason: 'no-session' };

@@ -57,6 +57,5 @@ test('controller lookup (findTranscriptIn): a past session of the project folder
   assert.equal(TIO.findTranscriptIn(dirA, '../projB/sess-other', cfg, home), null);
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const fn = main.slice(main.indexOf('function linkSessionOf('), main.indexOf("ipcMain.handle('chat:read'"));
-  assert.match(fn, /controller\) \{[\s\S]*findTranscriptIn[\s\S]*unknown-session/);
-  assert.match(fn, /peerTranscript/);
+  assert.match(fn, /TIO\.linkSidTranscript\(\{ controller,/);   // behaviour: test/link-sid-read.test.cjs
 });

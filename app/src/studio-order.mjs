@@ -67,4 +67,32 @@ export const dropSide = (y, top, height) => (height > 0 && y - top < height / 2 
 
 /** A group name as the inline editors keep it ('' = refused / nothing). */
 export const groupNameOf = (/** @type {unknown} */ raw) => cleanGroup(raw);
+
+/**
+ * Where keyboard focus goes after a row action: the same row if it is still listed, else the row that
+ * took its place (the next one in the old order, then the previous one), else '' (nothing to focus).
+ */
+export function focusTargetId(/** @type {string[]} */ before, /** @type {string} */ id, /** @type {string[]} */ after) {
+  const now = new Set(after || []);
+  if (now.has(id)) return id;
+  const list = before || [];
+  const i = list.indexOf(id);
+  if (i < 0) return '';
+  for (let k = i + 1; k < list.length; k++) if (now.has(list[k])) return list[k];
+  for (let k = i - 1; k >= 0; k--) if (now.has(list[k])) return list[k];
+  return '';
+}
 export { GROUP_MAX };
+
+/**
+ * What a drop on a group header does. A local drag carries a project id, a remote drag a
+ * machine:project key; they never mix. Returns null when nothing is being dragged.
+ * @param {{ id?: string, remoteKey?: string }} drag
+ * @param {string} group  the target group name ('' = ungroup)
+ * @returns {{ kind: 'local', id: string, group: string } | { kind: 'remote', key: string, group: string } | null}
+ */
+export function dropOnGroup(drag, group) {
+  if (drag?.remoteKey && !drag.id) return { kind: 'remote', key: drag.remoteKey, group };
+  if (drag?.id && !drag.remoteKey) return { kind: 'local', id: drag.id, group };
+  return null;
+}
