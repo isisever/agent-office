@@ -203,16 +203,29 @@ test('forticlient: listed under its own adapter, scutil keeps the rest', async (
   assert.deepEqual(ids, ['scutil:Work VPN', 'forticlient:VPN']);
 });
 
-test('forticlient: up runs scutil --nc start with an argv array and waits for connecting', async () => {
-  const { execFile, calls } = fakeNc(['Disconnected', 'Connecting']);
+test('forticlient: up starts the tunnel and succeeds once it goes connecting, then Connected', async () => {
+  const { execFile, calls } = fakeNc(['Connecting', 'Connecting', 'Connected']);
   await V.forticlientAdapter(execFile, { sleep: async () => {}, settleMs: 0 }).up('VPN');
   assert.ok(calls.includes('--nc start VPN'));
-  assert.equal(calls.filter((c) => c.startsWith('--nc status')).length, 2);
+  assert.equal(calls.filter((c) => c.startsWith('--nc status')).length, 3);
 });
 
-test('forticlient: up fails with a clear message when the tunnel never starts', async () => {
-  const { execFile } = fakeNc([]);
-  await assert.rejects(V.forticlientAdapter(execFile, { sleep: async () => {}, settleMs: 0, tries: 2 }).up('VPN'), /did not start the tunnel/);
+test('forticlient: up stuck in connecting times out as a failure', async () => {
+  const { execFile } = fakeNc(Array(50).fill('Connecting'));
+  const waited = [];
+  await assert.rejects(V.forticlientAdapter(execFile, { sleep: async (ms) => { waited.push(ms); }, settleMs: 1500, tries: 30 }).up('VPN'), /still connecting after 45s/);
+  assert.equal(waited.length, 30);
+});
+
+test('forticlient: Disconnected after start is a failure with a clear message', async () => {
+  const { execFile } = fakeNc(['Connecting', 'Disconnected']);
+  await assert.rejects(V.forticlientAdapter(execFile, { sleep: async () => {}, settleMs: 0 }).up('VPN'), /did not start the tunnel/);
+});
+
+test('vpn consent: a 1.1.7 scutil:X entry counts for forticlient:X, not the other way round', () => {
+  assert.equal(V.decide({ consent: ['scutil:VPN'], profileId: 'forticlient:VPN', action: 'up' }), 'allow');
+  assert.equal(V.decide({ consent: ['scutil:Other'], profileId: 'forticlient:VPN', action: 'up' }), 'ask');
+  assert.equal(V.decide({ consent: ['forticlient:VPN'], profileId: 'scutil:VPN', action: 'up' }), 'ask');
 });
 
 test('forticlient: up on an unknown service is refused before start; already connected is a no-op', async () => {

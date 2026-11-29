@@ -69,7 +69,7 @@ function scutilAdapter(execFile) {
  * a token/SSO prompt, if the gateway wants one, is shown by FortiClient itself and the up flow waits for the result).
  * `up` fails loudly when the service stays disconnected, instead of leaving the person to guess.
  */
-function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), settleMs = 1500, tries = 4 } = {}) {
+function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), settleMs = 1500, tries = 30 } = {}) {
   const nc = (...a) => run(execFile, '/usr/sbin/scutil', ['--nc', ...a]);
   return {
     id: 'forticlient',
@@ -79,14 +79,16 @@ function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTi
     up: async (name) => {
       const known = parseScutilList((await nc('list')).stdout).find((x) => x.forti && x.name === name);
       if (!known) throw new Error('FortiClient VPN service not found');
-      if (known.state === 'connected' || known.state === 'connecting') return;
-      await nc('start', name);
+      if (known.state === 'connected') return;
+      if (known.state !== 'connecting') await nc('start', name);
+      let last = 'unknown';
       for (let i = 0; i < tries; i++) {
         await sleep(settleMs);
-        const st = parseScutilStatus((await nc('status', name)).stdout);
-        if (st === 'connected' || st === 'connecting') return;
+        last = parseScutilStatus((await nc('status', name)).stdout);
+        if (last === 'connected') return;
+        if (last === 'disconnected') throw new Error('FortiClient did not start the tunnel; connect once in FortiClient with "Save Password" enabled, then retry');
       }
-      throw new Error('FortiClient did not start the tunnel; connect once in FortiClient with "Save Password" enabled, then retry');
+      throw new Error(`FortiClient is still ${last === 'connecting' ? 'connecting' : last} after ${Math.round(tries * settleMs / 1000)}s (waiting for a login prompt or token in FortiClient?); not connected`);
     },
     down: async (name) => { await nc('stop', name); },
   };
@@ -229,7 +231,8 @@ const consentIds = (consent) => [...new Set(normalizeConsent(consent).map(idOf))
  */
 function decide({ consent, profileId, action, hash = '' }) {
   if (action !== 'up' && action !== 'down') return 'allow';
-  const entries = normalizeConsent(consent);
+  // 1.1.7 stored FortiClient consent as `scutil:<name>`; the profile is now `forticlient:<name>`
+  const entries = normalizeConsent(consent).map((e) => (e.startsWith('scutil:') && profileId.startsWith('forticlient:') && e.slice(7) === profileId.slice(12) ? profileId : e));
   return entries.includes(hash ? `${profileId}#${hash}` : profileId) ? 'allow' : 'ask';
 }
 const grant = (consent, profileId, hash = '') => normalizeConsent([...normalizeConsent(consent).filter((x) => idOf(x) !== profileId), hash ? `${profileId}#${hash}` : profileId]);

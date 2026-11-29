@@ -129,10 +129,13 @@ function launchArgs({ dir, mcpConfig = '', server = 'agent-office', strict = tru
  * managed project's servers. De-duplicated by name: a project server whose name is taken by a different definition is
  * namespaced `<project>__<name>`; an identical definition is kept once. Pure; returns { mcpServers, names }.
  * `userServers`: {name: def}; `projectServers`: [{ project: string, servers: {name: def} }].
- * @param {{ office?: any, userServers?: any, projectServers?: any[] }} [input]
+ * `projectServers` entries may carry `dir` (relative command/args are resolved against it) and `sources` (the approval
+ * settings of Claude Code, see shared-config approvedProjectServers): a .mcp.json server nobody approved is dropped,
+ * so an unapproved cloned repository never gets a process spawned. `share: false` returns the office server only.
+ * @param {{ office?: any, userServers?: any, projectServers?: any[], share?: boolean }} [input]
  * @param {string} [name]
  */
-function buildMcpServers({ office, userServers = null, projectServers = [] } = {}, name = 'agent-office') {
+function buildMcpServers({ office, userServers = null, projectServers = [], share = true } = {}, name = 'agent-office') {
   const out = {};
   const names = {};
   if (isObj(office) && isObj(office[name])) out[name] = office[name];
@@ -147,9 +150,13 @@ function buildMcpServers({ office, userServers = null, projectServers = [] } = {
     for (let i = 2; alt in out && !same(out[alt], def); i++) alt = `${slug(source)}__${key}_${i}`;
     if (!(alt in out)) { out[alt] = def; names[alt] = source; }
   };
+  if (share === false) return { mcpServers: out, names };
   for (const [k, v] of Object.entries(isObj(userServers) ? userServers : {})) add(k, v, 'user');
+  const SC = require('./shared-config.js');
   for (const entry of Array.isArray(projectServers) ? projectServers : []) {
-    for (const [k, v] of Object.entries(isObj(entry?.servers) ? entry.servers : {})) add(k, v, entry.project);
+    const approved = SC.approvedProjectServers({ mcpServers: isObj(entry?.servers) ? entry.servers : {} }, Array.isArray(entry?.sources) ? entry.sources : []);
+    const resolved = entry?.dir ? SC.resolveServers(approved, entry.dir) : approved;
+    for (const [k, v] of Object.entries(resolved)) add(k, v, entry.project);
   }
   return { mcpServers: out, names };
 }
@@ -157,7 +164,7 @@ function buildMcpServers({ office, userServers = null, projectServers = [] } = {
 /** HQ's MCP file (0600): the agent-office server plus whatever buildMcpServers allowed. → the path, or null. */
 function writeMcpFile(file, servers, name = 'agent-office', extra = null) {
   if (!isObj(servers) || !isObj(servers[name])) return null;
-  const set = extra ? buildMcpServers({ office: servers, userServers: extra.userServers, projectServers: extra.projectServers }, name).mcpServers : { [name]: servers[name] };
+  const set = extra ? buildMcpServers({ office: servers, userServers: extra.userServers, projectServers: extra.projectServers, share: extra.share }, name).mcpServers : { [name]: servers[name] };
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   fs.writeFileSync(file, JSON.stringify({ mcpServers: set }), { mode: 0o600 });
   fs.chmodSync(file, 0o600);

@@ -1296,15 +1296,24 @@ function sharedConfig(account, project, cwd, key, extra = null, appMcp = null, {
 }
 
 // v3.46 HQ's MCP file (0600, the same name the tab's exit removes): the agent-office server, plus (unless
-// hq.shareMcp is false) the Default account's user-scope servers and every managed project's .mcp.json servers.
+// hq.shareMcp is false or the office share is off) the Default account's user-scope servers and every managed project's .mcp.json servers.
 // None of the extra tools is auto-allowed (HQ.launchArgs), so each call still asks the person.
 function hqMcpConfig(key, servers) {
   try {
     let extra = null;
-    if (HQ.normalizeHq(state.hq).shareMcp !== false) {
+    if (state.shareMcp === true && HQ.normalizeHq(state.hq).shareMcp !== false) {   // the office-wide switch and HQ's own
+      const home = app.getPath('home');
       extra = {
-        userServers: readJson(path.join(app.getPath('home'), '.claude.json'))?.mcpServers || null,
-        projectServers: state.projects.map((p) => ({ project: p.name, servers: readJson(path.join(p.dir, '.mcp.json'))?.mcpServers || {} })),
+        userServers: readJson(path.join(home, '.claude.json'))?.mcpServers || null,
+        projectServers: state.projects.map((p) => {
+          const { configDir } = A.accountOf(state, p);
+          const own = configDir || path.join(home, '.claude');
+          const accountConfig = readJson(configDir ? path.join(configDir, '.claude.json') : path.join(home, '.claude.json'));
+          return {
+            project: p.name, dir: p.dir, servers: readJson(path.join(p.dir, '.mcp.json'))?.mcpServers || {},
+            sources: [readJson(path.join(p.dir, '.claude', 'settings.local.json')), readJson(path.join(own, 'settings.json')), accountConfig?.projects && typeof accountConfig.projects === 'object' ? accountConfig.projects[p.dir] : null],
+          };
+        }),
       };
     }
     return { pluginDirs: [], mcpConfig: HQ.writeMcpFile(path.join(mcpDir(), SC.mcpFileName(key)), servers, 'agent-office', extra), mcpNames: {} };
