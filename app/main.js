@@ -2201,17 +2201,13 @@ const authenticator = AUTHN.createAuthenticator({
     save: (id, text) => APNS.canSeal(safeStorage) && authSecrets().save(id, text),
     load: (id) => authSecrets().load(id), remove: (id) => authSecrets().remove(id),
   },
-  // Touch ID flags are sealed: a list whose seal does not hold (edited state.json) reads as "Touch ID on" for every account.
-  getMeta: () => {
-    const list = AUTHN.normalizeMeta(state.authenticator);
-    const touch = list.filter((m) => m.requireTouchId).map((m) => m.id).sort();
-    if (!touch.length || vpnSeal.verify('touch', touch, state.authenticatorMac)) return list;
-    return list.map((m) => ({ ...m, requireTouchId: true }));
-  },
+  // The account link (vpnProfile) and every Touch ID flag are sealed together: a list whose seal does not hold (edited
+  // state.json) reads as "Touch ID on, unlinked" for every account.
+  getMeta: () => VSEAL.guardMeta(vpnSeal, AUTHN.normalizeMeta(state.authenticator), state.authenticatorMac),
   setMeta: (list) => {
     const { authenticator: _a, authenticatorMac: _m, ...rest } = state;
-    const touch = AUTHN.normalizeMeta(list).filter((m) => m.requireTouchId).map((m) => m.id).sort();
-    commit({ ...rest, ...(list.length ? { authenticator: list } : {}), ...(touch.length ? { authenticatorMac: vpnSeal.sign('touch', touch) } : {}) });
+    const clean = AUTHN.normalizeMeta(list);
+    commit({ ...rest, ...(list.length ? { authenticator: list, authenticatorMac: VSEAL.signMeta(vpnSeal, clean) } : {}) });
   },
   verify: async () => {
     if (process.platform !== 'darwin' || !systemPreferences.canPromptTouchID()) return false;
@@ -2224,7 +2220,7 @@ const vpnApi = VPN.createVpn({ authenticator, extraAdapters: vpnCodeAdapters });
 const sealedConsent = () => VSEAL.trusted(vpnSeal, 'consent', VPN.normalizeConsent(state.vpnConsent), state.vpnConsentMac, [], (v) => !v.length);
 const setSealedConsent = (list) => { const { vpnConsent: _v, vpnConsentMac: _m, ...rest } = state; commit(list.length ? { ...rest, vpnConsent: list, vpnConsentMac: vpnSeal.sign('consent', list) } : rest); };
 const sealedMfa = () => VSEAL.trusted(vpnSeal, 'mfa', VMFA.normalizeMfa(state.vpnMfa), state.vpnMfaMac, {}, (v) => !Object.keys(v).length);
-const authMeta = () => AUTHN.normalizeMeta(state.authenticator);   // metadata only: list() would read every key from the keychain
+const authMeta = () => VSEAL.guardMeta(vpnSeal, AUTHN.normalizeMeta(state.authenticator), state.authenticatorMac);   // metadata only: list() would read every key from the keychain
 const mfaNow = () => VMFA.syncLink(sealedMfa(), authMeta());
 // MFA: per-profile mode in state.vpnMfa ({ [profileId]: { mode: 'none'|'ask'|'auth', account? } }, no secret). The one-time code is
 // asked in the chat card of the session that ran the command (renderer -> vpn:codeSubmit -> broker -> adapter) or, when no chat
@@ -2232,6 +2228,7 @@ const mfaNow = () => VMFA.syncLink(sealedMfa(), authMeta());
 let vpnCodeWin = null;
 const vpnBroker = VMFA.createCodeBroker({
   send,
+  closeNative: () => { if (vpnCodeWin && !vpnCodeWin.isDestroyed()) vpnCodeWin.close(); },
   native: async (req) => {
     if (vpnCodeWin && !vpnCodeWin.isDestroyed()) vpnCodeWin.close();
     vpnCodeWin = new BrowserWindow({ width: 400, height: 330, parent: win && !win.isDestroyed() ? win : undefined, modal: Boolean(win), show: false, resizable: false, minimizable: false, title: T('main.vpnCodeTitle'),
@@ -2264,9 +2261,11 @@ async function vpnTool(tab, _tool, args) {
   });
   return r;
 }
-ipcMain.handle('vpn:codeShown', (_e, id) => vpnBroker.shown(id));
-ipcMain.handle('vpn:codeSubmit', (_e, id, code) => vpnBroker.submit(id, code));   // the code is never logged or returned
-ipcMain.handle('vpn:codeCancel', (_e, id) => vpnBroker.cancel(id));
+// Only our own windows (the main window and the native code window) may answer a code request.
+const vpnSender = (e) => VMFA.senderAllowed(e && e.sender, [win && !win.isDestroyed() ? win.webContents : null, vpnCodeWin && !vpnCodeWin.isDestroyed() ? vpnCodeWin.webContents : null]);
+ipcMain.handle('vpn:codeShown', (e, id) => vpnSender(e) && vpnBroker.shown(id));
+ipcMain.handle('vpn:codeSubmit', (e, id, code) => vpnSender(e) && vpnBroker.submit(id, code));   // the code is never logged or returned
+ipcMain.handle('vpn:codeCancel', (e, id) => vpnSender(e) && vpnBroker.cancel(id));
 ipcMain.handle('vpn:mfaGet', () => mfaNow());
 // The account's link is the single source of truth for "auth": linking sets the mode (mfaNow derives it), leaving "auth" unlinks.
 ipcMain.handle('vpn:mfaSet', async (_e, id, mode, account) => {

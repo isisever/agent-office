@@ -26,4 +26,13 @@ function trusted(seal, kind, value, given, fallback, isEmpty) {
   return seal.verify(kind, value, given) ? value : fallback;
 }
 
-module.exports = { createSeal, trusted };
+/** Canonical form of the authenticator metadata that gates secrets: the account link and the Touch ID flag of EVERY account. */
+const metaKey = (list) => list.map((m) => [m.id, m.vpnProfile || '', m.requireTouchId ? 1 : 0]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+/** A non-empty account list whose seal does not hold (edited state.json, no key) reads as Touch ID on and unlinked for every account. */
+function guardMeta(seal, list, mac) {
+  if (!list.length || seal.verify('authmeta', metaKey(list), mac)) return list;
+  return list.map((m) => ({ ...m, requireTouchId: true, vpnProfile: '' }));
+}
+const signMeta = (seal, list) => (list.length ? seal.sign('authmeta', metaKey(list)) : '');
+
+module.exports = { createSeal, trusted, guardMeta, signMeta };

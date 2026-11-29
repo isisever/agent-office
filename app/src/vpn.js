@@ -175,7 +175,7 @@ function createVpn(/** @type {any} */ opts = {}) {
     status: async (profile) => adapterOf(profile).status(profile.name),
     /** What the person must see before approving: config path, server host and a hash of the config (consent is bound to it). */
     describe: async (profile) => { const a = adapterOf(profile); try { return (a && a.describe ? await a.describe(profile.name) : null) || {}; } catch { return {}; } },
-    up: async (profile) => { await adapterOf(profile).up(profile.name); },
+    up: async (profile, opts) => { await adapterOf(profile).up(profile.name, opts); },
     down: async (profile) => { await adapterOf(profile).down(profile.name); },
     /** The one-time code of the authenticator account linked to this profile, or null (for phase-2 CLI adapters). */
     codeFor: async (profile) => (opts.authenticator ? opts.authenticator.codeFor(profile.id) : null),
@@ -238,7 +238,7 @@ async function runCommand({ action, profile } = /** @type {{ action?: string, pr
       deps.setConsent(grant(deps.getConsent(), p.id, info.hash || ''));
     }
     if (action === 'up' && deps.mfa) return await deps.mfa(p, info);   // vpn-mfa.js upWithMfa: ask-for-code / authenticator / FortiClient wait
-    if (action === 'up') { await deps.vpn.up(p); return { ok: true, text: `${p.id}: connecting (${await deps.vpn.status(p).catch(() => 'unknown')})` }; }
+    if (action === 'up') { await deps.vpn.up(p, { hash: info.hash || '' }); return { ok: true, text: `${p.id}: connecting (${await deps.vpn.status(p).catch(() => 'unknown')})` }; }
     await deps.vpn.down(p);
     return { ok: true, text: `${p.id}: disconnecting` };
   } catch (e) {

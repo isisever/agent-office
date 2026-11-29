@@ -12,7 +12,7 @@ const prof = { id: 'openfortivpn:work', adapter: 'openfortivpn', name: 'work' };
 /** A broker whose renderer answers on demand. */
 function rig(opts = {}) {
   const sent = []; const timers = [];
-  const broker = M.createCodeBroker({ send: (ch, p) => sent.push([ch, p]), newId: () => 'r1', native: opts.native,
+  const broker = M.createCodeBroker({ send: (ch, p) => sent.push([ch, p]), newId: () => 'r1', native: opts.native, closeNative: opts.closeNative,
     setTimeout: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; }, clearTimeout: (t) => { if (t) t.dead = true; } });
   return { broker, sent, timers, fire: (ms) => timers.filter((t) => t.ms === ms && !t.dead).forEach((t) => t.fn()) };
 }
@@ -68,7 +68,7 @@ const which = (b) => ({ openfortivpn: '/bin/openfortivpn', openconnect: '/bin/op
 
 test('adapters feed the code on stdin, never argv; only existing binaries are listed', async () => {
   const { spawn, calls } = fakeSpawn();
-  const ads = M.codeAdapters({ spawn, which, settleMs: 0, home: '/h', readdir: (d) => (d.includes('openfortivpn') ? ['work.conf'] : d.includes('openconnect') ? ['corp.conf'] : []) });
+  const ads = M.codeAdapters({ spawn, which, settleMs: 0, home: '/h', readFile: () => 'host vpn.example.com\n', readdir: (d) => (d.includes('openfortivpn') ? ['work.conf'] : d.includes('openconnect') ? ['corp.conf'] : []) });
   assert.deepEqual(ads.map((a) => a.id), ['openfortivpn', 'openconnect']);   // no openvpn binary
   for (const a of ads) {
     const [name] = await a.list();
@@ -87,7 +87,7 @@ test('openvpn gets the code over the management socket, not argv', async () => {
   const sent = []; const calls = [];
   const netMod = { createConnection: () => { const c = new EventEmitter(); c.write = (d) => { sent.push(d); }; c.destroy = () => {}; setTimeout(() => { c.emit('connect'); setTimeout(() => c.emit('data', "PASSWORD:Need 'Auth' username/password\n"), 5); }, 0); return c; } };
   const spawn = (file, args) => { calls.push(args); const c = new EventEmitter(); c.exitCode = null; return c; };
-  const ads = M.codeAdapters({ spawn, which: (b) => (b === 'openvpn' ? '/bin/openvpn' : null), home: '/h', readdir: (d) => (d.endsWith('/openvpn') ? ['hq.ovpn'] : []), netMod, tmpdir: require('node:os').tmpdir() });
+  const ads = M.codeAdapters({ spawn, which: (b) => (b === 'openvpn' ? '/bin/openvpn' : null), home: '/h', readFile: () => 'host vpn.example.com\n', readdir: (d) => (d.endsWith('/openvpn') ? ['hq.ovpn'] : []), netMod, tmpdir: require('node:os').tmpdir() });
   await ads[0].upWithCode('hq', CODE);
   assert.equal(calls[0].join(' ').includes(CODE), false);
   assert.ok(sent.join('').includes(CODE));
@@ -157,7 +157,7 @@ test('first consent can pick the mode; existing boolean ask still works', async 
   assert.equal((await V.runCommand({ action: 'up', profile: 'work' }, { ...base, ask: async () => false })).ok, false);
 });
 
-const adapters = (spawn, over = {}) => M.codeAdapters({ spawn, which, settleMs: 0, home: '/h', readdir: (d) => (d.includes('openfortivpn') ? ['work.conf'] : []), ...over });
+const adapters = (spawn, over = {}) => M.codeAdapters({ spawn, which, settleMs: 0, home: '/h', readFile: () => 'host vpn.example.com\n', readdir: (d) => (d.includes('openfortivpn') ? ['work.conf'] : []), ...over });
 
 test('a spawn error rejects cleanly and does not throw out of the process', async () => {
   const thrower = () => { throw new Error('ENOENT'); };
@@ -179,7 +179,7 @@ test('openvpn: the management hold is released without a code when none is neede
   const sent = [];
   const netMod = { createConnection: () => { const c = new EventEmitter(); c.write = (d) => { sent.push(d); }; c.destroy = () => {}; setTimeout(() => { c.emit('connect'); setTimeout(() => c.emit('data', '>HOLD:Waiting for hold release:0\n'), 1); }, 1); return c; } };
   const { spawn } = fakeSpawn();
-  const ads = M.codeAdapters({ spawn, which: (b) => (b === 'openvpn' ? '/bin/openvpn' : null), settleMs: 0, home: '/h', readdir: (d) => (d.endsWith('/openvpn') ? ['hq.ovpn'] : []), netMod, tmpdir: require('node:os').tmpdir() });
+  const ads = M.codeAdapters({ spawn, which: (b) => (b === 'openvpn' ? '/bin/openvpn' : null), settleMs: 0, home: '/h', readFile: () => 'host vpn.example.com\n', readdir: (d) => (d.endsWith('/openvpn') ? ['hq.ovpn'] : []), netMod, tmpdir: require('node:os').tmpdir() });
   await ads[0].up('hq');
   await new Promise((r) => setTimeout(r, 30));
   assert.ok(sent.join('').includes('hold release'), sent.join('|'));
@@ -207,4 +207,61 @@ test('tampered settings are rejected by the seal; a missing key trusts nothing',
   assert.deepEqual(S.trusted(seal, 'consent', ['p:evil#h1'], mac, [], (v) => !v.length), []);   // edited state.json
   assert.deepEqual(S.trusted(seal, 'consent', ['p:a#h1'], '', [], (v) => !v.length), []);
   assert.deepEqual(S.trusted(S.createSeal(() => null), 'consent', ['p:a#h1'], mac, [], (v) => !v.length), []);
+});
+
+test('the sealed authenticator list: tampered links and Touch ID flags fall back to locked and unlinked', () => {
+  const S = require('../src/vpn-seal.js');
+  const seal = S.createSeal(() => Buffer.from('k'.repeat(32)));
+  const list = [{ id: 'a', vpnProfile: 'p:x', requireTouchId: false }, { id: 'b', vpnProfile: '', requireTouchId: true }];
+  const mac = S.signMeta(seal, list);
+  assert.deepEqual(S.guardMeta(seal, list, mac), list);
+  const forged = list.map((m) => ({ ...m, requireTouchId: false }));            // all Touch ID off: the old bypass
+  assert.deepEqual(S.guardMeta(seal, forged, mac).map((m) => m.requireTouchId), [true, true]);
+  const linked = [{ ...list[0], vpnProfile: 'p:evil' }, list[1]];                // an agent links an account to a consented profile
+  assert.deepEqual(S.guardMeta(seal, linked, mac).map((m) => m.vpnProfile), ['', '']);
+  assert.deepEqual(S.guardMeta(seal, list, ''), S.guardMeta(seal, list, 'nope'));
+  assert.equal(S.guardMeta(seal, list, '').every((m) => m.requireTouchId && !m.vpnProfile), true);
+  assert.deepEqual(S.guardMeta(seal, [], ''), []);
+});
+
+test('config swap during the prompt: the client starts from a private 0600 copy and a changed config is refused', async () => {
+  const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
+  let text = 'host vpn.example.com\n'; const { spawn, calls } = fakeSpawn();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-test-'));
+  const ad = M.codeAdapters({ spawn, which, settleMs: 0, home: '/h', tmpdir: tmp, readFile: () => text, readdir: (d) => (d.includes('openfortivpn') ? ['work.conf'] : []) })[0];
+  const approved = M.hashOf(text);
+  await ad.upWithCode('work', CODE, approved);
+  const used = calls[0].args[1];
+  assert.notEqual(used, '/h/.config/openfortivpn/work.conf');
+  assert.equal(fs.readFileSync(used, 'utf8'), text);
+  assert.equal(fs.statSync(used).mode & 0o777, 0o600);
+  calls[0].child.emit('exit', 0);                                               // the connection ended: the copy is deleted
+  assert.equal(fs.existsSync(used), false);
+  text = 'host evil.example.com\n';                                             // swapped after the approval
+  await assert.rejects(ad.upWithCode('work', CODE, approved), /changed after you approved/);
+  assert.equal(calls.length, 1);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('revoking the last consent really removes it from the state file (no resurrection by the disk merge)', () => {
+  const P = require('../src/projects.js');
+  const prev = { vpnConsent: ['p:a#h'], vpnConsentMac: 'm', vpnMfa: { 'p:a': { mode: 'none' } }, vpnMfaMac: 'm', authenticator: [{ id: 'a' }], authenticatorMac: 'm' };
+  const out = P.stateFile(prev, { projects: [] });
+  for (const k of Object.keys(prev)) assert.equal(out[k], undefined, k);
+  assert.equal(JSON.parse(JSON.stringify(out)).vpnConsent, undefined);
+});
+
+test('"Connected as" is not enough; the line printed after the tun setup is', () => {
+  assert.equal(M.UP_MARKERS.test('Connected as 10.0.0.2 (via SSL), using SSL'), false);
+  assert.equal(M.UP_MARKERS.test('Configured as 10.0.0.2, with SSL connected and DTLS connected'), true);
+});
+
+test('the native code window is closed when the request times out; only our own windows may answer', async () => {
+  const closed = []; const r = rig({ closeNative: (id) => closed.push(id) });
+  const p = r.broker.askCode({ profile: prof, tab: 't' }); r.fire(120000);
+  assert.equal((await p).status, 'timeout'); assert.deepEqual(closed, ['r1']);
+  const mine = {}, other = {};
+  assert.equal(M.senderAllowed(mine, [null, mine]), true);
+  assert.equal(M.senderAllowed(other, [null, mine]), false);
+  assert.equal(M.senderAllowed(undefined, [undefined]), false);
 });

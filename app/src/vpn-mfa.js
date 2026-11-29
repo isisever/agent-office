@@ -70,7 +70,7 @@ function configsIn(dirs, exts, readdir = (d) => fs.readdirSync(d)) {
 
 const OUT_MAX = 4000;
 /** Output markers that mean the tunnel is really up (a live process alone proves nothing: these clients exit when they lack root). */
-const UP_MARKERS = /Tunnel is up and running|Connected as |Established DTLS|Established TLS|Connected tun|Initialization Sequence Completed/i;
+const UP_MARKERS = /Tunnel is up and running|Configured as |Established DTLS|Established TLS|Connected tun|Initialization Sequence Completed/i;
 const SETTLE_MS = 4000;   // an early exit inside this window is a failed start (usually: not root)
 
 /** The server host a client config points at (display only: shown next to the code card and the consent dialog). */
@@ -82,6 +82,8 @@ function hostOf(adapterId, text) {
   if (adapterId === 'openvpn') return pick(/^\s*remote\s+(\S+)/m);
   return '';
 }
+/** The consent hash of a config's text. */
+const hashOf = (text) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 32);
 const homeShort = (f, home) => (home && f.startsWith(home + path.sep) ? `~${f.slice(home.length)}` : f);
 
 /**
@@ -90,16 +92,17 @@ const homeShort = (f, home) => (home && f.startsWith(home + path.sep) ? `~${f.sl
  * Resolves once the child has survived `settleMs`; rejects when it cannot start or exits inside that window (clients that
  * need root exit at once). Its output is only scanned for the "tunnel is up" marker and never kept or logged.
  */
-function spawnWithStdin(spawn, file, args, lines, children, key, { settleMs = SETTLE_MS } = {}) {
+function spawnWithStdin(spawn, file, args, lines, children, key, { settleMs = SETTLE_MS, onEnd = () => {} } = {}) {
   return new Promise((resolve, reject) => {
     const base = path.basename(file);
     let child, done = false;
     const fail = (msg) => { if (done) return; done = true; clearTimeout(timer); reject(new Error(msg)); };
     let timer = null;
     try { child = spawn(file, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); } catch { return reject(new Error(`${base} could not start`)); }
-    child.once('error', () => { children.delete(key); fail(`${base} could not start`); });
+    child.once('error', () => { children.delete(key); onEnd(); fail(`${base} could not start`); });
     child.once('exit', (code) => {
       if (children.get(key) === child) children.delete(key);
+      onEnd();
       fail(`${base} exited (code ${code === null || code === undefined ? 'signal' : code}) before the tunnel came up. It usually needs root: run it with sudo or install a privileged helper`);
     });
     watchUp(child);
@@ -130,9 +133,22 @@ function codeAdapters({ spawn = cp.spawn, which, home = os.homedir(), readdir, n
   const describe = (id, cfgs) => async (name) => {
     const f = cfgs().get(name); if (!f) return {};
     let text = ''; try { text = readFile(f); } catch { /* unreadable: no host, hash of nothing */ }
-    return { config: homeShort(f, home), host: hostOf(id, text), hash: crypto.createHash('sha256').update(text).digest('hex').slice(0, 32) };
+    return { config: homeShort(f, home), host: hostOf(id, text), hash: hashOf(text) };;
   };
   const list = /** @type {any} */ ([]);
+  /**
+   * Reads the config ONCE, checks it still matches the text the person approved (`expected`, when known) and writes a private copy
+   * (dir 0700, file 0600). The client starts from that copy, so a swap of the original after the prompt cannot change what runs.
+   * Relative paths inside the config are resolved by openvpn through --cd; other clients need absolute paths.
+   */
+  const pin = (f, expected) => {
+    let text; try { text = readFile(f); } catch { throw new Error('the config cannot be read'); }
+    if (expected && hashOf(text) !== expected) throw new Error('the config changed after you approved it; run the command again');
+    const dir = fs.mkdtempSync(path.join(tmpdir, 'ao-cfg-')); fs.chmodSync(dir, 0o700);
+    const file = path.join(dir, path.basename(f));
+    fs.writeFileSync(file, text, { mode: 0o600 });
+    return { file, text, cleanup: () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } } };
+  };
   /** Stops every child this app started (before-quit): a VPN daemon must not outlive the app that was asked to run it. */
   list.killAll = () => { for (const [k, c] of children) { try { c.kill('SIGTERM'); } catch { /* gone */ } children.delete(k); } };
 
@@ -140,49 +156,53 @@ function codeAdapters({ spawn = cp.spawn, which, home = os.homedir(), readdir, n
   const fort = which('openfortivpn');
   if (fort) {
     const cfgs = () => configsIn([path.join(home, '.config', 'openfortivpn'), '/etc/openfortivpn'], ['.conf', 'config'], readdir);
-    const upWith = async (name, code) => {
+    const upWith = async (name, code, expected) => {
       const f = cfgs().get(name); if (!f) throw new Error('no such openfortivpn config');
-      await spawnWithStdin(spawn, fort, ['-c', f], code ? [code] : [], children, `openfortivpn:${name}`, { settleMs });
+      const pinned = pin(f, expected);
+      try { await spawnWithStdin(spawn, fort, ['-c', pinned.file], code ? [code] : [], children, `openfortivpn:${name}`, { settleMs, onEnd: pinned.cleanup }); } catch (e) { pinned.cleanup(); throw e; }
     };
     list.push({ id: 'openfortivpn', acceptsCode: true, available: () => true, list: async () => [...cfgs().keys()], status: status('openfortivpn'), describe: describe('openfortivpn', cfgs),
-      up: async (name) => upWith(name, null), upWithCode: (name, code) => upWith(name, code), down: down('openfortivpn') });
+      up: async (name, o) => upWith(name, null, o && o.hash), upWithCode: (name, code, h) => upWith(name, code, h), down: down('openfortivpn') });
   }
-  // OpenConnect: `--passwd-on-stdin` reads each prompt's answer from stdin; the code is answered to the prompt that follows the
-  // password (the password itself must come from the config / the client's own store, never from us).
+  // OpenConnect: `--passwd-on-stdin` reads the answer to the FIRST prompt from stdin. We write the code as that one line, so this
+  // fits servers whose only prompt is the one-time code (certificate or saved-password login). A server that asks for a password
+  // first then the code is not supported: we never hold the password, so such a profile will fail to log in.
   const oc = which('openconnect');
   if (oc) {
     const cfgs = () => configsIn([path.join(home, '.config', 'openconnect')], ['.conf'], readdir);
-    const upWith = async (name, code) => {
+    const upWith = async (name, code, expected) => {
       const f = cfgs().get(name); if (!f) throw new Error('no such openconnect config');
-      await spawnWithStdin(spawn, oc, ['--config', f, ...(code ? ['--passwd-on-stdin'] : [])], code ? [code] : [], children, `openconnect:${name}`, { settleMs });
+      const pinned = pin(f, expected);
+      try { await spawnWithStdin(spawn, oc, ['--config', pinned.file, ...(code ? ['--passwd-on-stdin'] : [])], code ? [code] : [], children, `openconnect:${name}`, { settleMs, onEnd: pinned.cleanup }); } catch (e) { pinned.cleanup(); throw e; }
     };
     list.push({ id: 'openconnect', acceptsCode: true, available: () => true, list: async () => [...cfgs().keys()], status: status('openconnect'), describe: describe('openconnect', cfgs),
-      up: (name) => upWith(name, null), upWithCode: (name, code) => upWith(name, code), down: down('openconnect') });
+      up: (name, o) => upWith(name, null, o && o.hash), upWithCode: (name, code, h) => upWith(name, code, h), down: down('openconnect') });
   }
   // OpenVPN: the code is answered over the management interface (a unix socket in a private temp dir), not argv.
   const ov = which('openvpn');
   if (ov) {
     const cfgs = () => configsIn([path.join(home, '.config', 'openvpn'), '/opt/homebrew/etc/openvpn', '/usr/local/etc/openvpn'], ['.ovpn'], readdir);
-    const upWith = async (name, code) => {
+    const upWith = async (name, code, expected) => {
       const f = cfgs().get(name); if (!f) throw new Error('no such openvpn config');
+      const pinned = pin(f, expected);
       const dir = fs.mkdtempSync(path.join(tmpdir, 'ao-ovpn-'));
       const sock = path.join(dir, 'm.sock');
       const key = `openvpn:${name}`;
-      const cleanup = () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } };
+      const cleanup = () => { pinned.cleanup(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } };
       let child;
-      try { child = spawn(ov, ['--config', f, '--management', sock, 'unix', '--management-query-passwords', '--management-hold'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); } catch { cleanup(); throw new Error('openvpn could not start'); }
+      try { child = spawn(ov, ['--cd', path.dirname(f), '--config', pinned.file, '--management', sock, 'unix', '--management-query-passwords', '--management-hold'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); } catch { cleanup(); throw new Error('openvpn could not start'); }
       watchUp(child);
       children.set(key, child);
       let failed = '';
       child.once('error', () => { failed = 'openvpn could not start'; children.delete(key); cleanup(); });
       child.once('exit', (c) => { if (!failed) failed = `openvpn exited (code ${c === null || c === undefined ? 'signal' : c}) before the tunnel came up. It usually needs root: run it with sudo or install a privileged helper`; if (children.get(key) === child) children.delete(key); cleanup(); });
       // Always release the management hold, with or without a code: otherwise openvpn waits for it forever.
-      let creds = {}; try { creds = authUserPass(f, readFile); } catch { /* none */ }
+      let creds = {}; try { creds = authUserPass(f, (x) => (x === f ? pinned.text : readFile(x))); } catch { /* none */ }
       try { await feedManagement(netMod, sock, code || null, { creds, failed: () => failed }); } catch (e) { try { child.kill('SIGTERM'); } catch { /* gone */ } children.delete(key); cleanup(); throw new Error(failed || e.message); }
       if (failed) throw new Error(failed);
     };
     list.push({ id: 'openvpn', acceptsCode: true, available: () => true, list: async () => [...cfgs().keys()], status: status('openvpn'), describe: describe('openvpn', cfgs),
-      up: (name) => upWith(name, null), upWithCode: (name, code) => upWith(name, code), down: down('openvpn') });
+      up: (name, o) => upWith(name, null, o && o.hash), upWithCode: (name, code, h) => upWith(name, code, h), down: down('openvpn') });
   }
   return list;
 }
@@ -251,6 +271,7 @@ function createCodeBroker(deps) {
     const p = pending.get(id); if (!p) return false;
     pending.delete(id); ct(p.timer); ct(p.shownTimer);
     deps.send('vpn:codeDone', { id });
+    try { deps.closeNative?.(id); } catch { /* window gone */ }
     p.resolve(v); return true;
   };
   return {
@@ -278,6 +299,9 @@ function createCodeBroker(deps) {
     open: () => [...pending.values()].map((p) => p.req),
   };
 }
+
+/** True when `sender` is one of the allowed web contents (a request from any other frame or window is ignored). */
+const senderAllowed = (sender, allowed) => Boolean(sender) && allowed.some((w) => w && w === sender);
 
 /** After a client started: report "connected" only once the tunnel is really up; "disconnected" (the client died) is an error. */
 async function settle(p, deps, say) {
@@ -313,10 +337,10 @@ async function upWithMfa(p, deps, info = {}) {
       if (r.status !== 'ok') return { ok: false, error: `${p.id}: ${r.status}` };
       code = r.code;
     }
-    try { await a.upWithCode(p.name, code); } finally { code = null; }
+    try { await a.upWithCode(p.name, code, info.hash || ''); } finally { code = null; }
     return await settle(p, deps, say);
   }
-  await deps.vpn.up(p);
+  await deps.vpn.up(p, { hash: info.hash || '' });
   if (a && a.acceptsCode) return await settle(p, deps, say);   // a code-capable client started without a code (mode none)
   // FortiClient-managed (scutil) profiles: the OS client prompts for its own token; we only wait for the result.
   if (a && a.id === 'scutil' && mfa.mode !== 'none') {
@@ -331,4 +355,4 @@ async function upWithMfa(p, deps, info = {}) {
   return say(await deps.vpn.status(p).catch(() => 'unknown'));
 }
 
-module.exports = { UP_MARKERS, hostOf, authUserPass, syncLink, MODES, CODE_RE, ASK_MS, FORTICLIENT_WAIT, normalizeMfa, modeOf, withMode, codeAdapters, configsIn, feedManagement, spawnWithStdin, createCodeBroker, upWithMfa };
+module.exports = { senderAllowed, hashOf, UP_MARKERS, hostOf, authUserPass, syncLink, MODES, CODE_RE, ASK_MS, FORTICLIENT_WAIT, normalizeMfa, modeOf, withMode, codeAdapters, configsIn, feedManagement, spawnWithStdin, createCodeBroker, upWithMfa };
