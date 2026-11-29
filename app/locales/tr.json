@@ -131,6 +131,7 @@
     "working": "Çalışıyor",
     "waiting": "Onayını bekliyor",
     "groupMenuColor": "Renk",
+    "groupColorCustom": "Özel renk…",
     "groupColorNone": "Renk yok",
     "groupRename": "Grubu yeniden adlandır",
     "groupHeadAria": "{name} grubu, {n} proje{color}",
