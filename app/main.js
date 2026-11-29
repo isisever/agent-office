@@ -54,6 +54,8 @@ const IMAP = require('./src/mail/imap.js');
 const SMTP = require('./src/mail/smtp.js');
 const GRAPH = require('./src/mail/graph.js');
 const MST = require('./src/mail/store.js');
+const MATT = require('./src/mail/attach.js');
+const MACC = require('./src/mail/access.js');
 const MMCP = require('./src/mail-mcp.js');
 const SLASH = require('./src/slash-commands.js');
 const MR = require('./src/mcp-reload.js');
@@ -1472,7 +1474,9 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // v3.35 one boss: a manager-mode boss tab (the main tab) gets the agent-office MCP server; its token only in that file
   const officeMcp = officeServerFor(id, project);
   // v3.85 a desk whose member has mail accounts gets the mail server (and the plugin's guard, AGENT_OFFICE_MAIL_GUARD)
-  const mailMcp = project.hq ? null : mailServerFor(id, project, tab);
+  const mailMcp = project.hq ? null : mailServerFor(id);
+  // item 5: only a desk (a staff member's tab) is mail-guarded; any other session just gets the mail server as an extra MCP server
+  const mailGuarded = Boolean(mailMcp) && Boolean(P.resolvePty(state, id)?.tab?.staffId);
   const bossMcp = officeMcp && mailMcp ? { ...officeMcp, ...mailMcp } : officeMcp || mailMcp;
   // v3.44 servers added in Agent Office, Claude Code only: into this tab's 0600 MCP file, unless the name is taken
   // v3.46 HQ: none of these (no Default/other projects' servers, no app servers, no skill packs): its own MCP file
@@ -1501,7 +1505,9 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // v3.85 a mail session: Claude Code itself asks the person for every action beyond reading (ask rules for the
   // built-in tools and every other MCP server of its file, bypass and auto mode off) and loads only the servers of
   // its --mcp-config file (no claude.ai connectors, no account servers: none of them could send mail behind the outbox)
-  const guarded = mailMcp ? MG.guardSettings(settings, Object.keys(readJson(prepared.mcpConfig || '')?.mcpServers || {}).filter((n) => n !== MMCP.SERVER_NAME)) : deskAccountRules(r, account, settings);
+  const guarded0 = mailGuarded ? MG.guardSettings(settings, Object.keys(readJson(prepared.mcpConfig || '')?.mcpServers || {}).filter((n) => n !== MMCP.SERVER_NAME)) : deskAccountRules(r, account, settings);
+  // v3.86 every Claude Code session: deny rules for userData/mcp (per-tab tokens), best effort
+  const guarded = MG.withMcpDeny(guarded0, path.join(app.getPath('userData'), 'mcp'));
   // v3.94 a long rule list goes through the settings file too: one command line argument has a size limit
   let settingsArg = guarded;
   if (guarded && (IS_WIN || guarded.length > DR.MAX_ARG_CHARS)) {
@@ -1509,7 +1515,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     if (!settingsArg && guarded.length <= DR.MAX_ARG_CHARS) settingsArg = guarded;
     else if (!settingsArg) console.error('desk starts without the extra account rules: the oversize settings file could not be written');
   }
-  const args = R.claudeArgs([...P.bossModelArgs(project), ...P.skipPermissionsArgs(project), ...hqArgs, ...(dir ? ['--plugin-dir', dir] : []), ...packs, ...shared, ...(mailMcp || prepared.strict ? ['--strict-mcp-config'] : []), ...(settingsArg ? ['--settings', settingsArg] : [])], resumeArgs, prompt, { always: forcePrompt });
+  const args = R.claudeArgs([...P.bossModelArgs(project), ...P.skipPermissionsArgs(project), ...hqArgs, ...(dir ? ['--plugin-dir', dir] : []), ...packs, ...shared, ...(mailGuarded || prepared.strict ? ['--strict-mcp-config'] : []), ...(settingsArg ? ['--settings', settingsArg] : [])], resumeArgs, prompt, { always: forcePrompt });
   // v3.108 GUI chat: claude on the SDK protocol (no terminal); a start prompt goes in as its first message instead of
   // the positional argument, always the last one claudeArgs adds (stream-json input takes no prompt argument)
   // keepGui: a restart by a backup-account move keeps a running chat a chat (GS.keepsGui), whatever the Office setting
@@ -1552,7 +1558,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   if (!project.hq && !tab?.staffId && teamOn()) { const rf = writeRoster(project); if (rf) env.AGENT_OFFICE_ROSTER = rf; }
   if (project.hq && state.hq?.askBeforeDispatch === true) env.AGENT_OFFICE_ASK = '1';   // v3.103 HQ gets the asking brief (default: it carries the request through)
   delete env.AGENT_OFFICE_MAIL_GUARD;
-  if (mailMcp) {
+  if (mailGuarded) {
     env.AGENT_OFFICE_MAIL_GUARD = '1';           // v3.85 the plugin's second layer and the mail rules section
     env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false';   // no claude.ai connector (a Gmail one could send behind the outbox)
     delete env.AGENT_OFFICE_AUTO_APPROVE;        // and Agent Office never answers its permission dialogs
@@ -1596,9 +1602,9 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       env.AGENT_OFFICE_STUDIO = '1';
       // v3.149 every GUI chat starts in auto mode (v3.120: Auto-approve projects only; never HQ, a desk, a guarded or a skip session)
       const startMode = STU.guiStartModeArgs({ gui: true, autoApprove: P.autoApproveOf(project), hq: Boolean(project.hq), modes: reportedModesOf(project),
-        lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }) });
+        lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: mailGuarded || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded0 !== settings }) });
       // v3.162 a restart (idle restart, account move, resume) keeps what the person picked in the pickers
-      const kept = STU.restartPickArgs({ picks: guiPicks.get(id), modes: reportedModesOf(project), lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }), models: ML.modelValues(ML.cachedModels(readModelCache(), ML.accountKey(configDir))) });
+      const kept = STU.restartPickArgs({ picks: guiPicks.get(id), modes: reportedModesOf(project), lock: STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: mailGuarded || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded0 !== settings }), models: ML.modelValues(ML.cachedModels(readModelCache(), ML.accountKey(configDir))) });
       const guiArgv = [...GS.guiArgs(guiPrompt ? args.slice(0, -1) : args), ...(kept.mode.length ? kept.mode : startMode), ...kept.model];
       // v3.161 Windows: claude starts directly (its .cmd shim through cmd.exe), piped, no console window; no login shell there
       const winGui = IS_WIN ? windowsClaude(guiArgv, env) : null;
@@ -1607,7 +1613,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
         cwd: isDir(cwd) ? cwd : app.getPath('home'),
         env,
         spawnExtra: winGui ? { windowsHide: true, windowsVerbatimArguments: Boolean(winGui.verbatim) } : {},
-      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(deskView(P.findProject(state, project.id) || project)), mailGuard: Boolean(mailMcp) }),
+      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(deskView(P.findProject(state, project.id) || project)), mailGuard: mailGuarded }),
         onModels: (models) => noteModels(configDir, models) });
       if (!t.pid) throw new Error('claude did not start');
       // v3.151 an account with no cached modes starts in the default mode: probe it, noteModes then switches this chat to auto
@@ -1629,7 +1635,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   if (!project.hq && (P.skipPermissionsOf(project) || P.autoApproveOf(project))) promptless.add(id); else promptless.delete(id);
   if (P.skipPermissionsArgs(project).length > 0) skipStarted.add(id); else skipStarted.delete(id);
   // v3.121 a mail desk, a staff desk or a session with extra permission rules keeps its mode; skip permissions is shown
-  guiModeLock.set(id, STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: Boolean(mailMcp) || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded !== settings }));
+  guiModeLock.set(id, STU.modeLock({ skip: P.skipPermissionsArgs(project).length > 0, desk: mailGuarded || (Boolean(r.tab?.staffId) && !P.skipPermissionsOf(project)) || guarded0 !== settings }));
   // v3.116 inputAt: when something was last typed into the tab (a start prompt counts), for guiRecent
   activity.set(id, { at: startedAt, draft: false, inputAt: prompt ? startedAt : 0 });
   mcpPrint.set(id, { started: print, current: print });
@@ -5075,10 +5081,27 @@ function mailAudit(entry) {
 /** The member's mail accounts (ids that still exist). */
 const mailIdsOf = (m) => (Array.isArray(m?.mail) ? m.mail.filter((id) => mailAccounts().some((a) => a.id === id)) : []);
 
-/** The mail server for a desk's tab, or null: a Claude Code desk, its member given accounts, the project not skipping permissions. */
-function mailServerFor(id, project, tab) {
-  if (!tab?.staffId || !mailSock || !mailScript || P.engineOf(project) !== 'claude' || P.skipPermissionsOf(ST.withMemberPermissions(project, memberById(tab.staffId), state.projects))) return null;
-  if (!mailIdsOf(memberById(tab.staffId)).length) return null;
+/**
+ * What a tab may do with mail, or null: { ids, restricted, staff: { id, name }, project }. A desk uses its member's accounts;
+ * another Claude session (Studio chat, project main tab; never HQ) uses accounts marked `sessions`. Full access: restricted.
+ */
+function mailContext(tab) {
+  const r = P.resolvePty(state, tab);
+  if (!r || r.project.hq) return null;
+  const project = P.findProject(state, r.project.id) || r.project;
+  const member = r.tab?.staffId ? memberById(r.tab.staffId) : null;
+  if (r.tab?.staffId && !member) return null;
+  const acc = MACC.access({
+    hq: false, engine: P.engineOf(project), desk: Boolean(member), memberIds: member ? mailIdsOf(member) : [], accounts: mailAccounts(),
+    full: P.skipPermissionsOf(member ? ST.withMemberPermissions(project, member, state.projects) : project),
+  });
+  if (!acc) return null;
+  return { ...acc, project, staff: member ? { id: member.id, name: member.name } : { id: `s:${tab}`, name: project.name } };
+}
+
+/** The mail server for a tab (see mailContext), or null. */
+function mailServerFor(id) {
+  if (!mailSock || !mailScript || !mailContext(id)) return null;
   const token = mailSock.add(id);
   return { [MMCP.SERVER_NAME]: MMCP.serverConfig({ socket: mailSock.socketFile, token, script: mailScript }) };
 }
@@ -5126,15 +5149,9 @@ async function mailMessage(a, id) {
   return MIME.parseMessage(raw);
 }
 
-/** The desk's member and the project, for a tab; null when the tab is not a desk any more. */
-function deskOfTab(tab) {
-  const r = P.resolvePty(state, tab);
-  const m = r?.tab?.staffId ? memberById(r.tab.staffId) : null;
-  return m ? { member: m, project: P.findProject(state, r.project.id) || r.project } : null;
-}
-const MAIL_ERRORS = ['no-secret', 'auth', 'refused', 'timeout', 'not-found', 'network', 'closed', 'greeting', 'dns', 'refused-port', 'cert', 'login-disabled', 'auth-method', 'tls', 'mailbox', 'bad'];
+const MAIL_ERRORS = ['no-secret', 'auth', 'refused', 'timeout', 'not-found', 'network', 'closed', 'greeting', 'dns', 'refused-port', 'cert', 'login-disabled', 'auth-method', 'tls', 'mailbox', 'bad', 'attachment-path', 'attachment-missing', 'attachment-blocked', 'attachment-not-file', 'attachment-too-large', 'send-unknown', 'unknown-confirm', 'attachment-total', 'attachment-count', 'attachment-changed', 'attachment'];
 /** A failure for the person: its code, which side (imap | smtp | graph), the server's words and, for `cert`, the certificate. */
-const mailFailure = (e, where) => ({ ok: false, error: MAIL_ERRORS.includes(e?.message) ? e.message : 'failed', where, detail: String(e?.detail || '').slice(0, 300), ...(e?.cert ? { cert: e.cert } : {}) });
+const mailFailure = (e, where) => ({ ok: false, error: MAIL_ERRORS.includes(e?.message) ? e.message : 'failed', where, detail: String(e?.detail || '').slice(0, 300), ...(e?.cert ? { cert: e.cert } : {}), ...(e?.unknown ? { unknown: true } : {}) });
 /**
  * Logs in on both sides without sending anything: IMAP (open the inbox read only) and SMTP (log in, quit); Graph
  * lists one message. → { ok: true } | mailFailure. An account is saved only after this passed.
@@ -5154,12 +5171,13 @@ async function mailCheck(a, secret) {
 }
 /** The mail server's tools (the socket answers through here; every call is checked against the desk's member). */
 async function mailTool(tab, tool, args) {
-  const d = deskOfTab(tab);
-  if (!d) return { error: 'not-a-desk' };
-  const ids = mailIdsOf(d.member);
-  const who = { staff: d.member.name, project: d.project.name, tool };
+  const d = mailContext(tab);
+  if (!d) return { error: 'not-available' };
+  if (!MACC.toolAllowed(d, tool)) return { error: 'not-available' };   // Full access: no inbox reading
+  const ids = d.ids;
+  const who = { staff: d.staff.name, project: d.project.name, tool };
   if (tool === 'mail_accounts') return { accounts: MST.publicAccounts(mailAccounts(), ids) };
-  if (tool === 'mail_drafts') return { drafts: MST.draftsFor(loadOutbox(), d.member.id) };
+  if (tool === 'mail_drafts') return { drafts: MST.draftsFor(loadOutbox(), d.staff.id) };
   const a = MST.accountFor(mailAccounts(), ids, args.account);
   if (!a) { mailAudit({ ...who, refused: 'account' }); return { error: 'unknown-account', accounts: MST.publicAccounts(mailAccounts(), ids) }; }
   try {
@@ -5183,11 +5201,13 @@ async function mailTool(tab, tool, args) {
       const replyId = typeof args.reply_to === 'string' && args.reply_to ? args.reply_to.slice(0, 400) : '';
       const source = replyId ? mailRead.get(tab)?.get(replyId) : null;
       if (replyId && !source) return { error: 'read-first', hint: 'Read the mail with mail_read in this session before answering it.' };
-      const r = MST.addDraft(loadOutbox(), { account: a, form: args, source, staff: { id: d.member.id, name: d.member.name }, project: { id: d.project.id, name: d.project.name } });
+      const att = MATT.validateAttachments(args.attachments, { userData: app.getPath('userData') });
+      if (att.error) { mailAudit({ ...who, account: a.id, refused: att.error }); return { status: 'rejected', reason: att.error, ...(att.detail ? { file: att.detail } : {}) }; }
+      const r = MST.addDraft(loadOutbox(), { account: a, form: args, source, staff: d.staff, project: { id: d.project.id, name: d.project.name }, attachments: att.attachments, tab });
       if (r.error) { mailAudit({ ...who, account: a.id, refused: r.error }); return { status: 'rejected', reason: r.error }; }
       saveOutbox(r.outbox);
-      mailAudit({ ...who, account: a.id, draft: r.draft.id, to: r.draft.to.length + r.draft.cc.length, warnings: r.draft.warnings });
-      notify(T('main.mailDraft', { name: d.member.name }), r.draft.subject, null);
+      mailAudit({ ...who, account: a.id, draft: r.draft.id, to: r.draft.to.length + r.draft.cc.length, attachments: att.attachments.length, warnings: r.draft.warnings });
+      notify(T('main.mailDraft', { name: d.staff.name }), r.draft.subject, null);
       return { draft_id: r.draft.id, status: 'awaiting-approval', note: 'Not sent. The person decides in Agent Office.', warnings: r.draft.warnings };
     }
     return { error: 'unknown-tool' };
@@ -5228,6 +5248,16 @@ ipcMain.handle('mail:save', async (_e, f) => {
   if (!mailSecrets().save(account.id, password)) return { ok: false, error: 'secret' };
   mailCommitAccounts(isNew ? [...mailAccounts(), account] : mailAccounts().map((a) => (a.id === account.id ? account : a)));
   return { ok: true, account: mailAccountRow(account) };
+});
+/** Any provider: whether agents in the person's own sessions (not desks) may draft from the account. No secret involved. */
+const mailSender = (e) => VMFA.senderAllowed(e && e.sender, [win && !win.isDestroyed() ? win.webContents : null]);   // only the main window may send, retry or change what sessions may draft
+ipcMain.handle('mail:setSessions', (e, id, on) => {
+  if (!mailSender(e)) return { ok: false, error: 'failed' };
+  if (!stateWritable) return { ok: false, error: 'state' };
+  const a = mailAccounts().find((x) => x.id === id);
+  if (!a) return { ok: false, error: 'unknown' };
+  mailCommitAccounts(mailAccounts().map((x) => (x.id === id ? MST.setSessions(x, on === true) : x)));
+  return { ok: true };
 });
 ipcMain.handle('mail:remove', (_e, id) => {
   if (!mailAccounts().some((a) => a.id === id)) return { ok: false, error: 'unknown' };
@@ -5291,7 +5321,8 @@ ipcMain.handle('mail:discard', (_e, id) => {
   return { ok: true };
 });
 /** The person's Send: the one way a mail leaves. The draft is checked again; a failure keeps it to retry or discard. */
-ipcMain.handle('mail:send', async (_e, id) => {
+ipcMain.handle('mail:send', async (e, id) => {
+  if (!mailSender(e)) return { ok: false, error: 'failed' };
   const d = loadOutbox().drafts.find((x) => x.id === id);
   const a = d && mailAccounts().find((x) => x.id === d.account);
   if (!d || d.status !== 'pending') return { ok: false, error: 'state' };
@@ -5302,11 +5333,13 @@ ipcMain.handle('mail:send', async (_e, id) => {
   if (started.error) return { ok: false, error: started.error };
   saveOutbox(started.outbox);
   try {
-    if (a.provider === 'm365') await GRAPH.sendDraft(fetch, await m365Token(a), { ...c.draft, replyToId: d.replyTo?.id });
+    const files = MATT.readAttachments(d.attachments, { userData: app.getPath('userData') });
+    if (files.error) throw new Error(files.error);
+    if (a.provider === 'm365') await GRAPH.sendDraft(fetch, await m365Token(a), { ...c.draft, replyToId: d.replyTo?.id, attachments: files.files });
     else {
       const password = mailSecrets().load(a.id);
       if (!password) throw new Error('no-secret');
-      const msg = MIME.buildMessage({ from: a.address, ...c.draft, inReplyTo: d.replyTo?.messageId || '', references: d.replyTo?.references || '' });
+      const msg = MIME.buildMessage({ from: a.address, ...c.draft, inReplyTo: d.replyTo?.messageId || '', references: d.replyTo?.references || '', attachments: files.files });
       await SMTP.send({ host: a.smtp.host, port: a.smtp.port, security: a.smtp.security, user: a.user, password, pin: a.smtp.pin, from: a.address, recipients: [...c.draft.to, ...c.draft.cc], raw: msg.raw });
     }
     saveOutbox(MST.setStatus(loadOutbox(), d.id, 'sent', { sentAt: Date.now() }).outbox);
@@ -5314,14 +5347,15 @@ ipcMain.handle('mail:send', async (_e, id) => {
     return { ok: true };
   } catch (e) {
     const f = mailFailure(e, a.provider === 'm365' ? 'graph' : 'smtp');
-    saveOutbox(MST.setStatus(loadOutbox(), d.id, 'failed', { error: f.error, detail: f.detail }).outbox);
+    saveOutbox(MST.setStatus(loadOutbox(), d.id, 'failed', { error: f.error, detail: f.detail, ...(f.unknown ? { unknown: true } : {}) }).outbox);
     mailAudit({ person: 'send', draft: d.id, account: a.id, failed: f.error });
     return f;
   }
 });
 /** A failed draft back to pending (to send again after fixing the account). */
-ipcMain.handle('mail:retry', (_e, id) => {
-  const r = MST.setStatus(loadOutbox(), String(id), 'pending', { error: undefined });
+ipcMain.handle('mail:retry', (e, id, confirmUnknown) => {
+  if (!mailSender(e)) return { ok: false, error: 'failed' };
+  const r = MST.setStatus(loadOutbox(), String(id), 'pending', { error: undefined }, { confirmUnknown: confirmUnknown === true });
   if (r.error) return { ok: false, error: r.error };
   saveOutbox(r.outbox);
   return { ok: true };

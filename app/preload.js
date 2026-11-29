@@ -81,6 +81,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
   mail: {
     accounts: () => ipcRenderer.invoke('mail:accounts'),            // → { accounts: [{ id, label, provider, address, imap?, smtp?, user?, clientId?, tenant?, hasSecret }], encryption }
     save: (form) => ipcRenderer.invoke('mail:save', form),          // Gmail / IMAP add or edit (password: blank keeps it) → { ok, account } | { ok: false, error }
+    setSessions: (id, on) => ipcRenderer.invoke('mail:setSessions', id, on === true), // any provider: let agents in the person's own sessions draft from it → { ok } | { ok: false, error }
     remove: (id) => ipcRenderer.invoke('mail:remove', id),          // the account, its secret, and every member's access to it
     test: (id) => ipcRenderer.invoke('mail:test', id),              // log in and list one → { ok } | { ok: false, error }
     m365Start: (form) => ipcRenderer.invoke('mail:m365Start', form), // { clientId, tenant?, label? } → { ok, userCode, verificationUri } | { ok: false, error }
@@ -92,7 +93,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     edit: (id, form) => ipcRenderer.invoke('mail:edit', id, form),   // the person's changes to a pending draft
     send: (id) => ipcRenderer.invoke('mail:send', id),               // the one way a mail leaves → { ok } | { ok: false, error }
     discard: (id) => ipcRenderer.invoke('mail:discard', id),
-    retry: (id) => ipcRenderer.invoke('mail:retry', id),
+    retry: (id, confirmUnknown) => ipcRenderer.invoke('mail:retry', id, confirmUnknown === true),
   },
   // v3.84 the person's own roles (listed with the presets in staff.list) and the role wizard
   roles: {
