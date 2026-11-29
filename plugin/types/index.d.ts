@@ -42,7 +42,9 @@ export type Shell = {
 // waiting (contract v2.6): a permission dialog is open for `tool`, since `since`; gone once it is answered
 // detail: the command (200 chars at most) or file path of the latest request; guard: 'path' = a protected path, 'mail' = a mail-guard ask
 // open: every open request of the session (parallel subagents), oldest first; the top-level fields mirror the latest one
-export type WaitingRequest = { tool: string; since: number; detail?: string; guard?: 'path' | 'mail' }
+// questions: an AskUserQuestion dialog's questions, option labels only, size-capped (contract note: terminal asks on the phone)
+export type WaitingQuestion = { question: string; header?: string; multiSelect?: boolean; options: { label: string }[] }
+export type WaitingRequest = { tool: string; since: number; detail?: string; guard?: 'path' | 'mail'; questions?: WaitingQuestion[] }
 export type Waiting = { kind: 'permission'; open?: WaitingRequest[] } & WaitingRequest
 // one delivery of the day (contract v2.9): what the end-of-day summary lists
 export type Delivery = { id: string; type: string; description: string; spawnAt: number; doneAt: number; isOk: boolean; toolCount: number; nudges?: number; denied?: number; repeats?: number; repeatDenied?: number }

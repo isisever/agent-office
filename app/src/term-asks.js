@@ -6,8 +6,9 @@
 // runs or the turn ends; Claude itself writes `status: 'waiting'` into the tab's pid file. A tab is "at a prompt"
 // only while BOTH say so. The hook cannot block for an answer from the app (it only records), so a permission is
 // answered by typing the key Claude's TUI expects, and only after the same two files are read again just before.
-// A question (AskUserQuestion) or a plan has no tool input in the hook record, so it is listed as `terminal`
-// without options and answered on the Mac.
+// An AskUserQuestion record carries its questions (option labels only); a single single-choice question is answered
+// by typing the option's number. Anything else (several questions, multi-select, "Other", a plan) is listed as
+// `terminal` without options and answered on the Mac.
 
 const PLAN_TOOLS = new Set(['ExitPlanMode']);
 const QUESTION_TOOLS = new Set(['AskUserQuestion']);
@@ -35,7 +36,22 @@ function openPrompt(live, redact) {
   // Approve needs ONE open request whose content is known and which is neither a protected path nor a mail-guard ask;
   // with several dialogs open the key "1" could land on another one, and an unseen one must not be approved blind
   const allow = Boolean(w.open !== undefined && open === 1 && detail && !guard && !hidden);
-  return { tool: typeof w.tool === 'string' ? w.tool : '', since: w.since, detail, guard, open, allow };
+  return { tool: typeof w.tool === 'string' ? w.tool : '', since: w.since, detail, guard, open, allow, questions: answerableQuestions(w, open) };
+}
+
+const MAX_OPTION_KEYS = 8;   // options 1..8 are chosen by their digit
+/**
+ * The questions of an AskUserQuestion prompt the phone may answer: ONE open request with ONE single-choice question of
+ * 1..8 labelled options. Several dialogs, several questions (the TUI adds a review step), multi-select and free text
+ * ("Other") have no safe key sequence: [] and they stay on the Mac.
+ */
+function answerableQuestions(w, open) {
+  if (!QUESTION_TOOLS.has(w.tool) || open !== 1 || w.open === undefined || !Array.isArray(w.questions) || w.questions.length !== 1) return [];
+  const q = w.questions[0];
+  const opts = Array.isArray(q?.options) ? q.options : [];
+  if (!q || typeof q.question !== 'string' || !q.question || q.multiSelect === true || opts.length < 1 || opts.length > MAX_OPTION_KEYS) return [];
+  if (!opts.every((o) => o && typeof o.label === 'string' && o.label)) return [];
+  return [{ question: q.question, header: typeof q.header === 'string' ? q.header : '', multiSelect: false, options: opts.map((o) => ({ label: o.label })) }];
 }
 
 /** The ask id of a tab's open prompt: stable while it is open, new for the next one. */
@@ -47,7 +63,20 @@ function termAskId(sid, since) {
 function termAskOf(live, redact) {
   const p = openPrompt(live, redact);
   if (!p) return null;
-  return { id: termAskId(live.sid, p.since), kind: termAskKind(p.tool), name: p.tool, tool: p.tool, detail: p.detail, since: p.since, questions: [], terminal: true, ...(p.allow ? {} : { allow: false }) };
+  return { id: termAskId(live.sid, p.since), kind: termAskKind(p.tool), name: p.tool, tool: p.tool, detail: p.detail, since: p.since, questions: p.questions, terminal: true, ...(p.allow ? {} : { allow: false }) };
+}
+
+/** An option pick on a single-question prompt → the digit that selects it in the TUI, or not-allowed (typed text, several picks, an option that is not there). */
+function planQuestionKeys(p, answer) {
+  if (p.questions.length !== 1 || !answer) return { ok: false, reason: 'not-allowed' };
+  let index = -1;
+  if (Array.isArray(answer.answers)) {
+    const a = answer.answers;
+    if (a.length !== 1 || a[0]?.q !== 0 || (a[0].other && String(a[0].other).trim()) || !Array.isArray(a[0].picks) || a[0].picks.length !== 1) return { ok: false, reason: 'not-allowed' };
+    index = a[0].picks[0];
+  } else if (typeof answer.option === 'string' && /^\d$/.test(answer.option)) index = Number(answer.option);   // an older phone's short option list is the first question's
+  if (!Number.isInteger(index) || index < 0 || index >= p.questions[0].options.length) return { ok: false, reason: 'not-allowed' };
+  return { ok: true, keys: [String(index + 1)] };
 }
 
 /**
@@ -57,7 +86,9 @@ function termAskOf(live, redact) {
 function planTermAnswer(askId, answer, live, redact) {
   const p = openPrompt(live, redact);
   if (!p || termAskId(live.sid, p.since) !== askId) return { ok: false, reason: 'stale' };
-  if (termAskKind(p.tool) !== 'permission') return { ok: false, reason: 'not-allowed' };   // questions and plans: on the Mac
+  const kind = termAskKind(p.tool);
+  if (kind === 'question') return planQuestionKeys(p, answer);
+  if (kind !== 'permission') return { ok: false, reason: 'not-allowed' };   // plans: on the Mac
   const d = answer && answer.decision;
   if (d === 'allow') return p.allow ? { ok: true, keys: [KEY_ALLOW] } : { ok: false, reason: 'not-allowed' };   // deny-only: an old phone's allow is refused
   if (d === 'deny') return { ok: true, keys: [KEY_DENY] };

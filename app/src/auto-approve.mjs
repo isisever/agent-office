@@ -120,3 +120,33 @@ export function permissionDetail(toolName         , toolInput         )         
   const detail = raw.replace(/\s+/g, ' ').trim().slice(0, DETAIL_MAX)
   return { detail, protectedPath: path !== '' && isProtectedPath(path) }
 }
+
+const ASK_QUESTIONS_MAX = 4
+const ASK_OPTIONS_MAX = 8
+const ASK_QUESTION_CHARS = 200
+const ASK_HEADER_CHARS = 40
+const ASK_LABEL_CHARS = 80
+const squash = (v         , max        ) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
+
+/**
+ * The questions of an AskUserQuestion dialog for the phone: question text, header and option labels only (no
+ * descriptions, previews or other input), whitespace collapsed and every size capped. Empty for any other tool or an
+ * input that is not readable. The app redacts secrets before it goes on a wire.
+ */
+export function questionsOf(toolName         , toolInput         )                                                                                               {
+  if (toolName !== 'AskUserQuestion' || !toolInput || typeof toolInput !== 'object') return []
+  const list = (toolInput                           ).questions
+  if (!Array.isArray(list)) return []
+  const out                                                                                               = []
+  for (const q of list.slice(0, ASK_QUESTIONS_MAX)) {
+    if (!q || typeof q !== 'object') continue
+    const r = q                                                                                      
+    const question = squash(r.question, ASK_QUESTION_CHARS)
+    const options = (Array.isArray(r.options) ? r.options.slice(0, ASK_OPTIONS_MAX) : [])
+      .map(o => ({ label: squash((o                              )?.label, ASK_LABEL_CHARS) }))
+    if (!question || options.length === 0 || options.some(o => !o.label)) return []   // an unreadable question: nothing is offered, the Mac answers
+    const header = squash(r.header, ASK_HEADER_CHARS)
+    out.push({ question, ...(header ? { header } : {}), ...(r.multiSelect === true ? { multiSelect: true } : {}), options })
+  }
+  return out
+}
