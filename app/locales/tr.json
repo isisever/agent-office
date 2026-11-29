@@ -1712,6 +1712,7 @@
       "apnsRemove": "Anahtarı kaldır",
       "apnsKeyYes": "Anahtar kayıtlı: evet",
       "apnsKeyNo": "Anahtar kayıtlı: hayır",
+      "apnsInvalid": "Kaydedilmedi: Key ID veya Team ID 10 harf ya da rakamdır",
       "forget": "Unut",
       "forgetConfirm": "{name} unutulsun mu? Artık bağlanamaz.",
       "qrLabel": "Telefon eşleştirme QR kodu",

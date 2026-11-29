@@ -406,7 +406,7 @@ test('main.js: mail wiring — desks of members with accounts only, guard settin
   const check = MAIN.slice(MAIN.indexOf('async function mailCheck'), MAIN.indexOf("ipcMain.handle('mail:accounts'"));
   assert.match(check, /verify: true/);
   // secrets are encrypted or not saved, and never sent to the renderer
-  assert.match(MAIN, /if \(!safeStorage\.isEncryptionAvailable\(\)\) return \{ ok: false, error: 'no-keychain' \}/);
+  assert.match(MAIN, /if \(!APNS\.canSeal\(safeStorage\)\) return \{ ok: false, error: 'no-keychain' \}/);
   assert.doesNotMatch(MAIN.slice(MAIN.indexOf('const mailAccountRow'), MAIN.indexOf('const mailAccountRow') + 200), /load\(/);
 });
 
@@ -417,5 +417,5 @@ test('graph: only a microsoft.com / microsoftonline.com page is opened for sign-
   assert.match(src, /if \(GRAPH\.isMicrosoftUrl\(code\.verificationUri\)\) eShell\.openExternal\(code\.verificationUri\)/);
   assert.doesNotMatch(src, /\[\\w\.-\]\*microsoft/, 'the loose pattern is gone');
   // a rotated refresh token is never written in clear: without the keychain the stored one stays
-  assert.match(src, /if \(t\.refreshToken !== refreshToken && safeStorage\.isEncryptionAvailable\(\)\) mailSecrets\(\)\.save\(a\.id, t\.refreshToken\);/);
+  assert.match(src, /if \(t\.refreshToken !== refreshToken && APNS\.canSeal\(safeStorage\)\) mailSecrets\(\)\.save\(a\.id, t\.refreshToken\);/);
 });

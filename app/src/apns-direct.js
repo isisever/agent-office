@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const http2 = require('node:http2');
 
+const MIN_RESIGN_MS = 20 * 60 * 1000;   // Apple answers TooManyProviderTokenUpdates when a token is renewed more often than every 20 minutes
 const JWT_TTL_MS = 50 * 60 * 1000;   // Apple accepts a provider token for up to 60 minutes
 const HOSTS = { sandbox: 'api.sandbox.push.apple.com', production: 'api.push.apple.com' };
 const DEFAULT_TOPIC = 'com.savasisisever.agentoffice.remote';
@@ -34,16 +35,76 @@ function signJwt(key, keyId, teamId, nowMs) {
   return `${head}.${claims}.${b64url(sig)}`;
 }
 
-/** The default transport: one HTTP/2 POST. → { status, body } (status 0 on a network error or timeout). */
-function http2Request(host, headers, payload, timeoutMs = 8000) {
+/** Safe-storage backends that do not protect anything (Linux without a keyring seals with a hardcoded password). */
+const WEAK_BACKENDS = new Set(['basic_text', 'unknown']);
+/** True when safeStorage really encrypts: available, and not the basic_text / unknown backend. Checked right before every save. */
+function canSeal(safeStorage) {
+  try {
+    if (!safeStorage || !safeStorage.isEncryptionAvailable()) return false;
+    const backend = typeof safeStorage.getSelectedStorageBackend === 'function' ? safeStorage.getSelectedStorageBackend() : '';
+    return !WEAK_BACKENDS.has(String(backend || ''));
+  } catch { return false; }
+}
+/**
+ * A safeStorage view for tokenStore that never lets the store fall back to a plaintext .txt file: it always reports "available", and
+ * encryptString throws when the real backend is missing or weak (basic_text), so the save fails and nothing is written.
+ */
+function strictSafeStorage(safeStorage) {
+  return {
+    isEncryptionAvailable: () => true,
+    encryptString: (t) => { if (!canSeal(safeStorage)) throw new Error('no secure storage'); return safeStorage.encryptString(t); },
+    decryptString: (b) => safeStorage.decryptString(b),
+  };
+}
+
+/** Key ID / Team ID: trim and upper-case before validating (Apple shows them in capitals; a pasted lowercase value is the same id). */
+const normalizeId = (v) => String(v == null ? '' : v).trim().toUpperCase();
+/**
+ * The direct-APNs settings in a prefs patch → { changes, invalid }. Empty clears; a malformed value is reported in invalid and not saved.
+ * @param {any} patch @param {Record<string, any>} current
+ */
+function settingChanges(patch, current) {
+  const changes = {};
+  const invalid = [];
+  const fields = [{ k: 'apnsKeyId', re: KEY_ID_RE, norm: normalizeId }, { k: 'apnsTeamId', re: TEAM_ID_RE, norm: normalizeId }, { k: 'apnsTopic', re: TOPIC_RE, norm: (v) => String(v).trim() }];
+  for (const { k, re, norm } of fields) {
+    const raw = patch ? patch[k] : undefined;
+    if (typeof raw !== 'string') continue;
+    const v = norm(raw);
+    if (v !== '' && !re.test(v)) { invalid.push(k); continue; }
+    if (v !== String((current && current[k]) || '')) changes[k] = v;
+  }
+  return { changes, invalid };
+}
+
+/** Read a picked key file: it must be a regular file (a FIFO named *.p8 would block), at most 4 KB. → text, or '' */
+function readKeyFile(file, fsx = require('fs')) {
+  let fd = -1;
+  try {
+    fd = fsx.openSync(file, fsx.constants.O_RDONLY | (fsx.constants.O_NONBLOCK || 0));
+    const st = fsx.fstatSync(fd);
+    if (!st.isFile() || st.size > 4096) return '';
+    return fsx.readFileSync(fd, 'utf8');
+  } catch { return ''; } finally { if (fd >= 0) { try { fsx.closeSync(fd); } catch { /* closed */ } } }
+}
+
+/**
+ * The default transport: one HTTP/2 POST. → { status, body } (status 0 on a network error, timeout, GOAWAY or a closed stream).
+ * The session is destroyed (not closed) when it finishes: close() waits for open streams and would leak a hung one.
+ * @param {{ connect?: (authority: string) => any }} [deps]   a test seam (a fake client, or a connect with a private CA)
+ */
+function http2Request(host, headers, payload, timeoutMs = 8000, deps = {}) {
   return new Promise((resolve) => {
     let done = false;
     let client = null;
-    const finish = (r) => { if (done) return; done = true; try { client && client.close(); } catch { /* closed */ } resolve(r); };
+    const finish = (r) => { if (done) return; done = true; try { client && client.destroy(); } catch { /* closed */ } resolve(r); };
+    const fail = () => finish({ status: 0, body: '' });
     try {
-      client = http2.connect(`https://${host}`);
-      client.on('error', () => finish({ status: 0, body: '' }));
-      client.setTimeout(timeoutMs, () => finish({ status: 0, body: '' }));
+      client = deps.connect ? deps.connect(`https://${host}`) : http2.connect(`https://${host}`);
+      client.on('error', fail);
+      client.on('goaway', fail);
+      client.on('close', fail);
+      client.setTimeout(timeoutMs, fail);
       const req = client.request({ ':method': 'POST', ':path': headers[':path'], ...Object.fromEntries(Object.entries(headers).filter(([k]) => k[0] !== ':')) });
       let status = 0;
       let body = '';
@@ -51,15 +112,16 @@ function http2Request(host, headers, payload, timeoutMs = 8000) {
       req.on('response', (h) => { status = Number(h[':status']) || 0; });
       req.on('data', (c) => { body += c; });
       req.on('end', () => finish({ status, body }));
-      req.on('error', () => finish({ status: 0, body: '' }));
+      req.on('close', () => finish({ status, body }));
+      req.on('error', fail);
       req.end(payload);
-    } catch { finish({ status: 0, body: '' }); }
+    } catch { fail(); }
   });
 }
 
 /**
  * @param {{ keyText: () => string, keyId: () => string, teamId: () => string, topic: () => string,
- *   request?: (host: string, headers: Record<string,string>, payload: string) => Promise<{ status: number, body: string }>,
+ *   keyPresent?: () => boolean, request?: (host: string, headers: Record<string,string>, payload: string) => Promise<{ status: number, body: string }>,
  *   now?: () => number, log?: (...a: any[]) => void }} o   keyText returns the .p8 PEM ('' when none is set)
  */
 function createApnsDirect(o) {
@@ -69,11 +131,13 @@ function createApnsDirect(o) {
   let cache = null;   // { id, jwt, at }
 
   const settings = () => ({ keyId: String(o.keyId() || '').trim(), teamId: String(o.teamId() || '').trim(), topic: String(o.topic() || '').trim() || DEFAULT_TOPIC });
-  /** Direct mode is on when a key is stored and both ids are well formed. */
+  let lastPresent = false;   // the last known "a key is stored": a failed read keeps it, so a decrypt hiccup never flips the mode
+  /** Direct mode is on when a key is stored and both ids are well formed. A key that is stored but cannot be read keeps the mode on (send then fails; it never falls to the relay). */
   function configured() {
     const s = settings();
     if (!KEY_ID_RE.test(s.keyId) || !TEAM_ID_RE.test(s.teamId) || !TOPIC_RE.test(s.topic)) return false;
-    try { return Boolean(o.keyText()); } catch { return false; }
+    try { lastPresent = Boolean(o.keyPresent ? o.keyPresent() : o.keyText()); } catch { /* keep the last known state */ }
+    return lastPresent;
   }
   function jwt() {
     const s = settings();
@@ -110,7 +174,8 @@ function createApnsDirect(o) {
     let reason = '';
     try { reason = String(JSON.parse(res.body || '{}').reason || ''); } catch { /* no body */ }
     const drop = res.status === 410 || reason === 'BadDeviceToken' || reason === 'Unregistered';
-    if (res.status === 403) reset();   // an expired or rejected provider token: sign a fresh one next time
+    // only an expired token is renewed (and not more often than Apple allows); a wrong key or team keeps the cache, so a bad setup cannot hammer Apple
+    if (res.status === 403 && reason === 'ExpiredProviderToken' && cache && now() - cache.at >= MIN_RESIGN_MS) reset();
     log('push: direct send refused', res.status, reason);   // never the token, the key or the body
     return { ok: false, status: res.status, drop };
   }
@@ -118,4 +183,4 @@ function createApnsDirect(o) {
   return { send, configured, reset };
 }
 
-module.exports = { createApnsDirect, parseP8, encodeKey, decodeKey, signJwt, DEFAULT_TOPIC, HOSTS, KEY_ID_RE, TEAM_ID_RE, TOPIC_RE, JWT_TTL_MS };
+module.exports = { createApnsDirect, http2Request, canSeal, strictSafeStorage, normalizeId, settingChanges, readKeyFile, MIN_RESIGN_MS, parseP8, encodeKey, decodeKey, signJwt, DEFAULT_TOPIC, HOSTS, KEY_ID_RE, TEAM_ID_RE, TOPIC_RE, JWT_TTL_MS };

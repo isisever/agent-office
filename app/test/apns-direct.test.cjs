@@ -75,8 +75,8 @@ test('APNs result mapping: 200 ok, 410/BadDeviceToken/Unregistered drop, others 
     assert.equal(r.ok, want.ok); assert.equal(r.drop, want.drop);
   }
   const s = direct({ res: { status: 403, body: '{"reason":"ExpiredProviderToken"}' } });
-  await s.d.send(msg()); s.tick(1000); await s.d.send(msg());
-  assert.notEqual(s.reqs[0].headers.authorization, s.reqs[1].headers.authorization);   // 403 resets the cached JWT
+  await s.d.send(msg()); s.tick(21 * 60 * 1000); await s.d.send(msg()); await s.d.send(msg());
+  assert.notEqual(s.reqs[0].headers.authorization, s.reqs[2].headers.authorization);   // an expired 403 (token older than 20 min) resets the cached JWT
 });
 
 test('not configured without a key, bad ids, or a non-P-256 key', async () => {
@@ -164,7 +164,7 @@ test('the .p8 never appears in state, logs, the renderer view or relay traffic',
   // The wiring in main.js: key text is only ever read through the sealed store; settings in state are ids, never the key.
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(main, /apnsKeyStore\(\)\.save\('key', APNS\.encodeKey\(text\)\)/);
-  assert.match(main, /if \(!safeStorage\.isEncryptionAvailable\(\)\) return \{ ok: false, error: 'no-keychain'/);
+  assert.match(main, /if \(!APNS\.canSeal\(safeStorage\)\) return \{ ok: false, error: 'no-keychain'/);
   assert.match(main, /apnsKeySet: apnsKeySet\(\)/);
   assert.equal(/state\.apnsKey\b|apnsKey:|apnsKeyText/.test(main), false);
   const pre = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
@@ -173,4 +173,152 @@ test('the .p8 never appears in state, logs, the renderer view or relay traffic',
   const r = rig({ withDirect: {} });
   await r.p.onToken('ph', { token: TOKEN, env: 'sandbox' });
   assert.equal([...r.files.values()].some((v) => v.includes(body)), false);
+});
+
+// ---- review fixes (direct-mode review of 32f8ddc) ----
+const http2 = require('node:http2');
+const os = require('os');
+const { execFileSync } = require('child_process');
+const { EventEmitter } = require('events');
+
+test('canSeal refuses the basic_text and unknown backends and an unavailable keychain', () => {
+  const ss = (avail, backend) => ({ isEncryptionAvailable: () => avail, ...(backend === undefined ? {} : { getSelectedStorageBackend: () => backend }) });
+  assert.equal(A.canSeal(ss(true, 'basic_text')), false);
+  assert.equal(A.canSeal(ss(true, 'unknown')), false);
+  assert.equal(A.canSeal(ss(false, 'gnome_libsecret')), false);
+  assert.equal(A.canSeal(ss(true, 'gnome_libsecret')), true);
+  assert.equal(A.canSeal(ss(true)), true);   // macOS / Windows have no backend call
+  assert.equal(A.canSeal({ isEncryptionAvailable: () => { throw new Error('x'); } }), false);
+});
+
+test('strictSafeStorage never lets the token store fall back to plaintext', () => {
+  const weak = { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'basic_text', encryptString: (t) => Buffer.from(t) };
+  const s = A.strictSafeStorage(weak);
+  assert.equal(s.isEncryptionAvailable(), true);   // so tokenStore takes the sealed path, which then throws and writes nothing
+  assert.throws(() => s.encryptString('k'));
+  const MS = require('../src/mcp-servers.js');
+  const SEALED = require('../src/sealed.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apns-store-'));
+  const store = MS.tokenStore(dir, s, SEALED.PURPOSE.APNS_KEY);
+  assert.equal(store.save('key', 'AAAA'), false);
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => /\.(txt|bin)$/.test(f)), []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('Key ID and Team ID are trimmed and upper-cased; a malformed value is reported, not saved', () => {
+  assert.equal(A.normalizeId(' abc123defg '), 'ABC123DEFG');
+  const ok = A.settingChanges({ apnsKeyId: ' abc123defg ', apnsTeamId: 'team123456', apnsTopic: ' com.x.y ' }, {});
+  assert.deepEqual(ok, { changes: { apnsKeyId: 'ABC123DEFG', apnsTeamId: 'TEAM123456', apnsTopic: 'com.x.y' }, invalid: [] });
+  const bad = A.settingChanges({ apnsKeyId: 'short', apnsTeamId: 'TEAM12345!', apnsTopic: 'a b' }, { apnsKeyId: 'ABC123DEFG' });
+  assert.deepEqual(bad, { changes: {}, invalid: ['apnsKeyId', 'apnsTeamId', 'apnsTopic'] });
+  assert.deepEqual(A.settingChanges({ apnsKeyId: '' }, { apnsKeyId: 'ABC123DEFG' }), { changes: { apnsKeyId: '' }, invalid: [] });   // empty clears
+  assert.deepEqual(A.settingChanges({ apnsKeyId: 'ABC123DEFG' }, { apnsKeyId: 'ABC123DEFG' }), { changes: {}, invalid: [] });   // unchanged
+});
+
+test('readKeyFile reads a regular .p8 and refuses a directory, a FIFO and a big file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apns-file-'));
+  const good = path.join(dir, 'k.p8');
+  fs.writeFileSync(good, PEM);
+  assert.equal(A.readKeyFile(good), PEM);
+  assert.equal(A.readKeyFile(dir), '');
+  const big = path.join(dir, 'big.p8');
+  fs.writeFileSync(big, 'x'.repeat(5000));
+  assert.equal(A.readKeyFile(big), '');
+  const fifo = path.join(dir, 'pipe.p8');
+  try { execFileSync('mkfifo', [fifo]); assert.equal(A.readKeyFile(fifo), ''); } catch (e) { if (e.code !== 'ENOENT') throw e; }   // returns at once, does not block
+  assert.equal(A.readKeyFile(path.join(dir, 'missing.p8')), '');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a 403 resets the JWT cache only for ExpiredProviderToken, and not before the 20-minute re-sign limit', async () => {
+  const mk = (reason) => direct({ res: { status: 403, body: JSON.stringify({ reason }) } });
+  const jwts = (r) => r.reqs.map((q) => q.headers.authorization);
+  // wrong key / team: never re-signed, even long after
+  const a = mk('InvalidProviderToken');
+  await a.d.send(msg()); a.tick(25 * 60 * 1000); await a.d.send(msg());
+  assert.equal(jwts(a)[0], jwts(a)[1]);
+  // expired, but the token is younger than 20 minutes: kept (no hammering)
+  const b = mk('ExpiredProviderToken');
+  await b.d.send(msg()); b.tick(5 * 60 * 1000); await b.d.send(msg()); b.tick(1000); await b.d.send(msg());
+  assert.equal(new Set(jwts(b)).size, 1);
+  // expired and old enough: a fresh token is signed
+  const c = mk('ExpiredProviderToken');
+  await c.d.send(msg()); c.tick(21 * 60 * 1000); await c.d.send(msg()); await c.d.send(msg());
+  assert.notEqual(jwts(c)[0], jwts(c)[2]);
+});
+
+test('a failed key read keeps direct mode on: the next push-token does not re-register via the relay', async () => {
+  let broken = false;
+  const d = A.createApnsDirect({ keyPresent: () => true, keyText: () => { if (broken) throw new Error('decrypt'); return PEM; }, keyId: () => KEY_ID, teamId: () => TEAM_ID, topic: () => '', request: async () => ({ status: 200, body: '' }) });
+  assert.equal(d.configured(), true);
+  broken = true;
+  assert.equal(d.configured(), true);
+  assert.deepEqual(await d.send(msg()), { ok: false, status: 0, drop: false });   // the send fails; it does not throw
+  // keyPresent itself failing keeps the last known state
+  let present = true;
+  const e = A.createApnsDirect({ keyPresent: () => { if (!present) throw new Error('x'); return true; }, keyText: () => PEM, keyId: () => KEY_ID, teamId: () => TEAM_ID, topic: () => '' });
+  assert.equal(e.configured(), true); present = false;
+  assert.equal(e.configured(), true);
+  // through the phone-push: no relay call, the direct registration is kept
+  const files = new Map(); const fetches = [];
+  const p = createPhonePush({ relayUrl: () => 'https://relay.example.com', body: () => 'x', fetch: async (u) => { fetches.push(u); return { ok: true, status: 200, json: async () => ({}) }; },
+    store: { load: (id) => files.get(id) || '', save: (id, s) => files.set(id, s), remove: (id) => files.delete(id), ids: () => [...files.keys()] }, direct: d });
+  assert.equal(await p.onToken('ph', { token: TOKEN, env: 'sandbox' }), true);
+  assert.deepEqual(fetches, []);
+});
+
+/** A fake http2 client that never answers: records destroy / close and exposes the timeout callback. */
+function fakeClient() {
+  const c = new EventEmitter();
+  c.calls = [];
+  c.setTimeout = (ms, cb) => { c.timeoutCb = cb; };
+  c.request = () => { const r = new EventEmitter(); r.setEncoding = () => {}; r.end = () => {}; c.req = r; return r; };
+  c.destroy = () => { c.calls.push('destroy'); };
+  c.close = () => { c.calls.push('close'); };
+  return c;
+}
+
+test('http2Request destroys the session on timeout, error, GOAWAY and a closed stream (never close())', async () => {
+  for (const trigger of [(c) => c.timeoutCb(), (c) => c.emit('error', new Error('x')), (c) => c.emit('goaway'), (c) => c.req.emit('close')]) {
+    const c = fakeClient();
+    const p = A.http2Request('h', { ':path': '/3/device/x' }, '{}', 8000, { connect: () => c });
+    trigger(c);
+    assert.deepEqual(await p, { status: 0, body: '' });
+    assert.deepEqual(c.calls, ['destroy']);
+  }
+});
+
+test('http2Request against a local self-signed HTTP/2 server', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apns-tls-'));
+  try {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem'),
+      '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost'], { stdio: 'ignore' });
+  } catch { t.skip('openssl is not available'); fs.rmSync(dir, { recursive: true, force: true }); return; }
+  const cert = fs.readFileSync(path.join(dir, 'c.pem'));
+  const seen = [];
+  const server = http2.createSecureServer({ key: fs.readFileSync(path.join(dir, 'k.pem')), cert });
+  server.on('stream', (stream, headers) => {
+    let body = '';
+    stream.on('data', (c) => { body += c; });
+    stream.on('end', () => {
+      seen.push({ method: headers[':method'], path: headers[':path'], auth: headers.authorization, topic: headers['apns-topic'], body });
+      const reject = headers[':path'].endsWith('/bad');
+      stream.respond({ ':status': reject ? 410 : 200 });
+      stream.end(reject ? JSON.stringify({ reason: 'Unregistered' }) : '');
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const connect = () => http2.connect(`https://localhost:${port}`, { ca: cert });
+  try {
+    const ok = await A.http2Request('api.sandbox.push.apple.com', { ':path': '/3/device/abc', authorization: 'bearer t', 'apns-topic': 'com.x.y' }, '{"aps":{}}', 4000, { connect });
+    assert.deepEqual(ok, { status: 200, body: '' });
+    assert.deepEqual(seen[0], { method: 'POST', path: '/3/device/abc', auth: 'bearer t', topic: 'com.x.y', body: '{"aps":{}}' });
+    const gone = await A.http2Request('h', { ':path': '/3/device/bad' }, '{}', 4000, { connect });
+    assert.equal(gone.status, 410);
+    assert.equal(JSON.parse(gone.body).reason, 'Unregistered');
+    // an untrusted certificate (no ca) is a network failure, not a throw
+    const untrusted = await A.http2Request('h', { ':path': '/x' }, '{}', 4000, { connect: () => http2.connect(`https://localhost:${port}`) });
+    assert.deepEqual(untrusted, { status: 0, body: '' });
+  } finally { server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

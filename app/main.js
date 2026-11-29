@@ -3739,9 +3739,10 @@ let machineTimer = null;
 const pushStore = () => MS.tokenStore(path.join(app.getPath('userData'), 'push-secrets'), safeStorage, SEALED.PURPOSE.PUSH_SECRET);
 // Direct APNs mode (src/apns-direct.js): the person's own .p8 key, sealed with safeStorage in userData/apns-key (never plaintext, never in
 // state.json, never logged, never sent to the renderer); the ids and topic are plain settings.
-const apnsKeyStore = () => MS.tokenStore(path.join(app.getPath('userData'), 'apns-key'), safeStorage, SEALED.PURPOSE.APNS_KEY);
+const apnsKeyStore = () => MS.tokenStore(path.join(app.getPath('userData'), 'apns-key'), APNS.strictSafeStorage(safeStorage), SEALED.PURPOSE.APNS_KEY);
 const apnsKeySet = () => { try { return apnsKeyStore().has('key'); } catch { return false; } };
 const apnsDirect = APNS.createApnsDirect({
+  keyPresent: apnsKeySet,
   keyText: () => APNS.decodeKey(apnsKeyStore().load('key') || ''),
   keyId: () => state.apnsKeyId || '', teamId: () => state.apnsTeamId || '', topic: () => state.apnsTopic || '',
   log: (...a) => console.warn('[push]', ...a),
@@ -4851,7 +4852,7 @@ async function m365Token(a) {
   if (!refreshToken) throw new Error('no-secret');
   const t = await GRAPH.refresh(fetch, { clientId: a.clientId, tenant: a.tenant, refreshToken });
   // never in clear (as mail:save): without the keychain the rotated token is not written and the stored one is kept
-  if (t.refreshToken !== refreshToken && safeStorage.isEncryptionAvailable()) mailSecrets().save(a.id, t.refreshToken);
+  if (t.refreshToken !== refreshToken && APNS.canSeal(safeStorage)) mailSecrets().save(a.id, t.refreshToken);
   mailToken.set(a.id, { accessToken: t.accessToken, expiresAt: t.expiresAt });
   return t.accessToken;
 }
@@ -4974,7 +4975,7 @@ function mailCommitAccounts(list) {
 ipcMain.handle('mail:save', async (_e, f) => {
   if (!stateWritable) return { ok: false, error: 'state' };
   if (f?.provider === 'm365') return { ok: false, error: 'provider' };
-  if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'no-keychain' };
+  if (!APNS.canSeal(safeStorage)) return { ok: false, error: 'no-keychain' };
   const r = MST.accountFromForm(mailAccounts(), f || {});
   if (r.error) return { ok: false, error: r.error };
   let account = r.account;
@@ -5010,7 +5011,7 @@ ipcMain.handle('mail:test', async (_e, id) => {
 let m365Flow = null;   // { cancelled }
 ipcMain.handle('mail:m365Start', async (_e, f) => {
   if (!stateWritable) return { ok: false, error: 'state' };
-  if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'no-keychain' };
+  if (!APNS.canSeal(safeStorage)) return { ok: false, error: 'no-keychain' };
   if (!GRAPH.validClient(f?.clientId) || !GRAPH.validTenant(f?.tenant || 'common')) return { ok: false, error: 'client' };
   if (m365Flow) m365Flow.cancelled = true;
   const flow = { cancelled: false };
@@ -7979,24 +7980,20 @@ ipcMain.handle('board:report', (e, range, groupBy) => {
 
 // Direct APNs key: the main process reads the picked .p8, checks it is an EC P-256 key and seals it; the renderer only learns ok / keySet.
 ipcMain.handle('push:chooseKey', async () => {
-  if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'no-keychain', keySet: apnsKeySet() };   // never store the key unencrypted
+  if (!APNS.canSeal(safeStorage)) return { ok: false, error: 'no-keychain', keySet: apnsKeySet() };   // never store the key unencrypted (also not with the basic_text backend)
   const r = await dialog.showOpenDialog(win, { title: T('main.apnsPickKey'), properties: ['openFile'], filters: [{ name: 'APNs key', extensions: ['p8'] }] });
   if (r.canceled || !r.filePaths[0]) return { ok: false, error: 'canceled', keySet: apnsKeySet() };
-  let text = '';
-  try { text = fs.statSync(r.filePaths[0]).size <= 4096 ? fs.readFileSync(r.filePaths[0], 'utf8') : ''; } catch { /* unreadable */ }
+  const text = APNS.readKeyFile(r.filePaths[0]);   // a regular file only, at most 4 KB
   if (!APNS.parseP8(text)) return { ok: false, error: 'bad-key', keySet: apnsKeySet() };
+  if (!APNS.canSeal(safeStorage)) return { ok: false, error: 'no-keychain', keySet: apnsKeySet() };   // re-checked after the dialog: the keychain may have changed meanwhile
   const saved = apnsKeyStore().save('key', APNS.encodeKey(text));
   apnsDirect.reset();
   return { ok: saved !== false, error: saved === false ? 'save-failed' : '', keySet: apnsKeySet() };
 });
 ipcMain.handle('push:removeKey', () => { try { apnsKeyStore().remove('key'); } catch { /* none */ } apnsDirect.reset(); return { ok: true, keySet: apnsKeySet() }; });
 ipcMain.handle('prefs:set', (_e, p) => {
-  /** @type {Array<{ k: 'apnsKeyId' | 'apnsTeamId' | 'apnsTopic', re: RegExp }>} */
-  const apnsFields = [{ k: 'apnsKeyId', re: APNS.KEY_ID_RE }, { k: 'apnsTeamId', re: APNS.TEAM_ID_RE }, { k: 'apnsTopic', re: APNS.TOPIC_RE }];
-  for (const { k, re } of apnsFields) {   // direct APNs settings: empty clears, a malformed value is ignored
-    const raw = p ? /** @type {any} */ (p)[k] : undefined;
-    if (typeof raw === 'string') { const v = raw.trim(); if ((v === '' || re.test(v)) && v !== (/** @type {any} */ (state)[k] || '')) { commit({ ...state, [k]: v }); apnsDirect.reset(); } }
-  }
+  const apnsPatch = APNS.settingChanges(p, state);   // direct APNs settings: empty clears, a malformed value is reported back and not saved
+  if (Object.keys(apnsPatch.changes).length) { commit({ ...state, ...apnsPatch.changes }); apnsDirect.reset(); }
   if (p && typeof p.pushRelayUrl === 'string') { const u = PP.normalizeRelayUrl(p.pushRelayUrl); if (u !== PP.normalizeRelayUrl(state.pushRelayUrl)) commit({ ...state, pushRelayUrl: u }); }   // phone push: empty = off
   if (p && typeof p.resume === 'boolean' && p.resume !== prefs().resume) commit({ ...state, resume: p.resume });
   if (p && typeof p.resumeWork === 'boolean' && p.resumeWork !== prefs().resumeWork) commit({ ...state, resumeWork: p.resumeWork });
@@ -8035,7 +8032,7 @@ ipcMain.handle('prefs:set', (_e, p) => {
   }
   // keep computer awake (v3.78): applied at once (Off releases the block now, Always takes it now)
   if (p && KA.KEEP_AWAKE_CHOICES.includes(p.keepAwake) && p.keepAwake !== prefs().keepAwake) { commit({ ...state, keepAwake: p.keepAwake }); syncKeepAwake(); }
-  return prefs();
+  return { ...prefs(), apnsInvalid: apnsPatch.invalid };
 });
 
 // --- language
