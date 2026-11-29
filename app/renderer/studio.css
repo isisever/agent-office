@@ -1168,3 +1168,10 @@ body.studio #studio-sidebar .st-needs-badge {
   margin-left: auto; min-width: 16px; padding: 0 5px; border-radius: 8px; text-align: center; font-size: 10px; font-weight: 600; line-height: 16px;
   font-variant-numeric: tabular-nums; background: var(--accent); color: var(--accent-fg, #fff);
 }
+
+/* collapsed group roll-up: a small badge for the hidden projects (waiting > done > working); its count is not the project count */
+body.studio #studio-sidebar .st-rollup { flex: none; display: inline-flex; align-items: center; gap: 4px; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; box-sizing: border-box; font-size: 10px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums; }
+body.studio #studio-sidebar .st-rollup-waiting { border: 1px solid var(--st-attn-line); color: var(--st-attn-ink); background: var(--st-attn-tint); }
+body.studio #studio-sidebar .st-rollup-done { border: 1px solid var(--st-border-strong); color: var(--st-label); font-weight: 700; }
+body.studio #studio-sidebar .st-rollup-working { color: var(--st-faint); }
+body.studio #studio-sidebar .st-rollup .st-spin { width: 8px; height: 8px; margin: 0; }

@@ -204,7 +204,7 @@ function notify(title, body, projectId) {
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
-    if (projectId && P.findProject(state, projectId)) commit(P.setActive(state, projectId));
+    if (projectId && P.findProject(state, projectId)) { commit(P.setActive(state, projectId)); send('studio:reveal-project', projectId); }
   });
   n.show();
 }

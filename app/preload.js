@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     openFolder: (id) => ipcRenderer.invoke('projects:openFolder', id),   // opens the project's folder in the file manager → boolean
     menu: (id) => ipcRenderer.invoke('projects:menu', id),   // right click: native menu (move the session to another computer, v3.4)
     onChange: listen('projects:changed'),
+    onReveal: listen('studio:reveal-project'),   // a clicked notification: the project id to bring into view in the Studio list
     rename: (id, name) => ipcRenderer.invoke('projects:rename', id, name),   // v3.200 the display name only (1-80 chars)
     onRenameStart: listen('projects:renameStart'),   // the classic sidebar's native menu → inline name box
   },
