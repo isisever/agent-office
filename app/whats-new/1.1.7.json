@@ -1,0 +1,77 @@
+{
+  "version": "1.1.7",
+  "items": [
+    {
+      "id": "studio-file-links",
+      "experience": "both",
+      "title": {
+        "en": "File paths in Studio chat are clickable",
+        "tr": "Studio sohbetindeki dosya yolları tıklanabilir"
+      },
+      "body": {
+        "en": "Absolute file paths in a chat message become links, and documents show as file cards you can open.",
+        "tr": "Sohbet mesajlarındaki mutlak dosya yolları bağlantıya dönüşür ve belgeler açabileceğiniz dosya kartları olarak görünür."
+      }
+    },
+    {
+      "id": "studio-add-project",
+      "experience": "both",
+      "title": {
+        "en": "Add project from the Studio + menu",
+        "tr": "Studio + menüsünden proje ekleme"
+      },
+      "body": {
+        "en": "The Projects heading menu now has Add project next to New group, and the empty state uses the same flow.",
+        "tr": "Projeler başlığındaki menüde Yeni grup yanında Proje ekle seçeneği var; boş durum da aynı akışı kullanır."
+      }
+    },
+    {
+      "id": "studio-routines-page",
+      "experience": "both",
+      "title": {
+        "en": "Routines page in Studio",
+        "tr": "Studio'da Rutinler sayfası"
+      },
+      "body": {
+        "en": "A Routines entry in Studio opens the routines page, with New routine.",
+        "tr": "Studio'daki Rutinler girişi, Yeni rutin ile birlikte rutinler sayfasını açar."
+      }
+    },
+    {
+      "id": "rename-input-drag",
+      "experience": "both",
+      "title": {
+        "en": "Select text while renaming",
+        "tr": "Yeniden adlandırırken metin seçimi"
+      },
+      "body": {
+        "en": "Selecting text with the mouse now works in rename fields inside draggable cards.",
+        "tr": "Sürüklenebilir kartlardaki yeniden adlandırma alanlarında fareyle metin seçimi artık çalışıyor."
+      }
+    },
+    {
+      "id": "studio-close-sleeping",
+      "experience": "both",
+      "title": {
+        "en": "Close sleeping tabs without waking them",
+        "tr": "Uyuyan sekmeleri uyandırmadan kapatma"
+      },
+      "body": {
+        "en": "Closing a sleeping tab keeps its session and no longer wakes it.",
+        "tr": "Uyuyan bir sekmeyi kapatmak oturumunu korur ve artık onu uyandırmaz."
+      }
+    },
+    {
+      "id": "studio-closed-group",
+      "experience": "both",
+      "title": {
+        "en": "Collapsed Closed group",
+        "tr": "Daraltılmış Kapalı grubu"
+      },
+      "body": {
+        "en": "Closed sessions are listed in a collapsed Closed (n) group.",
+        "tr": "Kapatılan oturumlar daraltılmış bir Kapalı (n) grubunda listelenir."
+      }
+    }
+  ]
+}
