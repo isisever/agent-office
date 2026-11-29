@@ -241,13 +241,39 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   picker.hidden = true;
   agentView.tabIndex = -1;
   agentView.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeAgent(); } });
-  el.append(banner, fbBar, faBox, list, empty, agentView, picker, live, card, endBox, contBox, agentBar, replyBar, composer, why);
+  const vpnCard = h('div', { class: 'chat-menu chat-vpn-code' });
+  vpnCard.hidden = true;
+  el.append(banner, fbBar, faBox, list, empty, agentView, picker, live, vpnCard, card, endBox, contBox, agentBar, replyBar, composer, why);
   // v3.120 Studio UX: "jump to latest" while the list is scrolled up
   const jump = h('button', { class: 'chat-jump chat-studio-only', type: 'button', title: t('chat.jumpLatest'), 'aria-label': t('chat.jumpLatest'), onclick: () => { list.scrollTo?.({ top: list.scrollHeight, behavior: 'smooth' }); } }, icon('down', 14), h('span', {}, t('chat.jumpLatest')));
   jump.hidden = true;
   el.append(jump);
   list.addEventListener('scroll', () => { jump.hidden = list.scrollHeight - list.scrollTop - list.clientHeight < 120; }, { passive: true });
   card.hidden = true;
+  // VPN MFA: `ao-vpn up` needs a one-time code. A secure card (masked input, not part of the conversation) for the session
+  // that ran the command. The code goes to main only (vpn.submitCode); it is never put in the transcript or shown again.
+  let vpnReq = null, vpnTick = 0;
+  const vpnApi = /** @type {any} */ (window).agentOffice?.vpn;
+  const vpnClose = () => { window.clearInterval(vpnTick); vpnReq = null; vpnCard.hidden = true; vpnCard.replaceChildren(); };
+  const vpnDraw = (req) => {
+    vpnReq = req;
+    const input = h('input', { class: 'chat-vpn-input', type: 'password', inputmode: 'numeric', autocomplete: 'off', maxlength: '10', 'aria-label': t('chat.vpn.code') });
+    const left = h('span', { class: 'chat-vpn-left' });
+    const go = h('button', { class: 'chat-send', disabled: 'true', onclick: async () => {
+      const v = input.value; input.value = ''; go.disabled = true;
+      if (!(await vpnApi.submitCode(req.id, v))) { input.focus(); }
+    } }, t('chat.vpn.connect'));
+    input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, ''); go.disabled = input.value.length < 4; });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !go.disabled) go.click(); });
+    const tick = () => { left.textContent = t('chat.vpn.left', { s: Math.max(0, Math.ceil((req.expiresAt - Date.now()) / 1000)) }); };
+    tick(); vpnTick = window.setInterval(tick, 1000);
+    vpnCard.replaceChildren(h('div', { class: 'chat-menu-title' }, t('chat.vpn.title', { profile: req.profile })), input, left,
+      h('div', { class: 'chat-opts' }, go, h('button', { class: 'chat-send', onclick: () => vpnApi.cancelCode(req.id) }, t('chat.vpn.cancel'))));
+    vpnCard.hidden = false; input.focus();
+    vpnApi.codeShown(req.id);
+  };
+  const offVpnReq = vpnApi?.onCodeRequest?.((req) => { if (req && req.tab === ptyId && !vpnReq) vpnDraw(req); });
+  const offVpnDone = vpnApi?.onCodeDone?.((d) => { if (vpnReq && d && d.id === vpnReq.id) vpnClose(); });
   banner.hidden = true;
   why.hidden = true;
 
@@ -1425,6 +1451,6 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     paste: () => pasteFromMenu(),
     /** v3.112 a line under the input (why the Terminal button did not switch). */
     note: (text) => note(String(text || '')),
-    destroy() { offBash?.(); for (const id of bashRuns.keys()) api.chat.bashStop(id); shown = false; window.clearInterval(timer); window.clearInterval(menuTimer); document.removeEventListener('click', closeMore); el.remove(); },
+    destroy() { offBash?.(); offVpnReq?.(); offVpnDone?.(); window.clearInterval(vpnTick); for (const id of bashRuns.keys()) api.chat.bashStop(id); shown = false; window.clearInterval(timer); window.clearInterval(menuTimer); document.removeEventListener('click', closeMore); el.remove(); },
   };
 }

@@ -1,0 +1,156 @@
+// VPN MFA: node --test app/test/vpn-mfa.test.cjs. Everything is mocked: no VPN client runs, no VPN is connected.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const V = require('../src/vpn.js');
+const M = require('../src/vpn-mfa.js');
+const CLI = require('../src/vpn-cli.js');
+
+const CODE = '734981';
+const prof = { id: 'openfortivpn:work', adapter: 'openfortivpn', name: 'work' };
+
+/** A broker whose renderer answers on demand. */
+function rig(opts = {}) {
+  const sent = []; const timers = [];
+  const broker = M.createCodeBroker({ send: (ch, p) => sent.push([ch, p]), newId: () => 'r1', native: opts.native,
+    setTimeout: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; }, clearTimeout: (t) => { if (t) t.dead = true; } });
+  return { broker, sent, timers, fire: (ms) => timers.filter((t) => t.ms === ms && !t.dead).forEach((t) => t.fn()) };
+}
+
+test('modes: new profiles ask; auth needs an account; no secrets stored', () => {
+  assert.deepEqual(M.modeOf(undefined, 'x'), { mode: 'ask' });
+  assert.deepEqual(M.normalizeMfa({ a: { mode: 'none' }, b: { mode: 'auth' }, c: { mode: 'auth', account: 'k1' }, d: { mode: 'zzz' } }), { a: { mode: 'none' }, c: { mode: 'auth', account: 'k1' }, d: { mode: 'ask' } });
+  assert.deepEqual(M.withMode({}, 'p', 'auth', 'k9'), { p: { mode: 'auth', account: 'k9' } });
+});
+
+test('card flow: request -> shown -> submit resolves with the code for main only; the card is told to close', async () => {
+  const { broker, sent } = rig();
+  const p = broker.askCode({ profile: prof, tab: 't1' });
+  assert.equal(sent[0][0], 'vpn:codeRequest');
+  assert.deepEqual(Object.keys(sent[0][1]).sort(), ['expiresAt', 'id', 'profile', 'profileId', 'tab']);
+  assert.equal(broker.shown('r1'), true);
+  assert.equal(broker.submit('r1', 'abc'), false);   // malformed: the card stays
+  assert.equal(broker.open().length, 1);
+  assert.equal(broker.submit('r1', CODE), true);
+  assert.deepEqual(await p, { status: 'ok', code: CODE });
+  assert.equal(sent.at(-1)[0], 'vpn:codeDone');
+  assert.equal(JSON.stringify(sent).includes(CODE), false, 'the code is never sent back to the renderer');
+});
+
+test('cancel and 120 s timeout', async () => {
+  let r = rig(); let p = r.broker.askCode({ profile: prof, tab: 't' });
+  r.broker.cancel('r1'); assert.deepEqual(await p, { status: 'cancelled' });
+  r = rig(); p = r.broker.askCode({ profile: prof, tab: 't' });
+  assert.ok(r.timers.some((t) => t.ms === 120000));
+  r.fire(120000); assert.deepEqual(await p, { status: 'timeout' });
+  assert.equal(r.broker.submit('r1', CODE), false, 'a late code is refused');
+});
+
+test('no chat shows the card: the native window opens; a chat that shows it suppresses it', async () => {
+  let opened = 0;
+  let r = rig({ native: async () => { opened++; } });
+  r.broker.askCode({ profile: prof, tab: 'none' }); r.fire(1500); assert.equal(opened, 1);
+  r = rig({ native: async () => { opened++; } });
+  r.broker.askCode({ profile: prof, tab: 't' }); r.broker.shown('r1'); r.fire(1500); assert.equal(opened, 1);
+});
+
+/** A fake child process that records argv and stdin. */
+function fakeSpawn() {
+  const calls = [];
+  const spawn = (file, args) => {
+    const c = new EventEmitter(); c.exitCode = null; c.kill = () => { c.exitCode = 0; };
+    let data = ''; c.stdin = new EventEmitter(); c.stdin.end = (d) => { data += d || ''; }; calls.push({ file, args, stdin: () => data, child: c });
+    return c;
+  };
+  return { spawn, calls };
+}
+const which = (b) => ({ openfortivpn: '/bin/openfortivpn', openconnect: '/bin/openconnect' }[b] || null);
+
+test('adapters feed the code on stdin, never argv; only existing binaries are listed', async () => {
+  const { spawn, calls } = fakeSpawn();
+  const ads = M.codeAdapters({ spawn, which, home: '/h', readdir: (d) => (d.includes('openfortivpn') ? ['work.conf'] : d.includes('openconnect') ? ['corp.conf'] : []) });
+  assert.deepEqual(ads.map((a) => a.id), ['openfortivpn', 'openconnect']);   // no openvpn binary
+  for (const a of ads) {
+    const [name] = await a.list();
+    await a.upWithCode(name, CODE);
+    const c = calls.at(-1);
+    assert.equal(c.args.join(' ').includes(CODE), false, `${a.id}: code not in argv`);
+    assert.equal(c.stdin(), `${CODE}\n`, `${a.id}: code on stdin`);
+    assert.equal(await a.status(name), 'connected');
+    await a.down(name); assert.equal(await a.status(name), 'disconnected');
+  }
+});
+
+test('openvpn gets the code over the management socket, not argv', async () => {
+  const sent = []; const calls = [];
+  const netMod = { createConnection: () => { const c = new EventEmitter(); c.write = (d) => { sent.push(d); }; c.destroy = () => {}; setTimeout(() => { c.emit('connect'); setTimeout(() => c.emit('data', "PASSWORD:Need 'Auth' username/password\n"), 5); }, 0); return c; } };
+  const spawn = (file, args) => { calls.push(args); const c = new EventEmitter(); c.exitCode = null; return c; };
+  const ads = M.codeAdapters({ spawn, which: (b) => (b === 'openvpn' ? '/bin/openvpn' : null), home: '/h', readdir: (d) => (d.endsWith('/openvpn') ? ['hq.ovpn'] : []), netMod, tmpdir: require('node:os').tmpdir() });
+  await ads[0].upWithCode('hq', CODE);
+  assert.equal(calls[0].join(' ').includes(CODE), false);
+  assert.ok(sent.join('').includes(CODE));
+});
+
+function flow(over = {}) {
+  const log = []; const out = [];
+  const ad = { id: 'openfortivpn', acceptsCode: true, upWithCode: async (n, c) => { log.push(['upWithCode', c]); } };
+  const vpn = { adapterOf: () => over.adapter || ad, status: async () => over.status || 'connected', up: async () => { log.push(['up']); }, codeFor: async () => over.auth ?? null };
+  return { log, out, vpn, ad };
+}
+
+test('up with mode ask: the code reaches the adapter but never the result, error text or logs', async () => {
+  const lines = []; const orig = { log: console.log, err: console.error }; console.log = (...a) => lines.push(a.join(' ')); console.error = (...a) => lines.push(a.join(' '));
+  try {
+    const f = flow(); const { broker } = rig();
+    const done = V.runCommand({ action: 'up', profile: 'work' }, { vpn: { ...f.vpn, resolve: async () => prof, list: async () => [prof] }, ask: async () => true, getConsent: () => [prof.id], setConsent() {},
+      mfa: (p) => M.upWithMfa(p, { vpn: f.vpn, getMfa: () => ({}), broker, tab: 't' }) });
+    await new Promise((r) => setImmediate(r)); broker.submit('r1', CODE);
+    const r = await done;
+    assert.deepEqual(f.log, [['upWithCode', CODE]]);
+    assert.deepEqual(r, { ok: true, text: 'openfortivpn:work: connected' });
+    assert.equal(JSON.stringify(r).includes(CODE), false);
+    // through the CLI: captured output
+    const io = { out: (s) => lines.push(s), err: (s) => lines.push(s) };
+    await CLI.main(['up', 'work'], { AGENT_OFFICE_VPN_SOCKET: 's', AGENT_OFFICE_VPN_TOKEN: 't' }, io, { call: async () => r });
+    assert.equal(lines.join('\n').includes(CODE), false);
+  } finally { console.log = orig.log; console.error = orig.err; }
+});
+
+test('cancel and timeout reach the CLI as plain words, and nothing is connected', async () => {
+  for (const [how, word] of [['cancel', 'cancelled'], ['timeout', 'timeout']]) {
+    const f = flow(); const r = rig();
+    const p = M.upWithMfa(prof, { vpn: f.vpn, getMfa: () => ({}), broker: r.broker, tab: 't' });
+    if (how === 'cancel') r.broker.cancel('r1'); else r.fire(120000);
+    const res = await p;
+    assert.equal(res.ok, false); assert.ok(res.error.endsWith(word)); assert.deepEqual(f.log, []);
+  }
+});
+
+test('mode none connects without a code; auth feeds codeFor with no card', async () => {
+  let f = flow(); const r = rig();
+  await M.upWithMfa(prof, { vpn: f.vpn, getMfa: () => ({ [prof.id]: { mode: 'none' } }), broker: r.broker, tab: 't' });
+  assert.deepEqual(f.log, [['up']]); assert.equal(r.sent.length, 0);
+  f = flow({ auth: '112233' });
+  const res = await M.upWithMfa(prof, { vpn: f.vpn, getMfa: () => ({ [prof.id]: { mode: 'auth', account: 'k' } }), broker: r.broker, tab: 't' });
+  assert.deepEqual(f.log, [['upWithCode', '112233']]); assert.equal(r.sent.length, 0); assert.equal(JSON.stringify(res).includes('112233'), false);
+  f = flow({ auth: null });
+  assert.equal((await M.upWithMfa(prof, { vpn: f.vpn, getMfa: () => ({ [prof.id]: { mode: 'auth', account: 'k' } }), broker: r.broker, tab: 't' })).ok, false);
+});
+
+test('scutil (FortiClient): no card; starts, waits for the person, reports connected or timeout', async () => {
+  const sc = { id: 'scutil' }; const p = { id: 'scutil:Forti', name: 'Forti' };
+  let n = 0; let clock = 0; const r = rig(); let ups = 0;
+  const vpn = { adapterOf: () => sc, up: async () => { ups++; }, status: async () => (++n >= 3 ? 'connected' : 'connecting') };
+  const ok = await M.upWithMfa(p, { vpn, getMfa: () => ({}), broker: r.broker, tab: 't', sleep: async () => { clock += 2000; }, now: () => clock });
+  assert.equal(ok.ok, true); assert.ok(ok.text.includes('waiting for you to enter the code in FortiClient')); assert.ok(ok.text.endsWith('connected')); assert.equal(ups, 1); assert.equal(r.sent.length, 0);
+  clock = 0;
+  const bad = await M.upWithMfa(p, { vpn: { ...vpn, status: async () => 'connecting' }, getMfa: () => ({}), broker: r.broker, tab: 't', sleep: async () => { clock += 2000; }, now: () => clock });
+  assert.equal(bad.ok, false); assert.ok(bad.error.endsWith('timeout')); assert.ok(clock >= 120000);
+});
+
+test('first consent can pick the mode; existing boolean ask still works', async () => {
+  const modes = []; const base = { vpn: { resolve: async () => prof, up: async () => {}, status: async () => 'connected' }, getConsent: () => [], setConsent() {} };
+  await V.runCommand({ action: 'up', profile: 'work' }, { ...base, ask: async () => ({ allow: true, mode: 'none' }), setMfaMode: (id, m) => modes.push([id, m]) });
+  assert.deepEqual(modes, [[prof.id, 'none']]);
+  assert.equal((await V.runCommand({ action: 'up', profile: 'work' }, { ...base, ask: async () => false })).ok, false);
+});

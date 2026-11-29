@@ -1,0 +1,15 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>body{font:14px -apple-system,system-ui,sans-serif;margin:20px;display:flex;flex-direction:column;gap:12px}h1{font-size:16px;margin:0}input{font-size:22px;letter-spacing:6px;text-align:center;padding:8px}.row{display:flex;gap:8px;justify-content:flex-end}</style></head>
+<body><h1 id="t"></h1><div id="h"></div>
+<input id="c" type="password" inputmode="numeric" autocomplete="off" maxlength="10" aria-label="code">
+<div class="row"><button id="no"></button><button id="ok" disabled></button></div>
+<script>
+const q = new URLSearchParams(location.search), id = q.get('id');
+t.textContent = q.get('title'); h.textContent = q.get('hint'); no.textContent = q.get('cancel'); ok.textContent = q.get('connect');
+c.addEventListener('input', () => { c.value = c.value.replace(/\D/g, ''); ok.disabled = c.value.length < 4; });
+const go = async () => { if (ok.disabled) return; const v = c.value; c.value = ''; ok.disabled = true; if (await window.vpnCode.submit(id, v)) window.close(); else c.focus(); };
+ok.onclick = go; c.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+no.onclick = async () => { await window.vpnCode.cancel(id); window.close(); };
+c.focus();
+</script></body></html>

@@ -180,8 +180,18 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
         const box = el('div', { class: 'st-set-block' }, head(null));
         /** @type {any} */ (window).agentOffice.vpn.consents().then((/** @type {string[]} */ ids) => {
           if (!ids.length) { box.append(notice(t('studio.set.noVpn'))); return; }
-          for (const id of ids) box.append(el('div', { class: 'st-set-item' }, el('span', { class: 'st-set-item-name' }, id),
-            button(t('studio.set.revokeVpn'), async () => { await /** @type {any} */ (window).agentOffice.vpn.revoke(id); draw(); })));
+          const api = /** @type {any} */ (window).agentOffice;
+          box.append(notice(t('studio.set.vpnMfaHelp')));
+          Promise.all([api.vpn.mfa(), api.auth.list()]).then(([mfa, accounts]) => { for (const id of ids) {
+            const cur = mfa[id] || { mode: 'ask' };
+            const sel = /** @type {HTMLSelectElement} */ (el('select', { class: 'st-set-input', 'aria-label': t('studio.set.vpnMfa'), onchange: async () => {
+              const v = sel.value; await api.vpn.setMfa(id, v.startsWith('auth:') ? 'auth' : v, v.startsWith('auth:') ? v.slice(5) : ''); } },
+              el('option', { value: 'none' }, t('studio.set.vpnMfaNone')), el('option', { value: 'ask' }, t('studio.set.vpnMfaAsk')),
+              ...accounts.map((a) => el('option', { value: `auth:${a.id}` }, t('studio.set.vpnMfaAuth', { account: a.issuer ? `${a.issuer} ${a.label}` : a.label })))));
+            sel.value = cur.mode === 'auth' ? `auth:${cur.account}` : cur.mode;
+            box.append(el('div', { class: 'st-set-item' }, el('span', { class: 'st-set-item-name' }, id), sel,
+              button(t('studio.set.revokeVpn'), async () => { await api.vpn.revoke(id); draw(); })));
+          } }).catch(() => {});
         }).catch(() => {});
         return box;
       }

@@ -147,7 +147,7 @@ function adaptersFor({ execFile = cp.execFile, platform = process.platform, whic
  * (when only one adapter has it). Anything not in an adapter's own list is refused before a command is built.
  */
 function createVpn(/** @type {any} */ opts = {}) {
-  const adapters = opts.adapters || adaptersFor(opts);
+  const adapters = opts.adapters || [...adaptersFor(opts), ...(opts.extraAdapters || [])];
   async function list() {
     const out = [];
     for (const a of adapters) {
@@ -171,6 +171,7 @@ function createVpn(/** @type {any} */ opts = {}) {
   return {
     list,
     resolve,
+    adapterOf,
     status: async (profile) => adapterOf(profile).status(profile.name),
     up: async (profile) => { await adapterOf(profile).up(profile.name); },
     down: async (profile) => { await adapterOf(profile).down(profile.name); },
@@ -217,9 +218,12 @@ async function runCommand({ action, profile } = /** @type {{ action?: string, pr
     const p = await deps.vpn.resolve(profile);
     if (action === 'status') return { ok: true, text: `${p.id}: ${await deps.vpn.status(p)}` };
     if (decide({ consent: deps.getConsent(), profileId: p.id, action }) === 'ask') {
-      if (!(await deps.ask(p))) return { ok: false, error: `the person did not allow agents to connect VPN '${p.name}'` };
+      const a = await deps.ask(p);   // true | false | { allow, mode } (the first-consent dialog may also pick the MFA mode)
+      if (!(a === true || (a && a.allow))) return { ok: false, error: `the person did not allow agents to connect VPN '${p.name}'` };
+      if (a && a.mode && deps.setMfaMode) deps.setMfaMode(p.id, a.mode);
       deps.setConsent(grant(deps.getConsent(), p.id));
     }
+    if (action === 'up' && deps.mfa) return await deps.mfa(p);   // vpn-mfa.js upWithMfa: ask-for-code / authenticator / FortiClient wait
     if (action === 'up') { await deps.vpn.up(p); return { ok: true, text: `${p.id}: connecting (${await deps.vpn.status(p).catch(() => 'unknown')})` }; }
     await deps.vpn.down(p);
     return { ok: true, text: `${p.id}: disconnecting` };
