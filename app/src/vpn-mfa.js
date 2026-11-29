@@ -133,7 +133,7 @@ async function feedManagement(netMod, sock, code, tries = 40) {
     conn.on('close', finish); conn.on('error', finish);
     conn.on('data', (d) => {
       buf += d;
-      const m = /Need '([^']+)' (?:password|Auth)/i.exec(buf);
+      const m = /Need '([^']+)' (?:username\/password|password)/i.exec(buf);
       if (m && !sent) { sent = true; conn.write(`username "${m[1]}" ao\npassword "${m[1]}" "${String(code).replace(/["\\]/g, '')}"\nhold release\n`); setTimeout(finish, 500); }
     });
     conn.write('hold release\n');
