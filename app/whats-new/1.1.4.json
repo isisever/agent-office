@@ -1,0 +1,53 @@
+{
+  "version": "1.1.4",
+  "items": [
+    {
+      "id": "full-access-no-prompt",
+      "experience": "both",
+      "title": {
+        "en": "Full access no longer asks for permission in Studio chats",
+        "tr": "Tam erişim artık Studio sohbetlerinde izin sormaz"
+      },
+      "body": {
+        "en": "With Full access on, Studio chats run without permission prompts.",
+        "tr": "Tam erişim açıkken Studio sohbetleri izin istemi olmadan çalışır."
+      }
+    },
+    {
+      "id": "full-access-pill-warning",
+      "experience": "both",
+      "title": {
+        "en": "The pill warns when Full access is not active",
+        "tr": "Tam erişim etkin değilse rozet uyarır"
+      },
+      "body": {
+        "en": "If Full access is set but not actually in force, the pill now says so.",
+        "tr": "Tam erişim ayarlı ama gerçekte etkin değilse rozet bunu belirtir."
+      }
+    },
+    {
+      "id": "jump-button-approve",
+      "experience": "both",
+      "title": {
+        "en": "The scroll button no longer covers the approve button",
+        "tr": "Kaydırma düğmesi artık onay düğmesini örtmez"
+      },
+      "body": {
+        "en": "The jump-to-latest button stays clear of the approve button.",
+        "tr": "Son mesaja atla düğmesi onay düğmesinin üstüne binmez."
+      }
+    },
+    {
+      "id": "handover-permissions-local",
+      "experience": "both",
+      "title": {
+        "en": "Handing over a project no longer carries permission settings over",
+        "tr": "Proje devri artık izin ayarlarını taşımaz"
+      },
+      "body": {
+        "en": "Permission settings stay local to your machine when you hand a project over.",
+        "tr": "Bir projeyi devrettiğinizde izin ayarları kendi makinenizde kalır."
+      }
+    }
+  ]
+}
