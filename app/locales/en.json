@@ -1720,7 +1720,14 @@
       "none": "No paired phones",
       "forget": "Forget",
       "forgetConfirm": "Forget {name}? It can no longer connect.",
-      "qrLabel": "Phone pairing QR code"
+      "qrLabel": "Phone pairing QR code",
+      "problem": {
+        "unsupported": "Phone pairing is not available in this version of the app: update Agent Office.",
+        "off": "The device link is not running on this computer, so no pairing code could be made. Restart Agent Office and try again.",
+        "error": "The device link is off (see the note above), so no pairing code could be made. Fix that first, then try again.",
+        "failed": "Could not create the pairing code. Check your network connection and try again.",
+        "nocode": "No pairing code was created. Try again in a moment."
+      }
     }
   },
   "machines": {

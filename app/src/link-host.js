@@ -883,10 +883,21 @@ function setupLink(d) {
     return { ...view(), ...pairExtra(reset, recovered) };
   });
   // v3.121 + Add phone: a one-time code for a phone controller, shown as a QR in the renderer
+  // The panel must always get an answer: any failure comes back as `phoneError` (and is logged), never a silent no-op.
   d.ipcMain.handle('link:invitePhone', async () => {
-    const { l } = startForPairing(false);
-    if (l) await l.invite({ kind: 'controller' });
-    return view();
+    try {
+      const { l } = startForPairing(false);
+      if (!l) { rlog({ event: 'phone-invite-failed', state: error || 'off' }); return { ...view(), phoneError: error || 'off' }; }
+      await l.invite({ kind: 'controller' });
+      const v = view();
+      if (!(v.pairing && v.pairing.kind === 'controller' && v.pairing.code)) { rlog({ event: 'phone-invite-failed', state: 'nocode' }); return { ...v, phoneError: 'nocode' }; }
+      return v;
+    } catch (e) {
+      const message = C.cleanLine(String(/** @type {any} */ (e)?.message || e), 200);
+      console.error('link: add phone failed:', e);
+      rlog({ event: 'phone-invite-failed', state: 'throw', code: /** @type {any} */ (e)?.code || null, message });
+      return { ...view(), phoneError: 'failed', phoneErrorDetail: message };
+    }
   });
   d.ipcMain.handle('link:join', async (_e, code, o) => {
     const { l, reset, recovered } = startForPairing(o?.reset === true);
