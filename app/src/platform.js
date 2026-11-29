@@ -7,8 +7,42 @@ const isMac = (platform = process.platform) => platform === 'darwin';
 const isWindows = (platform = process.platform) => platform === 'win32';
 
 // Shell for project and login ptys: $SHELL, else zsh on macOS, bash on Linux.
+// Windows: $SHELL is ignored (Git Bash / MSYS sets it to a POSIX path such as /usr/bin/bash, which CreateProcess cannot start).
 const defaultShell = (env = process.env, platform = process.platform) =>
-  env.SHELL || (isWindows(platform) ? (env.ComSpec || 'cmd.exe') : isMac(platform) ? '/bin/zsh' : '/bin/bash');
+  isWindows(platform) ? (env.ComSpec || 'cmd.exe') : env.SHELL || (isMac(platform) ? '/bin/zsh' : '/bin/bash');
+
+/**
+ * How to start `claude <args>` for a one-shot or piped child (stdout/stdin pipes, no pty), on any OS. Windows has no
+ * login shell: the resolved claude command runs directly (a .cmd shim through cmd.exe, verbatim). Elsewhere the login
+ * shell runs `script` with `claude` and the args as $0 and "$@". `winCommand` is windowsClaude()'s result (null: not installed).
+ * Returns null when Windows has no claude; `detached` is the POSIX process-group flag (never set on Windows).
+ * @param {{ platform?: string, shellFile: string, script: string, args: string[], winCommand?: { file: string, args: string[], verbatim: boolean } | null }} o
+ */
+function pipedClaudeSpawn(o) {
+  if (isWindows(/** @type {NodeJS.Platform} */ (o.platform))) {
+    if (!o.winCommand) return null;
+    return { file: o.winCommand.file, args: o.winCommand.args, windowsVerbatimArguments: o.winCommand.verbatim, windowsHide: true, detached: false };
+  }
+  return { file: o.shellFile, args: ['-l', '-i', '-c', o.script, 'claude', ...o.args], windowsVerbatimArguments: false, windowsHide: false, detached: true };
+}
+
+/** `--json-schema <json>` for claude, or [] when it cannot be passed safely. On Windows a .cmd shim runs the line through
+ *  cmd.exe, where % (variable expansion), ^, ! and line breaks inside the JSON would be reinterpreted: then the flag is
+ *  dropped (the caller's system prompt carries the schema too). Quotes are fine: cmdQuote doubles them, which cmd reads as a
+ *  quote that stays inside the argument. */
+function jsonSchemaArgs(schema, platform = process.platform) {
+  const json = JSON.stringify(schema);
+  if (isWindows(platform) && /[%^!]/.test(json) || [...json].some((c) => c.charCodeAt(0) < 32)) return [];
+  return ['--json-schema', json];
+}
+
+/** dialog.showOpenDialog properties for the composer's attach pickers. Windows (and Linux) cannot combine files and folders in one
+ *  dialog, so `kind: 'folder'` is a separate dialog there; macOS keeps one combined dialog. */
+/** @returns {('openFile' | 'openDirectory' | 'multiSelections')[]} */
+function attachDialogProperties(platform = process.platform, kind = 'files') {
+  if (kind === 'folder') return ['openDirectory', 'multiSelections'];
+  return isMac(platform) ? ['openFile', 'openDirectory', 'multiSelections'] : ['openFile', 'multiSelections'];
+}
 
 /** How to end a child and everything under it. Windows has no process groups: `taskkill /T /F` ends the cmd.exe shim and its tree;
  *  elsewhere the child leads its own group, so a negative pid kills the whole group. Returns { file, args } to spawn, or { group: pid }. */
@@ -344,6 +378,6 @@ const isDirSafe = (p) => { try { return require('node:fs').statSync(p).isDirecto
 
 module.exports = {
   isMac, isWindows, defaultShell, killTreePlan, delegateLauncherFiles, delegateCmdContent, delegateShWindowsContent, filesFromUriList, MAC_CLIPBOARD_FILES_JXA, filesFromMacPasteboard, linuxClipboardCommands, shortcuts, fileManagerLabelKey, openFolder, canSelfUpdate,
-  envGet, withPathDir, findOnPath, findClaude, findAgy, findCommandCode, findOpenCode, cmdQuote, windowsCommand, findGitBash,
+  envGet, withPathDir, findOnPath, findClaude, findAgy, findCommandCode, findOpenCode, cmdQuote, windowsCommand, findGitBash, pipedClaudeSpawn, jsonSchemaArgs, attachDialogProperties,
   dialogStartDir, filesFromDropFiles, filesFromFileNameW, windowsClipboardKind, pickWindowsFiles, windowsImageType, POWERSHELL_FILES, filesFromLines, dotPng,
 };
