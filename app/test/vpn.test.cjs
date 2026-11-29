@@ -365,3 +365,13 @@ test('forticlient: the active profile is compared Unicode-normalized', async () 
   await V.forticlientAdapter(a.execFile).up(TAVUK_NFD);
   assert.ok(!a.calls.some((c) => c.includes('osascript')));
 });
+
+test('forticlient: every osascript call runs with a UTF-8 locale and utf8 decoding; the script keeps menu lines aligned', async () => {
+  const seen = [];
+  const { execFile } = fakeNc(['Connected'], { popup: ['Almanya', 'Almanya', 'Protalya'] });
+  const spy = (f, args, o, cb) => { if (f.endsWith('osascript')) seen.push(o); execFile(f, args, o, cb); };
+  await V.forticlientAdapter(spy, opts).up('Protalya');
+  assert.equal(seen.length, 2);
+  for (const o of seen) assert.deepEqual([o.env.LANG, o.env.LC_ALL, o.encoding], ['en_US.UTF-8', 'en_US.UTF-8', 'utf8']);
+  assert.match(V.FORTI_UI_SCRIPT, /on error\n\s+set out to out & linefeed\n/);
+});

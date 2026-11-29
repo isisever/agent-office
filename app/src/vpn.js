@@ -155,6 +155,8 @@ const FORTI_UI_SCRIPT = [
   '        repeat with mi in (menu items of menu 1 of pop)',
   '          try',
   '            set out to out & linefeed & (title of mi as text)',
+  '          on error',
+  '            set out to out & linefeed',
   '          end try',
   '        end repeat',
   '        key code 53',
@@ -205,7 +207,7 @@ function findTitleIndex(titles, name) {
 function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), settleMs = 1500, tries = 30, confPath = FORTI_CONF } = {}) {
   const nc = (...a) => run(execFile, '/usr/sbin/scutil', ['--nc', ...a]);
   const service = async () => parseScutilList((await nc('list')).stdout).find((x) => x.forti);
-  const ui = (action, name) => run(execFile, '/usr/bin/osascript', ['-e', FORTI_UI_SCRIPT, action, name], { timeout: UI_MS }).catch((e) => {
+  const ui = (action, name) => run(execFile, '/usr/bin/osascript', ['-e', FORTI_UI_SCRIPT, action, name], { timeout: UI_MS, encoding: 'utf8', env: { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' } }).catch((e) => {
     if (/not allowed assistive|\(-?(1002|25211|1719)\)/.test(e.message)) throw new Error('Agent Office needs the Accessibility permission (System Settings > Privacy & Security > Accessibility) to drive FortiClient');
     throw e;
   });
