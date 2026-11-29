@@ -48,6 +48,11 @@ export default [
     files: ['app/main.js', 'app/preload.js', 'app/src/**/*.js', 'app/test/**/*.cjs', 'app/scripts/**/*.cjs'],
     languageOptions: { sourceType: 'commonjs', globals: { ...node, ...commonjs } },
   },
+  // the optional Cloudflare relay (Workers runtime: ES modules with Web-standard globals) and its Node tests
+  {
+    files: ['relay/**/*.js'],
+    languageOptions: { sourceType: 'module', globals: { ...node, ...names('btoa atob crypto Response Request Headers') } },
+  },
   // v3.121 the iPhone worklet core (Bare: CommonJS with Bare/Node-like globals) and its Node dev tools (ES modules)
   {
     files: ['ios/core/**/*.js'],
