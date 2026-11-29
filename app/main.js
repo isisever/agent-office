@@ -2485,7 +2485,7 @@ function updatePeerCache() {
 const hqSettings = () => HQ.normalizeHq(state.hq);
 /** v3.135 the open orders as strip items for HQ's live progress (app-side rows, never a prompt to HQ). */
 const hqOrderStrip = () => { try { return OTK.orderStrip(boardView().cards, hqWaits()); } catch { return []; } };
-const hqView = () => { const board = loadHqBoard(); return { board, needsYou: BM.needsYouCount(board), settings: hqSettings(), running: terms.has(HQ.HQ_ID), stopped: hqRestarter.stopped, paired: LC.offices(linkHost?.link()?.devices || []).length > 0, remotes: HQ.remoteRows(peerCache(), liveRemotes()), orders: hqOrderStrip(), waits: hqWaits() }; };   // v3.99 paired: the Board shows the paired-machines checkbox
+const hqView = () => { const board = loadHqBoard(); return { board, needsYou: BM.boardNeedsCount(board, loadBoardStore()), settings: hqSettings(), running: terms.has(HQ.HQ_ID), stopped: hqRestarter.stopped, paired: LC.offices(linkHost?.link()?.devices || []).length > 0, remotes: HQ.remoteRows(peerCache(), liveRemotes()), orders: hqOrderStrip(), waits: hqWaits() }; };   // v3.99 paired: the Board shows the paired-machines checkbox
 /** v3.46 amendment: why each queued local task waits → { [taskId]: { state, project, pos, len, expiresAt } }.
  *  v3.93: a local entry also names its `tab` and, when busy, `blockedBy` ('permission' | 'draft'); HQ.waitFields turns
  *  the same entry into what HQ's tools return, so the Board and HQ never disagree. */
@@ -7654,7 +7654,7 @@ function boardCardsTick(now = Date.now()) {
   let s = loadBoardStore();
   if (!P.hqProject(state)) {   // v3.159 typed requests still move without an HQ project; the rest of the board needs one
     const next = BM.detachGone(boardRequestsTick(s, now), new Set(terms.keys()), now);
-    if (next !== s && saveBoardStore(next)) send('board:cards', boardView());
+    if (next !== s && saveBoardStore(next)) pushBoardCards();
     return;
   }
   for (const [pid, tt] of terms) {
@@ -7688,7 +7688,7 @@ function boardCardsTick(now = Date.now()) {
   }
   s = boardRequestsTick(s, now);
   s = BM.detachGone(s, new Set(terms.keys()), now);   // a card whose tab is gone (closed, app quit) goes to Review
-  if (saveBoardStore(BM.autoClose(s, now))) send('board:cards', boardView());
+  if (saveBoardStore(BM.autoClose(s, now))) pushBoardCards();
 }
 /** v3.159 a request the person typed into a project chat becomes a card (HQ's chat, dispatched tasks and "/" commands never). */
 function boardNoteRequest(/** @type {string} */ id, /** @type {any} */ r, /** @type {string} */ body) {
@@ -7698,7 +7698,7 @@ function boardNoteRequest(/** @type {string} */ id, /** @type {any} */ r, /** @t
     const rec = { id: `q${crypto.randomBytes(6).toString('hex')}`, projectId: r.project.id, ptyId: id, project: r.project.name, account: A.accountOf(state, r.project).label,
       sessionId: STU.validSessionId(studioTabInfo(id)?.sessionId) || '', title: BM.RQ.titleOf(body, HQ.redact), type: BM.classify(body).type, typeBy: 'auto' };
     if (!rec.title) return;
-    if (saveBoardStore({ ...s, reqs: BM.RQ.add(s.reqs || [], rec, Date.now(), studioTabInfo(id)?.assistantAt || 0) })) send('board:cards', boardView());
+    if (saveBoardStore({ ...s, reqs: BM.RQ.add(s.reqs || [], rec, Date.now(), studioTabInfo(id)?.assistantAt || 0) })) pushBoardCards();
   } catch (e) { console.error('board request:', e.message); }
 }
 /** Each tab's live state (busy, waiting) moves its open request cards: running → waiting → done. */
@@ -7716,6 +7716,8 @@ function boardRequestsTick(/** @type {any} */ s, now = Date.now()) {
   return reqs === s.reqs ? s : { ...s, reqs };
 }
 const boardView = () => ({ ...BM.boardCards(loadHqBoard(), loadBoardStore()), types: BM.TYPES });
+/** Chat cards move the Needs-you column too, so the sidebar badge is pushed with them. */
+const pushBoardCards = () => { send('board:cards', boardView()); send('hq:board', hqView()); };
 /** A card id the board shows now (an order of board.json or a stored chat). */
 const boardCardKnown = (id) => BM.cardKnown(loadHqBoard(), loadBoardStore(), id);
 // board:cards() → { columns: [{ id, cards: [card ids] }], cards: [Card], types } | null

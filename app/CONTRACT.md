@@ -4239,7 +4239,7 @@ No new frame or op. A repeat `hello` from a controller phone on the same connect
 - The desktop's hello and a phone's hello may carry `ctl3` (`CTL_CAPS` = `ctl`, `sess`, `ctl2`, `ctl3`). A phone sends `ctl-board` only to a desktop whose hello has `ctl3`; an older desktop would count it as an invalid message, so the iOS worklet logs and drops it instead. A desktop gets `ctl-board` only from a phone that said `ctl3` (otherwise it is an invalid message, like the `ctl2` ops).
 - Request, phone to desktop: `{t:'ctl-board', id, limit ≤20}`. Reply, desktop to phone: `{t:'ctl-board', id, items[≤20]: {task, title ≤120, project ≤60, state, reason ≤40, actions[], at}}`. `task` is the HQ task id (the row id), `state` one of `needs-approval, awaiting-consent, blocked, failed, expired, lost, rejected`, `actions` a subset of `retry, dismiss, allow, decline` (today `retry` for blocked/failed/expired/lost/rejected, `dismiss` for all; `allow`/`decline` are reserved and not sent yet). Only tasks in the board column "needs-you" are listed, newest first (`board-model.needsYouRows`). Read-only: nothing changes on the desktop. Titles and project names only: no report text, commands or file paths.
 - Rate limit: the same `queryLimiter` as `ctl-reports` (burst 16, then one per 2 s per phone); a limited request is answered with `items: []` and the optional field `limited: true` (the phone keeps its previous list instead of wiping it; an older phone ignores the field). A desktop without a handler answers `items: []` too.
-- Retry is not a new op: the phone sends the existing `ctl-hq` order ("Retry task #id: title"). Known limitation: the phone's Retry is free text to HQ, so it does not dismiss the Mac's row (the Mac row is dismissed only by Retry or Dismiss on the Mac) and it can create a second task; a dedicated op is left for a later version. Dismiss only hides the row on that phone (the ids are kept across launches, newest 200). The iOS app asks when the HQ tab is visible (every 15 s), on pull-to-refresh and when it comes online.
+- Retry is its own op since v3.190 (`ctl-retry`, see there); the earlier free-text `ctl-hq` order ("Retry task #id: title") no longer applies, so Retry now continues the same task and the Mac's row follows. Dismiss only hides the row on that phone (the ids are kept across launches, newest 200). The iOS app asks when the HQ tab is visible (every 15 s), on pull-to-refresh and when it comes online.
 
 ### v3.182 `tabs` in the project snapshot: remote sessions listed under a project
 - A snapshot project (`snapshot` message, `projects[]`) may carry `tabs: [{sid, label, status}]`: the project's running GUI-chat sessions, at most 20, active first (`approval`, then `working`, then `idle`). `sid` is a session id (`[A-Za-z0-9_.:-]{1,64}`), `label` at most 60 characters (the tab name: `Main`, the desk's or worktree's branch name, or `#n` when a tab has no branch), `status` one of `working, idle, approval`. No paths, prompts or tool text cross. The field is left out when there is no listed session; no new capability flag and no protocol bump.
@@ -4265,3 +4265,34 @@ No new frame or op. A repeat `hello` from a controller phone on the same connect
 - The iOS Remote app (Agent Office Remote) shows the Office list in sections by group: ungrouped projects first, then each group in `groups` order with a color dot. Remote-machine projects are not part of groups.
 - Only local projects the sidebar lists (no HQ, no personal workspaces) take part: `groups` covers local projects only. Remote-machine projects are grouped in the desktop sidebar but are not sent to the phone. `group` on a row is the group's canonical spelling (the first one seen, as the sidebar shows it), so a phone matches names exactly, with no case folding.
 - `groups` is part of the general published snapshot, so paired desktops receive it too (names and color ids only, no paths).
+
+### v3.185 vendored skill trims
+- No wire or IPC change. The vendored `ui-ux-pro-max` `design` skill description no longer claims brand identity, design tokens, UI styling or design system (those belong to its sibling skills); applied as `skill-packs/manifest.json` patches so `vendor-skills.mjs --check` stays green.
+
+### v3.186 HQ fallback model
+- `state.hq.fallbackModel?: string` (optional model id; absent = none; ignored when equal to `bossModel`). When set, the HQ session starts with `--fallback-model <id>`.
+
+### v3.187 Full access banner
+- Renderer only: after a person picks Full access in the mode picker, a one-time banner is shown (`localStorage` key `ao.fullAccessBannerShown`). No IPC or state change; Full access set by other paths (project default) does not show it.
+
+### v3.188 running model readout
+- IPC `projects:runningModel(id) -> string` (preload `agentOffice.projects.runningModel`): the model a project's live session runs. In a GUI chat the poll `gui.info.model` is the live model (`set_model` updates it at once). The sidebar row reads it once when its popup opens.
+
+### v3.189 Board badge counts the Needs-you column
+- The `hq:board` view carries `needsYou: number`: the number of cards in the board's Needs-you column, HQ tasks and chat cards alike, uncapped. It comes from `BM.boardNeedsCount(board, store)`, which reads the same `boardCards` columns the board draws, so badge and column cannot drift. Main pushes `hq:board` together with `board:cards` so a chat card moving into Needs-you updates the badge.
+
+### v3.190 `ctl-retry`: phone Retry (cap `ctl2`)
+- Phone to desktop: `{t:'ctl-retry', id, task}`. Ack `{t:'ctl-ack', id, op:'retry', status}`: `done`, or `rejected` with reason `not-retryable`, `has-after`, `request-gone`, `open-cap`, `read-only`, `no-brief` or `failed`. Retry is idempotent (a repeat does not create a second task). A task with `after` is refused (desktop text: "This stage can no longer be continued here."). This replaces the free-text limitation noted in v3.181.
+
+### v3.191 queued phone sends
+- A `ctl-ack` for `op: 'send'` may carry optional `waiting: true` with `status: 'queued'`: the Mac holds the text. A later `ctl-ack` with the same `id` follows: `done` (delivered) or `rejected` (dropped or stale). A receiver that ignores `waiting` still sees `queued` as before. Restored queue entries have no phone link, so a drop after a restart cannot notify the phone.
+
+### v3.192 questions in phone asks (AskUserQuestion)
+- `stats.waiting` (and each `open[]` request) may carry `questions: [{question, header?, multiSelect?, options:[{label}]}]` for AskUserQuestion, size-capped, without option descriptions. A terminal ask with one single-choice question is listed with `questions` and answered with the option's number key. A receiver tolerates the field missing.
+
+### v3.193 HQ answer
+- IPC `hq:answer(id, text) -> hqView() | { ...hqView(), refused: 'not-answerable' | 'read-only' | 'empty' | 'not-running' | 'locked' }`: answer a task that waits on a question. Only tasks with a local tab can be answered; remote tasks refuse `not-running`.
+
+### v3.194 teammate action items (auto-develop)
+- `project.autoDevelop?: boolean` (explicit only; absent = off, no inheritance from Skip permissions or Auto-approve); IPC `projects:setAutoDevelop(true|false|null)`.
+- IPC `autodev:ingest`, `autodev:waiting`, `autodev:approve`, `autodev:dismiss`. Ingest never dispatches: every parsed action item (cap 10, one line, at most 200 characters) is stored as waiting in `<userData>/hq/action-items.json`; only `autodev:approve` dispatches, to the project's manager. Risky wording (shell, network, install, secret, deploy, push, release) is always gated. The HQ board shows waiting items in a Needs-you panel with Approve and Dismiss.

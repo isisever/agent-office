@@ -24,3 +24,12 @@ test('needsYouCount is not capped at the phone row limit', () => {
   assert.strictEqual(BM.needsYouRows({ tasks }).length, 20);
   assert.strictEqual(BM.needsYouCount({ tasks }), 30);
 });
+
+test('boardNeedsCount counts exactly the Needs-you column, chat cards included', () => {
+  const board = { tasks: [task('a', 'needs-approval'), task('c', 'running')], requests: [] };
+  const store = BM.loadStore({ chats: [{ sessionId: '11111111-1111-4111-8111-111111111111', column: 'needs-you', at: 1 }, { sessionId: '22222222-2222-4222-8222-222222222222', column: 'working', at: 2 }, { sessionId: '33333333-3333-4333-8333-333333333333', column: 'needs-you', at: 3, closedAt: 9 }] });
+  const col = BM.boardCards(board, store).columns.find((c) => c.id === 'needs-you');
+  assert.strictEqual(BM.boardNeedsCount(board, store), col.cards.length);
+  assert.ok(col.cards.includes('c:11111111-1111-4111-8111-111111111111'));
+  assert.strictEqual(BM.boardNeedsCount({ tasks: [] }, BM.loadStore({})), 0);
+});

@@ -318,6 +318,10 @@ function boardCards(board, store) {
   const cards = sortCards([...orders, ...store.chats.filter((c) => !typedSids.has(c.sessionId)).map(chatCard), ...reqs.map(RQ.card)]);
   return { columns: COLUMNS.map((id) => ({ id, cards: cards.filter((c) => c.column === id).map((c) => c.id) })), cards };
 }
+/** The sidebar Board badge: exactly the cards in the board's Needs-you column (HQ tasks and chats), from the same boardCards the column is drawn from. */
+function boardNeedsCount(board, store) {
+  return boardCards(board, store).columns.find((c) => c.id === 'needs-you')?.cards.length || 0;
+}
 
 /** Closed cards within [from, to] grouped by project | type | member: counts, duration and token cost. */
 function report(cards, { from = 0, to = Infinity, groupBy = 'project' } = {}) {
@@ -384,7 +388,7 @@ function needsYouRows(board, limit = 20, now = Date.now()) {
 }
 
 module.exports = {
-  needsYouRows, needsYouCount, NEEDS_ACTIONS,
+  needsYouRows, needsYouCount, boardNeedsCount, NEEDS_ACTIONS,
   TYPES, TYPE_RANK, COLUMNS, GROUPS, MAX_CLOSED, MAX_OPEN, MAX_TASK_SIDS, REVIEW_CLOSE_MS,
   typeOf, rankOf, classify, orderType, explicitType, agedRank, detachGone, AGE_MS, columnOf, chatColumn, compareCards, sortCards, byPriority,
   orderCard, chatCard, cardOf, emptyStore, loadStore, capStore, touchSession, autoClose, markDone, setType, validCardId, isTaskSession, markTaskSession,
