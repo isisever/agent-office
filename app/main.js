@@ -1423,7 +1423,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     const kind = tab?.staffId ? 'desk' : tab?.worktree ? 'worktree' : tab ? 'plain' : 'main';
     const saved = (tab ? tab.sessionId : project.sessionId) || '';
     const savedOf = (x) => (x === P.MAIN_TAB ? project.sessionId : P.tabsOf(project).find((t) => t.n === x)?.sessionId);
-    const claimed = RP.claimedFor({ live: liveSids(), order: [P.MAIN_TAB, ...P.tabsOf(project).map((t) => t.n)], selfN: tab?.n ?? P.MAIN_TAB, savedOf });
+    const claimed = RP.claimedFor({ live: liveSids(), order: [P.MAIN_TAB, ...P.tabsOf(project).map((t) => t.n)], selfN: tab?.n ?? P.MAIN_TAB, savedOf, main: kind === 'main' });
     const pick = RP.pickResume({ kind, resume, savedSid: saved, savedTranscript: Boolean(saved) && Boolean(TIO.findTranscriptIn(cwd, saved, configDir, app.getPath('home'))), claimed, hasHistory: kind !== 'plain' && hasHistory(cwd, configDir), worktree: Boolean(tab?.worktree), newestFirst: () => TIO.sessionsNewestFirst(cwd, configDir, app.getPath('home')) });
     resumeArgs = pick.args;
     isResume = pick.args.length > 0;

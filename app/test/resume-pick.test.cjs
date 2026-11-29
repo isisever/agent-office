@@ -47,7 +47,7 @@ test('setDeskSession: main tab id lives on the project; an empty id clears; dupl
 
 test('main tab --continue is checked against claimed: newest unclaimed, or fresh', () => {
   const nf = (...ids) => () => ids;
-  assert.deepEqual(pickResume({ ...base, kind: 'main', newestFirst: nf('n1', 'n2') }).args, ['--continue']);
+  assert.deepEqual(pickResume({ ...base, kind: 'main', newestFirst: nf('n1', 'n2') }).args, ['--resume', 'n1']);
   assert.deepEqual(pickResume({ ...base, kind: 'main', claimed: ['n1'], newestFirst: nf('n1', 'n2') }).args, ['--resume', 'n2']);
   assert.deepEqual(pickResume({ ...base, kind: 'main', claimed: ['n1', 'n2'], newestFirst: nf('n1', 'n2') }).args, []);
   assert.deepEqual(pickResume({ ...base, kind: 'main', newestFirst: nf() }).args, []);
@@ -73,4 +73,13 @@ test('sessionsNewestFirst lists by mtime, newest first', () => {
   [['old', 1000], ['new', 3000], ['mid', 2000]].forEach(([n, t]) => { fs.writeFileSync(path.join(h, n + '.jsonl'), '{}'); fs.utimesSync(path.join(h, n + '.jsonl'), t, t); });
   assert.deepEqual(TIO.sessionsNewestFirst(dir, path.join(home, '.claude'), home), ['new', 'mid', 'old']);
   assert.equal(TIO.newestSession(dir, path.join(home, '.claude'), home), 'new');
+});
+test('main tab without a usable id never takes a sibling tab\'s saved transcript', () => {
+  const saved = { 1: '', 2: 'X' };
+  const claimed = claimedFor({ live: [], order: [1, 2], selfN: 1, savedOf: (n) => saved[n], main: true });
+  assert.deepEqual([...claimed], ['X']);
+  assert.deepEqual(pickResume({ ...base, kind: 'main', claimed, newestFirst: () => ['X', 'Y'] }).args, ['--resume', 'Y']);
+  assert.deepEqual(pickResume({ ...base, kind: 'main', claimed, newestFirst: () => ['X'] }).args, []);
+  const t2 = claimedFor({ live: [], order: [1, 2], selfN: 2, savedOf: (n) => saved[n] });
+  assert.deepEqual(pickResume({ ...base, kind: 'plain', savedSid: 'X', claimed: t2 }).args, ['--resume', 'X']);
 });

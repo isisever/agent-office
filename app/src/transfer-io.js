@@ -94,7 +94,6 @@ function linkSidTranscript({ controller, sid, dir, configDir, liveTabs, home }) 
 /** v3.118 the folders Claude Code keeps a project folder's sessions in (as typed and with links resolved). */
 const historyDirsOf = (dir, configDir, home) => [...new Set([P.historyDir(dir, configDir, home), historyDirOf(dir, configDir, home)])];
 
-/** The newest session of the folder (for a tab whose claude is not running), or null. */
 /** The folder's session ids, newest first (newestSession is the first). */
 function sessionsNewestFirst(dir, configDir, home) {
   const all = new Map();
@@ -107,6 +106,7 @@ function sessionsNewestFirst(dir, configDir, home) {
   }
   return [...all].sort((a, b) => b[1] - a[1]).map(([id]) => id);
 }
+/** The newest session of the folder (for a tab whose claude is not running), or null. */
 function newestSession(dir, configDir, home) {
   let best = null;
   for (const h of new Set([P.historyDir(dir, configDir, home), historyDirOf(dir, configDir, home)])) {

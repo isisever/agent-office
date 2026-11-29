@@ -27,8 +27,7 @@ function pickResume({ kind, resume, savedSid = '', savedTranscript, claimed = []
   if (typeof newestFirst === 'function') {
     const ids = newestFirst() || [];
     if (!ids.length) return { args: [], clear };
-    if (!taken.has(ids[0])) return { args: ['--continue'], clear };
-    const free = ids.find((x) => !taken.has(x));
+    const free = ids.find((x) => !taken.has(x));   // the newest id nobody holds (named, so the CLI's own newest can't disagree)
     return { args: free ? ['--resume', free] : [], clear };
   }
   return { args: hasHistory ? ['--continue'] : [], clear };
@@ -37,12 +36,12 @@ function pickResume({ kind, resume, savedSid = '', savedTranscript, claimed = []
 /**
  * The ids other tabs of a project already hold when tab `selfN` starts: the live ones plus the saved ones of the tabs
  * before it in order (the main tab first). A tab's own id is never in it.
- * @param {{ live: Iterable<string>, order: number[], selfN: number, savedOf: (n: number) => string | undefined }} o
+ * @param {{ live: Iterable<string>, order: number[], selfN: number, savedOf: (n: number) => string | undefined, main?: boolean }} o
  */
-function claimedFor({ live, order, selfN, savedOf }) {
+function claimedFor({ live, order, selfN, savedOf, main = false }) {
   const out = new Set(live);
   for (const n of order) {
-    if (n === selfN) break;
+    if (n === selfN) { if (main) continue; break; }   // the main tab falls back to a folder-wide pick: every other tab's id is taken
     const s = savedOf(n);
     if (s) out.add(s);
   }
