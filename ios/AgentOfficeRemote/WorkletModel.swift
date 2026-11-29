@@ -184,7 +184,8 @@ final class WorkletModel: ObservableObject {
   @Published private(set) var streams: [String: Stream] = [:]          // "hq" or "<project>/<sid>" or "<project>"
   @Published private(set) var details: [String: ProjectDetail] = [:]    // project id -> sessions (ctl-proj)
   @Published private(set) var asks: [String: [Ask]] = [:]               // project id -> pending approvals
-  @Published private(set) var queuedSend: [String: String] = [:]       // project id -> text the Mac accepted but still holds in its queue
+  @Published private(set) var queuedSend: [String: String] = [:]       // project id -> text the Mac accepted but still holds in its queue (latest one)
+  private var queuedById: [String: (project: String, text: String)] = [:]   // ack id -> a queued send, so two sends to one project never clash
   private var waitingAcks: [String: String] = [:]                         // ack id -> project, until the Mac says the queued text was delivered
   @Published private(set) var sendIssue: [String: SendIssue] = [:]      // project id -> the last message that was not accepted
   @Published private(set) var busy: Set<String> = []                    // "send:<project>", "answer:<askId>", "stop:<project>"
@@ -746,12 +747,14 @@ final class WorkletModel: ObservableObject {
       let status = msg["status"] as? String ?? "rejected"
       // A text the Mac queued gets a second ack when it is delivered (done) or dropped later (rejected).
       if let project = waitingAcks.removeValue(forKey: id) {
-        let text = queuedSend.removeValue(forKey: project)
+        let text = queuedById.removeValue(forKey: id)?.text
+        if let latest = queuedById.values.last(where: { $0.project == project }) { queuedSend[project] = latest.text } else { queuedSend[project] = nil }
         if status == "rejected" { sendIssue[project] = SendIssue(text: text ?? "", reason: msg["reason"] as? String ?? "failed") }
         break
       }
       if status == "queued", msg["waiting"] as? Bool == true, let a = pendingAcks[id], a.op == "send", let t = a.text {
         waitingAcks[id] = a.project
+        queuedById[id] = (project: a.project, text: t)
         queuedSend[a.project] = t
       }
       finish(id, status: status, reason: msg["reason"] as? String)
@@ -794,7 +797,7 @@ final class WorkletModel: ObservableObject {
   }
 
   private func resetData() {
-    projects = []; groups = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; queuedSend = [:]; waitingAcks = [:]; busy = []
+    projects = []; groups = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; queuedSend = [:]; queuedById = [:]; waitingAcks = [:]; busy = []
     outbox = []; reports = []; reportsLoaded = false; openIds = [:]; wanted = [:]; watched = [:]; pendingAcks = [:]
     keepTask?.cancel(); keepTask = nil
   }
