@@ -1,0 +1,17 @@
+{
+  "version": "1.1.3",
+  "items": [
+    {
+      "id": "revive-unfinished",
+      "experience": "both",
+      "title": {
+        "en": "Tabs that died mid-turn are revived",
+        "tr": "Tur ortasında kapanan sekmeler yeniden canlandırılır"
+      },
+      "body": {
+        "en": "A session that died in the middle of a turn is now resumed automatically, with a note explaining what happened.",
+        "tr": "Tur ortasında kapanan bir oturum, olanları açıklayan bir notla otomatik olarak devam ettirilir."
+      }
+    }
+  ]
+}
