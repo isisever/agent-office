@@ -228,6 +228,8 @@ contextBridge.exposeInMainWorld('agentOffice', {
   auth: {   // Settings > Network > Authenticator (rows never carry a key)
     list: () => ipcRenderer.invoke('auth:list'),
     add: (text) => ipcRenderer.invoke('auth:add', text),
+    qrFile: () => ipcRenderer.invoke('auth:qrFile'),
+    qrClipboard: () => ipcRenderer.invoke('auth:qrClipboard'),
     remove: (id) => ipcRenderer.invoke('auth:remove', id),
     update: (id, patch) => ipcRenderer.invoke('auth:update', id, patch),
     code: (id) => ipcRenderer.invoke('auth:code', id),

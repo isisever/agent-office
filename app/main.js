@@ -79,6 +79,7 @@ const { createCtlQueue, serializeQueue, loadQueue } = require('./src/ctl-queue.j
 const OM = require('./src/office-mcp.js');
 const VPN = require('./src/vpn.js');
 const AUTHN = require('./src/authenticator.js');
+const QR = require('./src/qr.js');
 const HQ = require('./src/hq.js');
 const { ctlRetry } = require('./src/ctl-retry.js');
 const HQA = require('./src/hq-answer.js');
@@ -2211,6 +2212,22 @@ async function vpnTool(_tab, _tool, args) {
 }
 ipcMain.handle('auth:list', () => authenticator.list());
 ipcMain.handle('auth:add', (_e, text) => { try { return { ok: true, ...authenticator.add(String(text || '')) }; } catch (e) { return { ok: false, error: e.message }; } });
+// QR import: the image is decoded in memory and dropped; only the decoded text goes to the parser (never logged, never stored).
+const authImportQr = (img) => {
+  const text = QR.decodeNativeImage(img);
+  if (!text) return { ok: false, error: T('main.authQrNone') };
+  return { ok: true, ...authenticator.add(text) };
+};
+ipcMain.handle('auth:qrFile', async () => {
+  try {
+    const pick = await dialog.showOpenDialog(win && !win.isDestroyed() ? win : undefined, { properties: ['openFile'], filters: [{ name: 'Image', extensions: ['png', 'jpg', 'jpeg', 'heic', 'heif', 'webp', 'gif', 'bmp'] }] });
+    if (pick.canceled || !pick.filePaths[0]) return { ok: false, canceled: true };
+    return authImportQr(nativeImage.createFromPath(pick.filePaths[0]));
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('auth:qrClipboard', () => {
+  try { return authImportQr(/** @type {any} */ (clipboard).readImage()); } catch (e) { return { ok: false, error: e.message }; }
+});
 ipcMain.handle('auth:remove', (_e, id) => { authenticator.remove(String(id)); return authenticator.list(); });
 ipcMain.handle('auth:update', (_e, id, patch) => { authenticator.update(String(id), patch && typeof patch === 'object' ? patch : {}); return authenticator.list(); });
 ipcMain.handle('auth:code', async (_e, id) => { try { return { ok: true, ...(await authenticator.code(String(id))) }; } catch (e) { return { ok: false, error: e.message }; } });

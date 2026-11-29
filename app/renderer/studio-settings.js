@@ -213,6 +213,13 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
           }
         };
         const refresh = async () => { data = await api.list(); if (!box.isConnected) return; for (const id of [...shown.keys()]) if (!data.some((a) => a.id === id)) shown.delete(id); redraw(); };
+        const done = async (/** @type {any} */ r) => {
+          msg.replaceChildren();
+          if (r && r.canceled) return;
+          if (!r.ok) { msg.append(notice(r.error, 'warn')); return; }
+          for (const why of r.skipped || []) msg.append(notice(why, 'warn'));
+          await refresh();
+        };
         const add = async () => {
           const text = field.value; if (!text.trim()) return;
           const r = await api.add(text); field.value = ''; msg.replaceChildren();
@@ -220,7 +227,8 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
           for (const why of r.skipped || []) msg.append(notice(why, 'warn'));
           await refresh();
         };
-        box.append(rows, el('div', { class: 'st-set-actions' }, field, button(t('studio.set.authAdd'), add, true)), msg, notice(t('studio.set.authQrNote')));
+        box.append(rows, el('div', { class: 'st-set-actions' }, field, button(t('studio.set.authAdd'), add, true)),
+          el('div', { class: 'st-set-actions' }, button(t('studio.set.authQrFile'), async () => done(await api.qrFile())), button(t('studio.set.authQrPaste'), async () => done(await api.qrClipboard()))), msg, notice(t('studio.set.authQrNote')));
         api.profiles().then((/** @type {string[]} */ p) => { profiles = p; }).catch(() => {}).then(refresh);
         // live codes: re-read each time a period rolls over, and tick the countdown in between
         const timer = setInterval(() => { if (!box.isConnected) { clearInterval(timer); return; } const left = 30 - (Math.floor(Date.now() / 1000) % 30); if (left === 30 || left === 60) refresh(); else for (const n of box.querySelectorAll('.st-auth-left')) { const p = Number(/** @type {HTMLElement} */ (n).dataset.period) || 30; if (n.textContent) n.textContent = `${p - (Math.floor(Date.now() / 1000) % p)}s`; } }, 1000);

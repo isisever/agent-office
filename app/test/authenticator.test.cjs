@@ -118,3 +118,39 @@ test('Touch ID gate and an unreadable key', async () => {
   await assert.rejects(auth.code('acc1'), /cannot be read/);
   assert.equal(A.normalizeMeta([{ id: 'a', secret: 'LEAK', issuer: 'i' }])[0].secret, undefined);
 });
+
+// QR import: a QR for a dummy otpauth URI (RFC test key) is rendered to a BGRA bitmap, decoded and parsed. No file is written.
+test('QR image: decode a bitmap and parse the otpauth and migration payloads', () => {
+  const QRC = require('qrcode');
+  const { decodeQr, bgraToRgba } = require('../src/qr.js');
+  const bitmap = (text) => {
+    const qr = QRC.create(text, { errorCorrectionLevel: 'M' });
+    const n = qr.modules.size, scale = 6, quiet = 4, w = (n + quiet * 2) * scale;
+    const buf = Buffer.alloc(w * w * 4, 255);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      if (!qr.modules.get(x, y)) continue;
+      for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) {
+        const i = (((y + quiet) * scale + dy) * w + (x + quiet) * scale + dx) * 4;
+        buf[i] = 0; buf[i + 1] = 0; buf[i + 2] = 0;
+      }
+    }
+    return { data: buf, width: w, height: w, format: 'bgra' };
+  };
+  const secret = T.base32Encode(S1);
+  const uri = `otpauth://totp/Example:alice@example.com?secret=${secret}&issuer=Example&digits=6&period=30`;
+  const text = decodeQr(bitmap(uri));
+  assert.equal(text, uri);
+  const { accounts } = T.parseInput(text);
+  assert.equal(accounts.length, 1);
+  assert.equal(accounts[0].issuer, 'Example');
+  assert.deepEqual(Buffer.from(accounts[0].secret), S1);
+  // a QR carrying the bytes of an otpauth-migration link also round-trips through the same path
+  const mig = migrationUri([{ secret: S1, name: 'b@example.com', issuer: 'Example', algo: 1, digits: 1, type: 2 }]);
+  const t2 = decodeQr(bitmap(mig));
+  assert.equal(t2, mig);
+  assert.equal(T.parseInput(t2).accounts.length, 1);
+  // no code in the image, and a bad bitmap
+  assert.equal(decodeQr({ data: Buffer.alloc(40 * 40 * 4, 255), width: 40, height: 40 }), null);
+  assert.throws(() => decodeQr({ data: Buffer.alloc(4), width: 40, height: 40 }), /unreadable/);
+  assert.deepEqual([...bgraToRgba(Buffer.from([1, 2, 3, 4]))], [3, 2, 1, 4]);
+});
