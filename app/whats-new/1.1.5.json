@@ -1,0 +1,53 @@
+{
+  "version": "1.1.5",
+  "items": [
+    {
+      "id": "vpn-agents",
+      "experience": "both",
+      "title": {
+        "en": "Agents can connect to your VPN",
+        "tr": "Ajanlar VPN'inize bağlanabilir"
+      },
+      "body": {
+        "en": "After you consent once, agents can connect the VPN client you use when a task needs it.",
+        "tr": "Bir kez onay verdikten sonra, bir görev gerektirdiğinde ajanlar kullandığınız VPN istemcisine bağlanabilir."
+      }
+    },
+    {
+      "id": "vpn-secure-code",
+      "experience": "both",
+      "title": {
+        "en": "One-time codes are asked through a secure card",
+        "tr": "Tek kullanımlık kodlar güvenli bir kartla sorulur"
+      },
+      "body": {
+        "en": "When a VPN needs a one-time code, a secure card asks you at that moment. The code never reaches the agent.",
+        "tr": "Bir VPN tek kullanımlık kod istediğinde, o anda güvenli bir kart size sorar. Kod ajana asla ulaşmaz."
+      }
+    },
+    {
+      "id": "built-in-authenticator",
+      "experience": "both",
+      "title": {
+        "en": "Optional built-in authenticator",
+        "tr": "İsteğe bağlı yerleşik doğrulayıcı"
+      },
+      "body": {
+        "en": "Import accounts from a QR code and unlock them with Touch ID.",
+        "tr": "Hesapları QR koddan içe aktarın ve Touch ID ile açın."
+      }
+    },
+    {
+      "id": "settings-network",
+      "experience": "both",
+      "title": {
+        "en": "Settings > Network",
+        "tr": "Ayarlar > Ağ"
+      },
+      "body": {
+        "en": "VPN and authenticator options now live under Settings > Network.",
+        "tr": "VPN ve doğrulayıcı seçenekleri artık Ayarlar > Ağ altında."
+      }
+    }
+  ]
+}
