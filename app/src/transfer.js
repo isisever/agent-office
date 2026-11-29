@@ -328,13 +328,14 @@ function rewriteJsonl(text, rw, ids = null) {
  * its project folder in Claude Code's config, the memory folder, the git root and the project folder.
  * src: manifest.source; dst: { projectDir, historyDir, memoryDir, gitTop }; ids: { from, to }
  */
-function moveMaps(src, dst, ids) {
+function moveMaps(src, dst, ids, toPlatform = process.platform) {
   const fromStyle = pathStyle(src.platform);
   const L = pathLib(fromStyle);
+  const D = pathLib(pathStyle(toPlatform));
   const maps = [];
   const add = (from, to) => { if (isStr(from) && isStr(to)) maps.push({ from, fromStyle, to }); };
   if (src.historyDir && dst.historyDir) {
-    add(L.join(src.historyDir, ids.from), path.join(dst.historyDir, ids.to));
+    add(L.join(src.historyDir, ids.from), D.join(dst.historyDir, ids.to));
     add(src.historyDir, dst.historyDir);
   }
   add(src.memoryDir, dst.memoryDir);

@@ -39,6 +39,7 @@
 // primaryApiKey, userID and every other top-level field, every other settings.json key, skills, plugins, agents,
 // commands), session-env/ (hook environments, remade at every start) and anything of another project.
 const fs = require('fs');
+const { renameRetry } = require('./sealed.js');
 const path = require('path');
 const TU = require('./token-usage.js');
 const M = require('./memory.js');
@@ -80,7 +81,7 @@ function replace(src, dst) {
   const tmp = `${dst}.agent-office-${process.pid}`;
   fs.copyFileSync(src, tmp);
   keepTimes(src, tmp);
-  fs.renameSync(tmp, dst);
+  renameRetry(tmp, dst);
 }
 
 const lines = (text) => text.split('\n').filter((l) => l.trim());
@@ -226,7 +227,7 @@ function writeJson(file, value) {
   fs.mkdirSync(path.dirname(real), { recursive: true });
   const tmp = `${real}.agent-office-${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode });
-  fs.renameSync(tmp, real);
+  renameRetry(tmp, real);
 }
 
 /** Merges the entries into the new account's .claude.json file (read just before the write; atomic, mode kept). */

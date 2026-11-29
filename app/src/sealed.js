@@ -105,11 +105,11 @@ function readPlain(file, fsx = fs) {
 const RENAME_WAITS_MS = [100, 300, 700];              // v3.105 waits before the 1st, 2nd and 3rd retry of a rename
 const TRANSIENT = new Set(['EPERM', 'EACCES', 'EBUSY']);   // Windows: a scanner or indexer briefly holds the target open
 const sleepMs = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
-/** renameSync that retries up to 3 times on a transient Windows error; any other error, or the last one, is thrown. `fsx.sleepMs` replaces the wait (tests). */
+/** renameSync that, on Windows only (`fsx.platform` overrides in tests), retries up to 3 times on a transient error; elsewhere it renames once; any other error, or the last one, is thrown. `fsx.sleepMs` replaces the wait (tests). */
 function renameRetry(from, to, fsx = fs) {
   for (let i = 0; ; i++) {
     try { return fsx.renameSync(from, to); } catch (e) {
-      if (i >= RENAME_WAITS_MS.length || !TRANSIENT.has(/** @type {any} */ (e)?.code)) throw e;
+      if (i >= RENAME_WAITS_MS.length || ((/** @type {any} */ (fsx).platform || process.platform) !== 'win32') || !TRANSIENT.has(/** @type {any} */ (e)?.code)) throw e;
       (/** @type {any} */ (fsx).sleepMs || sleepMs)(RENAME_WAITS_MS[i]);
     }
   }

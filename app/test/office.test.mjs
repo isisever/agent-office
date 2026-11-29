@@ -264,7 +264,7 @@ assert.equal(typeof readThemes(), 'object')
 }
 
 // reading from HOME (default root): when HOME points to a temp directory it reads from there
-{
+if (process.platform !== 'win32') {   // Windows: os.homedir() reads USERPROFILE, not HOME
   const home = mkdtempSync(join(tmpdir(), 'agent-office-home-'))
   mkdirSync(join(home, '.claude', 'agent-office', 'sessions'), { recursive: true })
   writeFileSync(join(home, '.claude', 'agent-office', 'themes.json'), 'bozuk')

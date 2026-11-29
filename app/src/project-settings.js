@@ -9,6 +9,7 @@
 // there; after a strip the next read sees no `model` and both are no-ops. Nothing in this module writes a model into the
 // account file.
 const fs = require('fs');
+const { renameRetry } = require('./sealed.js');
 const path = require('path');
 
 /** A project's own Claude Code user-scope settings file. */
@@ -30,7 +31,7 @@ function mergeWrite(file, mutate) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.agent-office-${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode });
-  fs.renameSync(tmp, file);
+  renameRetry(tmp, file);
   return true;
 }
 

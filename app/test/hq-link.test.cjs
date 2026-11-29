@@ -161,7 +161,7 @@ test('v3.48 resync: the dispatcher restarts (records persist), asks on hello and
   assert.equal(a.sentTask(r2.id).status, 'unknown');   // its answers came on the closed connection
   await a.destroy();
   const a2 = make('A');   // restart: the records come back from tasks-out.json (0600)
-  assert.equal((fs.statSync(a2.tasksFile).mode & 0o777).toString(8), '600');
+  if (process.platform !== 'win32') assert.equal((fs.statSync(a2.tasksFile).mode & 0o777).toString(8), '600');
   assert.equal(a2.sentTask(r1.id).status, 'running');
   assert.equal(a2.sentTask(r2.id).status, 'unknown');
   assert.equal(HQ.remoteOpen(a2.sentTask(r2.id)), true);   // the board keeps the card open (no lost-on-restart)

@@ -1,6 +1,7 @@
 'use strict';
 // A desk's worktree gets the project's local permission rules (contract v3.92): only the rules, merged into the
 // desk's own file, and only where git reports the file ignored.
+const { NO_GIT, NO_SYMLINK } = require('./_env.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -86,7 +87,7 @@ test('rulesOf: strings only, each once, 500 per array, none over 2000 characters
   for (const none of [null, [], 'x', {}, { permissions: null }, { permissions: [] }, { permissions: { allow: [], deny: [1], defaultMode: 'acceptEdits' } }, { env: { A: 'b' } }]) assert.equal(DR.rulesOf(none), null);
 });
 
-test('write: nothing when the project file is invalid JSON, has no usable rule, is missing, a folder, a symlink or over 256 KB', (t) => {
+test('write: nothing when the project file is invalid JSON, has no usable rule, is missing, a folder, a symlink or over 256 KB', { ...NO_SYMLINK }, (t) => {
   const d = dirs(t);
   const nothing = () => {
     assert.equal(DR.needsSync(d.project, d.desk), false);
@@ -155,7 +156,7 @@ test('write: a desk file that is not a JSON object is the desk\'s own and is lef
   assert.equal(fs.readFileSync(d.dst, 'utf8'), '{ not json');
 });
 
-test('write: never through a symlink in the desk, into a missing desk folder or onto the project itself', (t) => {
+test('write: never through a symlink in the desk, into a missing desk folder or onto the project itself', { ...NO_SYMLINK }, (t) => {
   const d = dirs(t);
   put(d.src, RULES);
   const outside = path.join(d.root, 'outside');
@@ -176,7 +177,7 @@ test('write: never through a symlink in the desk, into a missing desk folder or 
   assert.equal(DR.write(d.project, d.project, { tmpDir: d.tmpDir }), 'no-target');
 });
 
-test('write: a failed write leaves no temp file and nothing in the desk', (t) => {
+test('write: a failed write leaves no temp file and nothing in the desk', { skip: process.platform === 'win32' && 'forces a failed write with a POSIX read-only mode, which Windows ignores' }, (t) => {
   const d = dirs(t);
   put(d.src, RULES);
   fs.mkdirSync(d.tmpDir);
@@ -213,7 +214,7 @@ test('ensureExcluded: appends to info/exclude, keeps what is there, adds nothing
   assert.equal(fs.readFileSync(path.join(common, 'info', 'exclude'), 'utf8'), first);
 });
 
-test('sync: not ignored yet: one line goes into info/exclude (its content kept), then the rules are written and git does not see them', async (t) => {
+test('sync: not ignored yet: one line goes into info/exclude (its content kept), then the rules are written and git does not see them', { ...NO_GIT }, async (t) => {
   const d = dirs(t);
   put(d.src, RULES);
   repo(d);
@@ -227,7 +228,7 @@ test('sync: not ignored yet: one line goes into info/exclude (its content kept),
   assert.equal(await DR.sync(d.project, d.desk, { git, tmpDir: d.tmpDir }), 'current');
 });
 
-test('sync: already ignored by the project\'s .gitignore: written, info/exclude untouched', async (t) => {
+test('sync: already ignored by the project\'s .gitignore: written, info/exclude untouched', { ...NO_GIT }, async (t) => {
   const d = dirs(t);
   put(d.src, RULES);
   repo(d, { '.gitignore': '.claude/settings.local.json\n' });
@@ -237,7 +238,7 @@ test('sync: already ignored by the project\'s .gitignore: written, info/exclude 
   assert.equal((await git(['-C', d.desk, 'status', '--porcelain'])).stdout, '');
 });
 
-test('sync: a .gitignore that re-includes the file wins over info/exclude: nothing is written', async (t) => {
+test('sync: a .gitignore that re-includes the file wins over info/exclude: nothing is written', { ...NO_GIT }, async (t) => {
   const d = dirs(t);
   put(d.src, RULES);
   repo(d, { '.gitignore': '.claude/*\n!.claude/settings.local.json\n' });
@@ -247,7 +248,7 @@ test('sync: a .gitignore that re-includes the file wins over info/exclude: nothi
   assert.equal((await git(['-C', d.desk, 'status', '--porcelain'])).stdout, '');
 });
 
-test('sync: a file git tracks in the worktree is never written; neither when git cannot say', async (t) => {
+test('sync: a file git tracks in the worktree is never written; neither when git cannot say', { ...NO_GIT }, async (t) => {
   const d = dirs(t);
   put(d.src, RULES);
   repo(d, { [DR.REL]: '{"tracked":true}' });
@@ -296,7 +297,7 @@ test('v3.94 withAccountRules: only allow/deny/ask cross, ahead of the session\'s
   assert.equal(DR.withAccountRules('', { model: 'x' }), null);
 });
 
-test('v3.94 readSettings follows a symlink only when asked (an account\'s settings.json, read only); main passes the rules to the desk, never to a mail session', (t) => {
+test('v3.94 readSettings follows a symlink only when asked (an account\'s settings.json, read only); main passes the rules to the desk, never to a mail session', { ...NO_SYMLINK }, (t) => {
   const d = dirs(t);
   const real = path.join(d.root, 'real-settings.json');
   const link = path.join(d.root, 'settings.json');

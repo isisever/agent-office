@@ -155,6 +155,10 @@ jobs:
       - name: Install app dependencies
         working-directory: app
         run: npm install --no-audit --no-fund
+      - name: Full test suite (informational for now; every file in app/test)
+        continue-on-error: true
+        working-directory: app
+        run: node --test "test/*.test.*"
       - name: Build the installer
         working-directory: app
         run: |

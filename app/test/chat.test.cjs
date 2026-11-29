@@ -389,7 +389,7 @@ test('v3.109 pasted images: checked types, count and size; image blocks for a GU
   assert.match(MAIN, /if \(!t\.sendUser\(text, images, \{ supersede \}\)\) return false;/);
 });
 
-test('v3.113 Show in Finder: real paths on both sides, worktree tabs, files that are gone; the attach button', () => {
+test('v3.113 Show in Finder: real paths on both sides, worktree tabs, files that are gone; the attach button', { skip: process.platform === 'win32' && 'POSIX path literals; Windows paths come back as drive paths and 8.3 temp names' }, () => {
   const FM = require('../src/file-match.js');
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ao-reveal-')));
   try {
@@ -684,7 +684,7 @@ test('v3.121 openTarget: a symbolic link and any bundle are only shown; launcher
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
 
-test('v3.121 attached files: only paths the person attached in this tab open; others are at most revealed in the project', () => {
+test('v3.121 attached files: only paths the person attached in this tab open; others are at most revealed in the project', { skip: process.platform === 'win32' && 'POSIX path literals; Windows paths come back as drive paths and 8.3 temp names' }, () => {
   const ATT = require('../src/attached.js');
   const a = ATT.createAttached({ max: 3 });
   assert.equal(a.add('t1', ['/p/a.txt', 'rel/b.txt', '', null, '/p/x\0y']), 1);

@@ -86,7 +86,7 @@ test('MCP files: targets per source; the file is rewritten atomically with its i
   const text = fs.readFileSync(file, 'utf8');
   assert.match(text, /\n {4}"numStartups"/);
   assert.ok(text.endsWith('\n'));
-  assert.equal(fs.statSync(file).mode & 0o777, 0o644);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o644);
   assert.deepEqual(rd(file), { numStartups: 3, projects: { [cwd]: { mcpServers: { loc: { command: 'b' } }, history: [1] } } });
   assert.deepEqual(fs.readdirSync(home).filter((f) => f.includes('.tmp')), []);
   // a bad file or a missing one is not touched
@@ -123,7 +123,7 @@ const racingFs = (file, hook) => {
   return { ...fs, readFileSync: (p, ...a) => { const out = fs.readFileSync(p, ...a); if (p === fs.realpathSync(file)) hook(++reads); return out; } };
 };
 
-test('MCP files: a concurrent write between the read and the rename is kept (compare-and-swap + retry)', () => {
+test('MCP files: a concurrent write between the read and the rename is kept (compare-and-swap + retry)', { skip: process.platform === 'win32' && 'asserts POSIX file mode 0644; Windows reports 0666' }, () => {
   const home = tmp(), file = path.join(home, '.claude.json');
   w(file, { oauth: 1, mcpServers: { a: { command: 'x' } } }, 4);
   fs.chmodSync(file, 0o644);

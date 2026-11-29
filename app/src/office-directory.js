@@ -6,6 +6,7 @@
 // account names and MCP server names only: never a config, header or token. The file lives while its tab's claude
 // runs (removed with the tab's MCP file; at app start every one is removed).
 const fs = require('fs');
+const { renameRetry } = require('./sealed.js');
 const path = require('path');
 
 const FORMAT = 1;
@@ -51,7 +52,7 @@ function writeDirectory(file, data) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}`;
     fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    renameRetry(tmp, file);
     return file;
   } catch {
     return null;

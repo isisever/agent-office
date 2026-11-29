@@ -9,6 +9,7 @@
 // write: a temp file in the same folder, flushed to disk, then renamed over the old one, so a crash or a full disk
 // half-way never leaves a truncated state.json.
 const fs = require('fs');
+const { renameRetry } = require('./sealed.js');
 const path = require('path');
 /** @typedef {typeof import('fs')} Fs */
 
@@ -54,7 +55,7 @@ function writeAtomic(file, text, fsx = fs) {
   try {
     const fd = fsx.openSync(tmp, 'w', 0o600);
     try { fsx.writeFileSync(fd, text); try { fsx.fsyncSync(fd); } catch {} } finally { fsx.closeSync(fd); }
-    fsx.renameSync(tmp, file);
+    renameRetry(tmp, file, fsx);
   } catch (e) { try { fsx.rmSync(tmp, { force: true }); } catch {} throw e; }
 }
 

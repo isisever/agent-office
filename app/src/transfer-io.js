@@ -26,7 +26,7 @@ function runGit(args, { cwd, env = {}, timeout = 300000 } = {}) {
   });
 }
 
-const realOr = (d) => { try { return fs.realpathSync(d); } catch { return d; } };
+const realOr = (d) => { try { return (fs.realpathSync.native || fs.realpathSync)(d); } catch { return d; } };
 const claudeRoot = (configDir, home) => configDir || path.join(home, '.claude');
 const officeSessionFile = (home, id) => path.join(home, '.claude', 'agent-office', 'sessions', `${id}.json`);
 const isFile = (f) => { try { return fs.lstatSync(f).isFile(); } catch { return false; } };

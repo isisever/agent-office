@@ -22,7 +22,7 @@ test('a custom name wins for a transcript session', () => {
 });
 
 test('the history folder follows Claude Code slug rule on Windows and POSIX paths', () => {
-  assert.equal(P.historyDir('C:\\Users\\x\\my proj', '', '/h'), ['/h', '.claude', 'projects', 'C--Users-x-my-proj'].join(require('node:path').sep));
+  assert.equal(P.historyDir('C:\\Users\\x\\my proj', '', '/h'), require('node:path').join('/h', '.claude', 'projects', 'C--Users-x-my-proj'));
 });
 
 test('clicking a project opens its first running tab, else its newest recent session, else nothing', () => {

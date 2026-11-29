@@ -93,7 +93,7 @@ function changedSince(snap, dir) {
 function isRepoRoot(dir) {
   const info = gitInfo(dir);
   if (!info) return false;
-  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const real = (p) => { try { return (fs.realpathSync.native || fs.realpathSync)(p); } catch { return path.resolve(p); } };
   return real(info.top) === real(dir);
 }
 

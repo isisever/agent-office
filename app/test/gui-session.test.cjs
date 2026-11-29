@@ -163,7 +163,7 @@ test('GUI chat: the process wrapper is shaped like a pty and answers through mai
   assert.equal(t.pid, 4242);
   assert.equal(t.gui, true);
   assert.deepEqual(made[0].opts.stdio, ['pipe', 'pipe', 'pipe']);
-  assert.equal(made[0].opts.detached, true, 'its own process group');
+  assert.equal(made[0].opts.detached, process.platform !== 'win32', 'its own process group');
   assert.equal(typeof t.onData(() => {}).dispose, 'function');
   // v3.120 Studio UX: the only line at start is the initialize request (no prompt)
   assert.deepEqual(c.written, [{ type: 'control_request', request_id: 'ao-initialize', request: { subtype: 'initialize' } }]);
@@ -201,7 +201,7 @@ test('GUI chat: the process wrapper is shaped like a pty and answers through mai
   const exits = [];
   t.onExit((e) => exits.push(e));
   t.kill();
-  assert.deepEqual(groupKills, [[-4242, 'SIGTERM']], 'the whole group is stopped');
+  if (process.platform !== 'win32') assert.deepEqual(groupKills, [[-4242, 'SIGTERM']], 'the whole group is stopped');   // POSIX process groups only
   assert.equal(c.killed, null);
   c.emit('exit', 0, null);
   c.emit('exit', 0, null);

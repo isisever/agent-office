@@ -5,6 +5,7 @@
 // The app side (createOfficeSocket) maps each token to its tab and answers through `handle`.
 'use strict';
 const fs = require('fs');
+const { renameRetry } = require('./sealed.js');
 const net = require('net');
 const path = require('path');
 const os = require('os');
@@ -114,18 +115,19 @@ function socketPath(userData, { platform = process.platform, tmpdir = os.tmpdir(
   if (platform === 'win32') return `\\\\.\\pipe\\agent-office-${shortHash(userData)}-${salt}`;
   const fits = (p) => Buffer.byteLength(p, 'utf8') <= SOCKET_MAX;
   const short = `ao-${uid}-${salt}`;
-  const candidates = [path.join(userData, 'link', 'office.sock'), path.join(tmpdir, short, 'o.sock'), path.join('/tmp', short, 'o.sock')];
+  const candidates = [path.posix.join(userData, 'link', 'office.sock'), path.posix.join(tmpdir, short, 'o.sock'), path.posix.join('/tmp', short, 'o.sock')];
   return candidates.find(fits) || candidates[2];
 }
 /**
  * The socket's folder: created 0700; it must be a plain folder (no link) owned by this user with mode 0700, else
  * refused (throws). `fix`: a folder of the app's own (under userData) is set to 0700 instead of refused for its mode.
  */
-function secureDir(dir, { fix = false, uid = process.getuid?.() } = {}) {
+function secureDir(dir, { fix = false, uid = process.getuid?.(), platform = process.platform } = {}) {
   fs.mkdirSync(path.dirname(dir), { recursive: true, mode: 0o700 });
   try { fs.mkdirSync(dir, { mode: 0o700 }); } catch (e) { if (/** @type {any} */ (e).code !== 'EEXIST') throw e; }
   let st = fs.lstatSync(dir);
   if (!st.isDirectory()) throw new Error('office socket folder is not a plain folder');
+  if (platform === 'win32') return;   // no POSIX owner or modes there: the folder is private through its ACL
   if (uid !== undefined && st.uid !== uid) throw new Error('office socket folder belongs to another user');
   if ((st.mode & 0o777) !== 0o700 && fix) { fs.chmodSync(dir, 0o700); st = fs.lstatSync(dir); }
   if ((st.mode & 0o777) !== 0o700) throw new Error('office socket folder is not private (0700)');
@@ -302,7 +304,7 @@ function writeServerScript(dir, { file = 'office-mcp.js', ...opts } = {}) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   let same = false;
   try { same = fs.readFileSync(f, 'utf8') === text; } catch { /* not there yet */ }
-  if (!same) { fs.writeFileSync(`${f}.tmp`, text, { mode: 0o600 }); fs.renameSync(`${f}.tmp`, f); }
+  if (!same) { fs.writeFileSync(`${f}.tmp`, text, { mode: 0o600 }); renameRetry(`${f}.tmp`, f); }
   return f;
 }
 
