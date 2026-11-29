@@ -7,6 +7,7 @@
 // else in the project's file (env, hooks, apiKeyHelper, defaultMode, additionalDirectories, MCP approvals, unknown
 // keys) ever reaches the desk. The file is written only where git does not track it and reports it ignored.
 const fs = require('fs');
+const { renameRetry } = require('./sealed.js');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
@@ -155,7 +156,7 @@ function write(projectDir, deskDir, { tmpDir = os.tmpdir() } = {}) {
     fs.mkdirSync(tmpDir, { recursive: true });
     fs.writeFileSync(tmp, p.text, { mode: 0o600, flag: 'wx' });
     fs.mkdirSync(p.dir, { recursive: true });
-    fs.renameSync(tmp, p.file);   // replaces the name itself: never writes through a link
+    renameRetry(tmp, p.file);   // replaces the name itself: never writes through a link
     return 'written';
   } catch {
     try { fs.unlinkSync(tmp); } catch {}

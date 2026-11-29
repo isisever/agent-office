@@ -4302,3 +4302,30 @@ No new frame or op. A repeat `hello` from a controller phone on the same connect
 
 ### v3.196 tabs keep their conversation across restarts
 - A Claude tab (main, extra or desk) keeps its conversation id in state.json (`project.sessionId` for the main tab, `tabs[].sessionId` otherwise). After a restart or update the tab resumes it with `--resume` when the transcript exists in the tab's own folder, the resume setting is on and no other tab of the project already has that id; otherwise the main tab falls back to the newest unclaimed session and an extra tab starts fresh. Decision logic: `app/src/resume-pick.js` (`pickResume`, `claimedFor`, `dedupeSessions`).
+
+### v3.197 Windows stability
+- Process trees end via `taskkill /T /F`; `ao-delegate` gets a `.cmd` twin; atomic writes retry the rename on EPERM/EACCES/EBUSY; the default shell is `ComSpec`. Folder dialogs start in the first existing of project folder, Desktop, home (`OS.dialogStartDir`); repo-root and transfer subfolder checks compare native (long-name) real paths; the repo checks out with LF (`.gitattributes`). Windows named pipes replace unix sockets for the office MCP; `secureDir` does not enforce 0700 on win32; transfer path maps follow the target platform's separator.
+
+### v3.198 no permission wait under Skip permissions
+- A project that runs with Skip permissions never reports a permission wait: office `waiting` and a tab's live "approval" are not published (snapshot status, attention badge, notification, task-status needs-approval). The plugin PermissionRequest hook records no waiting in bypassPermissions mode. Auto-approve alone does not hide real waits. Logic: `app/src/wait-gate.js`.
+
+- Note (1.1.1 review): the gate is per tab. A tab's approval/wait is dropped only if that tab was STARTED with Skip permissions (`skipStarted`); the project switch alone does not hide anything (it restarts idle tabs only, a busy tab or an open dialog keeps asking). A project-level `waiting` is dropped only when every running tab of the project was started with skip. The plugin records a PermissionRequest in bypass mode when the path is protected (.git, .claude), since that dialog still opens.
+
+- Note (1.1.1 round 2): that protected-path wait carries `guard: 'path'` and the app keeps it: `gateOffice` does not clear a `waiting` with `guard === 'path'` (or an `open` entry with it), and `gateLive` keeps 'approval' when the tab's open dialog has that guard (GUI tab: `asks()`, terminal tab: the session's `waiting`), so the badge, the notification and the phone show the real dialog.
+
+### v3.199 report summary keeps all answers of the task turn
+- Report v3.35/v3.48: `summary` is the text of ALL the task turn's assistant messages from the marked prompt to the turn end, joined in order by a blank line (was: the last answer only). Over the 40 KB cap the middle is trimmed with a `[... N characters trimmed from the middle ...]` marker and `truncated: true` is set. Fields unchanged.
+
+- Note (1.1.1 review): the turn end no longer reads the whole transcript. The task's start records the transcript byte offset (`offset` in the pending task); the turn end reads only the bytes after it (`tail -c`, at most 4 MiB, the tail window when over), parses only assistant lines and the marked prompt, never throws (falls back to the last answer), and `assembleSummary` bounds its input (per-text cap, first/last 100 texts).
+
+### v3.200 Add phone always answers
+- `link:invitePhone` always resolves with the view; on failure it adds `phoneError` (`off` | link error key | `failed` | `nocode`) and optional `phoneErrorDetail`. Starting a device code or a phone code replaces any open pairing of the other kind. Logic: `app/src/phone-add.mjs`.
+
+### v3.201 Phone first connect
+- Phone pairing (ctl-client): a pairing attempt that has not seen the desktop's valid pair-hello within 10 s and 25 s rebuilds its swarm; at 45 s it fails with error `unreachable`. Wire protocol unchanged; desktop untouched. A new iOS build is needed (ios/core is bundled into app.bundle).
+
+### v3.202 Windows: whole process tree on stop, ao-delegate on Windows
+- On Windows, stopping a GUI chat, a bash run, or a timed-out claude one-shot ends the whole process tree (`taskkill /T /F`; helper `app/src/kill-tree.js`). `userData/bin` gets `ao-delegate.cmd` next to `ao-delegate`; it runs the app executable as node (`ELECTRON_RUN_AS_NODE=1`) on `src/delegate-cli.js`, and the extensionless `ao-delegate` sh script does the same for Git Bash (paths single-quoted, forward slashes, `cygpath -u` when available). `userData/bin` is on PATH for Windows sessions of projects with delegates. No change on macOS or Linux.
+
+### v3.203 Windows: folder attach, model probe and --json-schema
+- `chat:pick` / preload `chat.pick(id, wantImages, kind?)`: kind `'folder'` opens a folder-only multi-select dialog (title `main.chatPickFolder`); Windows shows a second composer button (`chat.attachFolder`). `probeModels` runs on Windows through the claude command. `--json-schema` is passed on Windows too (helpers `pipedClaudeSpawn`, `jsonSchemaArgs`, `attachDialogProperties` in `app/src/platform.js`).

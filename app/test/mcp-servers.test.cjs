@@ -1,4 +1,5 @@
 // One MCP system (contract v3.44): node --test app/test/mcp-servers.test.cjs. Temp dirs only.
+const { NO_SYMLINK } = require('./_env.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -175,7 +176,7 @@ test('MCP: agent-office is shadowed only in the boss tab; the panel says so only
   assert.equal(prep(null, 'o.json').appShadowed, undefined);
 });
 
-test('MCP: handoff keeps the servers and tokens here, held for the folder; removing the project drops them', () => {
+test('MCP: handoff keeps the servers and tokens here, held for the folder; removing the project drops them', { skip: process.platform === 'win32' && 'expects POSIX path literals' }, () => {
   const H = require('../src/handoff.js');
   assert.equal(H.refusal({ engine: 'claude', git: true, online: true }), null);
   assert.ok(!src('../src/link-host.js').includes('info.connection'));
@@ -402,7 +403,7 @@ test('MCP: a state.json that is there but cannot be read is not saved over and n
   assert.ok(main.includes('SF.cleanTemps(statePath())'));
 });
 
-test('MCP: the held folder and an added or adopted folder match however each is spelled', () => {
+test('MCP: the held folder and an added or adopted folder match however each is spelled', { ...NO_SYMLINK }, () => {
   const root = fs.realpathSync(tmp()), dir = path.join(root, 'proj');
   fs.mkdirSync(dir);
   const link = path.join(root, 'link'); fs.symlinkSync(dir, link);

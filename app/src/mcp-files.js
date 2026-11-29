@@ -11,6 +11,7 @@
 // user:password@ part or a query comes back as '' (urlHidden). A value still MASK on save, a blank address, keep the
 // stored one. Args are sent as they are (the form needs them; they are the user's own command line).
 const fs = require('fs');
+const { renameRetry } = require('./sealed.js');
 const path = require('path');
 const MS = require('./mcp-servers.js');
 
@@ -162,7 +163,7 @@ function editFile(file, keys, name, f, fsx = fs) {
       unchanged = fsx.readFileSync(real, 'utf8') === text; // the compare of the compare-and-swap, as late as possible
       // A sub-millisecond window stays open between this compare and the rename; rename is the only atomic primitive
       // (POSIX has no compare-and-rename) and Claude Code takes no lock here, so this cannot be fully closed.
-      if (unchanged) fsx.renameSync(tmp, real);
+      if (unchanged) renameRetry(tmp, real, fsx);
     } catch { try { fsx.rmSync(tmp, { force: true }); } catch {} return { ok: false, error: 'write' }; }
     if (unchanged) return { ok: true, name: r.name };
     try { fsx.rmSync(tmp, { force: true }); } catch {}

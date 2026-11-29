@@ -5,6 +5,7 @@
 // Global: state.skillPacks { [id]: boolean } holds only what differs from the pack's default (manifest defaultOn).
 // Per project: project.skillPacks { [id]: boolean }; absent = inherit the global setting.
 const fs = require('fs');
+const { renameRetry } = require('./sealed.js');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -176,7 +177,7 @@ function preparePackDir({ src, base, id, sha, version, without = [] }) {
     for (const s of without) fs.rmSync(path.join(tmp, 'skills', s), { recursive: true, force: true });
     fs.writeFileSync(path.join(tmp, STAMP), JSON.stringify(stamp) + '\n');
     fs.rmSync(dest, { recursive: true, force: true });
-    fs.renameSync(tmp, dest);
+    renameRetry(tmp, dest);
   } catch (e) {
     fs.rmSync(tmp, { recursive: true, force: true });
     throw e;

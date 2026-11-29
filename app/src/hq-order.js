@@ -6,6 +6,7 @@
 'use strict';
 const crypto = require('crypto');
 const fs = require('fs');
+const { renameRetry } = require('./sealed.js');
 const path = require('path');
 
 const ORDER_MS = 24 * 3600 * 1000;    // hard ceiling of an order's typed authority
@@ -114,7 +115,7 @@ function createOrderStore({ file, key, gen = null, now = Date.now }) {
   const save = () => {
     if (!key || !file) return;
     d.gen = Math.max(Number(d.gen) || 0, keptGen() || 0) + 1;
-    try { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); const tmp = `${file}.tmp`; fs.writeFileSync(tmp, JSON.stringify(seal(key, d)), { mode: 0o600 }); fs.renameSync(tmp, file); } catch (e) { console.error('hq orders:', e.message); return; }
+    try { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); const tmp = `${file}.tmp`; fs.writeFileSync(tmp, JSON.stringify(seal(key, d)), { mode: 0o600 }); renameRetry(tmp, file); } catch (e) { console.error('hq orders:', e.message); return; }
     try { gen?.set(d.gen); } catch (e) { console.error('hq orders gen:', /** @type {any} */ (e).message); }
   };
   const order = (id) => (isStr(id) ? d.orders[id] : undefined);
@@ -184,7 +185,7 @@ function orderKey(file, safeStorage) {
       fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
       const tmp = `${file}.tmp`;
       fs.writeFileSync(tmp, safeStorage.encryptString(`${hex}:${n}`), { mode: 0o600 });
-      fs.renameSync(tmp, file);
+      renameRetry(tmp, file);
     };
     if (!hex) { hex = crypto.randomBytes(32).toString('hex'); g = 0; write(0); }
     return { key: Buffer.from(hex, 'hex'), gen: { get: () => g, set: (n) => { if (!Number.isFinite(n) || n <= g) return; write(n); g = n; } } };

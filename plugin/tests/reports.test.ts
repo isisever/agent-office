@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { inFlightCount, readyText, REPORT_MAX, reportOf, ReportTracker, TASK_MAX_MS, taskContext, taskIdOf, typedTaskId, UNATTENDED_TASK_TEXT, writeReport } from '../hooks/reports'
+import { assembleSummary, inFlightCount, readTranscriptTail, readyText, TRANSCRIPT_WINDOW, REPORT_MAX, reportOf, ReportTracker, TASK_MAX_MS, taskContext, taskIdOf, taskTexts, typedTaskId, UNATTENDED_TASK_TEXT, writeReport } from '../hooks/reports'
 import type { Host } from '../hooks/journal'
 
 // one boss (app contract v3.35): the plugin of the machine that runs a dispatched task writes its report; the
@@ -242,4 +242,95 @@ test('a turn that ends with a background shell running does not finish the task;
 test('inFlightCount counts working agents and running shells only', async () => {
   expect(inFlightCount([{}, { doneAt: 3 }], [{ endAt: 2 }, {}])).toBe(2)
   expect(inFlightCount([], [])).toBe(0)
+})
+
+// a dispatched turn with several messages: the report holds all of them, not only the last ("results above")
+const line = (o: object) => JSON.stringify(o)
+const turn = (id: string) => [
+  line({ type: 'user', timestamp: '2026-01-01T00:00:00Z', message: { content: 'older prompt' } }),
+  line({ type: 'assistant', timestamp: '2026-01-01T00:00:01Z', message: { content: [{ type: 'text', text: 'older answer' }] } }),
+  line({ type: 'user', timestamp: '2026-01-01T00:01:00Z', message: { content: `[Agent Office: remote task #${id} from "Studio"] run the tests` } }),
+  line({ type: 'assistant', timestamp: '2026-01-01T00:01:05Z', message: { content: [{ type: 'text', text: 'FULL RESULTS: 120 passed, 2 failed' }, { type: 'tool_use', name: 'Bash', input: {} }] } }),
+  line({ type: 'user', timestamp: '2026-01-01T00:01:06Z', message: { content: [{ type: 'tool_result', content: 'ok' }] } }),
+  line({ type: 'assistant', isSidechain: true, timestamp: '2026-01-01T00:01:07Z', message: { content: [{ type: 'text', text: 'subagent chatter' }] } }),
+  'not json',
+  line({ type: 'assistant', timestamp: '2026-01-01T00:01:09Z', message: { content: [{ type: 'text', text: 'Results are in my previous message.' }] } }),
+].join('\n')
+
+test('taskTexts: every main assistant text from the marked prompt on, in order', () => {
+  expect(taskTexts(turn('abc123'), 'abc123', 0)).toEqual(['FULL RESULTS: 120 passed, 2 failed', 'Results are in my previous message.'])
+  // no marked prompt for this id: falls back to the start time
+  expect(taskTexts(turn('abc123'), 'zzz', Date.parse('2026-01-01T00:01:08Z'))).toEqual(['Results are in my previous message.'])
+  expect(taskTexts('', 'abc123', 0)).toEqual([])
+})
+
+test('assembleSummary: joins in order, drops repeats, trims the middle over the cap', () => {
+  expect(assembleSummary(['a', ' ', 'a', 'b'])).toEqual({ text: 'a\n\nb', trimmed: false })
+  const big = assembleSummary(['HEAD' + 'x'.repeat(5000), 'y'.repeat(5000) + 'TAIL'], 1000)
+  expect(big.trimmed).toBe(true)
+  expect(big.text.length).toBeLessThanOrEqual(1000)
+  expect(big.text.startsWith('HEAD')).toBe(true)
+  expect(big.text.endsWith('TAIL')).toBe(true)
+  expect(big.text.includes('characters trimmed from the middle')).toBe(true)
+})
+
+test('reportOf: the earlier message survives a last message that refers back; old shape unchanged', () => {
+  const tr = new ReportTracker()
+  tr.prompt(MARKED, 5)
+  const task = tr.complete('Results are in my previous message.', 0, ['FULL RESULTS: 120 passed', 'Results are in my previous message.'])!
+  const r = reportOf(task, [], 9)
+  expect(r.summary).toBe('FULL RESULTS: 120 passed\n\nResults are in my previous message.')
+  expect(r.partial).toBe(false)
+  expect(Object.keys(r).sort()).toEqual(['at', 'commits', 'ok', 'partial', 'summary'])
+  // no transcript: the answers seen across turns are kept, the last one not repeated
+  const t2 = new ReportTracker()
+  t2.prompt(MARKED, 5)
+  expect(t2.complete('first findings', 1)).toBe(undefined)
+  const done = t2.complete('see above', 0)!
+  expect(reportOf(done, [], 9).summary).toBe('first findings\n\nsee above')
+  // a lagging transcript without the turn's last answer: it is appended
+  const t3 = new ReportTracker()
+  t3.prompt(MARKED, 5)
+  expect(reportOf(t3.complete('final', 0, ['early'])!, [], 9).summary).toBe('early\n\nfinal')
+  // over the cap: head and tail kept, truncated flagged (existing field, understood by older peers)
+  const t4 = new ReportTracker()
+  t4.prompt(MARKED, 5)
+  const huge = reportOf(t4.complete('z', 0, ['H' + 'a'.repeat(REPORT_MAX), 'b'.repeat(REPORT_MAX) + 'T'])!, [], 9)
+  expect(huge.summary.length).toBeLessThanOrEqual(REPORT_MAX)
+  expect(huge.truncated).toBe(true)
+})
+
+test('taskTexts: lines that are neither assistant entries nor the marked prompt are never parsed', () => {
+  const noise = Array.from({ length: 50 }, () => '{"type":"user","message":{"content":[{"type":"tool_result","content":"' + 'z'.repeat(100) + '"}]}}').join('\n')
+  expect(taskTexts(noise + '\n' + turn('abc123'), 'abc123', 0)).toEqual(['FULL RESULTS: 120 passed, 2 failed', 'Results are in my previous message.'])
+})
+
+test('assembleSummary stays bounded for a huge turn', () => {
+  const parts = Array.from({ length: 5000 }, (_, i) => `part ${i} ` + 'q'.repeat(2000))
+  const r = assembleSummary(parts, 2000)
+  expect(r.trimmed).toBe(true)
+  expect(r.text.length).toBeLessThanOrEqual(2000)
+})
+
+test('ReportTracker.prompt records the transcript offset of the task start', () => {
+  const tr = new ReportTracker()
+  tr.prompt(MARKED, 5, undefined, 's1', 1234)
+  expect(tr.pending?.offset).toBe(1234)
+})
+
+test('readTranscriptTail: reads only the bytes after the offset, tail window when over the cap, never throws', async () => {
+  const calls: string[][] = []
+  const host = (stdout: string, exitCode = 0): Host => ({
+    run: async argv => { calls.push([...argv]); return { exitCode, stdout, stderr: '' } },
+    stat: async () => ({ size: 0, mtimeMs: 0 }), read: async () => '', write: async () => undefined,
+  })
+  expect(await readTranscriptTail(host('{"a":1}\n'), '/t.jsonl', 1000, 992)).toBe('{"a":1}\n')
+  expect(calls[0]).toEqual(['tail', '-c', '8', '/t.jsonl'])
+  // over the window: the tail only, its cut first line dropped
+  const big = await readTranscriptTail(host('cut-line\nwhole\n'), '/t.jsonl', TRANSCRIPT_WINDOW * 3, 0)
+  expect(big).toBe('whole\n')
+  expect(calls[1][2]).toBe(String(TRANSCRIPT_WINDOW))
+  expect(await readTranscriptTail(host('', 1), '/t.jsonl', 100, 0)).toBe(undefined)
+  const boom: Host = { ...host(''), run: async () => { throw new Error('x') } }
+  expect(await readTranscriptTail(boom, '/t.jsonl', 100, 0)).toBe(undefined)
 })

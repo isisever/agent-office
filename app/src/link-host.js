@@ -3,6 +3,7 @@
 // the owning project's boss tab (queued while it is busy), logs every received command, and bridges to the renderer.
 'use strict';
 const fs = require('fs');
+const { renameRetry } = require('./sealed.js');
 const path = require('path');
 const os = require('os');
 const C = require('./link-core.js');
@@ -64,7 +65,7 @@ function loadTaskIds(file) {
   try { const a = JSON.parse(fs.readFileSync(file, 'utf8')); return new Set(Array.isArray(a) ? a.filter((x) => typeof x === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(x)).slice(-200) : []); } catch { return new Set(); }
 }
 function saveTaskIds(file, set) {
-  try { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.writeFileSync(`${file}.tmp`, JSON.stringify([...set].slice(-200)), { mode: 0o600 }); fs.renameSync(`${file}.tmp`, file); } catch { /* best effort */ }
+  try { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.writeFileSync(`${file}.tmp`, JSON.stringify([...set].slice(-200)), { mode: 0o600 }); renameRetry(`${file}.tmp`, file); } catch { /* best effort */ }
 }
 /** Queue-wait limit of one command: its own (an HQ task: 4 h at most) or the default 30 min. */
 const ttlOf = (c) => (Number.isFinite(c.ttl) && c.ttl > 0 ? Math.min(c.ttl, 4 * 3600 * 1000) : QUEUE_TTL_MS);
@@ -882,10 +883,21 @@ function setupLink(d) {
     return { ...view(), ...pairExtra(reset, recovered) };
   });
   // v3.121 + Add phone: a one-time code for a phone controller, shown as a QR in the renderer
+  // The panel must always get an answer: any failure comes back as `phoneError` (and is logged), never a silent no-op.
   d.ipcMain.handle('link:invitePhone', async () => {
-    const { l } = startForPairing(false);
-    if (l) await l.invite({ kind: 'controller' });
-    return view();
+    try {
+      const { l } = startForPairing(false);
+      if (!l) { rlog({ event: 'phone-invite-failed', state: error || 'off' }); return { ...view(), phoneError: error || 'off' }; }
+      await l.invite({ kind: 'controller' });
+      const v = view();
+      if (!(v.pairing && v.pairing.kind === 'controller' && v.pairing.code)) { rlog({ event: 'phone-invite-failed', state: 'nocode' }); return { ...v, phoneError: 'nocode' }; }
+      return v;
+    } catch (e) {
+      const message = C.cleanLine(String(/** @type {any} */ (e)?.message || e), 200);
+      console.error('link: add phone failed:', e);
+      rlog({ event: 'phone-invite-failed', state: 'throw', code: /** @type {any} */ (e)?.code || null, message });
+      return { ...view(), phoneError: 'failed', phoneErrorDetail: message };
+    }
   });
   d.ipcMain.handle('link:join', async (_e, code, o) => {
     const { l, reset, recovered } = startForPairing(o?.reset === true);

@@ -2,6 +2,7 @@
 // data. Remote projects are rows in PROJECTS (renderer/hq-board.js). Kept apart from sidebar.js on purpose.
 import { onLang, t } from './i18n.js';
 import { encodeText, toSvg } from '../src/qrcodegen/qrcodegen.mjs';
+import { phoneAddBlocker, phoneAddOutcome } from '../src/phone-add.mjs';
 
 /** @param {string} tag @param {Record<string, any>} [attrs] @param {...any} children @returns {HTMLElement} */
 function h(tag, attrs = {}, ...children) {
@@ -69,6 +70,8 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
   // any other text is why it failed
   let resetState = '';
   let editing = /** @type {string | null} */ (null);
+  // Add phone: why the last click showed nothing (a key under devices.phones.problem, plus the main process's detail)
+  let phoneProblem = /** @type {{ key: string, detail: string } | null} */ (null);
 
   const section = h('details', { class: 'sb-devices sb-panel', id: 'sb-devices' });   // a panel like the sidebar's others (v3.43)
   try { /** @type {HTMLDetailsElement} */ (section).open = localStorage.getItem('ao.panel.devices') === '1'; } catch {}
@@ -160,7 +163,7 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
         h('div', { class: 'sb-pair-code', id: 'sb-pair-code' }, p.code),
         h('div', { class: 'sb-note' }, t('devices.codeHint', { min: Math.max(0, Math.ceil((p.expiresAt - Date.now()) / 60000)) })),
         h('button', { class: 'sb-x', onclick: () => apply(api.link.cancel()) }, t('devices.cancel')))
-      : h('button', { class: 'sb-add', id: 'sb-dev-add', disabled: Boolean(p) || Boolean(view.error && view.error !== 'off' && !view.canRetry), onclick: () => {
+      : h('button', { class: 'sb-add', id: 'sb-dev-add', disabled: Boolean(view.error && view.error !== 'off' && !view.canRetry), onclick: () => {
         const reset = consentToReset();
         if (reset === null) return;
         apply(api.link.invite({ reset }).then((/** @type {any} */ v) => { noteReset(v); return v; }));
@@ -213,13 +216,33 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
         h('span', { class: 'sb-name', title: `${t(ph.online ? 'devices.online' : 'devices.offline')} · ${new Date(ph.addedAt).toLocaleDateString()}` }, ph.name),
         h('button', { class: 'sb-x sb-phone-forget', onclick: () => forget(ph) }, t('devices.phones.forget')))));
     const canInvite = typeof api.link?.invitePhone === 'function';
+    const blocker = phoneAddBlocker(view, canInvite);
+    const addPhone = () => {
+      phoneProblem = null;
+      let call;
+      try { call = Promise.resolve(api.link.invitePhone()); } catch (e) { call = Promise.reject(e); }
+      call.then((v) => {
+        const key = phoneAddOutcome(v);
+        if (v) view = v;
+        phoneProblem = key ? { key, detail: String(v?.phoneErrorDetail || '') } : null;
+        render();
+      }).catch((e) => {
+        console.error(e);
+        phoneProblem = { key: 'failed', detail: String(e?.message || e).slice(0, 200) };
+        render();
+      });
+    };
     const pair = phonePairing && p.code
       ? h('div', { class: 'sb-pair sb-phone-pair' },
         qrElement(phonePairUrl(p.code, view.name, p.pub)),
         h('div', { class: 'sb-pair-code', id: 'sb-phone-code' }, p.code),
         h('div', { class: 'sb-note' }, t('devices.phones.hint', { min: Math.max(0, Math.ceil((p.expiresAt - Date.now()) / 60000)) })),
         h('button', { class: 'sb-x', onclick: () => apply(api.link.cancel()) }, t('devices.cancel')))
-      : h('button', { class: 'sb-add', id: 'sb-phone-add', disabled: !canInvite || Boolean(p) || Boolean(view.error && view.error !== 'off'), onclick: () => apply(api.link.invitePhone()) }, t('devices.phones.add'));
+      : [
+        h('button', { class: 'sb-add', id: 'sb-phone-add', disabled: Boolean(blocker), onclick: addPhone }, t('devices.phones.add')),
+        blocker ? h('div', { class: 'sb-note warn', id: 'sb-phone-problem' }, t(`devices.phones.problem.${blocker}`))
+          : phoneProblem ? h('div', { class: 'sb-note warn', id: 'sb-phone-problem' }, t(`devices.phones.problem.${phoneProblem.key}`), phoneProblem.detail ? h('div', { class: 'sb-dev-details' }, phoneProblem.detail) : null) : null,
+      ];
     return [
       h('div', { class: 'sb-sub' }, t('devices.phones.title')),
       phones.length ? h('ul', { class: 'sb-list' }, rows) : h('div', { class: 'sb-note' }, t('devices.phones.none')),

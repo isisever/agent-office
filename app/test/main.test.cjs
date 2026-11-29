@@ -1,4 +1,5 @@
 // Main's pure state logic: node --test test/main.test.cjs
+const { NO_GIT, NO_SH, NO_SYMLINK } = require('./_env.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const P = require('../src/projects.js');
@@ -83,7 +84,7 @@ test('etkinleştir / hesap ata: bilinmeyen id değişiklik yapmaz', () => {
   assert.equal(s.projects[0].accountId, 'w');
 });
 
-test('hesap ekle / yeniden adlandır: configDir = root/id, varsayılan adlandırılamaz', () => {
+test('hesap ekle / yeniden adlandır: configDir = root/id, varsayılan adlandırılamaz', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   let r = A.addAccount(empty(), '  Kişisel ', { id: 'k1', root: '/u/accounts' });
   assert.deepEqual(r.account, { id: 'k1', label: 'Kişisel', configDir: '/u/accounts/k1' });
   const blank = A.addAccount(r.state, '   ', { id: 'k2', root: '/u/accounts' });
@@ -108,7 +109,7 @@ test('hesap sil: projeleri varsayılana geçer ve yeniden başlatılacaklar dön
   assert.deepEqual(A.removeAccount(r.state, 'nope').moved, []);
 });
 
-test('accountOf: bilinmeyen hesap varsayılana düşer', () => {
+test('accountOf: bilinmeyen hesap varsayılana düşer', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   const s = A.addAccount(empty(), 'İş', { id: 'w', root: '/r' }).state;
   assert.equal(A.accountOf(s, { accountId: 'w' }).configDir, '/r/w');
   assert.equal(A.accountOf(s, { accountId: 'gone' }).configDir, null);
@@ -905,7 +906,7 @@ test('userStatusLine: ilk tanımlı statusLine kazanır; komut değilse null', (
   assert.equal(U.userStatusLine([]), null);
 });
 
-test('settingsPaths: proje yerel, proje, hesap (yoksa ~/.claude)', () => {
+test('settingsPaths: proje yerel, proje, hesap (yoksa ~/.claude)', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   assert.deepEqual(U.settingsPaths('/p', null, '/h'), ['/p/.claude/settings.local.json', '/p/.claude/settings.json', '/h/.claude/settings.json']);
   assert.equal(U.settingsPaths('/p', '/acc', '/h')[2], '/acc/settings.json');
 });
@@ -916,7 +917,7 @@ test('statusLineSettings: tırnaklı yollar, padding taşınır', () => {
   assert.equal('padding' in JSON.parse(U.statusLineSettings('/a', '/b', null)).statusLine, false);
 });
 
-test('status line betiği: girdiyi dosyaya yazar, kullanıcının komutunu aynı girdiyle çalıştırır', () => {
+test('status line betiği: girdiyi dosyaya yazar, kullanıcının komutunu aynı girdiyle çalıştırır', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   const fs = require('fs');
   const os = require('os');
   const path = require('path');
@@ -1017,7 +1018,7 @@ test('usageAlerts: %80 ve %95 bir kez, sıfırlanınca yeniden; açılışta yal
   assert.deepEqual(N.usageAlerts('b', u(91), fresh, { now: NOW }), []);
 });
 
-test('historyDir: Claude Code oturum klasörü, harf/rakam dışı karakterler "-"', () => {
+test('historyDir: Claude Code oturum klasörü, harf/rakam dışı karakterler "-"', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   assert.equal(P.historyDir('/Users/a/Documents/my.app', null, '/Users/a'), '/Users/a/.claude/projects/-Users-a-Documents-my-app');
   assert.equal(P.historyDir('/Users/a/.claude/x_y', '/acc', '/Users/a'), '/acc/projects/-Users-a--claude-x-y');
 });
@@ -1105,7 +1106,7 @@ test('sekme ekle / kaldır / çöz: ana sekme kaldırılamaz, son sekme gidince 
   assert.deepEqual(P.normalizeState(JSON.parse(JSON.stringify(s))).projects[0].tabs, [{ n: 2 }]);
 });
 
-test('worktree adlandırması: deponun yanında <depo>-wt-<n>, dal agent-office/<n>, alt klasör korunur', () => {
+test('worktree adlandırması: deponun yanında <depo>-wt-<n>, dal agent-office/<n>, alt klasör korunur', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   assert.equal(P.worktreeRoot('/u/p/shop', 2), path.join('/u/p', 'shop-wt-2'));
   assert.equal(P.worktreeBranch(2), 'agent-office/2');
   assert.equal(P.worktreeDir('/u/p/shop', '/u/p/shop-wt-2', '/u/p/shop'), '/u/p/shop-wt-2');
@@ -1277,7 +1278,7 @@ const fsT = require('fs');
 const osT = require('os');
 const pathT = require('path');
 
-test('hafıza: slug Claude Code gibi, worktree ana klasörün hafızasını kullanır', () => {
+test('hafıza: slug Claude Code gibi, worktree ana klasörün hafızasını kullanır', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   assert.equal(M.memorySlug('/Users/a/My Proj.x'), '-Users-a-My-Proj-x');
   assert.equal(M.memorySlug('/' + 'a'.repeat(250)), null);
   assert.equal(M.memorySlug('/a/s\u0327'), M.memorySlug('/a/\u015f')); // NFD path: same slug as NFC
@@ -1286,7 +1287,7 @@ test('hafıza: slug Claude Code gibi, worktree ana klasörün hafızasını kull
   assert.equal(M.accountMemoryDir({ configDir: '/acc/w', base: '/r' }), '/acc/w/projects/-r/memory');
 });
 
-test('hafıza: anahtar klasör diskten bulunur (git root, worktree → ana kopya, symlink çözülür)', () => {
+test('hafıza: anahtar klasör diskten bulunur (git root, worktree → ana kopya, symlink çözülür)', { ...NO_SYMLINK }, () => {
   const root = fsT.realpathSync(fsT.mkdtempSync(pathT.join(osT.tmpdir(), 'ao-base-')));
   const j = (...p) => pathT.join(root, ...p);
   const w = (p, txt) => { fsT.mkdirSync(pathT.dirname(p), { recursive: true }); fsT.writeFileSync(p, txt); };
@@ -1378,7 +1379,7 @@ test('terminal: ⌘Enter (macOS) ve Ctrl+Enter claude\'a ctrl+enter (hemen gönd
   assert.equal(K.translateKey({ key: 's', ctrlKey: true }, true), null);
 });
 
-test('uyku: ayar seçenekleri, varsayılan 30 dk, claude\'un pid dosyası hesabın klasöründe', () => {
+test('uyku: ayar seçenekleri, varsayılan 30 dk, claude\'un pid dosyası hesabın klasöründe', { skip: process.platform === 'win32' && 'expects POSIX path literals; path.join yields backslashes on Windows' }, () => {
   const Z = require('../src/sleep.js');
   assert.deepEqual(Z.SLEEP_CHOICES, [0, 15, 30, 60]);
   assert.equal(Z.normalizeSleep(undefined), 30);
@@ -1721,7 +1722,7 @@ test('transfer: path prefixes in transcript lines (POSIX→POSIX, macOS→Window
   const src = { platform: 'darwin', projectDir: '/Users/a/proj', realDir: '/Users/a/proj', historyDir: '/Users/a/.claude/projects/-Users-a-proj', memoryDir: '/Users/a/.claude/projects/-Users-a-proj/memory' };
   const ids = { from: 's1', to: 's1' };
   // POSIX → POSIX
-  let rw = TR.makeRewriter(TR.moveMaps(src, { projectDir: '/home/b/code/proj', historyDir: '/home/b/.claude/projects/-home-b-code-proj', memoryDir: '/home/b/.claude/projects/-home-b-code-proj/memory' }, ids), 'posix');
+  let rw = TR.makeRewriter(TR.moveMaps(src, { projectDir: '/home/b/code/proj', historyDir: '/home/b/.claude/projects/-home-b-code-proj', memoryDir: '/home/b/.claude/projects/-home-b-code-proj/memory' }, ids, 'linux'), 'posix');
   const line = JSON.stringify({ type: 'user', cwd: '/Users/a/proj', sessionId: 's1', message: { content: [{ type: 'tool_use', input: { file_path: '/Users/a/proj/src/a b.js', command: 'cat /Users/a/proj/x.txt; ls /Users/a/project /x/Users/a/proj' } }, { type: 'text', text: 'saved to /Users/a/.claude/projects/-Users-a-proj/s1/tool-results/r.txt.' }] } });
   const out = JSON.parse(TR.rewriteJsonl(line, rw, ids));
   assert.equal(out.cwd, '/home/b/code/proj');
@@ -1732,14 +1733,14 @@ test('transfer: path prefixes in transcript lines (POSIX→POSIX, macOS→Window
   const plain = '{"type":"x",  "a":1.0}\nnot json /Users/a/proj\n';
   assert.equal(TR.rewriteJsonl(plain, rw, ids), plain);
   // macOS → Windows: separators follow, a whole-path field converts spaces and all
-  rw = TR.makeRewriter(TR.moveMaps(src, { projectDir: 'C:\\Users\\b\\proj', historyDir: 'C:\\Users\\b\\.claude\\projects\\C--Users-b-proj', memoryDir: null }, ids), 'win32');
+  rw = TR.makeRewriter(TR.moveMaps(src, { projectDir: 'C:\\Users\\b\\proj', historyDir: 'C:\\Users\\b\\.claude\\projects\\C--Users-b-proj', memoryDir: null }, ids, 'win32'), 'win32');
   const w = JSON.parse(TR.rewriteJsonl(JSON.stringify({ cwd: '/Users/a/proj', input: { file_path: '/Users/a/proj/my dir/a.js' }, text: 'edit /Users/a/proj/src/b.ts now' }), rw, ids));
   assert.equal(w.cwd, 'C:\\Users\\b\\proj');
   assert.equal(w.input.file_path, 'C:\\Users\\b\\proj\\my dir\\a.js');
   assert.equal(w.text, 'edit C:\\Users\\b\\proj\\src\\b.ts now');
   // Windows → macOS: any case, / or \ or JSON-escaped \\ between parts
   const wsrc = { platform: 'win32', projectDir: 'C:\\Users\\a\\proj', historyDir: 'C:\\Users\\a\\.claude\\projects\\C--Users-a-proj' };
-  rw = TR.makeRewriter(TR.moveMaps(wsrc, { projectDir: '/Users/b/proj', historyDir: '/Users/b/.claude/projects/-Users-b-proj' }, ids), 'posix');
+  rw = TR.makeRewriter(TR.moveMaps(wsrc, { projectDir: '/Users/b/proj', historyDir: '/Users/b/.claude/projects/-Users-b-proj' }, ids, 'darwin'), 'posix');
   const m = JSON.parse(TR.rewriteJsonl(JSON.stringify({ cwd: 'C:\\Users\\a\\proj', a: 'c:\\users\\A\\Proj\\src\\x.js', b: 'C:/Users/a/proj/y.js', c: '{"p":"C:\\\\Users\\\\a\\\\proj\\\\z.js"}', d: 'C:\\Users\\a\\project2' }), rw, ids));
   assert.equal(m.cwd, '/Users/b/proj');
   assert.equal(m.a, '/Users/b/proj/src/x.js');
@@ -1748,7 +1749,7 @@ test('transfer: path prefixes in transcript lines (POSIX→POSIX, macOS→Window
   assert.equal(m.d, 'C:\\Users\\a\\project2');
   // a new session id: the id fields and the session's own folder follow
   const ids2 = { from: 's1', to: 's2' };
-  rw = TR.makeRewriter(TR.moveMaps(src, { projectDir: '/p', historyDir: '/h' }, ids2), 'posix');
+  rw = TR.makeRewriter(TR.moveMaps(src, { projectDir: '/p', historyDir: '/h' }, ids2, 'linux'), 'posix');
   const r = JSON.parse(TR.rewriteJsonl(JSON.stringify({ sessionId: 's1', session_id: 's1', other: 's1', t: '/Users/a/.claude/projects/-Users-a-proj/s1/tool-results/a.txt' }), rw, ids2));
   assert.deepEqual(r, { sessionId: 's2', session_id: 's2', other: 's1', t: '/h/s2/tool-results/a.txt' });
 });
@@ -4509,7 +4510,7 @@ test('OpenCode sekmesi gözlemlenir: agy-watch engine opencode ("esc interrupt" 
   } };
   const all = { engine: 'agy', enabled: true, manager: true, agentModel: 'opus', projectMcp: mcp, approved: ['db', 'web'] };
 
-  test('project files: off writes nothing; agy on writes exactly our files, marked, and excludes them', () => {
+  test('project files: off writes nothing; agy on writes exactly our files, marked, and excludes them', { ...NO_GIT }, () => {
     assert.deepEqual(PF.desiredFiles({ ...all, enabled: false }), []);
     assert.deepEqual(PF.desiredFiles({ engine: 'claude', enabled: true, manager: true, agentModel: 'opus' }), []);
     const d = repo();
@@ -4598,7 +4599,7 @@ test('OpenCode sekmesi gözlemlenir: agy-watch engine opencode ("esc interrupt" 
     assert.equal(PF.gitExclude(wt).file, path.join(d, '.git', 'info', 'exclude'));
   });
 
-  test('project files: the Stop gate sends the agent back once per execution (docs/hooks Stop output)', () => {
+  test('project files: the Stop gate sends the agent back once per execution (docs/hooks Stop output)', { ...NO_SH }, () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-stop-'));
     const run = (n) => JSON.parse(execFileSync('sh', ['-c', PF.STOP_COMMAND], {
       input: JSON.stringify({ executionNum: n, conversationId: 'c-1', fullyIdle: true }, null, 2), env: { PATH: process.env.PATH, TMPDIR: tmp }, encoding: 'utf8',
@@ -4621,7 +4622,7 @@ test('OpenCode sekmesi gözlemlenir: agy-watch engine opencode ("esc interrupt" 
   });
 }
 
-test('review fixes: bossModel survives another engine, exclude merge, secret file mode, symlinked roots', () => {
+test('review fixes: bossModel survives another engine, exclude merge, secret file mode, symlinked roots', { ...NO_SYMLINK }, () => {
   const s = P.normalizeState({ projects: [{ id: 'a', dir: '/a', engine: 'agy', bossModel: 'opus' }, { id: 'b', dir: '/b', bossModel: 'non sense' }] });
   assert.equal(s.projects[0].bossModel, 'opus'); // kept while agy is active
   assert.deepEqual(P.bossModelArgs(s.projects[0]), []); // but no flag for agy

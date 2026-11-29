@@ -197,7 +197,7 @@ struct OnboardingView: View {
 
   static func title(_ code: String) -> String {
     switch code {
-    case "expired": return String(localized: "Code expired")
+    case "expired", "unreachable": return String(localized: "Code expired")
     case "bad-proof": return String(localized: "Wrong code")
     case "declined": return String(localized: "Pairing declined")
     default: return String(localized: "Couldn't pair")
@@ -205,7 +205,7 @@ struct OnboardingView: View {
   }
   static func detail(_ code: String) -> String {
     switch code {
-    case "expired": return String(localized: "The code timed out or your Mac couldn't be reached. Show a new QR code and try again.")
+    case "expired", "unreachable": return String(localized: "The code timed out or your Mac couldn't be reached. Show a new QR code and try again.")
     case "bad-proof": return String(localized: "This code doesn't match your Mac. Scan the code that is showing now.")
     case "declined": return String(localized: "Your Mac declined the request.")
     default: return String(localized: "Check that your Mac is online and try again.")

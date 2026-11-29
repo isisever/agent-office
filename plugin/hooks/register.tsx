@@ -22,7 +22,8 @@ import type { VerifyStop } from './harness'
 import type { StopInput } from './finish'
 import { appendEntry, directoryProjects, entryOf, JOURNAL_FILE, LOOKBACK_MS, newsText, parseJournal, placeOfDir, selectNews } from './journal'
 import type { Host, JournalSeen, OfficeProject } from './journal'
-import { inFlightCount, readyText, ReportTracker, taskContext, typedTaskId, writeReport } from './reports'
+import { inFlightCount, readTranscriptTail, readyText, ReportTracker, taskContext, taskTexts, typedTaskId, writeReport } from './reports'
+import type { PendingTask } from './reports'
 import { blockedText, DELEGATES_SECTION_ID, delegatesText, doneText, HQ_SECTION_ID, hqText, parseDelegates, sectionKind } from './hq'
 import { memberText, parseMember, rosterText, ROSTER_SECTION_ID, STAFF_SECTION_ID, TEAM_SECTION_ID, TEAM_TEXT } from './staff'
 import { MAIL_SECTION_ID, MAIL_TEXT, mailGuardDecision } from './mail-guard'
@@ -546,6 +547,30 @@ async function startJournal($: EngineInterface, home: string) {
   const slug = sessionRoot.replace(/[^a-zA-Z0-9]/g, '-')
   if (!transcriptPath && config && slug.length <= 200) transcriptPath = `${config}/projects/${slug}/${sessionId}.jsonl`
   if ((await read($, journalAtom)).cursor === 0) await update($, journalAtom, () => ({ cursor: Date.now() - LOOKBACK_MS, seen: [] }))
+}
+
+// the transcript's size in bytes now (a task's start offset); undefined when unknown
+async function transcriptSize($: EngineInterface): Promise<number | undefined> {
+  try {
+    if (!transcriptPath) return undefined
+    const stat = await $.fs.stat(transcriptPath)
+    return stat && Number.isFinite(stat.size) ? stat.size : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// the open task's assistant texts from the transcript's bytes after the task's start offset (a bounded tail window;
+// undefined when unreadable: the last answer only)
+async function readTaskTexts($: EngineInterface, task: PendingTask): Promise<string[] | undefined> {
+  try {
+    const stat = await $.fs.stat(transcriptPath)
+    if (!stat) return undefined
+    const text = await readTranscriptTail(hostOf($), transcriptPath, stat.size, task.offset, isWindows)
+    return text === undefined ? undefined : taskTexts(text, task.id, task.sinceMs)
+  } catch {
+    return undefined
+  }
 }
 
 // a classic hook's envelope names the transcript
@@ -1725,7 +1750,8 @@ export const register: Register = on => {
         unattended = taskContext(e.text, typed)
         const late = reports.expired(Date.now())
         if (late && rootDir) await writeReport(hostOf($), rootDir, sessionCwd, late, Date.now(), true, isWindows)
-        const closed = reports.prompt(e.text, Date.now(), typed, sessionId)
+        const offset = await transcriptSize($)
+        const closed = reports.prompt(e.text, Date.now(), typed, sessionId, offset)
         if (closed && rootDir) await writeReport(hostOf($), rootDir, sessionCwd, closed, Date.now(), true, isWindows)
       }
     } else {
@@ -1801,6 +1827,9 @@ export const register: Register = on => {
     }
     // what the phone may be shown and how many dialogs are open: parallel subagents each open their own
     const { detail, protectedPath } = permissionDetail(tool, e.tool_input)
+    // bypass mode answers every call without a dialog (a stale record would show a false ask), except a protected path
+    // (.git, .claude): its dialog still opens in bypass mode, so that wait is recorded
+    if (e.permission_mode === 'bypassPermissions' && !protectedPath) return next(e)
     const mail = (await isMailSession($)) && mailGuardDecision(tool, typeof e.permission_mode === 'string' ? e.permission_mode : undefined, guardLang) !== undefined
     const guard = mail ? 'mail' as const : protectedPath ? 'path' as const : undefined
     const questions = questionsOf(tool, e.tool_input)
@@ -1849,7 +1878,9 @@ export const register: Register = on => {
       // the office journal: what this turn did, for the other sessions (never fails the turn)
       if (journalOn && rootDir) await journalTurn($, e.turnId, typeof e.answer === 'string' ? e.answer : '').catch(() => undefined)
       // one boss (v3.35): the dispatched task's report, once none of this session's workers is still running
-      const task = reports.complete(typeof e.answer === 'string' ? e.answer : '', inFlightCount(workers, shells))
+      // the report holds every assistant text of the task's turn, not only the last (it may just say "results above")
+      const turnTexts = reports.pending && transcriptPath ? await readTaskTexts($, reports.pending) : undefined
+      const task = reports.complete(typeof e.answer === 'string' ? e.answer : '', inFlightCount(workers, shells), turnTexts)
       if (task && rootDir) await writeReport(hostOf($), rootDir, sessionCwd, task, Date.now(), false, isWindows)
       // still waiting on workers past the limit: the answers so far, as partial
       const late = reports.expired(Date.now())

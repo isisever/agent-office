@@ -67,7 +67,7 @@ test('office-mcp: initialize, tools/list and tools/call over stdio; a wrong toke
 });
 
 test('office-mcp: socket path at most 100 bytes; server config carries the token only in its env', () => {
-  const long = path.join('/Users/someone', 'x'.repeat(120), 'Agent Office');
+  const long = path.posix.join('/Users/someone', 'x'.repeat(120), 'Agent Office');
   const p = OM.socketPath(long, { platform: 'darwin', tmpdir: '/var/folders/ab/cdefgh/T' });
   assert.ok(Buffer.byteLength(p) <= 100, p);
   assert.equal(OM.socketPath('/Users/a/Library/Application Support/Agent Office', { platform: 'darwin' }), '/Users/a/Library/Application Support/Agent Office/link/office.sock');
@@ -106,16 +106,16 @@ test('office-mcp: the socket folder must be private and ours; the salt is random
   const salt = OM.socketSalt(ud);
   assert.match(salt, /^[0-9a-f]{12}$/);
   assert.equal(OM.socketSalt(ud), salt);
-  assert.equal((fs.statSync(path.join(ud, 'link', 'office-sock.salt')).mode & 0o777).toString(8), '600');
+  if (process.platform !== 'win32') assert.equal((fs.statSync(path.join(ud, 'link', 'office-sock.salt')).mode & 0o777).toString(8), '600');
   const fresh = path.join(ud, 'fresh');
   OM.secureDir(fresh);
-  assert.equal((fs.statSync(fresh).mode & 0o777).toString(8), '700');
+  if (process.platform !== 'win32') assert.equal((fs.statSync(fresh).mode & 0o777).toString(8), '700');
   const open = path.join(ud, 'open');
   fs.mkdirSync(open, { mode: 0o755 });
   fs.chmodSync(open, 0o755);
   assert.throws(() => OM.secureDir(open), /0700/);
   OM.secureDir(open, { fix: true });
-  assert.equal((fs.statSync(open).mode & 0o777).toString(8), '700');
+  if (process.platform !== 'win32') assert.equal((fs.statSync(open).mode & 0o777).toString(8), '700');
   fs.symlinkSync(fresh, path.join(ud, 'link2'));
   assert.throws(() => OM.secureDir(path.join(ud, 'link2')), /plain folder/);
   assert.throws(() => OM.secureDir(fresh, { uid: 999999 }), /another user/);

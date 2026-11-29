@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const P = require('./src/projects.js');
 const MS = require('./src/mcp-servers.js');
 const SEALED = require('./src/sealed.js');
+const { renameRetry } = SEALED;
 const MF = require('./src/mcp-files.js');
 const SF = require('./src/state-file.js');
 const SN = require('./src/session-names.js');
@@ -14,7 +15,9 @@ const A = require('./src/accounts.js');
 const U = require('./src/usage.js');
 const EM = require('./src/effective-model.js');
 const N = require('./src/attention.js');
+const WG = require('./src/wait-gate.js');
 const OS = require('./src/platform.js');
+const KILL_TREE = require('./src/kill-tree.js');
 const PG = require('./src/pty-guard.js');
 const L = require('./src/locales.js');
 const UP = require('./src/updates.js');
@@ -297,12 +300,14 @@ function argProject() {
   return dir ? path.resolve(dir) : null;
 }
 
+/** A start folder for dialogs that always exists (Desktop may be redirected or missing on Windows). */
+const dialogStart = (preferred) => OS.dialogStartDir({ preferred, desktop: (() => { try { return app.getPath('desktop'); } catch { return ''; } })(), home: require('node:os').homedir() });
 async function pickFolder() {
   const r = await dialog.showOpenDialog(win, {
     title: T('main.pickFolder'),
     buttonLabel: T('main.pickButton'),
     properties: ['openDirectory', 'createDirectory'],
-    defaultPath: P.findProject(state, state.activeId)?.dir,
+    defaultPath: dialogStart(P.findProject(state, state.activeId)?.dir),
   });
   return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
 }
@@ -399,7 +404,7 @@ function installDelegateLauncher() {
   try {
     fs.mkdirSync(delegateBinDir(), { recursive: true });
     const cli = path.join(__dirname, 'src', 'delegate-cli.js');
-    fs.writeFileSync(path.join(delegateBinDir(), D.AO_DELEGATE_CMD), `#!/bin/sh\nexec node "${cli}" "$@"\n`, { mode: 0o755 });
+    for (const f of OS.delegateLauncherFiles(cli, process.platform, process.execPath)) fs.writeFileSync(path.join(delegateBinDir(), f.name), f.content, { mode: f.mode });
   } catch (e) { console.error('ao-delegate launcher could not be written:', e.message); }
 }
 /** Write the key-less manifest JSON for a started project's claude delegates. Returns { manifest, file } or null when
@@ -710,9 +715,15 @@ function runClaude(account, args, timeout) {
         const env = accountEnv(account);
         const cmd = windowsClaude(args.split(' '), env);
         if (!cmd) return resolve({ err: Object.assign(new Error('claude not found'), { code: 127 }), stdout: '', stderr: '' });
+        // no execFile `timeout` here: it would end only the cmd.exe shim, so the timer ends the whole tree
+        let timedOut = false;
+        const timer = setTimeout(() => { timedOut = true; killTree(child); }, timeout);
         child = execFile(cmd.file, cmd.args, {
-          env, cwd: app.getPath('home'), timeout, maxBuffer: 1 << 20, windowsVerbatimArguments: cmd.verbatim, windowsHide: true,
-        }, (err, stdout, stderr) => resolve({ err, stdout, stderr }));
+          env, cwd: app.getPath('home'), maxBuffer: 1 << 20, windowsVerbatimArguments: cmd.verbatim, windowsHide: true,
+        }, (err, stdout, stderr) => {
+          clearTimeout(timer);
+          resolve({ err: timedOut ? Object.assign(err || new Error('timeout'), { killed: true, signal: 'SIGTERM' }) : err, stdout, stderr });
+        });
       } else {
         child = execFile(shell(), ['-l', '-i', '-c', A.claudeCommand(args)], {
           env: accountEnv(account), cwd: app.getPath('home'), timeout, maxBuffer: 1 << 20, killSignal: 'SIGKILL',
@@ -1088,7 +1099,7 @@ function settingsFile(key, json) {
     fs.mkdirSync(path.dirname(f), { recursive: true });
     // temp + rename: a symlink left at the target is replaced, never written through
     fs.writeFileSync(tmp, json, { flag: 'wx' });
-    fs.renameSync(tmp, f);
+    renameRetry(tmp, f);
     return f;
   } catch (e) {
     try { fs.unlinkSync(tmp); } catch {}
@@ -1536,6 +1547,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     }
   }
   if (IS_WIN) env = windowsStatusLineEnv(env, sl);
+  if (IS_WIN && env.AGENT_OFFICE_DELEGATE_BIN) env = OS.withPathDir(env, env.AGENT_OFFICE_DELEGATE_BIN);   // ao-delegate.cmd on PATH (no rc files rewrite it here)
   let t;
   let guiProc = null;   // v3.108 the same object as t when the tab runs as a GUI chat
   try {
@@ -2834,7 +2846,7 @@ async function hqDispatch(args, { approved = false, excludeId = '', waitingId = 
       if (!r.id || r.status === 'rejected') return hqStatus(waitingId, 'rejected', r.reason || 'failed');
       if (r.id === waitingId) return hqStatus(waitingId, r.status, r.reason);
       saveHqBoard(HQ.renameTask(loadHqBoard(), waitingId, r.id, { status: r.status, ...(r.reason ? { reason: r.reason } : {}) }));
-      try { const a = HQ.taskFile(hqDir(), waitingId, '.'); const b = HQ.taskFile(hqDir(), r.id, '.'); if (a && b) fs.renameSync(path.dirname(a), path.dirname(b)); } catch {}
+      try { const a = HQ.taskFile(hqDir(), waitingId, '.'); const b = HQ.taskFile(hqDir(), r.id, '.'); if (a && b) renameRetry(path.dirname(a), path.dirname(b)); } catch {}
       return;
     }
     if (!r.id || r.status === 'rejected') return;
@@ -2908,7 +2920,7 @@ async function hqDispatch(args, { approved = false, excludeId = '', waitingId = 
     // v3.49 a routine run follows the real id (restart keeps it open by its record)
     if (rrun?.tasks?.includes(heldId)) { rrun.tasks = rrun.tasks.map((x) => (x === heldId ? r.id : x)); saveRt(); }
     saveHqBoard(HQ.renameTask(loadHqBoard(), heldId, r.id, { status: r.status, ...(r.reason ? { reason: r.reason } : {}) }));
-    try { const a = HQ.taskFile(hqDir(), heldId, '.'); const b = HQ.taskFile(hqDir(), r.id, '.'); if (a && b) fs.renameSync(path.dirname(a), path.dirname(b)); } catch {}
+    try { const a = HQ.taskFile(hqDir(), heldId, '.'); const b = HQ.taskFile(hqDir(), r.id, '.'); if (a && b) renameRetry(path.dirname(a), path.dirname(b)); } catch {}
   }, ((own) => () => releaseType(request, own))(BM.typeOf(args.type) || BM.classify(`${args.title || ''} ${task}`).type));   // read at each flush: the person's type of the order applies
   if (!sent) {
     held = true;
@@ -3864,7 +3876,7 @@ function handoffDeps() {
       for (const [id, sid] of tabs) startPty(id, { sessionId: sid, imported: true });
     },
     pickFolder: async (defaultPath) => {
-      const r = await dialog.showOpenDialog(win, { title: T('main.handoffPickFolder'), buttonLabel: T('main.pickButton'), properties: ['openDirectory', 'createDirectory'], defaultPath: path.dirname(defaultPath) });
+      const r = await dialog.showOpenDialog(win, { title: T('main.handoffPickFolder'), buttonLabel: T('main.pickButton'), properties: ['openDirectory', 'createDirectory'], defaultPath: dialogStart(path.dirname(defaultPath)) });
       return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
     },
   };
@@ -4404,6 +4416,20 @@ function liveStatusOf(id) {
   } catch { return undefined; }
 }
 const liveStatusCache = R.ttlCache(2000);
+/** The guard of a tab's open dialog ('path' = protected-path dialog that Skip permissions does not answer), else undefined. */
+function liveGuardOf(id) {
+  const t = terms.get(String(id));
+  if (!t) return undefined;
+  try {
+    if (t.gui) return WG.guiGuard(t.asks());
+    const r = P.resolvePty(state, String(id));
+    if (!r || P.engineOf(r.project) !== 'claude') return undefined;
+    const claude = readJson(Z.claudePidFile(A.accountOf(state, r.project).configDir, app.getPath('home'), t.pid));
+    const sid = validSid(claude?.sessionId);
+    const w = sid ? office()?.readSession(sid)?.waiting : undefined;
+    return WG.isPathGuard(w) ? 'path' : undefined;
+  } catch { return undefined; }
+}
 /** v3.182 the running GUI tabs of a project that have a session: { id, sid, label }. Desk tabs are labelled by their branch. */
 function liveTabEntries(projectId) {
   const out = [];
@@ -4417,17 +4443,25 @@ function liveTabEntries(projectId) {
   return out;
 }
 /** Phone Office list: per project the busiest tab state and how many tabs are open (hook files may not exist for every account). */
+/** True when this tab was started with Skip permissions (the project switch alone does not count: it restarts idle tabs only). */
+const tabSkips = (tabId) => WG.skipsPrompts({ startedSkip: skipStarted.has(tabId) });
+/** True when every running tab of the project was started with Skip permissions (the project-level wait has no tab). */
+function projectSkips(projectId) {
+  const flags = [];
+  for (const id of terms.keys()) if (id === projectId || id.startsWith(`${projectId}:`)) flags.push(tabSkips(id));
+  return WG.tabsAllSkip(flags);
+}
 function liveTabsOf(projectId) {
   let tabs = 0, live;
   for (const id of terms.keys()) {
     if (id !== projectId && !id.startsWith(`${projectId}:`)) continue;
     tabs++;
-    const l = liveStatusCache.get(id, () => liveStatusOf(id));
+    const l = WG.gateLive(liveStatusCache.get(id, () => liveStatusOf(id)), tabSkips(id), liveGuardOf(id));
     if (l === 'approval' || (l === 'working' && live !== 'approval')) live = l;
   }
   // v3.182 the running tabs that have a session: what a peer lists under the project
   const tabList = liveTabEntries(projectId).map((e) => {
-    const l = liveStatusCache.get(e.id, () => liveStatusOf(e.id));
+    const l = WG.gateLive(liveStatusCache.get(e.id, () => liveStatusOf(e.id)), tabSkips(e.id), liveGuardOf(e.id));
     return { sid: e.sid, label: e.label, status: l === 'approval' || l === 'working' ? l : 'idle' };
   });
   return { tabs, live, tabList };
@@ -4455,6 +4489,8 @@ function startPolling() {
     if (!win.isFocused() && tick++ % 4 !== 0) return;
     try {
       const d = s.readOffice(state.projects.map((p) => p.name), undefined, undefined, sessionAliases(), P.projectPlaces(state.projects), agySessions());
+      // a project that runs with Skip permissions has no dialog that waits for the person (src/wait-gate.js)
+      d.projects = WG.gateOffice(d.projects, new Set(state.projects.filter((p) => projectSkips(p.id)).map((p) => p.name)));
       send('office:data', d);
       lastOffice = d.projects;
       updateAttention();
@@ -4691,15 +4727,12 @@ function runClaudeInput(account, args, input, { cwd, timeout }) {
     const finish = (err) => { if (done) return; done = true; clearTimeout(timer); resolve({ err, stdout, stderr }); };
     const env = accountEnv(account);
     try {
-      if (IS_WIN) {
-        const cmd = windowsClaude(args, env);
-        if (!cmd) return resolve({ err: Object.assign(new Error('claude not found'), { code: 127 }), stdout: '', stderr: '' });
-        child = spawn(cmd.file, cmd.args, { env, cwd, windowsVerbatimArguments: cmd.verbatim, windowsHide: true });
-      } else {
-        child = spawn(shell(), ['-l', '-i', '-c', A.claudeCommand('"$@"'), 'claude', ...args], { env, cwd });
-      }
+      const plan = OS.pipedClaudeSpawn({ shellFile: shell(), script: A.claudeCommand('"$@"'), args, winCommand: IS_WIN ? windowsClaude(args, env) : null });
+      if (!plan) return resolve({ err: Object.assign(new Error('claude not found'), { code: 127 }), stdout: '', stderr: '' });
+      child = IS_WIN ? spawn(plan.file, plan.args, { env, cwd, windowsVerbatimArguments: plan.windowsVerbatimArguments, windowsHide: true })
+        : spawn(plan.file, plan.args, { env, cwd });
     } catch (err) { return resolve({ err, stdout: '', stderr: '' }); }
-    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} finish(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })); }, timeout);
+    const timer = setTimeout(() => { try { killTree(child); } catch {} finish(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })); }, timeout);
     child.stdout.on('data', (d) => { if (stdout.length < (4 << 20)) stdout += d; });
     child.stderr.on('data', (d) => { if (stderr.length < (1 << 16)) stderr += d; });
     child.on('error', (err) => finish(err));
@@ -4733,7 +4766,7 @@ ipcMain.handle('roles:wizard', async (_e, req) => {
     }));
     const account = A.accountOf(state, null);
     const args = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands',
-      '--model', 'sonnet', '--system-prompt-file', promptFile, ...(IS_WIN ? [] : ['--json-schema', JSON.stringify(RW.SCHEMA)])];
+      '--model', 'sonnet', '--system-prompt-file', promptFile, ...OS.jsonSchemaArgs(RW.SCHEMA)];
     const { err, stdout } = await runClaudeInput(account, args, input, { cwd: dir, timeout: 180000 });
     if (err?.code === 127) return { ok: false, error: 'no-claude' };
     if (err?.code === 'ETIMEDOUT') return { ok: false, error: 'timeout' };
@@ -4771,7 +4804,7 @@ function mailAudit(entry) {
   try {
     fs.mkdirSync(mailDir(), { recursive: true, mode: 0o700 });
     const f = path.join(mailDir(), 'audit.log');
-    try { if (fs.statSync(f).size > 1 << 20) fs.renameSync(f, `${f}.1`); } catch { /* new */ }
+    try { if (fs.statSync(f).size > 1 << 20) renameRetry(f, `${f}.1`); } catch { /* new */ }
     fs.appendFileSync(f, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`, { mode: 0o600 });
   } catch { /* the log is best effort */ }
 }
@@ -5801,7 +5834,7 @@ function pickTabMode({ git: inRepo = false, staff = [] } = {}) {
           label: T('main.tabShellFolder'),
           click: async () => {
             folderPicking = true;
-            const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
+            const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: dialogStart() });
             finish(!r.canceled && r.filePaths[0] ? { shell: r.filePaths[0] } : null);
           },
         },
@@ -6021,6 +6054,7 @@ async function pickImportDir(m) {
     title: T('main.importPick', { name: m.source.projectName || '' }),
     buttonLabel: T('main.importPickButton'),
     properties: ['openDirectory', 'createDirectory'],
+    defaultPath: dialogStart(),
   });
   return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
 }
@@ -6438,13 +6472,13 @@ ipcMain.handle('chat:openFile', async (e, id, p, how) => {
 });
 // v3.113 the attach button: the native file picker in the tab's folder. Images (a GUI tab only, up to 10 MB) come back as bytes for
 // the image bar; every other file (and every image in a terminal tab) as its full path for @path.
-ipcMain.handle('chat:pick', async (_e, id, wantImages) => {
+ipcMain.handle('chat:pick', async (_e, id, wantImages, kind) => {
   const r = P.resolvePty(state, String(id || ''));
   if (!r || r.tab?.shell) return null;
   const res = await dialog.showOpenDialog(win, {
-    title: T('main.chatPickFiles'),
-    // v3.121 several at once; on macOS folders too (elsewhere a folder picker could not pick files)
-    properties: process.platform === 'darwin' ? ['openFile', 'openDirectory', 'multiSelections'] : ['openFile', 'multiSelections'],
+    title: T(kind === 'folder' ? 'main.chatPickFolder' : 'main.chatPickFiles'),
+    // v3.121 several at once; on macOS folders too. Windows/Linux cannot mix them in one dialog: kind 'folder' is its own dialog there
+    properties: OS.attachDialogProperties(process.platform, kind === 'folder' ? 'folder' : 'files'),
     ...(isDir(r.dir) ? { defaultPath: r.dir } : {}),
   });
   if (res.canceled || !res.filePaths.length) return null;
@@ -6505,13 +6539,9 @@ function chatSend(id, text, images) {
 // env (as other shell spawns); its output streams to the chat bubble and, once finished, goes in front of the next message.
 const bashRuns = new Map();      // run id → { id (pty id), child, entry, timer }
 const bashPending = new Map();   // pty id → finished commands waiting for the next message
-function killBashTree(child) {
-  if (!child?.pid) return;
-  try {
-    if (IS_WIN) spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
-    else process.kill(-child.pid, 'SIGKILL');   // its own process group: the shell and everything it started
-  } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } }
-}
+/** Ends a child and everything it started: taskkill /T on Windows, the child's own process group elsewhere. */
+function killTree(child) { KILL_TREE.killTree(child, { signal: 'SIGKILL' }); }
+const killBashTree = killTree;
 /** Stops every command a chat started (Stop, the chat closing). */
 function killBashFor(id) {
   for (const run of [...bashRuns.values()]) if (run.id === id) killBashTree(run.child);
@@ -6635,7 +6665,6 @@ const modesOf = (project) => ML.pickerModes(reportedModesOf(project));
 // modes (initialize does not). Only this throwaway session in an empty temp folder gets it, never a real session.
 function probeModels(configDir) {
   const key = ML.accountKey(configDir);
-  if (IS_WIN) return;   // Windows: no probe (a session of the account fills the cache)
   // one probe per account at a time; PROBE_RETRY after a probe that left the models or the modes missing
   if (!ML.probeDue({ running: modelProbes.has(key), hasModels: Boolean(ML.cachedModels(readModelCache(), key)),
     hasModes: Boolean(ML.cachedModes(readModelCache(), key)), failedAt: modelProbeFailed.get(key) || 0, retry: PROBE_RETRY })) return;
@@ -6652,12 +6681,17 @@ function probeModels(configDir) {
     clearTimeout(timer);
     if (!found || !modesFound) modelProbeFailed.set(key, Date.now());
     else modelProbeFailed.delete(key);
-    try { if (child?.pid) process.kill(-child.pid, 'SIGKILL'); } catch {}
+    try { if (child) killTree(child); } catch {}
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
   };
   modelProbes.set(key, end);
   try {
-    child = spawn(shell(), ['-l', '-i', '-c', cmd, 'claude', ...GS.PROBE_FLAGS], { cwd: dir, env: A.ptyEnv(process.env, configDir), stdio: ['pipe', 'pipe', 'ignore'], detached: true });
+    // the same spawn path real sessions use: the login shell on macOS/Linux, the resolved claude command on Windows
+    const penv = A.ptyEnv(process.env, configDir);
+    const plan = OS.pipedClaudeSpawn({ shellFile: shell(), script: cmd, args: GS.PROBE_FLAGS, winCommand: IS_WIN ? windowsClaude(GS.PROBE_FLAGS, penv) : null });
+    if (!plan) { end(); return; }
+    child = spawn(plan.file, plan.args, { cwd: dir, env: penv, stdio: ['pipe', 'pipe', 'ignore'], detached: plan.detached,
+      ...(IS_WIN ? { windowsVerbatimArguments: plan.windowsVerbatimArguments, windowsHide: true } : {}) });
   } catch { end(); return; }
   const lines = GS.createLines();
   child.stdout?.on('data', (chunk) => {

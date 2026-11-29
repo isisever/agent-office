@@ -18,14 +18,32 @@ class CtlClient {
     this.conn = null;
     this.view = null;
     this.onEvent = o.onEvent || (() => {});
-    this.swarm = new o.Hyperswarm({ keyPair: o.keyPair, ...(o.bootstrap ? { bootstrap: o.bootstrap } : {}),
-      // only the desktop named by the QR (pairing) or the paired one may connect
-      firewall: (remote) => W.hex(remote) !== (this.pairing?.pub || this.paired?.pub) });
-    this.swarm.on('connection', (conn) => this.onConnection(conn));
     this.pairing = null;
+    this.swarm = this.makeSwarm();
     this.hqWaits = new Map();
     this.peerCaps = null;   // null until the desktop's hello arrives on the current connection
     this.capWaits = [];
+  }
+  makeSwarm() {
+    const swarm = new this.o.Hyperswarm({ keyPair: this.o.keyPair, ...(this.o.bootstrap ? { bootstrap: this.o.bootstrap } : {}),
+      // only the desktop named by the QR (pairing) or the paired one may connect
+      firewall: (remote) => W.hex(remote) !== (this.pairing?.pub || this.paired?.pub) });
+    swarm.on('connection', (conn) => this.onConnection(conn));
+    return swarm;
+  }
+  /**
+   * First-connect recovery: replaces the swarm with a fresh one (new DHT socket and routing table) and looks the topic up
+   * again. The first sockets of a fresh install can be dead (the iOS local-network prompt blocks them, the DHT has not
+   * bootstrapped), and the old swarm's per-peer retry back-off keeps a peer it failed to reach away for a long time.
+   */
+  rebuildSwarm(p) {
+    const old = this.swarm;
+    this.swarm = this.makeSwarm();
+    Promise.resolve(old.destroy()).catch(() => {});
+    const d = this.swarm.join(p.topic, { server: false, client: true });
+    clearInterval(p.retry);
+    p.retry = setInterval(() => d.refresh().catch(() => {}), 3000);
+    if (this.paired) this.swarm.join(this.wire.pairTopic(this.paired.secret), { server: true, client: true });
   }
   /** Resolves with the desktop's caps once its hello has arrived (at once if known); null when none comes within ms. */
   waitCaps(ms = 3000) {
@@ -40,7 +58,7 @@ class CtlClient {
   write(m) { const line = W.encode(m); if (line && this.conn && !this.conn.destroyed) this.conn.write(line); }
 
   /** Pairs from a scanned `agentoffice://pair?...` URL. Resolves with { pub, secret, name } (store it sealed). */
-  pair(url, { ttlMs = W.PAIR_TTL_MS } = {}) {
+  pair(url, { ttlMs = W.PAIR_TTL_MS, rebuildAtMs = [10000, 25000], giveUpMs = 45000 } = {}) {
     const q = W.parsePairUrl(url);
     if (!q) return Promise.reject(new Error('bad-url'));
     this.cancelPair('cancelled');   // a second scan replaces the first
@@ -49,6 +67,11 @@ class CtlClient {
       const p = { ...q, key, topic, retry: null, timer: null, resolve: (v) => { this.endPair(p); resolve(v); }, reject: (e) => { this.endPair(p); reject(e); } };
       p.timer = setTimeout(() => p.reject(new Error('expired')), ttlMs);
       this.pairing = p;
+      // a first connection must reach the Mac (its pair-hello proved) soon: rebuild the swarm twice, then fail visibly
+      // instead of showing "Pairing" for the whole code lifetime. Once the Mac is asking its person (proved), wait.
+      p.watch = rebuildAtMs.map((ms) => setTimeout(() => { if (this.pairing === p && !p.proved) this.rebuildSwarm(p); }, ms));
+      p.watch.push(setTimeout(() => { if (this.pairing === p && !p.proved) p.reject(new Error('unreachable')); }, giveUpMs));
+      for (const w of p.watch) w.unref?.();
       const d = this.swarm.join(topic, { server: false, client: true });
       p.retry = setInterval(() => d.refresh().catch(() => {}), 3000);
     });
@@ -57,6 +80,7 @@ class CtlClient {
   endPair(p) {
     clearTimeout(p.timer);
     clearInterval(p.retry);
+    for (const w of p.watch || []) clearTimeout(w);
     if (this.pairing === p) this.pairing = null;
     this.swarm.leave(p.topic).catch(() => {});
   }
@@ -87,6 +111,7 @@ class CtlClient {
         this.conn = conn;
         this.write({ t: 'pair-hello', name: this.name, proof: this.wire.pairProof(p.key, 'joiner', this.pub, remote), kind: 'controller' });
         proved = true;
+        p.proved = true;
       } else if (m.t === 'pair-ok') {
         if (!this.wire.proofOk(p.key, 'ok', remote, this.pub, m.proof)) return bad();
         this.paired = { pub: remote, secret: m.secret, name: m.name };

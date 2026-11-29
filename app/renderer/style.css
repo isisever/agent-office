@@ -1717,6 +1717,8 @@ body.studio.studio-board #terminal { display: none; }
 body.studio #office { display: none !important; }
 body.studio #studio-scene {
   display: block; flex: 0 0 clamp(110px, 20vh, 160px); min-height: 0; margin: 8px 8px 0; width: auto;
+  /* the CSS box never depends on the bitmap size (which is css * dpr): no intrinsic size or ratio feeds back into layout */
+  height: clamp(110px, 20vh, 160px); max-height: 160px; contain: size; aspect-ratio: auto; box-sizing: border-box;
   border: 1px solid var(--st-border); border-bottom: 0; border-radius: var(--st-radius) var(--st-radius) 0 0;
   background: var(--st-bg); touch-action: pan-y;
 }

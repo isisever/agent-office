@@ -389,7 +389,7 @@ test('v3.109 pasted images: checked types, count and size; image blocks for a GU
   assert.match(MAIN, /if \(!t\.sendUser\(text, images, \{ supersede \}\)\) return false;/);
 });
 
-test('v3.113 Show in Finder: real paths on both sides, worktree tabs, files that are gone; the attach button', () => {
+test('v3.113 Show in Finder: real paths on both sides, worktree tabs, files that are gone; the attach button', { skip: process.platform === 'win32' && 'POSIX path literals; Windows paths come back as drive paths and 8.3 temp names' }, () => {
   const FM = require('../src/file-match.js');
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ao-reveal-')));
   try {
@@ -447,8 +447,10 @@ test('v3.113 Show in Finder: real paths on both sides, worktree tabs, files that
   const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const pick = MAIN.slice(MAIN.indexOf("ipcMain.handle('chat:pick'"), MAIN.indexOf("ipcMain.handle('chat:pick'") + 1400);
   assert.match(pick, /dialog\.showOpenDialog\(win, \{/);
-  assert.match(pick, /: \['openFile', 'multiSelections'\]/, 'several files at once on every system');
-  assert.match(pick, /\['openFile', 'openDirectory', 'multiSelections'\]/, 'v3.121 folders too on macOS');
+  assert.match(pick, /OS\.attachDialogProperties\(process\.platform, kind === 'folder' \? 'folder' : 'files'\)/, 'the picker properties come from the tested helper');
+  const OSP = require('../src/platform.js');
+  assert.deepEqual(OSP.attachDialogProperties('linux'), ['openFile', 'multiSelections'], 'several files at once on every system');
+  assert.deepEqual(OSP.attachDialogProperties('darwin'), ['openFile', 'openDirectory', 'multiSelections'], 'v3.121 folders too on macOS');
   assert.match(pick, /defaultPath: r\.dir/);
   assert.match(pick, /FM\.imageType\(p\)/);
   assert.match(pick, /st\.size <= FM\.PICK_IMAGE_MAX/);
@@ -457,10 +459,10 @@ test('v3.113 Show in Finder: real paths on both sides, worktree tabs, files that
   assert.equal(FM.PICK_IMAGE_MAX, 10 * 1024 * 1024);
   assert.match(MAIN, /return target\.gone \? 'gone' : 'ok';/);
   const PRE = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
-  assert.match(PRE, /pick: \(id, wantImages\) => ipcRenderer\.invoke\('chat:pick', id, wantImages\)/);
+  assert.match(PRE, /pick: \(id, wantImages, kind\) => ipcRenderer\.invoke\('chat:pick', id, wantImages, kind\)/);
   const R = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'chat.js'), 'utf8');
   assert.match(R, /class: 'chat-attach'/);
-  assert.match(R, /api\.chat\.pick\(ptyId, Boolean\(gui\)\)/);
+  assert.match(R, /api\.chat\.pick\(ptyId, Boolean\(gui\), kind\)/);
   // v3.121 picked non-image files go through attachPaths: chips in Studio, still @path in the input in the Office
   assert.match(R, /if \(blobs\.length\) addImages\(blobs\.map[^\n]*\n\s+if \(paths\.length\) attachPaths\(paths[,)]/);
   assert.match(R, /function attachPaths\([^)]*\) \{\n\s+if \(studioOn\(\) && !source\) addFiles\([^\n]*\n\s+else \{ registerAttached\(paths\); insertPaths\(paths\); \}/);
@@ -684,7 +686,7 @@ test('v3.121 openTarget: a symbolic link and any bundle are only shown; launcher
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
 
-test('v3.121 attached files: only paths the person attached in this tab open; others are at most revealed in the project', () => {
+test('v3.121 attached files: only paths the person attached in this tab open; others are at most revealed in the project', { skip: process.platform === 'win32' && 'POSIX path literals; Windows paths come back as drive paths and 8.3 temp names' }, () => {
   const ATT = require('../src/attached.js');
   const a = ATT.createAttached({ max: 3 });
   assert.equal(a.add('t1', ['/p/a.txt', 'rel/b.txt', '', null, '/p/x\0y']), 1);

@@ -7,8 +7,70 @@ const isMac = (platform = process.platform) => platform === 'darwin';
 const isWindows = (platform = process.platform) => platform === 'win32';
 
 // Shell for project and login ptys: $SHELL, else zsh on macOS, bash on Linux.
+// Windows: $SHELL is ignored (Git Bash / MSYS sets it to a POSIX path such as /usr/bin/bash, which CreateProcess cannot start).
 const defaultShell = (env = process.env, platform = process.platform) =>
-  env.SHELL || (isMac(platform) ? '/bin/zsh' : '/bin/bash');
+  isWindows(platform) ? (env.ComSpec || 'cmd.exe') : env.SHELL || (isMac(platform) ? '/bin/zsh' : '/bin/bash');
+
+/**
+ * How to start `claude <args>` for a one-shot or piped child (stdout/stdin pipes, no pty), on any OS. Windows has no
+ * login shell: the resolved claude command runs directly (a .cmd shim through cmd.exe, verbatim). Elsewhere the login
+ * shell runs `script` with `claude` and the args as $0 and "$@". `winCommand` is windowsClaude()'s result (null: not installed).
+ * Returns null when Windows has no claude; `detached` is the POSIX process-group flag (never set on Windows).
+ * @param {{ platform?: string, shellFile: string, script: string, args: string[], winCommand?: { file: string, args: string[], verbatim: boolean } | null }} o
+ */
+function pipedClaudeSpawn(o) {
+  if (isWindows(/** @type {NodeJS.Platform} */ (o.platform))) {
+    if (!o.winCommand) return null;
+    return { file: o.winCommand.file, args: o.winCommand.args, windowsVerbatimArguments: o.winCommand.verbatim, windowsHide: true, detached: false };
+  }
+  return { file: o.shellFile, args: ['-l', '-i', '-c', o.script, 'claude', ...o.args], windowsVerbatimArguments: false, windowsHide: false, detached: true };
+}
+
+/** `--json-schema <json>` for claude, or [] when it cannot be passed safely. On Windows a .cmd shim runs the line through
+ *  cmd.exe, where % (variable expansion), ^, ! and line breaks inside the JSON would be reinterpreted: then the flag is
+ *  dropped (the caller's system prompt carries the schema too). Quotes are fine: cmdQuote doubles them, which cmd reads as a
+ *  quote that stays inside the argument. */
+function jsonSchemaArgs(schema, platform = process.platform) {
+  const json = JSON.stringify(schema);
+  if (isWindows(platform) && /[%^!]/.test(json) || [...json].some((c) => c.charCodeAt(0) < 32)) return [];
+  return ['--json-schema', json];
+}
+
+/** dialog.showOpenDialog properties for the composer's attach pickers. Windows (and Linux) cannot combine files and folders in one
+ *  dialog, so `kind: 'folder'` is a separate dialog there; macOS keeps one combined dialog. */
+/** @returns {('openFile' | 'openDirectory' | 'multiSelections')[]} */
+function attachDialogProperties(platform = process.platform, kind = 'files') {
+  if (kind === 'folder') return ['openDirectory', 'multiSelections'];
+  return isMac(platform) ? ['openFile', 'openDirectory', 'multiSelections'] : ['openFile', 'multiSelections'];
+}
+
+/** How to end a child and everything under it. Windows has no process groups: `taskkill /T /F` ends the cmd.exe shim and its tree;
+ *  elsewhere the child leads its own group, so a negative pid kills the whole group. Returns { file, args } to spawn, or { group: pid }. */
+const killTreePlan = (pid, platform = process.platform) =>
+  isWindows(platform) ? { file: 'taskkill', args: ['/pid', String(pid), '/T', '/F'] } : { group: pid };
+
+/** The ao-delegate.cmd text: run the app's own executable as plain node (ELECTRON_RUN_AS_NODE) on delegate-cli.js, because
+ *  a Windows machine has no `node` on PATH. setlocal keeps the variable out of anything the caller runs next; % is doubled. */
+const delegateCmdContent = (cliPath, execPath) => {
+  const q = (p) => `"${String(p).replace(/%/g, '%%')}"`;
+  return `@echo off\r\nsetlocal\r\nset "ELECTRON_RUN_AS_NODE=1"\r\n${q(execPath)} ${q(cliPath)} %*\r\nexit /b %ERRORLEVEL%\r\n`;
+};
+
+/** The Windows ao-delegate sh script (Git Bash): runs the app exe as node. Paths are single-quoted for sh with forward slashes;
+ *  cygpath turns them into /c/... form when it exists. */
+const delegateShWindowsContent = (cliPath, execPath) => {
+  const q = (p) => `'${String(p).replace(/\\/g, '/').replace(/'/g, `'\\''`)}'`;
+  return `#!/bin/sh\nexe=${q(execPath)}\ncli=${q(cliPath)}\nif command -v cygpath >/dev/null 2>&1; then exe=$(cygpath -u "$exe"); cli=$(cygpath -u "$cli"); fi\nELECTRON_RUN_AS_NODE=1 exec "$exe" "$cli" "$@"\n`;
+};
+
+/** Files that put the `ao-delegate` CLI on PATH: a sh script everywhere, plus a .cmd twin on Windows (which does not run sh scripts).
+ *  execPath: the app executable the .cmd runs as node (default: this process's). */
+const delegateLauncherFiles = (cliPath, platform = process.platform, execPath = process.execPath) => {
+  const sh = isWindows(platform) ? delegateShWindowsContent(cliPath, execPath) : `#!/bin/sh\nexec node "${cliPath}" "$@"\n`;
+  const files = [{ name: 'ao-delegate', content: sh, mode: 0o755 }];
+  if (isWindows(platform)) files.push({ name: 'ao-delegate.cmd', content: delegateCmdContent(cliPath, execPath), mode: 0o755 });
+  return files;
+};
 
 // Files that Linux file managers put on the clipboard: text/uri-list or GNOME/Nautilus's
 // x-special/gnome-copied-files format (a "copy" / "cut" line, then file:// URLs).
@@ -303,8 +365,19 @@ function dotPng(size, rgb) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
+/**
+ * Where a folder dialog starts: the first of `preferred`, the Desktop and the home folder that is an existing folder. Desktop is
+ * often redirected (OneDrive\\Desktop) or missing on Windows, and a missing defaultPath shows "Location is not available".
+ * @param {{ preferred?: string, desktop?: string, home: string, exists?: (p: string) => boolean }} o
+ */
+function dialogStartDir({ preferred, desktop, home, exists = isDirSafe }) {
+  for (const d of [preferred, desktop, home]) if (d && exists(d)) return d;
+  return undefined;   // no defaultPath at all: the OS picks its own start folder
+}
+const isDirSafe = (p) => { try { return require('node:fs').statSync(p).isDirectory(); } catch { return false; } };
+
 module.exports = {
-  isMac, isWindows, defaultShell, filesFromUriList, MAC_CLIPBOARD_FILES_JXA, filesFromMacPasteboard, linuxClipboardCommands, shortcuts, fileManagerLabelKey, openFolder, canSelfUpdate,
-  envGet, withPathDir, findOnPath, findClaude, findAgy, findCommandCode, findOpenCode, cmdQuote, windowsCommand, findGitBash,
-  filesFromDropFiles, filesFromFileNameW, windowsClipboardKind, pickWindowsFiles, windowsImageType, POWERSHELL_FILES, filesFromLines, dotPng,
+  isMac, isWindows, defaultShell, killTreePlan, delegateLauncherFiles, delegateCmdContent, delegateShWindowsContent, filesFromUriList, MAC_CLIPBOARD_FILES_JXA, filesFromMacPasteboard, linuxClipboardCommands, shortcuts, fileManagerLabelKey, openFolder, canSelfUpdate,
+  envGet, withPathDir, findOnPath, findClaude, findAgy, findCommandCode, findOpenCode, cmdQuote, windowsCommand, findGitBash, pipedClaudeSpawn, jsonSchemaArgs, attachDialogProperties,
+  dialogStartDir, filesFromDropFiles, filesFromFileNameW, windowsClipboardKind, pickWindowsFiles, windowsImageType, POWERSHELL_FILES, filesFromLines, dotPng,
 };

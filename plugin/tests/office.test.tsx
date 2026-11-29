@@ -1037,6 +1037,20 @@ test('a permission dialog marks the session waiting until its tool is answered, 
   expect(stateOf(writes).stats.isBossBusy).toBe(false)
 })
 
+test('bypass mode records no wait, except for a protected path whose dialog still opens', async ($, on) => {
+  const { writes } = setUp(on, { HOME: '/home/tester' })
+  answerTurns(on)
+  on('tool.call', () => ({ result: 'ok' }) as never)
+  on('classic.PermissionRequest', () => ({}) as never)
+
+  await $.session.start(start)
+  await $.turn.start({ text: 'hello', turnId: 'turn-1' })
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'ls' }, permission_mode: 'bypassPermissions' })
+  expect(stateOf(writes).stats.waiting).toBe(undefined)
+  await $.classic.PermissionRequest({ tool_name: 'Write', tool_input: { file_path: '/home/tester/proj/.git/config' }, permission_mode: 'bypassPermissions' })
+  expect(stateOf(writes).stats.waiting?.guard).toBe('path')
+})
+
 test('a permission dialog records a short detail, a protected-path guard and every open request', async ($, on) => {
   const { writes } = setUp(on, { HOME: '/home/tester' })
   answerTurns(on)

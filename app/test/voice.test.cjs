@@ -273,7 +273,7 @@ test('createVoice: one recording at a time, chunk size cap, cancel', async (t) =
   assert.deepEqual(await v.finish(c), { ok: true, text: '' });   // under 0.3 s
 });
 
-test('createVoice (macOS/Linux): a unix socket in a 0700 folder, no TCP port; reused; sha once; idle timer after', async (t) => {
+test('createVoice (macOS/Linux): a unix socket in a 0700 folder, no TCP port; reused; sha once; idle timer after', { skip: process.platform === 'win32' && 'asserts a unix socket and 0700 mode; Windows uses a named pipe' }, async (t) => {
   const { v, spawned, calls, dir } = rig(t);
   assert.deepEqual(await say(v), { ok: true, text: 'hello there' });
   assert.equal(spawned.length, 1);

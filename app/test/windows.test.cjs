@@ -23,7 +23,7 @@ function statusLineDir() {
 }
 const input = JSON.stringify({ rate_limits: { five_hour: { used_percentage: 42, resets_at: 1 } } });
 
-test('status line: Git Bash runs the bare command, the input lands in the file and the user command shows', { skip }, () => {
+test('status line: Git Bash runs the bare command, the input lands in the file and the user command shows', { skip: skip || (!OS.findGitBash(process.env, isFile) && 'Git Bash not found') }, () => {
   const bash = OS.findGitBash(process.env, isFile);
   assert.ok(bash, 'Git Bash not found');
   const dir = statusLineDir();

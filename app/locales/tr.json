@@ -1180,6 +1180,7 @@
     "revealOutside": "Bu dosya proje klasörünün içinde değil (ya da silinmiş): burada gösterilemez.",
     "revealGone": "Bu dosya artık yok: yerine klasörü gösterildi.",
     "attach": "Dosya ekle (görseller mesajla gider, diğer dosyalar @yol olarak)",
+    "attachFolder": "Klasör ekle (@yol olarak)",
     "resume": {
       "title": "Bir oturumu sürdür",
       "search": "Oturumlarda ara…",
@@ -1247,6 +1248,7 @@
     "pickFolder": "Proje klasörünü seç",
     "pickButton": "Ekle",
     "chatPickFiles": "Dosya ekle",
+    "chatPickFolder": "Klasör ekle",
     "updatesOnlyInstalled": "Güncelleme denetimi yalnızca kurulu uygulamada çalışır.",
     "updatesManual": "Bu kurulum kendini güncellemez: yeni .deb paketini GitHub Releases sayfasından kurun (AppImage kendini günceller).",
     "upToDate": "Agent Office güncel ({version}).",
@@ -1692,7 +1694,14 @@
       "none": "Eşleşmiş telefon yok",
       "forget": "Unut",
       "forgetConfirm": "{name} unutulsun mu? Artık bağlanamaz.",
-      "qrLabel": "Telefon eşleştirme QR kodu"
+      "qrLabel": "Telefon eşleştirme QR kodu",
+      "problem": {
+        "unsupported": "Telefon eşleştirme bu uygulama sürümünde yok: Agent Office'i güncelleyin.",
+        "off": "Cihaz bağlantısı bu bilgisayarda çalışmıyor, bu yüzden eşleştirme kodu üretilemedi. Agent Office'i yeniden başlatıp tekrar deneyin.",
+        "error": "Cihaz bağlantısı kapalı (yukarıdaki nota bakın), bu yüzden eşleştirme kodu üretilemedi. Önce onu düzeltin, sonra tekrar deneyin.",
+        "failed": "Eşleştirme kodu oluşturulamadı. Ağ bağlantınızı kontrol edip tekrar deneyin.",
+        "nocode": "Eşleştirme kodu oluşturulmadı. Biraz sonra tekrar deneyin."
+      }
     }
   },
   "machines": {
