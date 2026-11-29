@@ -113,3 +113,19 @@ export function deskAt(layout, x, y, scroll = 0) {
   const half = layout.pitch / 2
   return layout.desks.findIndex((d) => Math.abs(d.x - scroll - x) <= half)
 }
+
+/**
+ * Backing-store metrics for the strip canvas. The CSS box (rect) is the source of truth; the bitmap is always
+ * round(css * dpr) and the 2D context must be scaled by that SAME dpr. `stale` is true when the bitmap no longer
+ * matches (a different dpr after a monitor change or sleep, or a box that changed without a resize callback), so the
+ * caller re-syncs before drawing instead of letting the browser stretch an old bitmap (huge labels, squashed art).
+ * @param {number} cssW @param {number} cssH @param {number} dpr @param {number} bitmapW @param {number} bitmapH
+ */
+export function canvasMetrics(cssW, cssH, dpr, bitmapW, bitmapH) {
+  const d = Number.isFinite(dpr) && dpr > 0 ? Math.min(dpr, 4) : 1
+  const W = Math.max(0, Number(cssW) || 0)
+  const H = Math.max(0, Number(cssH) || 0)
+  const bw = Math.round(W * d)
+  const bh = Math.round(H * d)
+  return { W, H, dpr: d, bw, bh, stale: bw !== bitmapW || bh !== bitmapH }
+}

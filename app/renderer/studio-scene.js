@@ -2,7 +2,7 @@
 // Canvas 2D paths only (no images, no WebGL). Boss desk on the left, one desk per worker in the middle, a server rack on
 // the right. Colours come from Studio's tokens (--st-*) so it follows Studio light/dark. The Office keeps its own
 // pixel scene (office-view.js); this renderer is used only in Studio. Layout maths: ../src/studio-scene-layout.mjs.
-import { visibleWorkers, shortTool, workerLabel, projectHue, stripLayout, deskAt, LINGER_MS } from '../src/studio-scene-layout.mjs'
+import { visibleWorkers, shortTool, workerLabel, projectHue, stripLayout, deskAt, canvasMetrics, LINGER_MS } from '../src/studio-scene-layout.mjs'
 import { t } from './i18n.js'
 
 const FRAME_MS = 80          // ~12 fps
@@ -86,15 +86,17 @@ export function mountStudioScene(canvas, { onSelect } = {}) {
     }
   }
 
+  // dpr the bitmap was sized with; the context transform must use this one, never a fresh devicePixelRatio read
+  let bufDpr = 1
+  let inResync = false
   function resize() {
     const r = canvas.getBoundingClientRect()
-    const dpr = window.devicePixelRatio || 1
-    W = r.width
-    H = r.height
-    const bw = Math.max(0, Math.round(W * dpr))
-    const bh = Math.max(0, Math.round(H * dpr))
-    if (canvas.width !== bw) canvas.width = bw
-    if (canvas.height !== bh) canvas.height = bh
+    const m = canvasMetrics(r.width, r.height, window.devicePixelRatio || 1, canvas.width, canvas.height)
+    W = m.W
+    H = m.H
+    bufDpr = m.dpr
+    if (canvas.width !== m.bw) canvas.width = m.bw
+    if (canvas.height !== m.bh) canvas.height = m.bh
     draw()
   }
 
@@ -347,11 +349,20 @@ export function mountStudioScene(canvas, { onSelect } = {}) {
   }
 
   function draw() {
-    if (dead || paused || document.hidden || W <= 0 || H <= 0) return
+    if (dead || paused || document.hidden) return
+    if (!inResync) {
+      // the box or the dpr can change without a ResizeObserver callback (monitor change, sleep, restore): re-sync first
+      const r = canvas.getBoundingClientRect()
+      if (canvasMetrics(r.width, r.height, window.devicePixelRatio || 1, canvas.width, canvas.height).stale) {
+        inResync = true
+        try { resize() } finally { inResync = false }
+        return
+      }
+    }
+    if (W <= 0 || H <= 0) return
     if (!pal || frame++ % 12 === 0) readPalette()
     const now = Date.now()
-    const dpr = window.devicePixelRatio || 1
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.setTransform(bufDpr, 0, 0, bufDpr, 0, 0)
     shown = [...visibleWorkers(data.workers, now), ...(team ? [...team.members.map((m) => ({ ...m, member: true, id: `member:${m.id}` })), { more: true, id: 'member:+' }] : [])]
     const L = stripLayout(W, H, shown.length)
     layout = L
