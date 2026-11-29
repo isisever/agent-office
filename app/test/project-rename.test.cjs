@@ -21,6 +21,19 @@ test('rename: empty, blank, non-string and too long names are refused (same stat
   assert.equal(P.renameProject(s, 'a', 'x'.repeat(80)).projects[0].name.length, 80);
 });
 
+test('rename survives a reload: saved with stateFile, read back by normalizeState', () => {
+  const renamed = P.renameProject(base(), 'a', 'PII');
+  const onDisk = JSON.parse(JSON.stringify(P.stateFile({}, renamed)));
+  const reloaded = P.normalizeState(onDisk);
+  assert.equal(reloaded.projects.find((p) => p.id === 'a').name, 'PII');
+  assert.equal(reloaded.projects.find((p) => p.id === 'b').name, 'other');
+});
+
+test('reload: a missing, blank or over-long saved name falls back to the folder name', () => {
+  const load = (name) => P.normalizeState({ projects: [{ id: 'a', dir: '/work/pii-scanner', name }] }).projects[0].name;
+  for (const bad of [undefined, '', '   ', 5, 'x'.repeat(81)]) assert.equal(load(bad), 'pii-scanner');
+});
+
 test('rename: unknown id is a no-op; control characters collapse to one line', () => {
   const s = base();
   assert.equal(P.renameProject(s, 'zzz', 'Name'), s);
