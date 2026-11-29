@@ -130,3 +130,37 @@ test('ordinary flags are not redacted and stay approvable', () => {
     assert.notEqual(ask.allow, false, cmd);
   }
 });
+
+const qlive = (qs, over = {}, extra = {}) => ({ sid: SID, status: 'waiting', ...over,
+  waiting: { kind: 'permission', tool: 'AskUserQuestion', since: 1700000000000, ...extra, questions: qs, open: [{ tool: 'AskUserQuestion', since: 1700000000000, questions: qs }] } });
+const Q1 = [{ question: 'Which db?', header: 'DB', options: [{ label: 'Postgres' }, { label: 'SQLite' }, { label: 'MySQL' }] }];
+const QID = TA.termAskId(SID, 1700000000000);
+
+test('a single-choice terminal question is listed with its options and answered by the option number', () => {
+  const ask = W.buildCtlAsk(TA.termAskOf(qlive(Q1)));
+  assert.equal(ask.kind, 'question');
+  assert.equal(ask.terminal, true);
+  assert.deepEqual(ask.questions[0].options.map((o) => o.label), ['Postgres', 'SQLite', 'MySQL']);
+  assert.deepEqual(TA.planTermAnswer(QID, { answers: [{ q: 0, picks: [1] }] }, qlive(Q1)), { ok: true, keys: ['2'] });
+  assert.deepEqual(TA.planTermAnswer(QID, { option: '2' }, qlive(Q1)), { ok: true, keys: ['3'] });
+});
+
+test('terminal question answers are refused when stale or unsafe', () => {
+  const r = (a, l = qlive(Q1), id = QID) => TA.planTermAnswer(id, a, l);
+  assert.equal(r({ answers: [{ q: 0, picks: [0] }] }, qlive(Q1, {}, { since: 5 }), TA.termAskId(SID, 1700000000001)).reason, 'stale');
+  assert.equal(r({ answers: [{ q: 0, picks: [0] }] }, qlive(Q1, { status: 'busy' })).reason, 'stale');
+  assert.equal(r({ answers: [{ q: 0, picks: [3] }] }).reason, 'not-allowed');      // no such option
+  assert.equal(r({ answers: [{ q: 0, picks: [0, 1] }] }).reason, 'not-allowed');
+  assert.equal(r({ answers: [{ q: 0, picks: [], other: 'x' }] }).reason, 'not-allowed');   // free text
+  assert.equal(r({ decision: 'allow' }).reason, 'not-allowed');
+  assert.equal(r({ text: 'hi' }).reason, 'not-allowed');
+});
+
+test('questions that have no safe key sequence stay on the Mac', () => {
+  const none = (qs, l) => assert.deepEqual(W.buildCtlAsk(TA.termAskOf(l || qlive(qs))).questions || [], []);
+  none([{ ...Q1[0], multiSelect: true }]);
+  none([Q1[0], Q1[0]]);
+  none([{ question: 'x', options: Array.from({ length: 9 }, (_, i) => ({ label: 'o' + i })) }]);
+  none(null, { ...qlive(Q1), waiting: { ...qlive(Q1).waiting, open: [{ tool: 'AskUserQuestion', since: 1 }, { tool: 'AskUserQuestion', since: 1700000000000, questions: Q1 }] } });
+  assert.equal(TA.planTermAnswer(QID, { answers: [{ q: 0, picks: [0] }] }, qlive([{ ...Q1[0], multiSelect: true }])).reason, 'not-allowed');
+});

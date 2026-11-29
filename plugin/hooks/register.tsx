@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
 
 import type { Delivery, OfficeFrame, OfficeStats, Shell, Waiting, Worker } from '../types'
-import { canAutoApprove, permissionDetail } from './auto-approve'
+import { canAutoApprove, permissionDetail, questionsOf } from './auto-approve'
 import { finishCandidate, finishModeOf, finishPrompt, finishTurnComplete, finishTurnStart, finishVerdict, isWaiting, JUDGE_LABELS } from './finish'
 import {
   BRIEF_TEXT,
@@ -791,7 +791,7 @@ async function setStats($: EngineInterface, change: (s: OfficeStats) => OfficeSt
 }
 
 // every open request of a waiting record (a record from an older plugin has the one it names)
-const openOf = (w: Waiting) => w.open ?? [{ tool: w.tool, since: w.since, ...(w.detail ? { detail: w.detail } : {}), ...(w.guard ? { guard: w.guard } : {}) }]
+const openOf = (w: Waiting) => w.open ?? [{ tool: w.tool, since: w.since, ...(w.detail ? { detail: w.detail } : {}), ...(w.guard ? { guard: w.guard } : {}), ...(w.questions ? { questions: w.questions } : {}) }]
 
 // the permission dialog for `tool` (any tool when left out) was answered: the session no longer waits on the person
 async function clearWaiting($: EngineInterface, tool?: string, input?: unknown) {
@@ -1803,7 +1803,8 @@ export const register: Register = on => {
     const { detail, protectedPath } = permissionDetail(tool, e.tool_input)
     const mail = (await isMailSession($)) && mailGuardDecision(tool, typeof e.permission_mode === 'string' ? e.permission_mode : undefined, guardLang) !== undefined
     const guard = mail ? 'mail' as const : protectedPath ? 'path' as const : undefined
-    const request = { tool, since: Date.now(), ...(detail ? { detail } : {}), ...(guard ? { guard } : {}) }
+    const questions = questionsOf(tool, e.tool_input)
+    const request = { tool, since: Date.now(), ...(detail ? { detail } : {}), ...(guard ? { guard } : {}), ...(questions.length ? { questions } : {}) }
     await setStats($, s => ({ ...s, waiting: { kind: 'permission', ...request, open: [...(s.waiting ? openOf(s.waiting) : []), request] } }))
 
     return next(e)

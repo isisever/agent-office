@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { canAutoApprove, isDestructiveCommand } from '../hooks/auto-approve'
+import { canAutoApprove, isDestructiveCommand, questionsOf } from '../hooks/auto-approve'
 
 // auto-approve (app contract v3.71): what the switch may answer for the person and what it leaves to them
 
@@ -153,4 +153,17 @@ test('auto-approve: file tools still approve ordinary source files', async () =>
   for (const file_path of ['src/app.js', '/Users/x/proj/README.md', 'docs/.gitignore', '.github/workflows/ci.yml', '.gitignore', '/work/app/profile.ts', '/work/app/claude.json', 'C:\\work\\app\\src\\a.ts']) {
     for (const tool of ['Edit', 'Write', 'MultiEdit']) expect(canAutoApprove(tool, { file_path })).toBe(true)
   }
+})
+
+test('questionsOf: AskUserQuestion keeps question, header and option labels only, capped', async () => {
+  const input = { questions: [{ question: ' Which   db?\n', header: 'DB', multiSelect: false, options: [{ label: 'Postgres', description: 'secret details' }, { label: 'x'.repeat(200) }] }] }
+  const out = questionsOf('AskUserQuestion', input)
+  expect(out).toEqual([{ question: 'Which db?', header: 'DB', options: [{ label: 'Postgres' }, { label: 'x'.repeat(80) }] }])
+  expect(questionsOf('Bash', input)).toEqual([])
+  expect(questionsOf('AskUserQuestion', { questions: [{ question: 'q', options: [{ label: '' }] }] })).toEqual([])
+  expect(questionsOf('AskUserQuestion', null)).toEqual([])
+  const many = Array.from({ length: 6 }, () => ({ question: 'q', options: Array.from({ length: 12 }, (_, i) => ({ label: `o${i}` })) }))
+  const capped = questionsOf('AskUserQuestion', { questions: many })
+  expect(capped.length).toBe(4)
+  expect(capped[0].options.length).toBe(8)
 })
