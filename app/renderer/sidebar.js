@@ -223,6 +223,8 @@ export function mountSidebar(el, on) {
   // v3.43: collapsible panels (open/closed is remembered on this computer): PROJECTS, ACCOUNTS, DEVICES (devices.js adds
   // its own after ACCOUNTS) and MCP (v3.44: every server the active project's sessions get). The whole sidebar scrolls.
   const mcpList = h('ul', { class: 'sb-list', id: 'sb-mcp' });
+  const mcpLive = h('ul', { class: 'sb-list', id: 'sb-mcp-live' });   // servers the running chat really loaded (incl. claude.ai connectors)
+  const mcpLiveNote = h('div', { class: 'sb-note', id: 'sb-mcp-live-note', hidden: true });
   const mcpHead = h('span', {});
   const mcpNote = h('div', { class: 'sb-note', id: 'sb-mcp-note', hidden: true });
   const addMcpBtn = h('button', { class: 'sb-add', id: 'sb-add-mcp', onclick: () => openMcpForm() });
@@ -240,7 +242,7 @@ export function mountSidebar(el, on) {
     panel('team', [teamHead], h('div', { class: 'sb-top' }, teamList, addStaffBtn, wizardBtn), 'sb-team-panel'),
     panel('projects', [projHead], h('div', { class: 'sb-top', id: 'sb-top' }, projList, addProjectBtn, resumeAllBtn, resumeNote)),
     panel('accounts', [acctHead], h('div', { class: 'sb-panel-body' }, acctList), 'sb-accounts'),
-    panel('mcp', [mcpHead], h('div', { class: 'sb-panel-body' }, mcpNote, mcpList, addMcpBtn), 'sb-mcp-panel'),
+    panel('mcp', [mcpHead], h('div', { class: 'sb-panel-body' }, mcpNote, mcpList, mcpLiveNote, mcpLive, addMcpBtn), 'sb-mcp-panel'),
     ...(mail ? [panel('mail', [mail.head], mail.body, 'sb-mail-panel')] : []),
   );
   el.querySelector('#sb-panel-mcp')?.addEventListener('toggle', () => renderMcp(true)); // re-read Claude Code's files
@@ -990,6 +992,14 @@ export function mountSidebar(el, on) {
         h('span', { class: 'sb-tag sb-mcp-type' }, String(s.type).toUpperCase()), // not CSS uppercase: with lang tr, stdio → STDİO
         h('span', { class: 'sb-stats sb-mcp-src' }, where(s))))));
     if (!list.length) mcpList.append(h('li', { class: 'sb-empty' }, p ? t('sidebar.mcpNone') : t('sidebar.mcpNoProject')));
+    // live servers from the session's own init message: name and status only
+    const live = Array.isArray(r?.live) ? r.live : [];
+    mcpLiveNote.hidden = !r?.liveStale;
+    mcpLiveNote.textContent = r?.liveStale ? t('sidebar.mcpLiveRestart') : '';
+    mcpLive.replaceChildren(...(live.length ? [h('li', { class: 'sb-empty' }, t('sidebar.mcpLiveHead'))] : []), ...live.map((s) => h('li', { class: 'sb-proj sb-mcp-row ro', title: s.connector ? t('sidebar.mcpLiveConnector') : null },
+      h('span', { class: 'sb-dot' + (s.status === 'connected' ? ' live' : '') }),
+      h('span', { class: 'sb-name' }, s.name),
+      h('div', { class: 'sb-meta' }, h('span', { class: 'sb-tag sb-mcp-type' }, t(`sidebar.mcpLiveStatus.${s.status}`))))));
   }
 
   /**

@@ -43,6 +43,8 @@ jobs:
         run: node --test app/test/appearance.test.mjs app/test/scene-toggle.test.mjs
       - name: Bundled skill packs (contract v3.45)
         run: node --test app/test/skill-packs.test.mjs
+      - name: Live MCP servers from the session init message
+        run: node --test app/test/mcp-live.test.cjs
       - name: One MCP system (contract v3.44)
         run: node --test app/test/mcp-servers.test.cjs app/test/sealed.test.cjs app/test/link-errors.test.cjs
       - name: Office renderer and session reading
