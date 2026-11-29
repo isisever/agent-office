@@ -364,7 +364,7 @@ async function upWithMfa(p, deps, info = {}) {
   await deps.vpn.up(p, { hash: info.hash || '' });
   if (a && a.acceptsCode) return await settle(p, deps, say);   // a code-capable client started without a code (mode none)
   // FortiClient-managed (scutil) profiles: the OS client prompts for its own token; we only wait for the result.
-  if (a && a.id === 'scutil' && mfa.mode !== 'none') {
+  if (a && (a.id === 'scutil' || a.id === 'forticlient') && mfa.mode !== 'none') {
     const slp = deps.sleep || sleep, now = deps.now || Date.now;
     const until = now() + (deps.waitMs || ASK_MS);
     for (;;) {

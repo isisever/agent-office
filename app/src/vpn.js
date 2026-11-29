@@ -36,7 +36,7 @@ function parseScutilList(out) {
   const items = [];
   for (const l of lines(out)) {
     const m = /\(([^)]*)\)\s+([0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12})\s+.*?"([^"]+)"/.exec(l);
-    if (m) items.push({ name: cleanName(m[3]), uuid: m[2], state: normalizeState(m[1]) });
+    if (m) items.push({ name: cleanName(m[3]), uuid: m[2], state: normalizeState(m[1]), forti: /com\.fortinet\.forticlient/i.test(l) });
   }
   return items;
 }
@@ -55,9 +55,39 @@ function scutilAdapter(execFile) {
   return {
     id: 'scutil',
     available: () => true,
-    list: async () => parseScutilList((await nc('list')).stdout).map((x) => x.name),
+    // FortiClient's Network Extension service is owned by the forticlient adapter (same scutil calls, FortiClient-aware up).
+    list: async () => parseScutilList((await nc('list')).stdout).filter((x) => !x.forti).map((x) => x.name),
     status: async (name) => parseScutilStatus((await nc('status', name)).stdout),
     up: async (name) => { await nc('start', name); },
+    down: async (name) => { await nc('stop', name); },
+  };
+}
+
+/**
+ * FortiClient on macOS registers a Network Extension VPN service (`com.fortinet.forticlient.macos.vpn`), so it is driven
+ * with `scutil --nc` like a built-in VPN: no UI scripting, no credential handled here (FortiClient keeps its saved login;
+ * a token/SSO prompt, if the gateway wants one, is shown by FortiClient itself and the up flow waits for the result).
+ * `up` fails loudly when the service stays disconnected, instead of leaving the person to guess.
+ */
+function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), settleMs = 1500, tries = 4 } = {}) {
+  const nc = (...a) => run(execFile, '/usr/sbin/scutil', ['--nc', ...a]);
+  return {
+    id: 'forticlient',
+    available: () => true,
+    list: async () => parseScutilList((await nc('list')).stdout).filter((x) => x.forti).map((x) => x.name),
+    status: async (name) => parseScutilStatus((await nc('status', name)).stdout),
+    up: async (name) => {
+      const known = parseScutilList((await nc('list')).stdout).find((x) => x.forti && x.name === name);
+      if (!known) throw new Error('FortiClient VPN service not found');
+      if (known.state === 'connected' || known.state === 'connecting') return;
+      await nc('start', name);
+      for (let i = 0; i < tries; i++) {
+        await sleep(settleMs);
+        const st = parseScutilStatus((await nc('status', name)).stdout);
+        if (st === 'connected' || st === 'connecting') return;
+      }
+      throw new Error('FortiClient did not start the tunnel; connect once in FortiClient with "Save Password" enabled, then retry');
+    },
     down: async (name) => { await nc('stop', name); },
   };
 }
@@ -136,7 +166,7 @@ function whichIn(bin, env = process.env, platform = process.platform, exists = (
 /** @param {{ execFile?: any, platform?: string, which?: (b: string) => string | null, readdir?: (d: string) => string[] }} [o] */
 function adaptersFor({ execFile = cp.execFile, platform = process.platform, which = (b) => whichIn(b), readdir } = {}) {
   const list = [];
-  if (platform === 'darwin') list.push(scutilAdapter(execFile));
+  if (platform === 'darwin') list.push(scutilAdapter(execFile), forticlientAdapter(execFile));
   if (platform === 'win32') list.push(rasdialAdapter(execFile));
   for (const a of [wgAdapter(execFile, { readdir, which }), tailscaleAdapter(execFile, { which })]) if (a.available()) list.push(a);
   return list;
@@ -248,6 +278,6 @@ async function runCommand({ action, profile } = /** @type {{ action?: string, pr
 
 module.exports = {
   run, parseScutilList, parseScutilStatus, parseRasList, parseRasdialStatus, parseTailscaleStatus, whichIn,
-  scutilAdapter, rasdialAdapter, wgAdapter, tailscaleAdapter, adaptersFor, createVpn,
+  scutilAdapter, forticlientAdapter, rasdialAdapter, wgAdapter, tailscaleAdapter, adaptersFor, createVpn,
   normalizeConsent, consentIds, idOf, decide, grant, revoke, runCommand, ACTIONS,
 };
