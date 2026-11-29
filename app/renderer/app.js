@@ -15,7 +15,7 @@ import { icon } from './studio-icons.js';
 import { mountKeepAwake } from './keep-awake-button.js';
 import { mountEconomy } from './economy-button.js';
 import { mountBudgetBanner } from './budget-banner.js';
-import { startStep, startFailure } from '../src/studio-ux.mjs';
+import { startStep, startFailure, fullAccessDefaultChoice } from '../src/studio-ux.mjs';
 import { deskTarget, deskSend } from '../src/studio-team.mjs';
 import { studioKey, otherExperience, experienceSwitch } from '../src/studio-keys.mjs';
 import { chatShownFor, chatButtonFor } from '../src/chat-view.mjs';
@@ -24,6 +24,7 @@ import { normalizeLook, normalizeMode, effectiveMode, chromeFor, terminalTheme }
 import { tildePath, windowTitle } from '../src/layout.mjs';
 import { promptReady } from '../src/tui-menu.mjs';
 import { initVoice } from './voice.js';
+import { confirmFullAccess } from './mode-picker.js';
 import { mountWhatsNew, splitAction } from './whats-new.js';
 
 // Fake window.agentOffice to see the layout in a plain browser (outside Electron).
@@ -388,6 +389,10 @@ function syncChat() {
 }
 
 /** v3.80 the chat view setting from main's prefs (startup and the settings checkbox). */
+function applyFullAccessDefault(p) {
+  sidebar?.setFullAccessDefault?.(p?.fullAccessDefault);
+  studio?.setFullAccessDefault?.(p?.fullAccessDefault);
+}
 function applyChatView(p) {
   chatView = p?.chatView === true;
   // v3.110 the tabs kept in the terminal across an app restart (main's state.json), once at startup
@@ -1000,6 +1005,12 @@ sidebar = mountSidebar($('sidebar'), {
   setResumeWork: (on) => api.prefs?.set({ resumeWork: on }).then((p) => sidebar.setResumeWork(p?.resumeWork)).catch((e) => console.error(e)),
   setManager: (on) => api.prefs?.set({ manager: on }).then((p) => sidebar.setManager(p?.manager)).catch((e) => console.error(e)),
   setShareMcp: (on) => api.prefs?.set({ shareMcp: on }).then((p) => sidebar.setShareMcp(p?.shareMcp)).catch((e) => console.error(e)),
+  setFullAccessDefault: async (on) => {
+    // turning it ON asks once (the same Full access confirm as the mode picker); a refusal puts the switch back
+    const v = await fullAccessDefaultChoice(on, confirmFullAccess);
+    if (v === null) { sidebar.setFullAccessDefault(false); return; }
+    return api.prefs?.set({ fullAccessDefault: v }).then((p) => applyFullAccessDefault(p)).catch((e) => console.error(e));
+  },
   setReloadMcp: (on) => api.prefs?.set({ reloadMcp: on }).then((p) => sidebar.setReloadMcp(p?.reloadMcp)).catch((e) => console.error(e)),
   setExperience: (v) => setExperience(v === 'studio' ? 'studio' : 'office'),   // v3.120
   setChatView: (on) => api.prefs?.set({ chatView: on }).then(applyChatView).catch((e) => console.error(e)),   // v3.80
@@ -1201,6 +1212,7 @@ const prefsReady = api.prefs?.get().then((p) => {
   sidebar.setManager(p?.manager);
   sidebar.setShareMcp(p?.shareMcp);
   sidebar.setReloadMcp(p?.reloadMcp);
+  applyFullAccessDefault(p);
   applyChatView(p);
   applyExperience(p);
   applyOffice3d(p);

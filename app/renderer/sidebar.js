@@ -163,6 +163,9 @@ export function mountSidebar(el, on) {
   const shareMcpBox = h('input', { type: 'checkbox', class: 'sb-check', onchange: (e) => on.setShareMcp?.(e.target.checked) });
   const shareMcpRow = h('label', { class: 'sb-botcolor sb-langrow' }, shareMcpLabel, shareMcpBox);
   // an idle running session whose MCP servers changed restarts in its conversation (contract v3.11)
+  const fullAccessDefaultLabel = h('span', {});
+  const fullAccessDefaultBox = h('input', { type: 'checkbox', class: 'sb-check', onchange: (e) => on.setFullAccessDefault?.(e.target.checked) });
+  const fullAccessDefaultRow = h('label', { class: 'sb-botcolor sb-langrow' }, fullAccessDefaultLabel, fullAccessDefaultBox);
   const reloadMcpLabel = h('span', {});
   const reloadMcpBox = h('input', { type: 'checkbox', class: 'sb-check', onchange: (e) => on.setReloadMcp?.(e.target.checked) });
   const reloadMcpRow = h('label', { class: 'sb-botcolor sb-langrow' }, reloadMcpLabel, reloadMcpBox);
@@ -268,6 +271,8 @@ export function mountSidebar(el, on) {
     managerRow.title = t('sidebar.managerTitle');
     shareMcpLabel.textContent = t('sidebar.shareMcp');
     shareMcpRow.title = t('sidebar.shareMcpTitle');
+    fullAccessDefaultLabel.textContent = t('sidebar.fullAccessDefault');
+    fullAccessDefaultRow.title = t('sidebar.fullAccessDefaultTitle');
     reloadMcpLabel.textContent = t('sidebar.reloadMcp');
     reloadMcpRow.title = t('sidebar.reloadMcpTitle');
     experienceLabel.textContent = t('sidebar.experience');
@@ -1141,9 +1146,9 @@ export function mountSidebar(el, on) {
 
   /** The global popup (contract v3.42): the rows that used to sit under ACCOUNTS; each change applies at once. */
   // v3.122 each row by its key in the settings model (src/settings-model.mjs); Studio's Settings page drives the same controls
-  const officeRows = { resume: resumeRow, resumeWork: resumeWorkRow, manager: managerRow, team: teamRow, shareMcp: shareMcpRow, reloadMcp: reloadMcpRow, fallback: fallbackRow, sleep: sleepRow, economy: economyRow, keepAwake: keepAwakeRow, lang: langRow, look: lookRow, mode: modeRow, office3d: office3dRow, experience: experienceRow, chatView: chatViewRow, theme: themeRow, bot: botRow };
+  const officeRows = { resume: resumeRow, resumeWork: resumeWorkRow, manager: managerRow, team: teamRow, shareMcp: shareMcpRow, fullAccessDefault: fullAccessDefaultRow, reloadMcp: reloadMcpRow, fallback: fallbackRow, sleep: sleepRow, economy: economyRow, keepAwake: keepAwakeRow, lang: langRow, look: lookRow, mode: modeRow, office3d: office3dRow, experience: experienceRow, chatView: chatViewRow, theme: themeRow, bot: botRow };
   /** @type {Record<string, [HTMLElement, HTMLInputElement | HTMLSelectElement]>} each row's label and its control */
-  const officeControls = { resume: [resumeLabel, resumeBox], resumeWork: [resumeWorkLabel, resumeWorkBox], manager: [managerLabel, managerBox], team: [teamLabel, teamBox], shareMcp: [shareMcpLabel, shareMcpBox], reloadMcp: [reloadMcpLabel, reloadMcpBox], fallback: [fallbackLabel, fallbackBox], sleep: [sleepLabel, sleepSelect], economy: [economyLabel, economyBox], keepAwake: [keepAwakeLabel, keepAwakeSelect], lang: [langLabel, langSelect], look: [lookLabel, lookSelect], mode: [modeLabel, modeSelect], office3d: [office3dLabel, office3dBox], experience: [experienceLabel, experienceSelect], chatView: [chatViewLabel, chatViewBox], theme: [themeLabel, themeSelect], bot: [botLabel, botInput] };
+  const officeControls = { resume: [resumeLabel, resumeBox], resumeWork: [resumeWorkLabel, resumeWorkBox], manager: [managerLabel, managerBox], team: [teamLabel, teamBox], shareMcp: [shareMcpLabel, shareMcpBox], fullAccessDefault: [fullAccessDefaultLabel, fullAccessDefaultBox], reloadMcp: [reloadMcpLabel, reloadMcpBox], fallback: [fallbackLabel, fallbackBox], sleep: [sleepLabel, sleepSelect], economy: [economyLabel, economyBox], keepAwake: [keepAwakeLabel, keepAwakeSelect], lang: [langLabel, langSelect], look: [lookLabel, lookSelect], mode: [modeLabel, modeSelect], office3d: [office3dLabel, office3dBox], experience: [experienceLabel, experienceSelect], chatView: [chatViewLabel, chatViewBox], theme: [themeLabel, themeSelect], bot: [botLabel, botInput] };
   function openSettings() {
     openModal(t('sidebar.settings'),
       [...OFFICE_ORDER.flatMap((k) => (k === 'voice' ? voiceSettingsRows() : k === 'skills' ? [skillsSection()] : [officeRows[k]])), aboutRow],   // v3.123 About last
@@ -1684,6 +1689,7 @@ export function mountSidebar(el, on) {
     },
     /** "Share MCP servers between projects" setting (v3.9). */
     setShareMcp(on) { shareMcpBox.checked = on !== false; },
+    setFullAccessDefault(on) { fullAccessDefaultBox.checked = on === true; },
     /** "Reload sessions when MCP changes" setting (v3.11). */
     setReloadMcp(on) { reloadMcpBox.checked = on !== false; },
     /** "Chat view" setting (v3.80; off unless set). */

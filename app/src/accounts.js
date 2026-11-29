@@ -160,8 +160,11 @@ const SAVINGS_ENV = ['AGENT_OFFICE_STEP_BUDGET', 'AGENT_OFFICE_STEP_CAP', 'AGENT
 // v3.127: the defaults for a project left on Auto (projects.js re-exports both)
 const AGENT_MODEL_DEFAULT = 'sonnet';
 const CONTEXT_CAP_DEFAULT = 200000;
-function sessionEnv(env, { manager = true, agentModel = null, contextCap = null, savings = SAVINGS_DEFAULT, autoApprove = false } = {}) {
+function sessionEnv(env, { manager = true, agentModel = null, contextCap = null, savings = SAVINGS_DEFAULT, autoApprove = false, fullAccess = false } = {}) {
   const out = { ...env, AGENT_OFFICE_APP: '1' };
+  // Full access (the project's Skip permissions): the plugin's manager brief says local reversible work needs no approval
+  if (fullAccess === true) out.AGENT_OFFICE_FULL_ACCESS = '1';
+  else delete out.AGENT_OFFICE_FULL_ACCESS;
   if (autoApprove === true) out.AGENT_OFFICE_AUTO_APPROVE = '1';
   else delete out.AGENT_OFFICE_AUTO_APPROVE;
   delete out.AGENT_OFFICE_AGENT_MODEL;

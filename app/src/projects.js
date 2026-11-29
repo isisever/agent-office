@@ -306,11 +306,11 @@ const findProject = (state, id) => state.projects.find((p) => p.id === id) || nu
 const findByDir = (state, dir) => state.projects.find((p) => p.dir === dir) || null;
 
 // If the folder is in the list it is only activated; otherwise it is added and activated.
-function addProject(state, dir, { id = newId, accountId = DEFAULT_ID, now = Date.now } = {}) {
+function addProject(state, dir, { id = newId, accountId = DEFAULT_ID, now = Date.now, skipPermissions = false } = {}) {
   const old = findByDir(state, dir);
   if (old) return { state: { ...state, activeId: old.id }, project: old, isNew: false };
   const acc = state.accounts.some((a) => a.id === accountId) ? accountId : DEFAULT_ID;
-  const project = { id: id(), dir, name: projectName(dir), accountId: acc, addedAt: now() };
+  const project = { id: id(), dir, name: projectName(dir), accountId: acc, addedAt: now(), ...withSkipPermissions(skipPermissions) };
   return { state: { ...state, projects: [...state.projects, project], activeId: project.id }, project, isNew: true };
 }
 

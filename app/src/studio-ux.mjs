@@ -3,6 +3,7 @@
 // sessionName for the running sessions' titles.
 
 import { pickerState } from './composer.mjs';
+import { FULL_ACCESS } from './mode-picker-model.mjs';
 
 /** The models and permission modes a start screen may choose ('' = the project's own default). */
 export const START_MODELS = ['', 'opus', 'sonnet', 'haiku'];
@@ -91,6 +92,17 @@ export function startPickers(caps) {
   /** @type {'' | 'bypass' | 'desk'} */
   const lock = st.lock === 'bypass' || st.lock === 'desk' ? st.lock : '';
   return { model: st.enabled, mode: st.modeEnabled && lock !== 'bypass', lock, shownMode: lock === 'bypass' ? st.mode : '' };
+}
+
+/**
+ * The start screen's permission mode when the app-wide "New projects and chats start in Full access" setting is on:
+ * Full access is preselected until the person has picked a mode themselves, and only when the account offers it.
+ * @param {{ current: string, touched: boolean, fullAccessDefault: boolean, modes: string[], noFullAccessDefault?: boolean }} o
+ * @returns {string}
+ */
+export function startModeDefault({ current, touched, fullAccessDefault, modes, noFullAccessDefault }) {
+  if (touched || current || !fullAccessDefault || noFullAccessDefault) return current;
+  return modes.includes(FULL_ACCESS) ? FULL_ACCESS : current;
 }
 
 /** How long the start screen waits for a new tab's chat to take a setting or the prompt. */
@@ -193,4 +205,14 @@ export function firstName(name) {
 export function defaultModelName(models, running = '', picked = '') {
   const def = Array.isArray(models) ? models.find((/** @type {any} */ m) => m && m.value === '') : null;
   return modelName(def?.resolved) || (picked ? '' : modelName(running));
+}
+
+/**
+ * The app-wide "start in Full access" switch: turning it ON needs the Full access confirm; turning it OFF never asks.
+ * Resolves to the value to save, or null when the person refused (the switch goes back).
+ * @param {boolean} on @param {() => Promise<boolean>} confirm @returns {Promise<boolean | null>}
+ */
+export async function fullAccessDefaultChoice(on, confirm) {
+  if (!on) return false;
+  return (await confirm()) ? true : null;
 }

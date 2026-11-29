@@ -1311,6 +1311,23 @@ test('with AGENT_OFFICE_STUDIO=1 the manager brief gains exactly that bullet and
   expect((await $.prompt.compose(mainLoop)).sections[1]?.text).toBe(studio)
 })
 
+test('the manager brief carries the Full access rule iff AGENT_OFFICE_FULL_ACCESS=1', async ($, on) => {
+  const base = { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_MANAGER: '1' }
+  setUpCompose(on, base)
+  const off = (await $.prompt.compose(mainLoop)).sections[1]?.text ?? ''
+  expect(off).not.toContain('Full access is on')
+  expect(off).toContain('Stop only for what genuinely needs the person')
+})
+
+test('Full access adds the local-work approval rule and keeps the rest of the brief', async ($, on) => {
+  setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_MANAGER: '1', AGENT_OFFICE_FULL_ACCESS: '1' })
+  const text = (await $.prompt.compose(mainLoop)).sections[1]?.text ?? ''
+  expect(text).toContain("the person's direction counts as approval for all local, reversible work (git init, local commits, branches, builds, tests")
+  expect(text).toContain('Never stop to ask for those')
+  expect(text).toContain('Ask once, before acting, only for irreversible outward-facing actions')
+  expect(text).toContain('Stop only for what genuinely needs the person')
+})
+
 // a model set without forcing it is only the default for agents started without one: the boss still picks
 test('CLAUDE_CODE_SUBAGENT_MODEL without _FORCE keeps the model advice', async ($, on) => {
   setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_MANAGER: '1', CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' })
