@@ -38,3 +38,28 @@ export const shownOrder = (projects) => groupProjects(projects).flatMap((g) => g
 
 /** The group names in use, as shown. */
 export const groupNames = (projects) => groupProjects(projects).map((g) => g.name).filter(Boolean);
+
+// --- group colors (contract v3.182): an optional decoration the person picks per group. state.groupColors maps
+// groupKey(name) -> a color id; a group has no entity, so the key is the group name lowercased (Turkish-insensitive).
+export const GROUP_COLORS = Object.freeze(['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink']);
+
+/** The key a group's color is kept under: the clean name, lowercased for Turkish; '' for no group. */
+export function groupKey(name) {
+  return cleanGroup(name).toLocaleLowerCase('tr');
+}
+
+/**
+ * Needs-you tint fade: which ids newly became needs-you (or are still inside the fade window) so only they animate.
+ * @param {Map<string, number>} seen id -> time it was first seen needing you @param {Iterable<string>} ids needing you now
+ * @returns {{ seen: Map<string, number>, fresh: Set<string> }}
+ */
+export function trackNeedsFade(seen, ids, now, ttl = 700) {
+  const next = new Map();
+  const fresh = new Set();
+  for (const id of ids) {
+    const at = seen.has(id) ? /** @type {number} */ (seen.get(id)) : now;
+    next.set(id, at);
+    if (now - at < ttl) fresh.add(id);
+  }
+  return { seen: next, fresh };
+}

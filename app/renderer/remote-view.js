@@ -97,7 +97,7 @@ export function mountRemoteView({ api, t, inline = false, onChange = () => {} })
     el.hidden = true;
     onChange();
   }
-  /** @param {{ key: string, pub: string, project: string, name: string, machine: string, status: string, online?: boolean, canSend?: boolean }} o */
+  /** @param {{ key: string, pub: string, project: string, name: string, machine: string, status: string, online?: boolean, canSend?: boolean, sid?: string }} o */
   function open(o) {
     close();
     const host = mk('div', 'chat-host');
@@ -113,7 +113,7 @@ export function mountRemoteView({ api, t, inline = false, onChange = () => {} })
     if (old) { mine.items = old.items; mine.at = old.at; }   // last known content shows at once, and stays when the machine is offline
     draw();
     if (mine.online === false) return;   // offline: read-only, last known only
-    api.link.sessOpen(o.pub, o.project).then((/** @type {any} */ r) => {
+    api.link.sessOpen(o.pub, o.project, o.sid).then((/** @type {any} */ r) => {
       if (cur !== mine) { if (r?.ok) api.link.sessClose(r.id).catch(() => {}); return; }
       if (!r?.ok) { mine.reason = String(r?.reason || 'offline'); mine.early.length = 0; draw(); return; }
       mine.id = r.id;

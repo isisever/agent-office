@@ -4372,6 +4372,18 @@ function liveStatusOf(id) {
   } catch { return undefined; }
 }
 const liveStatusCache = R.ttlCache(2000);
+/** v3.182 the running GUI tabs of a project that have a session: { id, sid, label }. Desk tabs are labelled by their branch. */
+function liveTabEntries(projectId) {
+  const out = [];
+  for (const [id, t] of terms) {
+    if (id !== projectId && !id.startsWith(`${projectId}:`)) continue;
+    const sid = validSid(t?.gui ? t.sessionId?.() : '');
+    if (!sid) continue;
+    const branch = id === projectId ? '' : P.resolvePty(state, id)?.tab?.worktree?.branch;
+    out.push({ id, sid, label: id === projectId ? 'Main' : (typeof branch === 'string' && branch ? branch.slice(0, 60) : `#${id.slice(projectId.length + 1)}`) });
+  }
+  return out;
+}
 /** Phone Office list: per project the busiest tab state and how many tabs are open (hook files may not exist for every account). */
 function liveTabsOf(projectId) {
   let tabs = 0, live;
@@ -4381,7 +4393,12 @@ function liveTabsOf(projectId) {
     const l = liveStatusCache.get(id, () => liveStatusOf(id));
     if (l === 'approval' || (l === 'working' && live !== 'approval')) live = l;
   }
-  return { tabs, live };
+  // v3.182 the running tabs that have a session: what a peer lists under the project
+  const tabList = liveTabEntries(projectId).map((e) => {
+    const l = liveStatusCache.get(e.id, () => liveStatusOf(e.id));
+    return { sid: e.sid, label: e.label, status: l === 'approval' || l === 'working' ? l : 'idle' };
+  });
+  return { tabs, live, tabList };
 }
 let usagePoll = null;
 let tokenPoll = null;
@@ -6056,6 +6073,11 @@ ipcMain.handle('projects:renameGroup', (_e, from, to) => {
   broadcast();
   return { ok: true };
 });
+ipcMain.handle('projects:setGroupColor', (_e, name, colorId) => {
+  commit(P.setGroupColor(state, String(name || ''), String(colorId || '')));
+  broadcast();
+  return { ok: true };
+});
 ipcMain.handle('projects:menu', (_e, id) => {
   const p = P.findProject(state, id);
   if (!p || !win) return;
@@ -6143,9 +6165,12 @@ function linkHqSessionOf() {
 }
 /**
  * v3.100 the transcript a paired device may read (src/link-host.js, "Allow reading sessions from this device"): a
- * project's MAIN tab only → { file } | { reason }. Never HQ's session, a staff desk, an extra tab or a personal workspace.
+ * project's main session by default → { file } | { reason }. Never HQ's session, a staff desk or a personal workspace.
+ * A requested `sid`: a controller (the phone's project screen) may name any past session of the project folder; a peer
+ * only a live tab of that project (main, extra or desk), read from that tab's own folder. Anything else → unknown-session
+ * for a controller, the main session for a peer.
  */
-function linkSessionOf(id, sid) {
+function linkSessionOf(id, sid, controller = false) {
   id = String(id);
   const p = state.projects.find((x) => x.id === id);
   if (!p || p.hq || p.staffOwner || id === HQ.HQ_ID) return { reason: 'unknown-project' };
@@ -6154,9 +6179,18 @@ function linkSessionOf(id, sid) {
   if (P.engineOf(p) !== 'claude') return { reason: 'engine' };
   const { configDir } = A.accountOf(state, p);
   if (sid != null) {   // v3.178 a recent session picked on the phone's project screen
-    if (!validSid(sid)) return { reason: 'unknown-session' };
-    const f = TIO.findTranscript(r.dir, sid, configDir, app.getPath('home'))?.file;
-    return f ? { file: f } : { reason: 'unknown-session' };
+    if (controller) {   // v3.178 a past session of this project's folder, never searched elsewhere
+      const cf = validSid(sid) ? TIO.findTranscriptIn(r.dir, sid, configDir, app.getPath('home'))?.file : null;
+      return cf ? { file: cf } : { reason: 'unknown-session' };
+    }
+    // a peer may only name a live tab of this project, read from that tab's own folder (no global lookup)
+    const live = liveTabEntries(id).map((e) => {
+      const rr = P.resolvePty(state, e.id);
+      return rr ? { sid: e.sid, dir: rr.dir, configDir: A.accountOf(state, rr.project).configDir } : null;
+    }).filter(Boolean);
+    const f = validSid(sid) ? TIO.peerTranscript(live, sid, app.getPath('home'))?.file : null;
+    if (f) return { file: f };
+    return { reason: 'unknown-session' };   // a tab that closed: the read ends instead of jumping to the main session
   }
   const msid = chatSession(id, r, configDir);
   if (!msid) return { reason: 'no-session' };
@@ -7398,6 +7432,7 @@ ipcMain.handle('studio:sessions', (e) => {
   if (!fromWin(e)) return null;
   const projects = state.projects.filter((p) => !p.hq).map((p) => ({ id: p.id, name: p.name, group: p.group || '', dir: p.dir, engine: P.engineOf(p), tabs: P.tabsOf(p) }));
   return {
+    groupColors: state.groupColors || {},   // v3.182 per-group color ids (state.groupColors)
     experience: STU.normalizeExperience(state.experience),
     user: studioUser(P.findProject(state, state.activeId)),
     // v3.153 paired machines' projects (live while online, last known when offline): the Projects list shows them as rows

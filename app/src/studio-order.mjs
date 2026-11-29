@@ -1,7 +1,7 @@
 // Studio experience (contract v3.142): the pure parts of dragging projects in the sidebar and managing project groups.
 // The data is the Office's own: state.projects keeps the list's order, Project.group the group (src/project-groups.mjs).
 // renderer/studio.js draws and calls `projects:move` / `projects:renameGroup` with what these return.
-import { cleanGroup, GROUP_MAX } from './project-groups.mjs';
+import { cleanGroup, GROUP_MAX, GROUP_COLORS } from './project-groups.mjs';
 
 const key = (/** @type {unknown} */ g) => cleanGroup(g).toLocaleLowerCase('tr');
 
@@ -10,19 +10,20 @@ const key = (/** @type {unknown} */ g) => cleanGroup(g).toLocaleLowerCase('tr');
  * ignored), the projects keeping the order they were given in. Same layout as the Office list (`groupProjects`).
  * @template {{ group?: string }} T
  * @param {T[]} items
- * @returns {{ name: string, items: T[] }[]}
+ * @param {Record<string, string>} [colors] state.groupColors (groupKey -> color id): each named section gets its `color` ('' = none)
+ * @returns {{ name: string, items: T[], color: string }[]}
  */
-export function studioSections(items) {
+export function studioSections(items, colors = {}) {
   const free = [];
   const by = new Map();
   for (const it of Array.isArray(items) ? items : []) {
     const g = cleanGroup(it.group);
     if (!g) { free.push(it); continue; }
-    if (!by.has(key(g))) by.set(key(g), { name: g, items: [] });
+    if (!by.has(key(g))) by.set(key(g), { name: g, items: [], color: GROUP_COLORS.includes(colors?.[key(g)]) ? colors[key(g)] : '' });
     by.get(key(g)).items.push(it);
   }
   const named = [...by.values()].sort((a, b) => a.name.localeCompare(b.name, 'tr', { sensitivity: 'base' }));
-  return [...(free.length ? [{ name: '', items: free }] : []), ...named];
+  return [...(free.length ? [{ name: '', items: free, color: '' }] : []), ...named];
 }
 
 /**

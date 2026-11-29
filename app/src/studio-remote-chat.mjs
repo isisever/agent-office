@@ -50,10 +50,10 @@ export function sendOk(r) {
  * An offline machine still opens (last known content, read-only).
  * @param {any} g
  */
-export function remoteOpenArgs(g) {
+export function remoteOpenArgs(g, sid = '') {
   if (!g || typeof g.key !== 'string' || !g.key || typeof g.pub !== 'string' || !g.pub) return null;
   if (!(g.canView || g.dim)) return null;
-  return { key: g.key, pub: g.pub, project: g.projectId, name: g.name, machine: g.machine, status: g.status || 'idle', online: Boolean(g.online), canSend: Boolean(g.canSend) };
+  return { key: g.key, pub: g.pub, project: g.projectId, name: g.name, machine: g.machine, status: g.status || 'idle', online: Boolean(g.online), canSend: Boolean(g.canSend), ...(typeof sid === 'string' && sid ? { sid } : {}) };
 }
 
 /** Event name: another view (HQ's board) asks Studio to open a remote session inline; Studio sets `detail.handled`. */

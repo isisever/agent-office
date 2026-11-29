@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     add: () => ipcRenderer.invoke('projects:add'),
     remove: (id) => ipcRenderer.invoke('projects:remove', id),
     move: (id, order, group) => ipcRenderer.invoke('projects:move', id, order, group),   // v3.142 Studio drag and drop: new id order + the project's group → { ok }
+    setGroupColor: (name, colorId) => ipcRenderer.invoke('projects:setGroupColor', name, colorId),   // v3.182 '' = no color → { ok }
     renameGroup: (from, to) => ipcRenderer.invoke('projects:renameGroup', from, to),     // v3.142 '' as `to` ungroups → { ok }
     setGroup: (id, group) => ipcRenderer.invoke('projects:setGroup', id, group),   // v3.86 the PROJECTS list's group ('' = none)
     setActive: (id) => ipcRenderer.invoke('projects:setActive', id),
@@ -244,7 +245,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     remove: (id) => ipcRenderer.invoke('link:remove', id),
     setAllowHandoff: (id, on) => ipcRenderer.invoke('link:setAllowHandoff', id, on),   // v3.29
     setAllowAccounts: (id, on) => ipcRenderer.invoke('link:setAllowAccounts', id, on), // v3.31: later account sign-in
-    sessOpen: (id, project) => ipcRenderer.invoke('link:sessOpen', id, project),       // v3.100 → { ok, id?, reason? }
+    sessOpen: (id, project, sid) => ipcRenderer.invoke('link:sessOpen', id, project, sid),       // v3.100 → { ok, id?, reason? }
     sessKeep: (sessId) => ipcRenderer.invoke('link:sessKeep', sessId),
     sessClose: (sessId) => ipcRenderer.invoke('link:sessClose', sessId),
     onSess: listen('link:sess'),   // { id, pub, project, seq, items, reset } | { id, pub, project, reason, end: true }

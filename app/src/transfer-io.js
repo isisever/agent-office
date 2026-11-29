@@ -64,6 +64,22 @@ function findTranscript(dir, id, configDir, home) {
   return any ? { historyDir: path.dirname(any), file: any } : null;
 }
 
+/** The transcript of the session inside the given project folder only (no fallback to other folders), or null. */
+function findTranscriptIn(dir, id, configDir, home) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/.test(String(id)) || String(id).includes('..')) return null;
+  for (const h of [P.historyDir(dir, configDir, home), historyDirOf(dir, configDir, home)]) {
+    const f = path.join(h, `${id}.jsonl`);
+    if (path.dirname(f) === h && isFile(f)) return { historyDir: h, file: f };
+  }
+  return null;
+}
+
+/** A peer-supplied session id: honoured only when it is one of the live tabs ({ sid, dir, configDir }), read from that tab's own folder. */
+function peerTranscript(liveTabs, sid, home) {
+  const t = (liveTabs || []).find((x) => x && x.sid === sid);
+  return t ? findTranscriptIn(t.dir, sid, t.configDir, home) : null;
+}
+
 /** v3.118 the folders Claude Code keeps a project folder's sessions in (as typed and with links resolved). */
 const historyDirsOf = (dir, configDir, home) => [...new Set([P.historyDir(dir, configDir, home), historyDirOf(dir, configDir, home)])];
 
@@ -370,7 +386,7 @@ function placeSession(parsed, o) {
 }
 
 module.exports = {
-  historyDirsOf,
+  historyDirsOf, findTranscriptIn, peerTranscript,
   runGit, walkFiles, findSessionFiles, findTranscript, newestSession, memoryDirOf, historyDirOf, officeSessionFile,
   gitExport, collectExport, writeArchive, loadArchive, inspectTarget, cloneInto, prepareGit, applyGit, placeSession,
 };
