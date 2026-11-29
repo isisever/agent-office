@@ -1,7 +1,7 @@
 // Contract v3.153: remote machines' projects in Studio's Projects list (pure logic).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { remoteGroup, remoteGroups, remoteDot, localActionAllowed, machineTag } from '../src/studio-remote.mjs';
+import { remoteGroup, remoteGroups, remoteState, localActionAllowed, machineTag } from '../src/studio-remote.mjs';
 
 const row = (o = {}) => ({ key: 'pubA:p1', pub: 'pubA', id: 'p1', name: 'Alpha', machine: 'Mac mini', online: true, state: 'running', status: 'working', engine: 'claude', buttons: ['sleep', 'stop'], asOf: 5, ...o });
 
@@ -18,7 +18,7 @@ test('an online claude project can be viewed and sent to, with its manage button
 test('an offline machine keeps its rows dimmed with last-known data and no actions', () => {
   const g = remoteGroup(row({ online: false, buttons: ['start'] }));
   assert.deepEqual([g.dim, g.canView, g.canSend, g.buttons, g.name, g.status], [true, false, false, [], 'Alpha', 'working']);
-  assert.equal(remoteDot(g), '');
+  assert.equal(remoteState(g), '');
 });
 
 test('a non-claude project is shown but neither viewed nor sent to', () => {
@@ -26,11 +26,14 @@ test('a non-claude project is shown but neither viewed nor sent to', () => {
   assert.deepEqual([g.canView, g.canSend], [false, false]);
 });
 
-test('dot follows state and status', () => {
-  assert.equal(remoteDot(remoteGroup(row())), 'live');
-  assert.equal(remoteDot(remoteGroup(row({ state: 'asleep', status: '' }))), 'asleep');
-  assert.equal(remoteDot(remoteGroup(row({ state: 'stopped', status: 'working' }))), '');
-  assert.equal(remoteDot(remoteGroup(row({ status: 'idle' }))), '');
+test('state follows state and status', () => {
+  assert.equal(remoteState(remoteGroup(row())), 'working');
+  assert.equal(remoteState(remoteGroup(row({ status: 'waiting' }))), 'needs');
+  assert.equal(remoteState(remoteGroup(row({ status: 'approval' }))), 'needs');
+  assert.equal(remoteState(remoteGroup(row({ online: false, status: 'approval' }))), '');
+  assert.equal(remoteState(remoteGroup(row({ state: 'asleep', status: '' }))), 'asleep');
+  assert.equal(remoteState(remoteGroup(row({ state: 'stopped', status: 'working' }))), '');
+  assert.equal(remoteState(remoteGroup(row({ status: 'idle' }))), '');
 });
 
 test('rows are sorted by machine then name and filtered by project, machine or account', () => {

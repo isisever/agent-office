@@ -3,8 +3,6 @@
 // what the device link allows (read-only session view, send a command, start/wake/sleep/stop/restart where the peer
 // allows managing); everything local (settings, Finder, new session, drag, close) is not offered.
 
-const LIVE_STATUS = ['working', 'waiting', 'approval'];
-
 /** @param {any} v @param {number} max */
 const line = (v, max) => (typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, max) : '');
 
@@ -53,14 +51,17 @@ export function remoteGroups(rows, query = '') {
 export const machineTag = (/** @type {{ machine?: string }} */ g) => (g && g.machine) || '';
 
 /**
- * The row's dot: 'live' (working / waiting / approval on an online machine), 'asleep', or '' (stopped, idle or offline).
+ * A remote row's state: 'needs' (waiting / approval on an online machine), 'working' (spinner), 'asleep' (moon), or ''
+ * (stopped, idle or offline).
  * @param {{ online: boolean, state: string, status: string }} g
+ * @returns {'needs' | 'working' | 'asleep' | ''}
  */
-export function remoteDot(g) {
+export function remoteState(g) {
   if (!g.online) return '';
   if (g.state === 'asleep') return 'asleep';
   if (g.state === 'stopped') return '';
-  return LIVE_STATUS.includes(g.status) ? 'live' : '';
+  if (g.status === 'waiting' || g.status === 'approval') return 'needs';
+  return g.status === 'working' ? 'working' : '';
 }
 
 /**

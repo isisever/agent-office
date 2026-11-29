@@ -6,7 +6,7 @@
 // Every text from main (project, session, device and account names) is put in with textContent.
 
 import { studioGroups, currentProjectId, filterPalette, expandProject, sessionNames, canCloseSession } from '../src/studio-view.mjs';
-import { showAccountTags, projectRowView, escClearsFilter, projectClickTarget } from '../src/studio-projects.mjs';
+import { showAccountTags, projectRowView, projectHeadState, sessionRowState, newlyNeedingYou, escClearsFilter, projectClickTarget } from '../src/studio-projects.mjs';
 import { studioSections, planMove, dropSide, groupNameOf, GROUP_MAX } from '../src/studio-order.mjs';
 import { icon } from './studio-icons.js';
 import { modePicker } from './mode-picker.js';
@@ -20,7 +20,7 @@ import { accountChoices, accountToSet, pickerUseful } from '../src/studio-accoun
 import { relativeTime, firstName, START_MODELS, START_MODES, startPlan, startPickers, renameText, defaultModelName } from '../src/studio-ux.mjs';
 import { syncSelect, setProp } from './select-sync.js';
 import { remoteOpenArgs, acceptOpenRemote, OPEN_REMOTE_EVENT } from '../src/studio-remote-chat.mjs';
-import { remoteGroups, remoteDot, machineTag } from '../src/studio-remote.mjs';
+import { remoteGroups, remoteState, machineTag } from '../src/studio-remote.mjs';
 import { mountRemoteView } from './remote-view.js';
 
 const REFRESH_MS = 5000;   // v3.120 Studio UX: the rows' live state (working, waiting) and the header follow within 5 s
@@ -300,9 +300,13 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     box.select();
   }
   const rel = (/** @type {number} */ at) => relativeTime(at, Date.now(), document.documentElement.lang || navigator.language, t('studio.now'));
+  /** The outlined "Needs you" label (text, not only colour). */
+  const needsLabel = (/** @type {string} */ text, /** @type {string} */ title) => el('span', { class: 'st-wait', title }, text);
+  /** Row aria-label: "name, state". */
+  const rowAria = (/** @type {string} */ name, /** @type {string} */ state) => t('studio.rowState', { name, state });
   /** A session's live state: a spinner while a turn runs, a badge while an approval or a question waits. */
   function stateEl(/** @type {any} */ s) {
-    if (s.waiting) return el('span', { class: 'st-wait', title: t('studio.waiting') }, t('studio.waitingShort'));
+    if (s.waiting) return needsLabel(t('studio.waitingShort'), t('studio.waiting'));
     if (s.busy) return el('span', { class: 'st-spin', role: 'img', 'aria-label': t('studio.working'), title: t('studio.working') });
     return null;
   }
@@ -368,14 +372,18 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   window.addEventListener('blur', closeCtx);
   function sessionRow(/** @type {any} */ g, /** @type {any} */ s, /** @type {number} */ i, /** @type {string} */ name) {
     const active = hooks.activePty() === s.ptyId;
-    const state = s.isRunning ? 'live' : s.isAsleep ? 'asleep' : '';
+    const rs = sessionRowState(s);
     const live = stateEl(s);
     const key = `run:${s.ptyId}`;
-    return el('div', { class: `st-row st-session${active ? ' active' : ''}`, title: [name, s.label, s.branch].filter(Boolean).join(' · '), onclick: () => { if (renaming?.key !== key) open(g.id, { n: s.n }); },
+    const stateText = rs === 'needs' ? t('studio.waitingShort') : rs === 'working' ? t('studio.working') : rs === 'asleep' ? t('studio.asleep') : '';
+    return el('div', { class: `st-row st-session${active ? ' active' : ''}${rs === 'needs' ? ' st-needs' : ''}${rs === 'asleep' ? ' st-asleep' : ''}`, title: [name, s.label, s.branch, rs === 'asleep' ? t('studio.asleep') : ''].filter(Boolean).join(' · '),
+      ...(stateText ? { 'aria-label': rowAria(name, stateText) } : {}),
+      onclick: () => { if (renaming?.key !== key) open(g.id, { n: s.n }); },
       oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, s.title || '', s.sessionId || '', s.ptyId) },
-      s.busy && !s.waiting ? live : el('span', { class: `sb-dot ${state}` }),
+      rs === 'working' ? live : null,
+      rs === 'asleep' ? el('span', { class: 'st-moon', 'aria-hidden': 'true' }, icon('moon', 11)) : null,
       titleEl(key, name, s.sessionId || '', s.ptyId),
-      s.waiting ? live : null,
+      rs === 'needs' ? live : null,
       s.at ? el('span', { class: 'st-time' }, rel(s.at)) : null,
       closeBtn(g, s),
       g.current && i < 9 ? el('span', { class: 'st-key' }, `${modLabel}${i + 1}`) : null);
@@ -384,23 +392,26 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const key = `rec:${r.sessionId}`;
     return el('div', { class: 'st-row st-session st-recent', title: `${r.title || ''}\n${new Date(r.at).toLocaleString()}`.trim(), onclick: () => { if (renaming?.key !== key) open(g.id, { sessionId: r.sessionId }); },
       oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, r.title || '', r.sessionId, '') },
-      el('span', { class: 'sb-dot' }), titleEl(key, r.title || t('studio.untitled'), r.sessionId, ''), r.at ? el('span', { class: 'st-time' }, rel(r.at)) : null);
+      titleEl(key, r.title || t('studio.untitled'), r.sessionId, ''), r.at ? el('span', { class: 'st-time' }, rel(r.at)) : null);
   }
   /** v3.150 One flat project row: caret, name (wraps), small account tag, state, session count, hover "+". Sessions only while expanded. */
   function groupEl(/** @type {any} */ g, /** @type {boolean} */ tags) {
     const v = projectRowView(g, { closed, query });
     const toggle = () => { if (closed.has(g.id)) closed.delete(g.id); else closed.add(g.id); saveClosed(); draw(); };
-    const head = el('div', { class: `st-group-head st-proj${g.active ? ' active' : ''}${g.current ? ' current' : ''}`, title: g.name },
+    const hs = projectHeadState(v, g);
+    const stateText = hs === 'needs' || hs === 'needs-child' ? (v.waitingCount > 1 ? t('studio.waitingCount', { n: String(v.waitingCount) }) : t('studio.waitingShort')) : hs === 'working' ? t('studio.working') : hs === 'done' ? t('studio.doneUnseen') : '';
+    const sub = [tags && g.account ? g.account : '', v.count && !v.expanded ? t('studio.sessionsSub', { n: String(v.count) }) : ''].filter(Boolean).join(' · ');
+    const head = el('div', { class: `st-group-head st-proj${g.active ? ' active' : ''}${g.current ? ' current' : ''}${hs === 'needs' ? ' st-needs' : ''}${hs === 'needs-child' ? ' st-needs-child' : ''}${hs === 'done' ? ' st-done' : ''}`, title: g.name,
+      ...(stateText ? { 'aria-label': rowAria(g.name, stateText) } : {}) },
       v.expandable
         ? el('button', { class: 'st-caret', 'aria-expanded': String(v.expanded), title: g.name, onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); toggle(); } }, icon('chevron', 12))
         : el('span', { class: 'st-caret-gap', 'aria-hidden': 'true' }),
       el('span', { class: 'st-proj-text', onclick: () => { picked = g.id; const target = projectClickTarget(g); if (target) { open(g.id, target); return; } hooks.selectProject(g.id); refresh(); } },
         renamingProject === g.id ? projectNameBox(g) : el('span', { class: 'st-project' }, g.name),
-        tags && g.account ? el('span', { class: 'st-acct', title: `${t('studio.account')}: ${g.account}` }, g.account) : null),
-      g.attention ? el('span', { class: `sb-attn ${g.attention}` }, '●') : null,
-      v.busy ? el('span', { class: 'st-spin', role: 'img', 'aria-label': t('studio.working') })
-        : v.live ? el('span', { class: 'sb-dot live', 'aria-hidden': 'true' }) : null,
-      v.count && !v.expanded ? el('span', { class: 'st-count', title: t('studio.sessionCount', { n: String(v.count) }) }, String(v.count)) : null,
+        sub ? el('span', { class: 'st-acct', title: g.account ? `${t('studio.account')}: ${g.account}` : t('studio.sessionCount', { n: String(v.count) }) }, sub) : null),
+      hs === 'done' ? el('span', { class: 'st-check', role: 'img', 'aria-label': t('studio.doneUnseen'), title: t('studio.doneUnseen') }, icon('check', 12)) : null,
+      hs === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': t('studio.working') }) : null,
+      hs === 'needs' ? needsLabel(stateText, t('studio.waiting')) : null,
       el('button', { class: 'st-add', title: `${t('studio.newSession')} · ${g.name}`, onclick: () => newSession({ projectId: g.id }) }, icon('plus', 14)));
     const kids = !v.expanded ? [] : [
       ...(() => { const names = sessionNames(g.running, t('studio.untitled')); return g.running.map((/** @type {any} */ s, /** @type {number} */ i) => sessionRow(g, s, i, names[i])); })(),
@@ -426,7 +437,8 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   let remoteLink = /** @type {any} */ (null);
   function remoteEl(/** @type {any} */ g) {
     const open = remoteOpen.has(g.key) || Boolean(query);
-    const dot = remoteDot(g);
+    const rst = remoteState(g);
+    const rText = rst === 'needs' ? t('studio.waitingShort') : rst === 'working' ? t('studio.working') : rst === 'asleep' ? t('studio.asleep') : '';
     // v3.158 a click selects the row: its session opens in the main chat (like a local session); the caret only expands
     const viewable = g.canView || g.dim;   // an offline machine opens too: last known content, read-only
     const select = () => {
@@ -437,12 +449,12 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     };
     if (rview?.isOpen(g.key) && rview.sync({ key: g.key, online: g.online, canSend: g.canSend, status: g.status || 'idle' })) setTimeout(select, 0);   // the machine came back: reopen live
     const toggle = () => { if (remoteOpen.has(g.key)) remoteOpen.delete(g.key); else remoteOpen.add(g.key); draw(); };
-    const head = el('div', { class: `st-group-head st-proj st-remote${rview?.isOpen(g.key) ? ' current' : ''}${g.dim ? ' st-dim' : ''}`, title: g.dim ? `${g.name} · ${t('studio.remote.offline', { machine: g.machine })}` : `${g.name} · ${t('studio.remote.runsOn', { machine: g.machine })}` },
+    const head = el('div', { class: `st-group-head st-proj st-remote${rview?.isOpen(g.key) ? ' current' : ''}${g.dim ? ' st-dim' : ''}${rst === 'needs' ? ' st-needs' : ''}`, ...(rText ? { 'aria-label': rowAria(g.name, rText) } : {}), title: g.dim ? `${g.name} · ${t('studio.remote.offline', { machine: g.machine })}` : `${g.name} · ${t('studio.remote.runsOn', { machine: g.machine })}` },
       el('button', { class: 'st-caret', 'aria-expanded': String(open), title: g.name, onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); toggle(); } }, icon('chevron', 12)),
       el('span', { class: 'st-proj-text', onclick: select },
         el('span', { class: 'st-project' }, g.name),
         el('span', { class: 'st-acct st-mach', title: t('studio.remote.runsOn', { machine: g.machine }) }, [machineTag(g), g.account].filter(Boolean).join(' · '))),
-      dot ? el('span', { class: `sb-dot ${dot}`, 'aria-hidden': 'true' }) : null);
+      rst === 'needs' ? needsLabel(rText, t('studio.waiting')) : rst === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': rText }) : rst === 'asleep' ? el('span', { class: 'st-moon', role: 'img', 'aria-label': rText, title: rText }, icon('moon', 11)) : null);
     const kids = [];
     if (open) {
       if (g.dim) kids.push(el('div', { class: 'st-sub' }, t('studio.remote.offline', { machine: g.machine })));
@@ -607,6 +619,18 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       return flat ? cards : [sectionHead(sec), ...cards];
     }), ...(remote.length && !flat ? [el('div', { class: 'st-sect-head' }, el('span', { class: 'st-sect-name' }, t('studio.remote.heading')))] : []), ...remote];
   }
+  // One polite live region: a project that newly needs you is announced once (false -> true), never repeated per refresh.
+  const live = el('div', { class: 'st-sr-live', 'aria-live': 'polite', role: 'status' });
+  document.body.append(live);
+  let needsBefore = /** @type {Set<string> | null} */ (null);
+  function announceNeeds() {
+    const now = new Set(view.projects.filter((/** @type {any} */ p) => projectRowView(p).needsYou).map((/** @type {any} */ p) => p.id));
+    if (needsBefore) {
+      const names = newlyNeedingYou(needsBefore, now).map((id) => view.projects.find((/** @type {any} */ p) => p.id === id)?.name).filter(Boolean);
+      if (names.length) live.textContent = names.map((n) => t('studio.announceNeeds', { name: n })).join('. ');
+    }
+    needsBefore = now;
+  }
   function draw() {
     if (!on || dragId) return;
     newLabel.textContent = t('studio.newSession');
@@ -623,8 +647,9 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     lists.replaceChildren(...projectsList(studioGroups(view.projects, { query, currentId: rview?.active() ? '' : currentId(), ordered: true })));
     // paired machines: read-only (a remote target is send-as-task plus a read-only view, from HQ's board)
     machines.replaceChildren(...(devices.length ? [el('div', { class: 'st-head' }, t('studio.machines')),
-      ...devices.map((d) => el('div', { class: 'st-row st-device', title: d.online ? t('studio.online') : t('studio.offline') },
-        icon('device'), el('span', { class: 'st-title' }, d.name), el('span', { class: `sb-dot${d.online ? ' live' : ''}` })))] : []));
+      ...devices.map((d) => el('div', { class: `st-row st-device${d.online ? '' : ' st-dim'}`, title: d.online ? t('studio.online') : t('studio.offline') },
+        icon('device'), el('span', { class: 'st-title' }, d.name)))] : []));
+    announceNeeds();
     drawTeam();
     // the footer: the current project's Claude account (main's user is the active project's; a picked project's label)
     const u = view.user || {};
@@ -735,6 +760,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       headTitle.removeAttribute('title');
       headChips.replaceChildren();
       headState.replaceChildren();
+      document.body.classList.remove('st-chat-needs');
       return;
     }
     headTitle.textContent = shown.title || t('studio.untitled');
@@ -744,6 +770,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const member = tdh ? tdh.staff.find((/** @type {any} */ m) => m.id === shown.staffId) : null;
     const memberText = member ? [member.name, teamGroups({ staff: [member], presets: tdh.presets, lang: tdh.lang })[0]?.members[0]?.role].filter(Boolean).join(' · ') : '';
     headChips.replaceChildren(...[chip('team', memberText, t('studio.team.member')), chip('folder', proj?.name || '', t('studio.project')), chip('branch', shown.branch, t('studio.branch')), accountChip(proj)].filter((x) => x !== null));
+    document.body.classList.toggle('st-chat-needs', Boolean(shown.waiting));
     headState.replaceChildren(...(shown.waiting ? [el('span', { class: 'st-wait' }, t('studio.waiting'))] : shown.busy ? [el('span', { class: 'st-spin' }), el('span', {}, t('studio.working'))] : []));
   }
 

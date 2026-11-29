@@ -1,7 +1,7 @@
 // Contract v3.150: the flat Projects list's pure logic (account tag rule, row view, Esc in the filter, account search).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { showAccountTags, projectRowView, escClearsFilter } from '../src/studio-projects.mjs';
+import { showAccountTags, projectRowView, escClearsFilter, projectHeadState, sessionRowState, newlyNeedingYou } from '../src/studio-projects.mjs';
 import { studioGroups } from '../src/studio-view.mjs';
 
 test('account tags show only when more than one account is in use', () => {
@@ -20,7 +20,7 @@ test('sessions are listed only for an expanded project', () => {
   const none = projectRowView({ id: 'b', running: [], recent: [] });
   assert.deepEqual([none.expanded, none.expandable, none.count], [false, false, 0]);
   assert.equal(projectRowView({ id: 'c', running: [{ n: 1, busy: true }] }).busy, true);
-  assert.equal(projectRowView({ id: 'c', running: [{ n: 1, waiting: true }] }).busy, true);
+  assert.equal(projectRowView({ id: 'c', running: [{ n: 1, waiting: true }] }).busy, false);   // waiting is not "working"
 });
 
 test('Esc clears a filled filter box only', () => {
@@ -37,4 +37,38 @@ test('the filter matches the owning account too, keeping all that project\'s ses
   const out = studioGroups(projects, { query: 'work', ordered: true });
   assert.deepEqual(out.map((g) => g.id), ['p1']);
   assert.equal(out[0].running.length, 1);
+});
+
+test('needsYou: a permission prompt or any waiting session; counts waiting sessions', () => {
+  const w = projectRowView({ id: 'w', running: [{ n: 1, waiting: true }, { n: 2, waiting: true }, { n: 3, busy: true }] });
+  assert.deepEqual([w.needsYou, w.waitingCount, w.busy], [true, 2, true]);
+  const p = projectRowView({ id: 'p', running: [], recent: [], attention: 'permission' });
+  assert.deepEqual([p.needsYou, p.waitingCount], [true, 1]);
+  assert.equal(projectRowView({ id: 'i', running: [{ n: 1, isRunning: true }] }).needsYou, false);
+});
+
+test('head state: priority needs > working > done > nothing; collapsed waiting child frames the head (B)', () => {
+  const g = { id: 'a', running: [{ n: 1, waiting: true }], recent: [], attention: 'done' };
+  assert.equal(projectHeadState(projectRowView(g, { closed: new Set(['a']) }), g), 'needs');
+  assert.equal(projectHeadState(projectRowView(g), g), 'needs-child');
+  const hidden = { id: 'a', running: [], recent: [{ sessionId: 's' }], attention: 'permission' };
+  assert.equal(projectHeadState(projectRowView(hidden), hidden), 'needs');   // no waiting session listed
+  const b = { id: 'b', running: [{ n: 1, busy: true }], attention: 'done' };
+  assert.equal(projectHeadState(projectRowView(b), b), 'working');
+  const d = { id: 'd', running: [{ n: 1, isRunning: true }], attention: 'done' };
+  assert.equal(projectHeadState(projectRowView(d), d), 'done');   // D: check + bold name, no frame
+  const idle = { id: 'i', running: [{ n: 1, isRunning: true }], attention: null };
+  assert.equal(projectHeadState(projectRowView(idle), idle), '');   // C: live but idle shows nothing
+});
+
+test('session row state priority: needs > working > asleep > nothing', () => {
+  assert.equal(sessionRowState({ waiting: true, busy: true, isAsleep: true }), 'needs');
+  assert.equal(sessionRowState({ busy: true, isAsleep: true }), 'working');
+  assert.equal(sessionRowState({ isAsleep: true }), 'asleep');
+  assert.equal(sessionRowState({ isRunning: true }), '');
+});
+
+test('newlyNeedingYou announces only false -> true changes', () => {
+  assert.deepEqual(newlyNeedingYou(new Set(['a']), new Set(['a', 'b'])), ['b']);
+  assert.deepEqual(newlyNeedingYou(new Set(['a']), new Set(['a'])), []);
 });
