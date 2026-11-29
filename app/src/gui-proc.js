@@ -6,6 +6,7 @@
 const GS = require('./gui-session.js');
 const ML = require('./model-list.js');
 const MR = require('./model-readout.js');
+const { killTree } = require('./kill-tree.js');
 
 const STDERR_MAX = 64 * 1024;
 const INIT_ID = 'ao-initialize';   // v3.120 Studio UX: the request id of the initialize sent at start
@@ -136,9 +137,8 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
     write() {},     // no terminal: keys from a hidden xterm go nowhere
     resize() {},
     kill(signal = 'SIGTERM') {
-      // Windows has no process groups: taskkill /T ends the cmd.exe shim and the claude tree under it
-      if (process.platform === 'win32' && child.pid) { try { spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on?.('error', () => {}); return; } catch {} }
-      try { if (child.pid) killGroup(-child.pid, signal); else child.kill(signal); } catch { try { child.kill(signal); } catch {} }
+      // Windows: taskkill /T ends the cmd.exe shim and the claude tree under it; elsewhere the child's own process group
+      killTree(child, { signal, killGroup });
     },
     /** The person's or the app's message; false when claude is gone. */
     sendUser: (text, images = [], { supersede = false } = {}) => {

@@ -17,6 +17,7 @@ const EM = require('./src/effective-model.js');
 const N = require('./src/attention.js');
 const WG = require('./src/wait-gate.js');
 const OS = require('./src/platform.js');
+const KILL_TREE = require('./src/kill-tree.js');
 const PG = require('./src/pty-guard.js');
 const L = require('./src/locales.js');
 const UP = require('./src/updates.js');
@@ -403,7 +404,7 @@ function installDelegateLauncher() {
   try {
     fs.mkdirSync(delegateBinDir(), { recursive: true });
     const cli = path.join(__dirname, 'src', 'delegate-cli.js');
-    for (const f of OS.delegateLauncherFiles(cli)) fs.writeFileSync(path.join(delegateBinDir(), f.name), f.content, { mode: f.mode });
+    for (const f of OS.delegateLauncherFiles(cli, process.platform, process.execPath)) fs.writeFileSync(path.join(delegateBinDir(), f.name), f.content, { mode: f.mode });
   } catch (e) { console.error('ao-delegate launcher could not be written:', e.message); }
 }
 /** Write the key-less manifest JSON for a started project's claude delegates. Returns { manifest, file } or null when
@@ -714,9 +715,15 @@ function runClaude(account, args, timeout) {
         const env = accountEnv(account);
         const cmd = windowsClaude(args.split(' '), env);
         if (!cmd) return resolve({ err: Object.assign(new Error('claude not found'), { code: 127 }), stdout: '', stderr: '' });
+        // no execFile `timeout` here: it would end only the cmd.exe shim, so the timer ends the whole tree
+        let timedOut = false;
+        const timer = setTimeout(() => { timedOut = true; killTree(child); }, timeout);
         child = execFile(cmd.file, cmd.args, {
-          env, cwd: app.getPath('home'), timeout, maxBuffer: 1 << 20, windowsVerbatimArguments: cmd.verbatim, windowsHide: true,
-        }, (err, stdout, stderr) => resolve({ err, stdout, stderr }));
+          env, cwd: app.getPath('home'), maxBuffer: 1 << 20, windowsVerbatimArguments: cmd.verbatim, windowsHide: true,
+        }, (err, stdout, stderr) => {
+          clearTimeout(timer);
+          resolve({ err: timedOut ? Object.assign(err || new Error('timeout'), { killed: true, signal: 'SIGTERM' }) : err, stdout, stderr });
+        });
       } else {
         child = execFile(shell(), ['-l', '-i', '-c', A.claudeCommand(args)], {
           env: accountEnv(account), cwd: app.getPath('home'), timeout, maxBuffer: 1 << 20, killSignal: 'SIGKILL',
@@ -1540,6 +1547,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     }
   }
   if (IS_WIN) env = windowsStatusLineEnv(env, sl);
+  if (IS_WIN && env.AGENT_OFFICE_DELEGATE_BIN) env = OS.withPathDir(env, env.AGENT_OFFICE_DELEGATE_BIN);   // ao-delegate.cmd on PATH (no rc files rewrite it here)
   let t;
   let guiProc = null;   // v3.108 the same object as t when the tab runs as a GUI chat
   try {
@@ -6535,14 +6543,7 @@ function chatSend(id, text, images) {
 const bashRuns = new Map();      // run id → { id (pty id), child, entry, timer }
 const bashPending = new Map();   // pty id → finished commands waiting for the next message
 /** Ends a child and everything it started: taskkill /T on Windows, the child's own process group elsewhere. */
-function killTree(child) {
-  if (!child?.pid) return;
-  try {
-    const plan = OS.killTreePlan(child.pid);
-    if (plan.file) spawn(plan.file, plan.args, { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
-    else process.kill(-plan.group, 'SIGKILL');
-  } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } }
-}
+function killTree(child) { KILL_TREE.killTree(child, { signal: 'SIGKILL' }); }
 const killBashTree = killTree;
 /** Stops every command a chat started (Stop, the chat closing). */
 function killBashFor(id) {
