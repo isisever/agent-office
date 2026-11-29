@@ -46,10 +46,9 @@ function nextAttention(prev, projects, office, seenId, aliases = null, { now = D
       done = true;
       events.push({ kind: 'done', id: proj.id });
     }
-    if (p) {
-      state.busy.set(proj.id, busy);
-      state.waits.set(proj.id, wait);
-    }
+    // busy is recorded even when the entry vanished mid-settle, so the settle window can still end in 'done'
+    if (p || busy) state.busy.set(proj.id, busy);
+    if (p) state.waits.set(proj.id, wait);
     if (done) state.done.add(proj.id);
     if (wait) attention.set(proj.id, 'permission');
     else if (done) attention.set(proj.id, 'done');

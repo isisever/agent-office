@@ -608,6 +608,24 @@ const shellShots = []
   rmSync(root, { recursive: true })
 }
 
+// ---------- background shells hold a project busy only while young ----------
+{
+  const root = mkdtempSync(join(tmpdir(), 'agent-office-shellbound-'))
+  const dir = join(root, 'sessions')
+  mkdirSync(dir, { recursive: true })
+  const f = join(dir, 'main.json')
+  writeFileSync(f, JSON.stringify({
+    format: 2, project: 'shop', updatedAt: NOW - 1000, workers: [], stats: { isBossBusy: false },
+    shells: [{ id: 'young', command: 'npm test', startAt: NOW - 60_000, status: 'running' }, { id: 'server', command: 'npm run dev', startAt: NOW - 3 * 3600_000, status: 'running' }],
+  }))
+  utimesSync(f, NOW / 1000, NOW / 1000)
+  const d = readOffice(['shop'], NOW, root)
+  assert.equal(d.projects.find(p => p.name === 'shop').shells, 1, 'a young shell counts, a long-running dev server does not')
+  assert.deepEqual(d.shells.map(sh => sh.id).sort(), ['server', 'young'], 'both stay listed')
+  assert.equal(readOffice(['shop'], NOW + 5 * 60_000, root).projects.find(p => p.name === 'shop').shells, 0, 'the young shell ages out of the busy count')
+  rmSync(root, { recursive: true })
+}
+
 // ---------- readOffice: work across projects (contract v3.5) ----------
 {
   const root = mkdtempSync(join(tmpdir(), 'agent-office-away-'))

@@ -512,7 +512,7 @@ function syncKeepAwake(busy = keepAwakeBusy) {
   try { keepAwakeId = powerSaveBlocker.start('prevent-app-suspension'); } catch (e) { console.error('keep awake:', e.message); }
 }
 const endKeepAwake = () => { keepAwakeOver = true; stopKeepAwake(); };
-app.on('will-quit', endKeepAwake);
+app.on('will-quit', () => { clearTimeout(attnSettle); endKeepAwake(); });
 app.on('quit', endKeepAwake);
 /** Routine runs in progress (typed or running; one that waits for its turn or for consent keeps nothing awake). */
 function routineRunsBusy() {
