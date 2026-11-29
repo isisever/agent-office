@@ -94,6 +94,7 @@ const CH = require('./src/hq-chain.js');
 const DR = require('./src/desk-rules.js');
 const ROUT = require('./src/routines.js');
 const KA = require('./src/keep-awake.js');
+const SL = require('./src/screen-lock.js');
 const VC = require('./src/voice-core.js');   // v3.119 voice input
 const { createVoice } = require('./src/voice.js');
 const PTY = require('./src/pty-attach.js');
@@ -574,7 +575,7 @@ function checkTurns() {
     if (busy) working++;
   }
   setMarks(next);
-  syncKeepAwake(working + routineRunsBusy());
+  syncKeepAwake(KA.countBusy({ working, routines: routineRunsBusy(), links: (() => { try { return linkHost?.link()?.conns?.size || 0; } catch { return 0; } })() }));
   checkMcp();
   guiSwitchIdle();   // v3.108 a tab left in the other mode by a chat view change moves once it is idle
   checkModelLeak();
@@ -2044,8 +2045,11 @@ function reviveAfterWake() {
   }
 }
 if (powerMonitor) {
+  // lock does not pause anything; it only matters to UI scripting (src/screen-lock.js)
+  powerMonitor.on('lock-screen', () => SL.setLocked(true));
+  powerMonitor.on('unlock-screen', () => SL.setLocked(false));
   // a short delay: the network and the pty's exit events settle first
-  const wakeRevive = () => setTimeout(() => { try { reviveAfterWake(); } catch (e) { console.error('revive after wake:', e.message); } }, 4000);
+  const wakeRevive = () => setTimeout(() => { try { linkHost?.link()?.nudge?.(); } catch (e) { console.error('link nudge:', e.message); } try { reviveAfterWake(); } catch (e) { console.error('revive after wake:', e.message); } }, 4000);
   powerMonitor.on('resume', wakeRevive);
   powerMonitor.on('unlock-screen', wakeRevive);
 }
@@ -7673,6 +7677,7 @@ async function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      backgroundThrottling: false,   // the window drives timers and streams; a locked, hidden or occluded window must not throttle them
       additionalArguments: [`--agent-office-home=${app.getPath('home')}`],   // preload's agentOffice.home (v3.18)
     },
   });

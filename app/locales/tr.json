@@ -458,7 +458,7 @@
     "sleepOff": "Kapalı",
     "sleepAfter": "{n} dk sonra",
     "keepAwake": "Bilgisayarı uyanık tut",
-    "keepAwakeTitle": "Bilgisayarın kendiliğinden uykuya geçmesini engeller. Ekran yine kapanabilir; dizüstünde kapağı kapatmak yine uyutur.",
+    "keepAwakeTitle": "Bilgisayarın kendiliğinden uykuya geçmesini engeller. Ekran yine kapanabilir; dizüstünde kapağı kapatmak yine uyutur. Ekran kilitliyken çalışmaya devam eder; pilde kapağı kapatmak yine uyutur.",
     "keepAwakeOff": "Kapalı",
     "keepAwakeWorking": "Ajanlar çalışırken",
     "keepAwakeAlways": "Her zaman",

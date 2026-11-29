@@ -37,4 +37,7 @@ function shouldHold({ pref, busy = 0, lastIdleAt = 0, now }) {
   return lastIdleAt > 0 && now >= lastIdleAt && now - lastIdleAt < GRACE_MS;
 }
 
-module.exports = { KEEP_AWAKE_CHOICES, DEFAULT_KEEP_AWAKE, GRACE_MS, normalizeKeepAwake, nextIdleAt, shouldHold };
+/** The busy count: sessions mid-turn + routine runs in progress + 1 while any device/office link is connected. */
+const countBusy = ({ working = 0, routines = 0, links = 0 } = {}) => Math.max(0, working) + Math.max(0, routines) + (links > 0 ? 1 : 0);
+
+module.exports = { countBusy, KEEP_AWAKE_CHOICES, DEFAULT_KEEP_AWAKE, GRACE_MS, normalizeKeepAwake, nextIdleAt, shouldHold };

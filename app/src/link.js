@@ -123,6 +123,17 @@ class Link extends EventEmitter {
     for (const d of this.devices) if (this.secrets[d.pub]) this.swarm.join(C.pairTopic(this.secrets[d.pub]), { server: true, client: true });
     return this.swarm;
   }
+  /** After a wake or an unlock: look every paired topic up again so a peer (the phone) that moved networks while the
+   *  Mac slept or was locked is found at once, instead of waiting for the next discovery round or the heartbeat timeout. */
+  nudge() {
+    if (!this.swarm || this.destroyed) return 0;
+    let n = 0;
+    for (const d of this.devices) {
+      if (!this.secrets[d.pub]) continue;
+      try { const disc = this.swarm.join(C.pairTopic(this.secrets[d.pub]), { server: true, client: true }); disc?.refresh?.()?.catch?.(() => {}); n++; } catch { /* the next round retries */ }
+    }
+    return n;
+  }
   async maybeStopSwarm() {
     if (!this.swarm || this.devices.length || this.pairing) return;
     const s = this.swarm;

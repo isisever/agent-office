@@ -459,7 +459,7 @@
     "sleepOff": "Off",
     "sleepAfter": "after {n} min",
     "keepAwake": "Keep computer awake",
-    "keepAwakeTitle": "Stops the computer from going to sleep on its own. The display can still turn off, and closing the lid still sleeps a laptop.",
+    "keepAwakeTitle": "Stops the computer from going to sleep on its own. The display can still turn off, and closing the lid still sleeps a laptop. Keeps running while the screen is locked; closing the lid on battery still sleeps.",
     "keepAwakeOff": "Off",
     "keepAwakeWorking": "While agents work",
     "keepAwakeAlways": "Always",
