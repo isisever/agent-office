@@ -1246,7 +1246,7 @@
     "showInFinder": "Show in Finder",
     "showInExplorer": "Show in Explorer",
     "openFolderLinux": "Open Folder",
-    "folderOpenFailed": "Could not open the project folder:\n{dir}",
+    "folderOpenFailed": "Could not open the project folder:\n{dir}\n{reason}",
     "moveSession": "Move Session to Another Computer…",
     "resumeUnfinished": "Resume Unfinished Work",
     "sessionFileType": "Agent Office session",

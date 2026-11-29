@@ -85,6 +85,17 @@ const shortcuts = (platform = process.platform) => (isMac(platform)
 /** Which file-manager wording the OS uses: 'finder' (macOS), 'explorer' (Windows), 'folder' (Linux and others). */
 const fileManagerLabelKey = (platform = process.platform) => (isMac(platform) ? 'finder' : isWindows(platform) ? 'explorer' : 'folder');
 
+/**
+ * Opens a folder in the OS file manager. macOS reveals it in Finder (showItemInFolder, so a folder named like an app
+ * bundle is never launched); Windows and Linux open it (openPath). → { ok, error }: error is the OS text or 'missing'.
+ */
+async function openFolder(dir, { shell, isDir, platform = process.platform }) {
+  if (!dir || !isDir(dir)) return { ok: false, error: 'missing' };
+  if (isMac(platform)) { shell.showItemInFolder(dir); return { ok: true, error: '' }; }
+  const err = await shell.openPath(dir);   // '' = opened, else an error text
+  return err ? { ok: false, error: String(err) } : { ok: true, error: '' };
+}
+
 // The in-app updater: macOS (zip), Windows (NSIS installer, latest.yml) and the Linux AppImage. A .deb install is
 // the package manager's job.
 const canSelfUpdate = (platform = process.platform, env = process.env) =>
@@ -293,7 +304,7 @@ function dotPng(size, rgb) {
 }
 
 module.exports = {
-  isMac, isWindows, defaultShell, filesFromUriList, MAC_CLIPBOARD_FILES_JXA, filesFromMacPasteboard, linuxClipboardCommands, shortcuts, fileManagerLabelKey, canSelfUpdate,
+  isMac, isWindows, defaultShell, filesFromUriList, MAC_CLIPBOARD_FILES_JXA, filesFromMacPasteboard, linuxClipboardCommands, shortcuts, fileManagerLabelKey, openFolder, canSelfUpdate,
   envGet, withPathDir, findOnPath, findClaude, findAgy, findCommandCode, findOpenCode, cmdQuote, windowsCommand, findGitBash,
   filesFromDropFiles, filesFromFileNameW, windowsClipboardKind, pickWindowsFiles, windowsImageType, POWERSHELL_FILES, filesFromLines, dotPng,
 };

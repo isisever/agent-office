@@ -4551,10 +4551,13 @@ ipcMain.handle('mcp:remove', (_e, sid) => {
 });
 
 // Opens the project's folder in the file manager; only a folder of a listed project.
+/** Opens a listed project's folder in the file manager (id → known project only). Shows an error box on failure; resolves to a boolean. */
 async function openProjectFolder(id) {
   const p = P.findProject(state, id);
-  if (!p || !isDir(p.dir)) return false;
-  return (await eShell.openPath(p.dir)) === ''; // '' = opened, else an error text
+  if (!p) return false;
+  const r = await OS.openFolder(p.dir, { shell: eShell, isDir });
+  if (!r.ok && win) dialog.showErrorBox(T(`main.${OS.fileManagerLabelKey() === 'finder' ? 'showInFinder' : OS.fileManagerLabelKey() === 'explorer' ? 'showInExplorer' : 'openFolderLinux'}`), T('main.folderOpenFailed', { dir: p.dir, reason: r.error }));
+  return r.ok;
 }
 ipcMain.handle('projects:openFolder', (_e, id) => openProjectFolder(id));
 /** The project context menu's file-manager entry: the label follows the OS; a missing folder shows an error box. */
@@ -4562,9 +4565,7 @@ function showFolderItem(p) {
   const labels = { finder: T('main.showInFinder'), explorer: T('main.showInExplorer'), folder: T('main.openFolderLinux') };
   return {
     label: labels[OS.fileManagerLabelKey()],
-    click: async () => {
-      if (!(await openProjectFolder(p.id))) dialog.showErrorBox(labels[OS.fileManagerLabelKey()], T('main.folderOpenFailed', { dir: p.dir }));
-    },
+    click: () => { openProjectFolder(p.id); },
   };
 }
 
