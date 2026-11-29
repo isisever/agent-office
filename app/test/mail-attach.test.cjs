@@ -119,7 +119,8 @@ test('finding 4: send refuses a swapped parent symlink and a swapped file (path 
   assert.strictEqual(A.readAttachments(stored, { home }).error, 'attachment-changed');
   // same path, different file (inode changed)
   fs.rmSync(path.join(home, 'docs')); fs.renameSync(path.join(home, 'docs-old'), path.join(home, 'docs'));
-  fs.unlinkSync(p); put(home, 'docs/a.txt', 20);
+  // create the replacement first so the filesystem cannot reuse the freed inode
+  put(home, 'docs/b.txt', 20); fs.renameSync(path.join(home, 'docs/b.txt'), p);
   const swapped = A.readAttachments(stored, { home });
   assert.strictEqual(swapped.error, 'attachment-changed');
 });
