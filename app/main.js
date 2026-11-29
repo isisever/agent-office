@@ -1292,9 +1292,20 @@ function sharedConfig(account, project, cwd, key, extra = null, appMcp = null, {
   }
 }
 
-// v3.46 HQ's MCP file (0600, the same name the tab's exit removes): only the agent-office server, nothing shared.
+// v3.46 HQ's MCP file (0600, the same name the tab's exit removes): the agent-office server, plus (unless
+// hq.shareMcp is false) the Default account's user-scope servers and every managed project's .mcp.json servers.
+// None of the extra tools is auto-allowed (HQ.launchArgs), so each call still asks the person.
 function hqMcpConfig(key, servers) {
-  try { return { pluginDirs: [], mcpConfig: HQ.writeMcpFile(path.join(mcpDir(), SC.mcpFileName(key)), servers), mcpNames: {} }; } catch (e) { console.error('hq mcp:', e.message); return { pluginDirs: [], mcpConfig: null, mcpNames: {} }; }
+  try {
+    let extra = null;
+    if (HQ.normalizeHq(state.hq).shareMcp !== false) {
+      extra = {
+        userServers: readJson(path.join(app.getPath('home'), '.claude.json'))?.mcpServers || null,
+        projectServers: state.projects.map((p) => ({ project: p.name, servers: readJson(path.join(p.dir, '.mcp.json'))?.mcpServers || {} })),
+      };
+    }
+    return { pluginDirs: [], mcpConfig: HQ.writeMcpFile(path.join(mcpDir(), SC.mcpFileName(key)), servers, 'agent-office', extra), mcpNames: {} };
+  } catch (e) { console.error('hq mcp:', e.message); return { pluginDirs: [], mcpConfig: null, mcpNames: {} }; }
 }
 
 // The tab's office directory (contract v3.9): the projects, their folders and accounts and the MCP servers this
@@ -1482,7 +1493,8 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     state, project, packs: skillPacks(), boss: id === project.id && P.managerOf(state, project), owned: ownedOf(account), dirFor: skillPackDir,
   }).args;
   // v3.46 HQ: only the Agent Office plugin, strict MCP (agent-office only), --tools Read, Read auto-allowed in its folder
-  const hqArgs = project.hq ? [...HQ.launchArgs({ dir: cwd, mcpConfig: prepared.mcpConfig || '' }), ...HQ.fallbackArgs(project)] : [];
+  // shared MCP on: HQ is not strict, so the account's claude.ai connectors load too
+  const hqArgs = project.hq ? [...HQ.launchArgs({ dir: cwd, mcpConfig: prepared.mcpConfig || '', strict: HQ.normalizeHq(state.hq).shareMcp === false }), ...HQ.fallbackArgs(project)] : [];
   // v3.72 skip permissions: the project's switch adds --dangerously-skip-permissions here, for every Claude Code tab
   // start (fresh, --continue, --resume, worktree tabs, Windows); never the HQ session (P.skipPermissionsArgs)
   // v3.85 a mail session: Claude Code itself asks the person for every action beyond reading (ask rules for the
