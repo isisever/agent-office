@@ -245,11 +245,14 @@ contextBridge.exposeInMainWorld('agentOffice', {
     consents: () => ipcRenderer.invoke('vpn:consents'),   // string[] of profile ids
     revoke: (id) => ipcRenderer.invoke('vpn:revoke', id),
     mfa: () => ipcRenderer.invoke('vpn:mfaGet'),   // { [profileId]: { mode: 'none'|'ask'|'auth', account? } }
-    setMfa: (id, mode, account) => ipcRenderer.invoke('vpn:mfaSet', id, mode, account),
+    setMfa: (id, mode, account, append) => ipcRenderer.invoke('vpn:mfaSet', id, mode, account, append === true),
     onCodeRequest: listen('vpn:codeRequest'),   // { id, tab, profile, expiresAt } (never a code)
     onCodeDone: listen('vpn:codeDone'),         // { id }
     codeShown: (id) => ipcRenderer.invoke('vpn:codeShown', id),
-    submitCode: (id, code) => ipcRenderer.invoke('vpn:codeSubmit', id, code),   // → boolean; the code goes to main only
+    submitCode: (id, code, remember) => ipcRenderer.invoke('vpn:codeSubmit', id, code, remember === true),
+    auth: () => ipcRenderer.invoke('vpn:authGet'),   // { modes: { [profileId]: 'password'|'password-otp'|'otp' }, saved: string[] } (no secret)
+    setAuth: (id, mode) => ipcRenderer.invoke('vpn:authSet', id, mode),
+    forgetPassword: (id) => ipcRenderer.invoke('vpn:forgetPassword', id),   // → boolean; the code goes to main only
     cancelCode: (id) => ipcRenderer.invoke('vpn:codeCancel', id),   // string[] left
   },
   prefs: {

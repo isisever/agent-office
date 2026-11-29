@@ -11,6 +11,7 @@ const path = require('node:path');
 const net = require('node:net');
 const crypto = require('node:crypto');
 
+const AUTH = require('./vpn-auth.js');
 const MODES = ['none', 'ask', 'auth'];
 const CODE_RE = /^\d{4,10}$/;
 const ASK_MS = 120000;      // how long a code card waits for the person
@@ -25,15 +26,18 @@ function normalizeMfa(raw) {
     const mode = MODES.includes(v.mode) ? v.mode : 'ask';
     const account = mode === 'auth' && typeof v.account === 'string' ? v.account.slice(0, 100) : '';
     if (mode === 'auth' && !account) continue;
-    out[id] = account ? { mode, account } : { mode };
+    const e = account ? { mode, account } : { mode };
+    if (v.append === true && mode !== 'none') e.append = true;   // password + code sent as ONE password (no separate challenge)
+    out[id] = e;
   }
   return out;
 }
 /** The mode of a profile; new profiles ask each time. */
 const modeOf = (raw, profileId) => normalizeMfa(raw)[profileId] || { mode: 'ask' };
-function withMode(raw, profileId, mode, account = '') {
+function withMode(raw, profileId, mode, account = '', append = false) {
   const all = normalizeMfa(raw);
   all[profileId] = MODES.includes(mode) ? (mode === 'auth' && account ? { mode, account: String(account).slice(0, 100) } : { mode: mode === 'auth' ? 'ask' : mode }) : { mode: 'ask' };
+  if (append === true && all[profileId].mode !== 'none') all[profileId].append = true;
   return all;
 }
 
@@ -46,8 +50,9 @@ function syncLink(raw, accounts) {
   const all = normalizeMfa(raw);
   const linked = new Map();
   for (const a of Array.isArray(accounts) ? accounts : []) if (a && a.vpnProfile && !linked.has(a.vpnProfile)) linked.set(a.vpnProfile, a.id);
-  for (const [id, v] of Object.entries(all)) if (v.mode === 'auth' && linked.get(id) !== v.account) all[id] = { mode: 'ask' };
-  for (const [id, acc] of linked) all[id] = { mode: 'auth', account: acc };
+  const app = (id) => (all[id] && all[id].append ? { append: true } : {});
+  for (const [id, v] of Object.entries(all)) if (v.mode === 'auth' && linked.get(id) !== v.account) all[id] = { mode: 'ask', ...app(id) };
+  for (const [id, acc] of linked) all[id] = { mode: 'auth', account: acc, ...app(id) };
   return all;
 }
 
@@ -203,7 +208,7 @@ function codeAdapters({ spawn = cp.spawn, which, home = os.homedir(), readdir, n
   const ov = which('openvpn');
   if (ov) {
     const cfgs = () => configsIn([path.join(home, '.config', 'openvpn'), '/opt/homebrew/etc/openvpn', '/usr/local/etc/openvpn'], ['.ovpn'], readdir);
-    const upWith = async (name, code, expected) => {
+    const upWith = async (name, code, expected, o = /** @type {{ append?: boolean, pass?: string, answer?: boolean }} */ ({})) => {
       const f = cfgs().get(name); if (!f) throw new Error('no such openvpn config');
       const pinned = pin(f, expected, 'openvpn');
       const dir = tempDir('ao-ovpn-');
@@ -219,11 +224,12 @@ function codeAdapters({ spawn = cp.spawn, which, home = os.homedir(), readdir, n
       child.once('exit', (c) => { if (!failed) failed = `openvpn exited (code ${c === null || c === undefined ? 'signal' : c}) before the tunnel came up. It usually needs root: run it with sudo or install a privileged helper`; if (children.get(key) === child) children.delete(key); cleanup(); });
       // Always release the management hold, with or without a code: otherwise openvpn waits for it forever.
       let creds = {}; try { creds = authUserPass(f, (x) => (x === f ? pinned.text : readFile(x))); } catch { /* none */ }
-      try { await feedManagement(netMod, sock, code || null, { creds, failed: () => failed }); } catch (e) { try { child.kill('SIGTERM'); } catch { /* gone */ } children.delete(key); cleanup(); throw new Error(failed || e.message); }
+      if (o.pass) creds = { ...creds, pass: o.pass };   // a password the app keeps itself wins over the config's file
+      try { await feedManagement(netMod, sock, o.answer || code ? String(code || '') : null, { append: Boolean(o.append), creds, failed: () => failed }); } catch (e) { try { child.kill('SIGTERM'); } catch { /* gone */ } children.delete(key); cleanup(); throw new Error(failed || e.message); }
       if (failed) throw new Error(failed);
     };
     list.push({ id: 'openvpn', acceptsCode: true, available: () => true, list: async () => [...cfgs().keys()], status: status('openvpn'), describe: describe('openvpn', cfgs),
-      up: (name, o) => upWith(name, null, o && o.hash), upWithCode: (name, code, h) => upWith(name, code, h), down: down('openvpn') });
+      up: (name, o) => upWith(name, null, o && o.hash), upWithCode: (name, code, h, o) => upWith(name, code, h, o), down: down('openvpn') });
   }
   return list;
 }
@@ -244,7 +250,7 @@ const q = (v) => `"${String(v).replace(/[\\"]/g, '\\$&').replace(/[\r\n]/g, '')}
  * static-challenge profiles get `SCRV1:<b64 password>:<b64 code>` (the OpenVPN protocol for a password plus a one-time code),
  * the username comes from the config's own auth-user-pass file (never invented), other profiles take the code as the password.
  */
-async function feedManagement(netMod, sock, code, { creds = /** @type {{user?: string, pass?: string}} */ ({}), failed = /** @type {() => string} */ (() => ''), tries = 40 } = {}) {
+async function feedManagement(netMod, sock, code, { append = false, creds = /** @type {{user?: string, pass?: string}} */ ({}), failed = /** @type {() => string} */ (() => ''), tries = 40 } = {}) {
   let conn = null;
   for (let i = 0; i < tries && !conn; i++) {
     if (failed()) throw new Error(failed());
@@ -258,7 +264,7 @@ async function feedManagement(netMod, sock, code, { creds = /** @type {{user?: s
     const t = setTimeout(finish, 30000);
     conn.on('close', finish); conn.on('error', finish);
     conn.write('hold release\n');
-    if (!code) { setTimeout(finish, 300); return; }
+    if (code === null) { setTimeout(finish, 300); return; }
     conn.on('data', (d) => {
       buf += d;
       const m = /Need '([^']+)' (username\/password|password)([^\n]*)/i.exec(buf);
@@ -269,7 +275,8 @@ async function feedManagement(netMod, sock, code, { creds = /** @type {{user?: s
       const b64 = (v) => Buffer.from(String(v)).toString('base64');
       const out = [];
       if (isUserPass) out.push(`username ${q(m[1])} ${q(creds.user || '')}`);
-      out.push(`password ${q(m[1])} ${q(staticChallenge ? `SCRV1:${b64(creds.pass || '')}:${b64(code)}` : code)}`);
+      // append: the saved password followed directly by the code, as one password (built here, in memory only)
+      out.push(`password ${q(m[1])} ${q(append ? `${creds.pass || ''}${code}` : staticChallenge ? `SCRV1:${b64(creds.pass || '')}:${b64(code)}` : code)}`);
       conn.write(`${out.join('\n')}\n`);
       setTimeout(finish, 500);
     });
@@ -296,11 +303,11 @@ function createCodeBroker(deps) {
     p.resolve(v); return true;
   };
   return {
-    askCode({ profile, tab, info = /** @type {{host?: string, config?: string}} */ ({}) }) {
+    askCode({ profile, tab, info = /** @type {{host?: string, config?: string}} */ ({}), kind = 'code', canRemember = false }) {
       const id = newId();
       return new Promise((resolve) => {
         const timer = tm(() => end(id, { status: 'timeout' }), deps.timeoutMs || ASK_MS);
-        const req = { id, tab: String(tab || ''), profile: String(profile.name).slice(0, 64), profileId: profile.id, host: String(info.host || '').slice(0, 120), config: String(info.config || '').slice(0, 200), expiresAt: Date.now() + (deps.timeoutMs || ASK_MS) };
+        const req = { id, kind: kind === 'password' ? 'password' : 'code', canRemember: kind === 'password' && canRemember === true, tab: String(tab || ''), profile: String(profile.name).slice(0, 64), profileId: profile.id, host: String(info.host || '').slice(0, 120), config: String(info.config || '').slice(0, 200), expiresAt: Date.now() + (deps.timeoutMs || ASK_MS) };
         const p = { resolve, timer, shownTimer: null, shown: false, req };
         pending.set(id, p);
         deps.send('vpn:codeRequest', req);
@@ -311,10 +318,11 @@ function createCodeBroker(deps) {
     /** A chat drew the card for this request. */
     shown(id) { const p = pending.get(String(id)); if (p) p.shown = true; return Boolean(p); },
     /** The person typed the code. Returns false for a malformed code (the card stays) or an unknown request. */
-    submit(id, code) {
+    submit(id, code, remember = false) {
       const p = pending.get(String(id));
-      if (!p || typeof code !== 'string' || !CODE_RE.test(code)) return false;
-      return end(String(id), { status: 'ok', code });
+      if (!p || typeof code !== 'string') return false;
+      if (p.req.kind === 'password' ? !AUTH.validPassword(code) : !CODE_RE.test(code)) return false;
+      return end(String(id), p.req.canRemember && remember === true ? { status: 'ok', code, remember: true } : { status: 'ok', code });
     },
     cancel(id) { return end(String(id), { status: 'cancelled' }); },
     open: () => [...pending.values()].map((p) => p.req),
@@ -340,6 +348,7 @@ async function settle(p, deps, say) {
 // ---- the up flow with MFA (pure; used by runCommand)
 
 const FORTICLIENT_WAIT = 'waiting for you to enter the code in FortiClient';
+const GP_WAIT = 'needs-login: waiting for you to finish the GlobalProtect sign-in';
 /**
  * Brings a profile up. deps: { vpn, adapter caps via vpn.adapterOf, getMfa() -> raw, broker, tab, sleep, now, waitMs, pollMs }.
  * Returns { ok, text } | { ok:false, error }. The text is only ever "connected", "connecting", "cancelled" or "timeout" plus the id.
@@ -348,28 +357,55 @@ async function upWithMfa(p, deps, info = {}) {
   const mfa = modeOf(deps.getMfa(), p.id);
   const a = deps.vpn.adapterOf(p);
   const say = (s) => ({ ok: true, text: `${p.id}: ${s}` });
-  if (a && a.acceptsCode && mfa.mode !== 'none') {
-    let code = null;
-    if (mfa.mode === 'auth') {
-      code = await deps.vpn.codeFor(p);
-      if (!code) return { ok: false, error: `no authenticator account is linked to '${p.name}'` };
-    } else {
-      const r = await deps.broker.askCode({ profile: p, tab: deps.tab, info });
-      if (r.status !== 'ok') return { ok: false, error: `${p.id}: ${r.status}` };
-      code = r.code;
-    }
-    try { await a.upWithCode(p.name, code, info.hash || ''); } finally { code = null; }
+  // One per-profile auth mode (vpn-auth.js) for GlobalProtect and OpenVPN: saved | password | password-otp | otp.
+  const authMode = deps.authMode ? deps.authMode(p.id) : 'saved';
+  const needsCode = authMode === 'password-otp' || authMode === 'otp' || (authMode === 'saved' && mfa.mode !== 'none');
+  if (a && a.acceptsCode && (needsCode || authMode === 'password')) {
+    let code = '', pass = '';
+    try {
+      if (authMode === 'password' || authMode === 'password-otp') {
+        const g = await AUTH.obtainPassword(p, { broker: deps.broker, tab: deps.tab, secrets: deps.secrets }, info);
+        if (!g.ok) return g;
+        pass = g.pw;
+      } else if (mfa.append && deps.getPassword) pass = (await deps.getPassword(p.id)) || '';   // legacy flag, kept for old callers
+      if (needsCode) {
+        if (mfa.mode === 'auth') {
+          code = await deps.vpn.codeFor(p);
+          if (!code) return { ok: false, error: `no authenticator account is linked to '${p.name}'` };
+        } else {
+          const r = await deps.broker.askCode({ profile: p, tab: deps.tab, info });
+          if (r.status !== 'ok') return { ok: false, error: `${p.id}: ${r.status}` };
+          code = r.code;
+        }
+      }
+      // password / password-otp: the password (plus the code) is ONE password, joined in memory only
+      const append = authMode === 'password' || authMode === 'password-otp' || Boolean(mfa.append);
+      await a.upWithCode(p.name, code, info.hash || '', { append, pass, answer: true });
+    } finally { code = ''; pass = ''; }
     return await settle(p, deps, say);
   }
   await deps.vpn.up(p, { hash: info.hash || '' });
   if (a && a.acceptsCode) return await settle(p, deps, say);   // a code-capable client started without a code (mode none)
+  // GlobalProtect asked for a password / code: the person is asked in the secure card, the secret goes to stdin of the filler.
+  // Mode "saved" with a login form on screen means the client kept no password: fall back to asking for it.
+  if (a && a.acceptsLogin && a.loginKind() === 'password') {
+    const r = await AUTH.login(p, authMode === 'saved' ? 'password' : authMode, a, { broker: deps.broker, tab: deps.tab, secrets: deps.secrets, otpFor: deps.vpn.codeFor ? (q) => deps.vpn.codeFor(q) : null }, info);
+    if (!r.ok) return r;
+    const slp = deps.sleep || sleep, now = deps.now || Date.now, until = now() + (deps.connectWaitMs === undefined ? 30000 : deps.connectWaitMs);
+    for (;;) {
+      if (await deps.vpn.status(p).catch(() => 'unknown') === 'connected') return say('connected');
+      if (now() >= until) { if (deps.secrets) await AUTH.forget(p, { secrets: deps.secrets }); return { ok: false, error: `${p.id}: needs-login: GlobalProtect did not connect (wrong password or code?)` }; }
+      await slp(deps.pollMs || 1000);
+    }
+  }
   // FortiClient-managed (scutil) profiles: the OS client prompts for its own token; we only wait for the result.
-  if (a && (a.id === 'scutil' || a.id === 'forticlient') && mfa.mode !== 'none') {
+  if (a && (a.id === 'scutil' || a.id === 'forticlient' || a.id === 'globalprotect') && mfa.mode !== 'none') {
     const slp = deps.sleep || sleep, now = deps.now || Date.now;
+    const wait = a.id === 'globalprotect' ? GP_WAIT : FORTICLIENT_WAIT;
     const until = now() + (deps.waitMs || ASK_MS);
     for (;;) {
-      if (await deps.vpn.status(p).catch(() => 'unknown') === 'connected') return { ok: true, text: `${p.id}: ${FORTICLIENT_WAIT}\n${p.id}: connected` };
-      if (now() >= until) return { ok: false, error: `${p.id}: ${FORTICLIENT_WAIT}\n${p.id}: timeout` };
+      if (await deps.vpn.status(p).catch(() => 'unknown') === 'connected') return { ok: true, text: `${p.id}: ${wait}\n${p.id}: connected` };
+      if (now() >= until) return { ok: false, error: `${p.id}: ${wait}\n${p.id}: timeout` };
       await slp(deps.pollMs || 2000);
     }
   }

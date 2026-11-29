@@ -19,13 +19,15 @@ const UI_MS = 120000;   // the first osascript run waits for the Automation / Ac
 /** Promise wrapper over an execFile-style function. Rejects with a short message (never the argument list). */
 function run(execFile, file, args, opts = {}) {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { timeout: EXEC_MS, windowsHide: true, maxBuffer: 1024 * 1024, ...opts }, (err, stdout, stderr) => {
+    const { input, ...rest } = opts;   // `input` goes to stdin only (never argv)
+    const child = execFile(file, args, { timeout: EXEC_MS, windowsHide: true, maxBuffer: 1024 * 1024, ...rest }, (err, stdout, stderr) => {
       if (err) {
         const why = String(stderr || err.message || err).trim().split('\n')[0].slice(0, 160);
         return reject(new Error(`${file} failed: ${why}`));
       }
       resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
     });
+    if (input !== undefined && child && child.stdin) { child.stdin.on?.('error', () => {}); child.stdin.end(`${input}\n`); }
   });
 }
 const lines = (s) => String(s || '').split(/\r?\n/);
@@ -274,6 +276,189 @@ function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTi
   };
 }
 
+// ---- macOS: Palo Alto GlobalProtect (menu bar app, no NE service in `scutil --nc`, no CLI, URL scheme or AppleScript dictionary)
+
+const GP_CLIENT_PREFS = `${process.env.HOME || ''}/Library/Preferences/com.paloaltonetworks.GlobalProtect.client.plist`;
+const GP_SETTINGS = '/Library/Preferences/com.paloaltonetworks.GlobalProtect.settings.plist';
+const GP_LOG = '/Library/Logs/PaloAltoNetworks/GlobalProtect/PanGPS.log';
+const GP_APP = '/Applications/GlobalProtect.app';
+const GP_LOGIN_RE = /sign in|log ?in|username|password|passcode|authenticat|browser|saml/i;
+
+/** Portal names from `plutil -extract <key> json` output (an array of strings, or one string). Names only. */
+function parseGpPortals(json) {
+  let o; try { o = JSON.parse(json); } catch { return []; }
+  const arr = Array.isArray(o) ? o : (typeof o === 'string' ? [o] : []);
+  return arr.filter((x) => typeof x === 'string').map((x) => cleanName(x).toLowerCase()).filter((x) => /^[a-z0-9._:-]{3,200}$/.test(x));
+}
+/** The newest `IsConnected() is 0|1` line of the PanGPS log tail -> 'connected' | 'disconnected' | 'unknown'. Nothing else is read. */
+function parseGpState(log) {
+  let last = 'unknown';
+  for (const l of lines(log)) { const m = /IsConnected\(\) is ([01])\b/.exec(l); if (m) last = m[1] === '1' ? 'connected' : 'disconnected'; }
+  return last;
+}
+/** True when the popover text asks the person to sign in (credentials, SAML browser, MFA code). */
+const gpNeedsLogin = (text) => /\{password-field\}/.test(String(text || '')) || (GP_LOGIN_RE.test(String(text || '')) && !/\[Disconnect\]/.test(String(text || '')));
+/** 'password' when the popover shows a password field, 'saml' for any other sign-in prompt (browser), else 'none'. */
+const gpLoginKind = (text) => (/\{password-field\}/.test(String(text || '')) ? 'password' : (gpNeedsLogin(text) ? 'saml' : 'none'));
+
+/**
+ * JXA that fills the GlobalProtect secure field. The secret is read from STDIN (one line), never from argv; it is not printed.
+ * It opens the popover, sets the secure text field, presses the sign-in button (or Return) and closes nothing else.
+ */
+const GP_FILL_SCRIPT = [
+  'function run() {',
+  '  var data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;',
+  '  var secret = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, 4)).replace(/\\r?\\n$/, "");',
+  '  var se = Application("System Events");',
+  '  var proc = se.processes.byName("GlobalProtect");',
+  '  proc.menuBars[1].menuBarItems[0].click();',
+  '  for (var i = 0; i < 20 && proc.windows.length === 0; i++) delay(0.3);',
+  '  if (proc.windows.length === 0) throw new Error("GlobalProtect popover did not open");',
+  '  delay(0.7);',
+  '  var els = proc.windows[0].entireContents();',
+  '  var field = null, btn = null;',
+  '  for (var j = 0; j < els.length; j++) {',
+  '    try { if (!field && els[j].subrole() === "AXSecureTextField") field = els[j]; } catch (e) {}',
+  '    try { if (!btn && els[j].role() === "AXButton" && /^(sign in|log in|login|submit|ok|connect|continue)$/i.test(els[j].name())) btn = els[j]; } catch (e) {}',
+  '  }',
+  '  if (!field) throw new Error("GlobalProtect shows no password field");',
+  '  field.value = secret; secret = null;',
+  '  delay(0.4);',
+  '  if (btn) btn.click(); else se.keyCode(36);',
+  '  return "ok";',
+  '}',
+].join('\n');
+
+/**
+ * System Events script for the GlobalProtect popover (PanGPA, a menu bar status item, LSUIElement). argv: action
+ * ('texts' | 'connect' | 'disconnect') and the portal (ASCII host, only compared, never evaluated). It opens the popover by
+ * clicking the status item, and always closes it with Escape. 'texts' prints every static text and button name, one per line.
+ * No credential is typed: GlobalProtect connects with its saved login or shows its own sign-in page.
+ */
+const GP_UI_SCRIPT = [
+  'on run argv',
+  '  set act to item 1 of argv',
+  '  set portal to item 2 of argv',
+  '  tell application "System Events"',
+  '    if not (exists process "GlobalProtect") then error "GlobalProtect is not running"',
+  '    tell process "GlobalProtect"',
+  '      click menu bar item 1 of menu bar 2',
+  '      repeat 20 times',
+  '        if (count of windows) > 0 then exit repeat',
+  '        delay 0.3',
+  '      end repeat',
+  '      if (count of windows) is 0 then error "GlobalProtect popover did not open"',
+  '      delay 0.7',
+  '      set els to entire contents of window 1',
+  '      set out to ""',
+  '      repeat with e in els',
+  '        try',
+  '          set r to role of e',
+  '          if r is "AXStaticText" then set out to out & (value of e as text) & linefeed',
+  '          if r is "AXButton" then set out to out & "[" & (name of e as text) & "]" & linefeed',
+  '          if r is "AXTextField" and subrole of e is "AXSecureTextField" then set out to out & "{password-field}" & linefeed',
+  '        end try',
+  '      end repeat',
+  '      if act is "texts" then',
+  '        key code 53',
+  '        return out',
+  '      end if',
+  '      try',
+  '        repeat with e in els',
+  '          if role of e is "AXPopUpButton" and (value of e as text) is not portal then',
+  '            click e',
+  '            delay 0.4',
+  '            click (first menu item of menu 1 of e whose title is portal)',
+  '            delay 0.8',
+  '            set els to entire contents of window 1',
+  '            exit repeat',
+  '          end if',
+  '        end repeat',
+  '      end try',
+  '      set want to "Connect"',
+  '      if act is "disconnect" then set want to "Disconnect"',
+  '      repeat with e in els',
+  '        try',
+  '          if role of e is "AXButton" and name of e is want then',
+  '            click e',
+  '            delay 0.5',
+  '            return "ok"',
+  '          end if',
+  '        end try',
+  '      end repeat',
+  '      key code 53',
+  '      error "GlobalProtect has no " & want & " button (already in that state?)"',
+  '    end tell',
+  '  end tell',
+  'end run',
+].join('\n');
+
+function globalprotectAdapter(execFile, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), settleMs = 2000, tries = 30, appPath = GP_APP, logPath = GP_LOG, exists = (f) => fs.existsSync(f) } = {}) {
+  const env = { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' };
+  const ui = (action, portal) => run(execFile, '/usr/bin/osascript', ['-e', GP_UI_SCRIPT, action, portal || ''], { timeout: UI_MS, encoding: 'utf8', env }).catch((e) => {
+    if (/not allowed assistive|\(-?(1002|25211|1719)\)/.test(e.message)) throw new Error('Agent Office needs the Accessibility permission (System Settings > Privacy & Security > Accessibility) to drive GlobalProtect');
+    throw e;
+  });
+  const plist = async (file, key) => { try { return parseGpPortals((await run(execFile, '/usr/bin/plutil', ['-extract', key, 'json', '-o', '-', file])).stdout); } catch { return []; } };
+  const portals = async () => [...new Set([...(await plist(GP_CLIENT_PREFS, 'PanPortalList')), ...(await plist(GP_SETTINGS, 'Palo Alto Networks.GlobalProtect.PanSetup.Portal'))])];
+  const state = async () => { try { return parseGpState((await run(execFile, '/usr/bin/tail', ['-c', '65536', logPath])).stdout); } catch { return 'unknown'; } };
+  const lower = (s) => cleanName(s).toLowerCase();
+  let lastUp = null;       // portal this adapter asked to connect
+  let pending = false;     // Connect was clicked and the tunnel is not up yet
+  let login = 'none';      // what the popover asked for after Connect: 'password' | 'saml' | 'none'
+  const known = async (name) => { if (!(await portals()).includes(lower(name))) throw new Error(`GlobalProtect portal not found: ${name}`); };
+  return {
+    id: 'globalprotect',
+    acceptsLogin: true,
+    loginKind: () => login,
+    /** Fills the client's password field. The secret travels over stdin to the script; argv carries no data from it. */
+    fill: async (name, secret) => {
+      await known(name);
+      await run(execFile, '/usr/bin/osascript', ['-l', 'JavaScript', '-e', GP_FILL_SCRIPT], { timeout: UI_MS, encoding: 'utf8', env, input: secret })
+        .catch((e) => { throw new Error(/not allowed assistive|\(-?(1002|25211|1719)\)/.test(e.message) ? 'Agent Office needs the Accessibility permission (System Settings > Privacy & Security > Accessibility) to drive GlobalProtect' : 'GlobalProtect login field could not be filled'); });
+      pending = true; lastUp = name;
+    },
+    available: () => exists(appPath),
+    list: async () => (exists(appPath) ? portals() : []),
+    // GlobalProtect holds one tunnel; it is "connected" for a portal only if that is the single known one or the one we started.
+    status: async (name) => {
+      const st = await state();
+      if (st === 'connected') { pending = false; const all = await portals(); return all.length <= 1 || !lastUp || lower(lastUp) === lower(name) ? 'connected' : 'disconnected'; }
+      if (st === 'disconnected' && pending && lastUp && lower(lastUp) === lower(name)) return 'connecting';
+      return st;
+    },
+    up: async (name) => {
+      await known(name);
+      if ((await state()) === 'connected') {
+        const all = await portals();
+        if (all.length <= 1 || (lastUp && lower(lastUp) === lower(name))) return;
+        throw new Error('GlobalProtect is already connected (portal unknown); disconnect it first');
+      }
+      await ui('connect', lower(name));
+      lastUp = name; pending = true;
+      let probed = false; login = 'none';
+      for (let i = 0; i < tries; i++) {
+        await sleep(settleMs);
+        if ((await state()) === 'connected') { pending = false; return; }
+        if (!probed && i >= 3) {   // once, after ~8 s: is the client waiting for a sign-in (SAML / MFA / credentials)?
+          probed = true;
+          let text = ''; try { text = (await ui('texts', lower(name))).stdout; } catch { /* keep polling */ }
+          login = gpLoginKind(text);
+          if (login !== 'none') return;   // pending stays true: status says "connecting" until the person finishes the login
+        }
+      }
+      pending = false;
+      throw new Error(`GlobalProtect is not connected after ${Math.round(tries * settleMs / 1000)}s; check the portal in GlobalProtect`);
+    },
+    down: async (name) => {
+      await known(name);
+      if ((await state()) === 'disconnected') { pending = false; return; }
+      await ui('disconnect', lower(name));
+      lastUp = null; pending = false;
+    },
+  };
+}
+
 // ---- Windows: rasdial
 
 /** The VPN entries of the RAS phonebook, one name per line (from Get-VpnConnection). */
@@ -349,7 +534,9 @@ function whichIn(bin, env = process.env, platform = process.platform, exists = (
 function adaptersFor({ execFile = cp.execFile, platform = process.platform, which = (b) => whichIn(b), readdir } = {}) {
   const list = [];
   if (platform === 'darwin') list.push(scutilAdapter(execFile), forticlientAdapter(execFile));
+  if (platform === 'darwin') list.push(globalprotectAdapter(execFile));
   if (platform === 'win32') list.push(rasdialAdapter(execFile));
+  list.push(...require('./vpn-openvpn.js').openvpnAdapters({ execFile, platform }));   // Tunnelblick / OpenVPN GUI (own file)
   for (const a of [wgAdapter(execFile, { readdir, which }), tailscaleAdapter(execFile, { which })]) if (a.available()) list.push(a);
   return list;
 }
@@ -460,6 +647,6 @@ async function runCommand({ action, profile } = /** @type {{ action?: string, pr
 
 module.exports = {
   run, parseScutilList, parseScutilStatus, parseRasList, parseRasdialStatus, parseTailscaleStatus, whichIn,
-  scutilAdapter, forticlientAdapter, parseFortiProfiles, parseFortiServers, activeFortiProfile, pruneStaleConsent, pruneStaleMfa, FORTI_UI_SCRIPT, rasdialAdapter, wgAdapter, tailscaleAdapter, adaptersFor, createVpn,
+  scutilAdapter, forticlientAdapter, parseFortiProfiles, parseFortiServers, activeFortiProfile, pruneStaleConsent, pruneStaleMfa, FORTI_UI_SCRIPT, globalprotectAdapter, gpLoginKind, GP_FILL_SCRIPT, parseGpPortals, parseGpState, gpNeedsLogin, GP_UI_SCRIPT, rasdialAdapter, wgAdapter, tailscaleAdapter, adaptersFor, createVpn,
   normalizeConsent, consentIds, idOf, decide, grant, revoke, runCommand, ACTIONS,
 };

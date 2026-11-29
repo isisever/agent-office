@@ -16,6 +16,7 @@ const PURPOSE = Object.freeze({
   MAIL_SECRET: 'mail-secret',           // userData/mail-secrets/<id>.bin
   APNS_KEY: 'apns-key',                 // userData/apns-key/key.bin (the person's own APNs .p8, direct push mode)
   TOTP_SECRET: 'totp-secret',           // userData/authenticator/<id>.bin (base32 key of one authenticator account)
+  VPN_PASSWORD: 'vpn-password',         // userData/vpn-passwords/<sha256 of profile id>.bin (opt-in remembered VPN password)
   PUSH_SECRET: 'push-secret',           // userData/push-secrets/<phone pub>.bin (relay pushId and pushSecret per phone)
 });
 

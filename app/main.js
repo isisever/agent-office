@@ -83,6 +83,7 @@ const OM = require('./src/office-mcp.js');
 const VPN = require('./src/vpn.js');
 const VMFA = require('./src/vpn-mfa.js');
 const VSEAL = require('./src/vpn-seal.js');
+const VAUTH = require('./src/vpn-auth.js');
 const AUTHN = require('./src/authenticator.js');
 const QR = require('./src/qr.js');
 const HQ = require('./src/hq.js');
@@ -2280,9 +2281,24 @@ const vpnBroker = VMFA.createCodeBroker({
     vpnCodeWin.show();
   },
 });
-const setVpnMfa = (id, mode, account = '') => {
+// Per-profile auth mode (src/vpn-auth.js): state.vpnAuth { [profileId]: mode }, sealed like the MFA modes; never a secret.
+// A remembered password (opt-in "Remember" in the card) lives only in userData/vpn-passwords, sealed with safeStorage (no plaintext fallback).
+const sealedAuth = () => VSEAL.trusted(vpnSeal, 'auth', VAUTH.normalizeAuth(state.vpnAuth), state.vpnAuthMac, {}, (v) => !Object.keys(v).length);
+const vpnPwStore = () => MS.tokenStore(path.join(app.getPath('userData'), 'vpn-passwords'), APNS.strictSafeStorage(safeStorage), SEALED.PURPOSE.VPN_PASSWORD);
+const vpnPwKey = (id) => require('node:crypto').createHash('sha256').update(String(id)).digest('hex');
+const vpnSecrets = {
+  load: (id) => { try { return APNS.canSeal(safeStorage) ? vpnPwStore().load(vpnPwKey(id)) : null; } catch { return null; } },
+  save: (id, pw) => APNS.canSeal(safeStorage) && vpnPwStore().save(vpnPwKey(id), pw),
+  remove: (id) => { try { vpnPwStore().remove(vpnPwKey(id)); } catch { /* nothing stored */ } },
+};
+const setVpnAuth = (id, mode) => {
+  const { vpnAuth: _a, vpnAuthMac: _am, ...rest } = state;
+  const next = VAUTH.withAuthMode(sealedAuth(), id, mode);
+  commit({ ...rest, ...(Object.keys(next).length ? { vpnAuth: next, vpnAuthMac: vpnSeal.sign('auth', next) } : {}) });
+};
+const setVpnMfa = (id, mode, account = '', append = false) => {
   const { vpnMfa: _m, vpnMfaMac: _mm, ...rest } = state;
-  const next = VMFA.withMode(sealedMfa(), id, mode, account);
+  const next = VMFA.withMode(sealedMfa(), id, mode, account, append);
   commit({ ...rest, ...(Object.keys(next).length ? { vpnMfa: next, vpnMfaMac: vpnSeal.sign('mfa', next) } : {}) });
 };
 async function confirmVpn(profile, info = {}) {
@@ -2298,22 +2314,26 @@ async function vpnTool(tab, _tool, args) {
     getConsent: sealedConsent,
     setConsent: setSealedConsent,
     setMfaMode: (id, mode) => setVpnMfa(id, mode),
-    mfa: (p, info) => VMFA.upWithMfa(p, { vpn: vpnApi, getMfa: mfaNow, broker: vpnBroker, tab }, info),
+    mfa: (p, info) => VMFA.upWithMfa(p, { vpn: vpnApi, getMfa: mfaNow, broker: vpnBroker, tab, authMode: (id) => VAUTH.authModeOf(sealedAuth(), id), secrets: APNS.canSeal(safeStorage) ? vpnSecrets : null }, info),
   });
   return r;
 }
 // Only our own windows (the main window and the native code window) may answer a code request.
 const vpnSender = (e) => VMFA.senderAllowed(e && e.sender, [win && !win.isDestroyed() ? win.webContents : null, vpnCodeWin && !vpnCodeWin.isDestroyed() ? vpnCodeWin.webContents : null]);
 ipcMain.handle('vpn:codeShown', (e, id) => vpnSender(e) && vpnBroker.shown(id));
-ipcMain.handle('vpn:codeSubmit', (e, id, code) => vpnSender(e) && vpnBroker.submit(id, code));   // the code is never logged or returned
+ipcMain.handle('vpn:codeSubmit', (e, id, code, remember) => vpnSender(e) && vpnBroker.submit(id, code, remember === true));   // the code is never logged or returned
 ipcMain.handle('vpn:codeCancel', (e, id) => vpnSender(e) && vpnBroker.cancel(id));
 ipcMain.handle('vpn:mfaGet', () => mfaNow());
+// Auth mode per profile + "forget saved password" (settings window only; no password ever returns to the renderer).
+ipcMain.handle('vpn:authGet', () => ({ modes: sealedAuth(), saved: Object.keys(sealedAuth()).filter((id) => Boolean(vpnSecrets.load(id))) }));
+ipcMain.handle('vpn:authSet', (_e, id, mode) => { setVpnAuth(String(id), String(mode)); return sealedAuth(); });
+ipcMain.handle('vpn:forgetPassword', (_e, id) => { vpnSecrets.remove(String(id)); return true; });
 // The account's link is the single source of truth for "auth": linking sets the mode (mfaNow derives it), leaving "auth" unlinks.
-ipcMain.handle('vpn:mfaSet', async (_e, id, mode, account) => {
+ipcMain.handle('vpn:mfaSet', async (_e, id, mode, account, append) => {
   id = String(id);
   if (mode === 'auth' && account) await authenticator.update(String(account), { vpnProfile: id });
   else for (const a of authMeta()) if (a.vpnProfile === id) await authenticator.update(a.id, { vpnProfile: '' });
-  setVpnMfa(id, String(mode) === 'auth' && account ? 'auth' : String(mode), String(account || ''));
+  setVpnMfa(id, String(mode) === 'auth' && account ? 'auth' : String(mode), String(account || ''), append === true);
   return mfaNow();
 });
 ipcMain.handle('auth:list', () => authenticator.list());

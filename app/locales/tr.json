@@ -250,10 +250,17 @@
         "about": "Hakkında ve güncellemeler"
       },
       "vpnMfa": "Tek kullanımlık kod",
+      "vpnMfaAppend": "Kodu parolanın sonuna ekle",
       "vpnMfaNone": "Kod yok",
       "vpnMfaAsk": "Her seferinde bana sor",
       "vpnMfaAuth": "Doğrulayıcı hesabı kullan: {account}",
-      "vpnMfaHelp": "Tek kullanımlık kod: \"Her seferinde bana sor\", VPN kod istediğinde güvenli bir kod kutusu gösterir ve kod doğrudan VPN istemcisine gider (openfortivpn, openconnect, openvpn). Hiçbir şey saklanmaz. Doğrulayıcı seçeneği anahtarı bu Mac'te tutar. FortiClient'ın yönettiği VPN'ler (macOS sistem profilleri) kodu FortiClient'ta kendisi sorar: Agent Office bağlantıyı başlatır ve kodu orada girmeni 2 dakikaya kadar bekler."
+      "vpnMfaHelp": "Tek kullanımlık kod: \"Her seferinde bana sor\", VPN kod istediğinde güvenli bir kod kutusu gösterir ve kod doğrudan VPN istemcisine gider (openfortivpn, openconnect, openvpn). Hiçbir şey saklanmaz. Doğrulayıcı seçeneği anahtarı bu Mac'te tutar. FortiClient'ın yönettiği VPN'ler (macOS sistem profilleri) kodu FortiClient'ta kendisi sorar: Agent Office bağlantıyı başlatır ve kodu orada girmeni 2 dakikaya kadar bekler.",
+      "vpnAuth": "Oturum açma",
+      "vpnAuth_saved": "İstemci girişi saklar",
+      "vpnAuth_password": "Parola",
+      "vpnAuth_password-otp": "Parola + kod eklenir",
+      "vpnAuth_otp": "Ayrı kod",
+      "vpnForgetPw": "Kayıtlı parolayı unut"
     },
     "team": {
       "me": "Ben",
@@ -1320,7 +1327,10 @@
       "code": "Tek kullanımlık kod",
       "connect": "Bağlan",
       "cancel": "İptal",
-      "left": "{s} sn kaldı. Kod yalnızca VPN istemcisine gider; ajan görmez."
+      "left": "{s} sn kaldı. Kod yalnızca VPN istemcisine gider; ajan görmez.",
+      "password": "VPN parolası",
+      "titlePassword": "VPN '{profile}' için parolanız gerekiyor",
+      "remember": "Bu parolayı hatırla (bu Mac üzerinde şifreli)"
     }
   },
   "main": {
