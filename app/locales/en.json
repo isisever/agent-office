@@ -1733,6 +1733,7 @@
       "apnsRemove": "Remove key",
       "apnsKeyYes": "Key set: yes",
       "apnsKeyNo": "Key set: no",
+      "apnsInvalid": "Not saved: a Key ID or Team ID is 10 letters or digits",
       "forget": "Forget",
       "forgetConfirm": "Forget {name}? It can no longer connect.",
       "qrLabel": "Phone pairing QR code",

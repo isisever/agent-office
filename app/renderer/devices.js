@@ -221,9 +221,15 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
     if (relayRow) Promise.resolve(api.prefs.get()).then((pr) => { const i = relayRow.querySelector('input'); if (i && pr && typeof pr.pushRelayUrl === 'string') i.value = pr.pushRelayUrl; }).catch(() => {});
     const direct = typeof api.prefs?.get === 'function' && typeof api.push?.chooseKey === 'function' ? (() => {
       const field = (/** @type {string} */ key, /** @type {string} */ label, /** @type {string} */ ph) => h('label', { class: 'sb-note sb-push-direct' }, `${label} `,
-        h('input', { class: `sb-dev-name sb-apns-${key}`, type: 'text', placeholder: ph, spellcheck: false, onchange: (/** @type {Event} */ e) => { api.prefs.set({ [key]: /** @type {HTMLInputElement} */ (e.target).value.trim() }); } }));
+        h('input', { class: `sb-dev-name sb-apns-${key}`, type: 'text', placeholder: ph, spellcheck: false, onchange: (/** @type {Event} */ e) => {
+          const input = /** @type {HTMLInputElement} */ (e.target);
+          Promise.resolve(api.prefs.set({ [key]: input.value.trim() })).then((r) => {
+            if (r && Array.isArray(r.apnsInvalid) && r.apnsInvalid.includes(key)) { input.value = typeof r[key] === 'string' ? r[key] : ''; setStatus({ keySet: r.apnsKeySet === true, error: 'invalid' }); }   // show what is really saved
+            else if (r && typeof r[key] === 'string') input.value = r[key];   // the normalized (upper-case) value
+          }).catch(() => {});
+        } }));
       const status = h('span', { class: 'sb-note sb-apns-status' });
-      const setStatus = (/** @type {any} */ r) => { status.textContent = t(r && r.keySet ? 'devices.phones.apnsKeyYes' : 'devices.phones.apnsKeyNo') + (r && r.error && r.error !== 'canceled' ? ` (${r.error})` : ''); };
+      const setStatus = (/** @type {any} */ r) => { status.textContent = t(r && r.keySet ? 'devices.phones.apnsKeyYes' : 'devices.phones.apnsKeyNo') + (r && r.error === 'invalid' ? ` - ${t('devices.phones.apnsInvalid')}` : r && r.error && r.error !== 'canceled' ? ` (${r.error})` : ''); };
       const box = h('div', { class: 'sb-push-direct-box' },
         h('div', { class: 'sb-note' }, t('devices.phones.apnsTitle')),
         field('apnsKeyId', t('devices.phones.apnsKeyId'), 'ABC123DEFG'), field('apnsTeamId', t('devices.phones.apnsTeamId'), 'ABC123DEFG'), field('apnsTopic', t('devices.phones.apnsTopic'), 'com.example.app'),
