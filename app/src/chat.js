@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 const TAIL = 512 * 1024;            // the first read of a transcript starts this far from its end
+const TAIL_MAX = 16 * 1024 * 1024;  // ...and goes further back, doubling, while that window holds no message text
 const STEP_MAX = 2 * 1024 * 1024;   // bytes read per call; the rest comes with the next calls
 const TEXT_MAX = 20000;             // characters of one message
 const DETAIL_MAX = 160;             // characters of a tool call's detail
@@ -116,10 +117,22 @@ function chatItems(text, { sidechain = false } = {}) {
  * A missing file → { cursor: null, items: [], reset: true, more: false }.
  */
 function readChat(file, cursor, fsm = fs, opts = {}) {
+  let r = readChatFrom(file, cursor, fsm, opts, TAIL);
+  // a first read whose window holds only tool cards (Claude Code pads a long session with attachment and api-request
+  // lines, so the last TAIL bytes can be all tool calls): look further back until some text shows, up to TAIL_MAX
+  for (let tail = TAIL * 2; r.reset && r.cursor && r.cursor.size > 0 && !r.items.some(hasText) && tail <= TAIL_MAX && r.start > 0; tail *= 2) {
+    r = readChatFrom(file, cursor, fsm, opts, tail);
+  }
+  delete r.start;
+  return r;
+}
+const hasText = (it) => it.kind === 'user' || it.kind === 'assistant';
+
+function readChatFrom(file, cursor, fsm, opts, tailBytes) {
   let st;
   try { st = fsm.statSync(file); } catch { return { cursor: null, items: [], reset: true, more: false }; }
   const same = Boolean(cursor && cursor.file === file && cursor.ino === st.ino && Number.isFinite(cursor.size) && cursor.size >= 0 && st.size >= cursor.size);
-  const from = same ? cursor.size : Math.max(0, st.size - TAIL);
+  const from = same ? cursor.size : Math.max(0, st.size - tailBytes);
   const to = Math.min(st.size, from + STEP_MAX);
   let buf = Buffer.alloc(0);
   if (to > from) {
@@ -137,7 +150,7 @@ function readChat(file, cursor, fsm = fs, opts = {}) {
   // a line longer than STEP_MAX: skipped (its pieces are not JSON), so the reading never stalls on it
   const used = end > start ? end : to < st.size && buf.length ? buf.length : start;
   const items = end > start ? chatItems(buf.subarray(start, end).toString('utf8'), opts) : [];
-  return { cursor: { file, ino: st.ino, size: from + used }, items, reset: !same, more: to < st.size };
+  return { cursor: { file, ino: st.ino, size: from + used }, items, reset: !same, more: to < st.size, start: from };
 }
 
 // v3.115 sub-agents in the chat. Claude Code keeps each sub-agent's conversation beside the session's transcript:
