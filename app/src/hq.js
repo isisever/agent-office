@@ -91,6 +91,7 @@ function normalizeHq(raw) {
     ...(hqBossModel(o.bossModel) ? { bossModel: o.bossModel } : {}),
     ...(hqBossModel(o.fallbackModel) && o.fallbackModel !== o.bossModel ? { fallbackModel: o.fallbackModel } : {}),
     ...(o.askBeforeDispatch === true ? { askBeforeDispatch: true } : {}),
+    ...(o.shareMcp === false ? { shareMcp: false } : {}),   // default on: HQ sees user and project MCP servers
   };
 }
 
@@ -113,21 +114,50 @@ const readRule = (dir) => `Read(//${String(dir).replace(/\\/g, '/').replace(/^\/
  * - `--setting-sources project`: the account's user settings (allow rules, a bypass defaultMode, enabled plugins) never
  *   widen HQ; the project source is HQ's own folder, which only the app writes. Login comes from the account folder
  *   (CLAUDE_CONFIG_DIR credentials / keychain), not from settings, so it is unaffected.
- * - `--strict-mcp-config --mcp-config <file>`: the file holds only the agent-office server (no shared/app servers).
+ * - `--strict-mcp-config --mcp-config <file>`: the file holds the agent-office server plus the user-scope and managed projects' servers (buildMcpServers), none auto-allowed: each call asks.
  * - `--permission-mode default`, `--tools Read` (allowlist), the denylist as a second belt, and Read auto-allowed only
  *   in its folder plus the office tools (office_dispatch included: the app asks, see consentFor).
  */
-function launchArgs({ dir, mcpConfig = '', server = 'agent-office' }) {
+function launchArgs({ dir, mcpConfig = '', server = 'agent-office', strict = true }) {
   const allowed = [readRule(dir), ...HQ_OFFICE_TOOLS.map((t) => `mcp__${server}__${t}`)];
-  return ['--setting-sources', 'project', '--strict-mcp-config', ...(mcpConfig ? ['--mcp-config', mcpConfig] : []), '--permission-mode', 'default',
+  return ['--setting-sources', 'project', ...(strict ? ['--strict-mcp-config'] : []), ...(mcpConfig ? ['--mcp-config', mcpConfig] : []), '--permission-mode', 'default',
     '--tools', HQ_TOOLS.join(','), '--disallowedTools', [...HQ_DISALLOWED, `mcp__${server}__office_project`].join(','), '--allowedTools', allowed.join(',')];
 }
 
-/** HQ's MCP file (0600): only the agent-office server (any other name is dropped). → the path, or null. */
-function writeMcpFile(file, servers, name = 'agent-office') {
+/**
+ * HQ's MCP server set: the agent-office server first (its name is reserved), then the user-scope servers, then each
+ * managed project's servers. De-duplicated by name: a project server whose name is taken by a different definition is
+ * namespaced `<project>__<name>`; an identical definition is kept once. Pure; returns { mcpServers, names }.
+ * `userServers`: {name: def}; `projectServers`: [{ project: string, servers: {name: def} }].
+ */
+function buildMcpServers({ office, userServers = null, projectServers = [] } = {}, name = 'agent-office') {
+  const out = {};
+  const names = {};
+  if (isObj(office) && isObj(office[name])) out[name] = office[name];
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const slug = (v) => String(v || 'project').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'project';
+  const add = (key, def, source) => {
+    if (!isObj(def)) return;
+    if (key === name) return;   // never let a shared server replace or shadow the office server
+    if (!(key in out)) { out[key] = def; names[key] = source; return; }
+    if (same(out[key], def)) return;
+    let alt = `${slug(source)}__${key}`;
+    for (let i = 2; alt in out && !same(out[alt], def); i++) alt = `${slug(source)}__${key}_${i}`;
+    if (!(alt in out)) { out[alt] = def; names[alt] = source; }
+  };
+  for (const [k, v] of Object.entries(isObj(userServers) ? userServers : {})) add(k, v, 'user');
+  for (const entry of Array.isArray(projectServers) ? projectServers : []) {
+    for (const [k, v] of Object.entries(isObj(entry?.servers) ? entry.servers : {})) add(k, v, entry.project);
+  }
+  return { mcpServers: out, names };
+}
+
+/** HQ's MCP file (0600): the agent-office server plus whatever buildMcpServers allowed. → the path, or null. */
+function writeMcpFile(file, servers, name = 'agent-office', extra = null) {
   if (!isObj(servers) || !isObj(servers[name])) return null;
+  const set = extra ? buildMcpServers({ office: servers, userServers: extra.userServers, projectServers: extra.projectServers }, name).mcpServers : { [name]: servers[name] };
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, JSON.stringify({ mcpServers: { [name]: servers[name] } }), { mode: 0o600 });
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: set }), { mode: 0o600 });
   fs.chmodSync(file, 0o600);
   return file;
 }
@@ -875,7 +905,7 @@ module.exports = {
   waitState, waitEntry, WAIT_STATES, WAIT_BLOCKS, waitFields, preStartTarget,
   HQ_ID, MAX_PER_REQUEST, MAX_OPEN, MAX_INITIATIVE, INITIATIVE_MS, HQ_TTL_MS, RETAIN_TASKS, RETAIN_MS, STATUSES, TERMINAL, HQ_TOOLS, HQ_DISALLOWED, HQ_READ_TOOLS, HQ_OFFICE_TOOLS, ADHOC, RETRYABLE, dismissTask, retryPlan, retryTask, relinkAfter, briefText,
   ROUTINE_MINT_MS, HELD_MS, takeHeld, expireHeld,
-  createRestarter, renameTask, resolveRequest, writeMcpFile, REMOTE_ACTIONS, MANAGE_ACTIONS, HQ_CLAUDE_MD, HQ_CLAUDE_MD_PREVIOUS,
+  createRestarter, renameTask, resolveRequest, writeMcpFile, buildMcpServers, REMOTE_ACTIONS, MANAGE_ACTIONS, HQ_CLAUDE_MD, HQ_CLAUDE_MD_PREVIOUS,
   redact, normalizeHq, hqProject, fallbackArgs, launchArgs, createMinter, consentFor, followRefusal, initiativeFor, remoteSkips, takeInitiative, initiativeSent, holdsOffId, submitsTyped,
   emptyBoard, loadBoard, openTasks, capReason, depthRefused, addTask, setStatus, extractPrs, applyReport, finishRequests, markLost, prune,
   taskFile, requestFile, reportMd, boardView, remoteWaitFields, reportWaitFields, createPacer, mergePeerCache, remoteProjects, remoteKey, parseRemoteKey, remoteRows, remoteActionAllowed, remoteButtons, remoteOpSteps, runRemoteSteps, RETRY_REASONS, RESTART_RETRY_MS,
