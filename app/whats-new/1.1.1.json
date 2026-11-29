@@ -1,0 +1,89 @@
+{
+  "version": "1.1.1",
+  "items": [
+    {
+      "id": "permission-indicator",
+      "experience": "both",
+      "title": {
+        "en": "The Skip permissions indicator no longer misleads",
+        "tr": "İzinleri atla göstergesi artık yanıltmıyor"
+      },
+      "body": {
+        "en": "The badge no longer claims everything is skipped when a protected-path prompt is still waiting; those prompts stay visible and can be answered.",
+        "tr": "Korumalı yol onayı hâlâ beklerken rozet artık her şeyin atlandığını göstermez; bu istekler görünür kalır ve yanıtlanabilir."
+      }
+    },
+    {
+      "id": "remote-report-fix",
+      "experience": "both",
+      "title": {
+        "en": "Remote reports keep their full content",
+        "tr": "Uzak raporlar içeriğini eksiksiz korur"
+      },
+      "body": {
+        "en": "Fixed reports from remote machines losing part of their content.",
+        "tr": "Uzak makinelerden gelen raporların içeriğinin bir kısmını kaybetmesi düzeltildi."
+      }
+    },
+    {
+      "id": "phone-fixes",
+      "experience": "both",
+      "title": {
+        "en": "Adding a phone and its first connection work reliably",
+        "tr": "Telefon ekleme ve ilk bağlantı güvenilir çalışır"
+      },
+      "body": {
+        "en": "Fixed adding a phone with no existing phones, and a first connection that could hang on Pairing; it now fails visibly instead.",
+        "tr": "Hiç telefon yokken telefon eklemek ve Eşleşme ekranında takılabilen ilk bağlantı düzeltildi; artık takılmak yerine görünür şekilde hata verir."
+      }
+    },
+    {
+      "id": "office-strip-scale",
+      "experience": "both",
+      "title": {
+        "en": "The office strip scales correctly",
+        "tr": "Ofis şeridi doğru ölçeklenir"
+      },
+      "body": {
+        "en": "The Studio office strip keeps its size when the display scale or window size changes.",
+        "tr": "Studio ofis şeridi ekran ölçeği veya pencere boyutu değiştiğinde boyutunu korur."
+      }
+    },
+    {
+      "id": "windows-stability",
+      "experience": "both",
+      "title": {
+        "en": "Windows stability",
+        "tr": "Windows kararlılığı"
+      },
+      "body": {
+        "en": "Fixes for secure folders, real paths, CRLF line endings, the postinstall step and the folder dialog path on Windows.",
+        "tr": "Windows'ta güvenli klasörler, gerçek yollar, CRLF satır sonları, postinstall adımı ve klasör diyaloğu yolu düzeltildi."
+      }
+    },
+    {
+      "id": "windows-parity",
+      "experience": "both",
+      "title": {
+        "en": "Windows parity",
+        "tr": "Windows eşitliği"
+      },
+      "body": {
+        "en": "Stopping a task now ends its whole process tree, ao-delegate works as .cmd and in Git Bash, cmd.exe is the default shell, and the model probe, --json-schema and the Attach folder button work like on macOS.",
+        "tr": "Bir görevi durdurmak artık tüm süreç ağacını sonlandırır, ao-delegate .cmd olarak ve Git Bash'te çalışır, varsayılan kabuk cmd.exe'dir; model denemesi, --json-schema ve Klasör ekle düğmesi macOS gibi çalışır."
+      }
+    },
+    {
+      "id": "lockfile-sync",
+      "experience": "both",
+      "title": {
+        "en": "Lockfile in sync",
+        "tr": "Kilit dosyası eşitlendi"
+      },
+      "body": {
+        "en": "The dependency lockfile is back in sync so installs work on every platform.",
+        "tr": "Bağımlılık kilit dosyası yeniden eşitlendi; kurulumlar her platformda çalışır."
+      }
+    }
+  ]
+}
