@@ -44,3 +44,16 @@ test('groupToReveal finds the collapsed group hiding a project', () => {
   assert.equal(groupToReveal(sections, 'x', new Set(['G', 'H'])), '');
   assert.equal(groupToReveal(sections, 'zz', new Set(['G'])), '');
 });
+
+test('groupToReveal also opens the group of a project that is already current', () => {
+  const sections = [{ name: 'G', items: [{ id: 'cur', current: true }] }];
+  assert.equal(groupToReveal(sections, 'cur', new Set(['G'])), 'G');
+});
+
+test('main sends studio:reveal-project from the notification click and preload exposes it', async () => {
+  const { readFileSync } = await import('node:fs');
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  const pre = readFileSync(new URL('../preload.js', import.meta.url), 'utf8');
+  assert.match(main, /send\('studio:reveal-project', projectId\)/);
+  assert.match(pre, /onReveal: listen\('studio:reveal-project'\)/);
+});

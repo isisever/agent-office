@@ -532,7 +532,9 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   // ---- v3.142 project order and groups: the Office's own data (state.projects order, Project.group), changed through
   // projects:move / projects:renameGroup; the headings collapse with the Office's `ao.closedGroups` ----
   let revealedFor = '';   // the current project the list last made visible
+  let revealRequest = '';  // set by main's notification click
   let revealScroll = '';  // a project row to scroll into view after the next draw
+  api.projects?.onReveal?.((/** @type {string} */ id) => { if (typeof id === 'string' && id) { revealRequest = id; draw(); } });
   const closedSect = (() => { try { return new Set(JSON.parse(localStorage.getItem('ao.closedGroups') || '[]')); } catch { return new Set(); } })();
   const saveClosedSect = () => { try { localStorage.setItem('ao.closedGroups', JSON.stringify([...closedSect])); } catch { /* storage off */ } };
   let dragId = '';   // the local project being dragged
@@ -761,11 +763,14 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const flat = sections.length === 1 && !sections[0].name;
     // a project that became current (a clicked notification selects it) inside a collapsed group opens that group and scrolls to the row
     const curId = groups.find((/** @type {any} */ g) => g.current)?.id || '';
-    if (curId && curId !== revealedFor) {
-      revealedFor = curId;
-      const name = query ? '' : groupToReveal(sections, curId, closedSect);
+    const forced = revealRequest;   // an explicit request (clicked notification) works even when the project is already current
+    revealRequest = '';
+    const want = forced || (curId !== revealedFor ? curId : '');
+    if (want) {
+      revealedFor = curId || revealedFor;
+      const name = query ? '' : groupToReveal(sections, want, closedSect);
       if (name) { closedSect.delete(name); saveClosedSect(); }
-      if (name || !query) revealScroll = curId;
+      if (name || !query) revealScroll = want;
     }
     return [heading, ...fresh, ...sections.flatMap((sec) => {
       const cards = (!query && sec.name && closedSect.has(sec.name)) ? [] : sec.items.map((g) => (g.remote ? remoteEl(g, sec.color) : withDrag(groupEl(g, tags, sec.color), g)));
