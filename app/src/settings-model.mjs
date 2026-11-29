@@ -13,6 +13,7 @@ export const SECTIONS = Object.freeze([
   { id: 'team', icon: 'team' },
   { id: 'voice', icon: 'mic' },
   { id: 'mcp', icon: 'plug' },
+  { id: 'network', icon: 'plug' },
   { id: 'devices', icon: 'device' },
   { id: 'hq', icon: 'home' },
   { id: 'office', icon: 'office' },
@@ -62,6 +63,7 @@ export const SETTINGS = Object.freeze([
   { key: 'reloadMcp', section: 'mcp', type: 'switch', office: 'reloadMcp' },
   { key: 'mcpServers', section: 'mcp', type: 'custom', studioOnly: true },
   { key: 'skills', section: 'mcp', type: 'custom', office: 'skills' },
+  { key: 'vpnConsents', section: 'network', type: 'custom', studioOnly: true },
   // Devices & phone
   { key: 'devices', section: 'devices', type: 'custom', studioOnly: true },
   { key: 'machines', section: 'devices', type: 'custom', studioOnly: true },

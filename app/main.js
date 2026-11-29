@@ -77,6 +77,7 @@ const LC = require('./src/link-core.js');
 const LW = require('./src/link-wire.js');
 const { createCtlQueue, serializeQueue, loadQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
+const VPN = require('./src/vpn.js');
 const HQ = require('./src/hq.js');
 const { ctlRetry } = require('./src/ctl-retry.js');
 const HQA = require('./src/hq-answer.js');
@@ -410,6 +411,9 @@ function installDelegateLauncher() {
     fs.mkdirSync(delegateBinDir(), { recursive: true });
     const cli = path.join(__dirname, 'src', 'delegate-cli.js');
     for (const f of OS.delegateLauncherFiles(cli, process.platform, process.execPath)) fs.writeFileSync(path.join(delegateBinDir(), f.name), f.content, { mode: f.mode });
+    // ao-vpn: the same launcher shape for src/vpn-cli.js (the files are named after ao-delegate, so rename them)
+    const vpnCli = path.join(__dirname, 'src', 'vpn-cli.js');
+    for (const f of OS.delegateLauncherFiles(vpnCli, process.platform, process.execPath)) fs.writeFileSync(path.join(delegateBinDir(), f.name.replace(/^ao-delegate/, 'ao-vpn')), f.content, { mode: f.mode });
   } catch (e) { console.error('ao-delegate launcher could not be written:', e.message); }
 }
 /** Write the key-less manifest JSON for a started project's claude delegates. Returns { manifest, file } or null when
@@ -433,6 +437,7 @@ function dropProjectServers(projectId) {
 }
 function removeMcpFile(id) {
   officeSock?.remove(id);   // v3.35 its office_* token stops working with it
+  vpnSock?.remove(id);
   mailSock?.remove(id);     // v3.85 its mail_* token too
   mailRead.delete(id);
   try { fs.rmSync(path.join(mcpDir(), SC.mcpFileName(usageKey(id))), { force: true }); } catch {}
@@ -1542,6 +1547,13 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   delete env[D.DELEGATE_ENV];
   delete env.AGENT_OFFICE_DELEGATE_BIN;
   delete env.AGENT_OFFICE_DELEGATE_MANIFEST;
+  delete env[VPN_SOCKET_ENV]; delete env[VPN_TOKEN_ENV];
+  // ao-vpn: this session's token for the VPN socket, and the launcher folder on PATH (the cmd re-exports it after rc)
+  if (vpnSock) {
+    env[VPN_SOCKET_ENV] = vpnSock.socketFile;
+    env[VPN_TOKEN_ENV] = vpnSock.add(id);
+    if (!env.AGENT_OFFICE_DELEGATE_BIN) env.AGENT_OFFICE_DELEGATE_BIN = delegateBinDir();
+  }
   // v3.56 account delegate: a claude boss with delegates gets the key-less manifest (for the plugin brief), the
   // per-session manifest file for the ao-delegate CLI, and ao-delegate on PATH (the cmd re-exports it after rc).
   if (P.engineOf(project) === 'claude' && P.delegatesOf(project).length) {
@@ -2161,6 +2173,34 @@ function startWithPrompt(id, text) {
   return true;
 }
 
+// --- ao-vpn (src/vpn.js, src/vpn-cli.js): `ao-vpn status|list|up|down` from a session's Bash. The first `up` of a profile asks
+// the person once (a dialog); the approval is kept in state.json (vpnConsent, per machine) until revoked in Settings > Network.
+const VPN_SOCKET_ENV = 'AGENT_OFFICE_VPN_SOCKET';
+const VPN_TOKEN_ENV = 'AGENT_OFFICE_VPN_TOKEN';
+let vpnSock = null;
+const vpnApi = VPN.createVpn();
+async function confirmVpn(profile) {
+  if (!win || win.isDestroyed()) return false;
+  const r = await dialog.showMessageBox(win, { type: 'question', buttons: [T('main.vpnAllow'), T('main.vpnDeny')], defaultId: 1, cancelId: 1,
+    message: T('main.vpnAsk', { profile: LC.cleanLine(profile.name, 64) }), detail: T('main.vpnAskDetail') });
+  return r.response === 0;
+}
+async function vpnTool(_tab, _tool, args) {
+  const r = await VPN.runCommand({ action: args.action, profile: typeof args.profile === 'string' ? args.profile : '' }, {
+    vpn: vpnApi, ask: confirmVpn,
+    getConsent: () => VPN.normalizeConsent(state.vpnConsent),
+    setConsent: (list) => { const { vpnConsent: _v, ...rest } = state; commit(list.length ? { ...rest, vpnConsent: list } : rest); },
+  });
+  return r;
+}
+ipcMain.handle('vpn:consents', () => VPN.normalizeConsent(state.vpnConsent));
+ipcMain.handle('vpn:revoke', (_e, id) => {
+  const list = VPN.revoke(state.vpnConsent, String(id));
+  const { vpnConsent: _v, ...rest } = state;
+  commit(list.length ? { ...rest, vpnConsent: list } : rest);
+  return list;
+});
+
 // --- v3.35 one boss (src/office-mcp.js): office_machines / office_dispatch / office_reports for the boss tab
 let officeSock = null;
 let officeScript = '';   // the server script written to userData (never run from app.asar)
@@ -2183,6 +2223,12 @@ async function startOffice() {
     if (!(await sock.ready)) { sock.close(); throw new Error('cannot listen'); }
     mailSock = sock;
   } catch (e) { console.error('mail socket:', e.message); }
+  // the ao-vpn socket, next to the office one: consent store, one-time approval dialog and the VPN commands live here
+  if (officeSock) try {
+    const sock = OM.createOfficeSocket({ socketFile: officeSock.socketFile.replace(/office\.sock$|o\.sock$/, (m) => (m === 'o.sock' ? 'v.sock' : 'vpn.sock')).replace(/(\\pipe\\.*)$/, '$1-vpn'), handle: vpnTool, ownDir: ud, names: new Set(['vpn']), hqNames: new Set() });
+    if (!(await sock.ready)) { sock.close(); throw new Error('cannot listen'); }
+    vpnSock = sock;
+  } catch (e) { console.error('vpn socket:', e.message); }
 }
 const dispatchFile = () => path.join(app.getPath('userData'), 'link', 'dispatches.json');
 let dispatches = null;   // id → { id, tab, machine, project, pub, at, status, reason?, report? } (newest 50, 0600)
@@ -8165,7 +8211,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   // in Agent Office for that project, and its token moves to the new store (the old file goes once the new one is saved)
   const mig = MS.migrateConnections(raw.projects, raw.mcpServers);
   const base = P.normalizeState({ ...raw, projects: mig.projects });
-  state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}) };
+  state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}), ...(VPN.normalizeConsent(raw.vpnConsent).length ? { vpnConsent: VPN.normalizeConsent(raw.vpnConsent) } : {}) };
   state = { ...state, depsAttempt: DEPS.normalizeAttempt(raw.depsAttempt) || undefined };   // first-run setup: a failed attempt turns auto-install off
   state = { ...state, voice: VC.normalizeSettings(raw.voice) };   // v3.119 voice input settings
   for (const id of GS.cleanTermTabs(raw.termTabs, state.projects.flatMap((p) => P.ptyIdsOf(p)))) termTabs.add(id);   // v3.110

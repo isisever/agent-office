@@ -176,6 +176,15 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
         return head(on ? button(t('studio.set.openTeam'), () => { close(); if (hooks.openTeam) hooks.openTeam(); else hooks.showPanel('#sb-panel-team'); }) : el('span', { class: 'st-set-desc' }, t('studio.set.teamOff')));
       }
       case 'mcpServers': return head(button(t('studio.set.open'), panel('#sb-panel-mcp')));
+      case 'vpnConsents': {   // Network: the VPN profiles agents may connect without asking again, each revocable
+        const box = el('div', { class: 'st-set-block' }, head(null));
+        /** @type {any} */ (window).api.vpn.consents().then((/** @type {string[]} */ ids) => {
+          if (!ids.length) { box.append(notice(t('studio.set.noVpn'))); return; }
+          for (const id of ids) box.append(el('div', { class: 'st-set-item' }, el('span', { class: 'st-set-item-name' }, id),
+            button(t('studio.set.revokeVpn'), async () => { await /** @type {any} */ (window).api.vpn.revoke(id); draw(); })));
+        }).catch(() => {});
+        return box;
+      }
       case 'skills': return el('div', { class: 'st-set-block st-set-skills' }, sb()?.skillsSection?.() || null);
       case 'devices': return head(button(t('studio.set.open'), panel('#sb-devices')));
       case 'usage': return head(button(t('studio.set.open'), panel('#usage-panel')));   // the current project's usage

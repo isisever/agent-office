@@ -7,8 +7,8 @@ import { studioKey } from '../src/studio-keys.mjs'
 
 const sidebarSrc = readFileSync(new URL('../renderer/sidebar.js', import.meta.url), 'utf8')
 
-test('sections: the eleven Studio sections, unique, each with an icon and at least one setting', () => {
-  assert.deepEqual(SECTIONS.map((s) => s.id), ['general', 'sessions', 'accounts', 'projects', 'team', 'voice', 'mcp', 'devices', 'hq', 'office', 'about'])
+test('sections: the twelve Studio sections, unique, each with an icon and at least one setting', () => {
+  assert.deepEqual(SECTIONS.map((s) => s.id), ['general', 'sessions', 'accounts', 'projects', 'team', 'voice', 'mcp', 'network', 'devices', 'hq', 'office', 'about'])
   for (const s of SECTIONS) {
     assert.ok(s.icon, s.id)
     assert.ok(settingsOf(s.id).length > 0, `${s.id} has no settings`)
