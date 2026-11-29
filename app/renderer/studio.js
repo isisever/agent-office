@@ -10,7 +10,7 @@ import { showAccountTags, projectRowView, projectHeadState, sessionRowState, new
 import { trackNeedsFade } from '../src/project-groups.mjs';
 import { GROUP_COLORS } from '../src/project-groups.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
-import { studioSections, planMove, dropSide, groupNameOf, GROUP_MAX } from '../src/studio-order.mjs';
+import { studioSections, planMove, dropSide, groupNameOf, focusTargetId, GROUP_MAX } from '../src/studio-order.mjs';
 import { icon } from './studio-icons.js';
 import { openMenu } from './studio-menu.js';
 import { modePicker } from './mode-picker.js';
@@ -639,7 +639,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const canSleep = g.engine === 'claude' && Boolean(api.projects?.sleepNow) && Boolean(main?.isRunning || main?.isAsleep);
     const groupItems = [
       ...names.map((n) => ({ label: n, checked: n === g.group, onSelect: () => { if (n !== g.group) applyMove(g.id, { group: n }, true); } })),
-      { label: t('studio.newGroup'), onSelect: () => { editing = { fresh: true, projectId: g.id }; draw(); } },
+      { label: t('studio.newGroup'), onSelect: () => { editing = { fresh: true, projectId: g.id, byKey }; draw(); } },
       ...(g.group ? [{ label: t('studio.removeFromGroup', { group: g.group }), onSelect: () => applyMove(g.id, { group: '' }, true) }] : []),
     ];
     openMenu({
@@ -653,6 +653,8 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     });
   }
   async function sleepNow(/** @type {string} */ id, /** @type {'sleep'|'wake'} */ op) {
+    const rowIds = () => [...lists.querySelectorAll('[data-project-id]')].map((e) => /** @type {HTMLElement} */ (e).dataset.projectId || '');
+    const before = rowIds();
     const r = await api.projects.sleepNow(id, op).catch(() => null);
     if (r && r.ok === false) {
       const why = t(`studio.sleepWhy_${r.reason}`);
@@ -660,7 +662,9 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       document.body.append(note);
       setTimeout(() => note.remove(), 4000);
     }
-    refresh();
+    await refresh();
+    const next = focusTargetId(before, id, rowIds());   // the row (or its neighbour) keeps keyboard focus
+    if (next) focusProjectHead(next);
   }
   function nameInput(/** @type {string} */ value, /** @type {string} */ placeholder, /** @type {(v: string) => void} */ commit) {
     let done = false;
@@ -722,7 +726,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const rKey = editing?.remoteKey || '';
     const rByKey = Boolean(editing?.byKey);
     const rTarget = rKey ? remoteGroups(view.remotes).find((r) => r.key === rKey) : null;
-    const fresh = editing?.fresh ? [el('div', { class: 'st-sect-head st-sect-new' }, nameInput('', t('studio.newGroupPh', { project: rTarget?.name || target?.name || '' }), (v) => { if (rKey) setRemoteGroup(rKey, v, rByKey); else if (target) applyMove(target.id, { group: v }); }))] : [];
+    const fresh = editing?.fresh ? [el('div', { class: 'st-sect-head st-sect-new' }, nameInput('', t('studio.newGroupPh', { project: rTarget?.name || target?.name || '' }), (v) => { if (rKey) setRemoteGroup(rKey, v, rByKey); else if (target) applyMove(target.id, { group: v }, rByKey); }))] : [];
     const remoteAll = remoteGroups(view.remotes, query);
     const remote = remoteAll.filter((g) => !g.group).map((g) => remoteEl(g));
     if (!groups.length && !remoteAll.length) return [heading, ...fresh, el('div', { class: 'st-empty' }, el('strong', {}, t('studio.noProjectsTitle')), el('span', {}, t('studio.noProjectsHint')), el('button', { type: 'button', onclick: () => { window.agentOffice.projects.add().catch((e) => console.error(e)); } }, t('studio.noProjectsAdd')))];

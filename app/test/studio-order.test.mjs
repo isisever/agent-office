@@ -60,3 +60,20 @@ test('store: reorderProjects and renameGroup', () => {
   assert.ok(un.projects.every((p) => p.group !== 'ERP' && p.group !== 'erp'));
   assert.equal(P.renameGroup(st, '', 'x'), st);
 });
+
+test('focusTargetId keeps the row, else the next, else the previous, else nothing', async () => {
+  const { focusTargetId } = await import('../src/studio-order.mjs');
+  assert.equal(focusTargetId(['a', 'b', 'c'], 'b', ['a', 'b', 'c']), 'b');
+  assert.equal(focusTargetId(['a', 'b', 'c'], 'b', ['a', 'c']), 'c');
+  assert.equal(focusTargetId(['a', 'b', 'c'], 'c', ['a', 'b']), 'b');
+  assert.equal(focusTargetId(['a', 'b'], 'b', []), '');
+  assert.equal(focusTargetId(['a'], 'x', ['a']), '');
+});
+
+test('studio.js wires focus: new-group by key for local rows and focus after sleep', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../renderer/studio.js', import.meta.url), 'utf8');
+  assert.match(src, /editing = \{ fresh: true, projectId: g\.id, byKey \}/);
+  assert.match(src, /applyMove\(target\.id, \{ group: v \}, rByKey\)/);
+  assert.match(src, /focusTargetId\(before, id, rowIds\(\)\)/);
+});
