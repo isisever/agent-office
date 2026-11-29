@@ -20,6 +20,7 @@ const SYNC_MS = 1000;   // the controls follow changes made elsewhere (the Offic
  *     sidebar: () => any, showPanel: (selector: string) => boolean, selectHq: () => void, openBoard: () => void,
  *     appInfo: () => { version: string | null, ready: string | null }, installUpdate: () => void, openTeam?: () => void,
  *     openWhatsNew?: () => void,   // v3.123 About → What's new
+ *     openSetup?: () => void,      // About → Check tools again (first-run setup panel)
  *   },
  * }} o
  */
@@ -187,7 +188,9 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
         return el('div', { class: 'st-set-block' }, head(el('span', { class: 'st-set-version' }, info.version || '—')),
           info.ready ? el('div', { class: 'st-set-actions' }, notice(t('studio.set.updateReady', { version: info.ready })), button(t('studio.set.restart'), () => hooks.installUpdate(), true))
             : notice(t('studio.set.autoUpdate')),
-          hooks.openWhatsNew ? el('div', { class: 'st-set-actions' }, button(t('sidebar.whatsNew'), () => { close(); hooks.openWhatsNew?.(); })) : null);
+          el('div', { class: 'st-set-actions' },
+            hooks.openWhatsNew ? button(t('sidebar.whatsNew'), () => { close(); hooks.openWhatsNew?.(); }) : null,
+            hooks.openSetup ? button(t('studio.set.checkTools'), () => { close(); hooks.openSetup?.(); }) : null));
       }
       default: return head(null);
     }

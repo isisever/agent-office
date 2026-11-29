@@ -195,6 +195,7 @@
       "updateReady": "{version} sürümü indirildi.",
       "restart": "Güncellemek için yeniden başlat",
       "autoUpdate": "Güncellemeler kendiliğinden iner; hazır olunca yeniden başlat düğmesi çıkar.",
+      "checkTools": "Araçları yeniden denetle",
       "voiceOff": "Ses tanıma bu sürümde yok.",
       "officeNote": "Bunlar yalnız Ofisi değiştirir; Studio kendi görünümünü korur.",
       "section": {
@@ -2334,5 +2335,32 @@
     },
     "all": "Tümü",
     "allTip": "Tüm emirleri birlikte panoda aç"
+  },
+  "setup": {
+    "eyebrow": "KURULUM",
+    "title": "Agent Office kuruluyor",
+    "titleDone": "Kurulum bitti",
+    "intro": "Agent Office'in ihtiyaç duyduğu bazı araçlar eksik. Sizin için kurulur; sistem izin isteyebilir.",
+    "busy": "Kuruluyor. Bu pencereyi açık tutun ya da gizleyip devam edin.",
+    "allSet": "Her şey kurulu.",
+    "retry": "Yeniden dene",
+    "close": "Kapat",
+    "background": "Gizle",
+    "tool": {
+      "claude": "Claude Code",
+      "git": "Git",
+      "gitbash": "Git Bash"
+    },
+    "status": {
+      "ok": "kurulu",
+      "missing": "eksik",
+      "pending": "sırada",
+      "running": "kuruluyor...",
+      "waiting": "sistem kurulumu bekleniyor...",
+      "failed": "başarısız",
+      "declined": "izin isteminde iptal edildi; Yeniden dene'ye basıp izin verin",
+      "timeout": "çok uzun sürdü ve durduruldu; Yeniden dene'ye basın",
+      "manual": "açılan sayfadan kurun, sonra Yeniden dene'ye basın"
+    }
   }
 }

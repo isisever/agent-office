@@ -193,6 +193,12 @@ contextBridge.exposeInMainWorld('agentOffice', {
   },
   pathForFile: (file) => webUtils.getPathForFile(file),
   // v3.123 What's new after an update: [{ version, items }] newest first (items as in app/whats-new/<version>.json)
+  deps: {   // first-run setup: { platform, found: [{ id, found, version, path }], missing: [id] }
+    check: () => ipcRenderer.invoke('deps:check'),
+    install: () => ipcRenderer.invoke('deps:install'),   // → { ok, results } | { ok: false, busy }; progress comes as onEvent
+    onNeeded: listen('deps:needed'),                     // at start when something is missing (+ auto: install without asking)
+    onEvent: listen('deps:event'),                       // { tool?, status: plan|running|waiting|done|failed|manual|finished, log?, step?, url? }
+  },
   whatsNew: {
     pending: () => ipcRenderer.invoke('whatsNew:pending'),   // what this start shows, once; [] afterwards
     all: () => ipcRenderer.invoke('whatsNew:all'),           // every version up to the running one

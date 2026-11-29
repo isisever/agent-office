@@ -65,6 +65,7 @@ const D = require('./src/delegate.js');
 const AW = require('./src/agy-watch.js');
 const CS = require('./src/cmd-spool.js');
 const CU = require('./src/claude-update.js');
+const DEPS = require('./src/deps.js');
 const AG = require('./src/agy-auth.js');
 const CA = require('./src/cmd-auth.js');
 const OCA = require('./src/oc-auth.js');
@@ -7353,7 +7354,7 @@ async function createWindow() {
   // If the pty starts before the renderer sets up its size and listeners, output is lost; wait for the load.
   // log only: a renderer that dies (crash, OOM, killed) leaves a trace in the console, behaviour unchanged
   win.webContents.on('render-process-gone', (_e, details) => { console.error('[agent-office] render-process-gone:', details?.reason, 'exitCode', details?.exitCode); });
-  win.webContents.on('did-finish-load', () => { isLoaded = true; startMissing(); flushImports(); });
+  win.webContents.on('did-finish-load', () => { isLoaded = true; startMissing(); flushImports(); setTimeout(depsAtStart, 1500); });
   await win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   startPolling();
 }
@@ -7427,6 +7428,68 @@ ipcMain.handle('update:state', () => ({ version: app.getVersion(), ready: update
 const whatsNewDir = () => path.join(__dirname, 'whats-new');
 /** @type {string[]} */
 let whatsNewPending = [];
+// ---- First-run setup: detect the tools the app needs (claude, git, Git Bash on Windows) and install what is missing
+// (src/deps.js). The check is cheap and runs on every start; installers run only for missing tools, automatically the
+// first time and after that only on the person's Retry (state.depsAttempt records a failed attempt).
+const depsExec = (file, args) => new Promise((resolve) => {
+  try {
+    execFile(file, args, { timeout: 30000, windowsHide: true, maxBuffer: 1 << 20, env: process.env }, (err, stdout) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: String(stdout || '') }));
+  } catch { resolve({ code: 1, stdout: '' }); }
+});
+const depsSpawn = (file, args, onData) => new Promise((resolve) => {
+  let child;
+  try { child = spawn(file, args, { env: process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); depsChild = child; } catch (e) { onData(String(e.message || e)); return resolve(-1); }
+  // eslint-disable-next-line no-control-regex
+  const feed = (b) => { const t = String(b).replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop(); if (t) onData(t); };
+  child.stdout.on('data', feed); child.stderr.on('data', feed);
+  child.on('error', (e) => { onData(String(e.message || e)); resolve(-1); });
+  child.on('close', (code) => resolve(code === null ? -1 : code));
+});
+let depsRunning = false;
+let depsChild = null;
+async function depsCheck() {
+  const platform = process.platform;
+  const found = await DEPS.detect(platform, depsExec, {
+    env: process.env, exists: isFile, findClaude: OS.findClaude, findGitBash: OS.findGitBash, shellFile: shell(),
+  });
+  return { platform, found, missing: DEPS.missingTools(found), running: depsRunning };
+}
+async function depsInstall() {
+  if (depsRunning) return { ok: false, busy: true };
+  depsRunning = true;
+  try {
+    const { platform, missing } = await depsCheck();
+    if (!missing.length) return { ok: true, results: {} };
+    const hasBrew = platform === 'darwin' && ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'].some(isFile);
+    const hasWinget = platform === 'win32' && (await depsExec('where.exe', ['winget'])).code === 0;
+    const steps = DEPS.installPlan(platform, missing, { hasBrew, hasWinget });
+    if (hasBrew) for (const st of steps) if (st.file === 'brew') st.file = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'].find(isFile);
+    send('deps:event', { status: 'plan', tools: steps.map((st) => st.tool) });
+    const res = await DEPS.runPlan(steps, {
+      spawn: depsSpawn, kill: () => { if (depsChild) killTree(depsChild); }, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), openUrl: (u) => { eShell.openExternal(u).catch(() => {}); },
+      redetect: async () => {
+        if (platform === 'win32') Object.assign(process.env, await DEPS.refreshWindowsPath(process.env, depsExec));   // the new PATH, no restart
+        return (await depsCheck()).found;
+      },
+      onEvent: (e) => send('deps:event', e),
+    });
+    state = { ...state, depsAttempt: { at: Date.now(), ok: res.ok } };
+    saveState();
+    send('deps:event', { status: 'finished', ok: res.ok, results: res.results });
+    return res;
+  } finally { depsRunning = false; }
+}
+ipcMain.handle('deps:check', () => depsCheck());
+ipcMain.handle('deps:install', () => depsInstall());
+/** At start: tell the window when something is missing; it installs by itself unless the last attempt failed. */
+async function depsAtStart() {
+  try {
+    const r = await depsCheck();
+    if (!r.missing.length) return;
+    send('deps:needed', { ...r, auto: DEPS.autoInstall(state.depsAttempt) });
+  } catch (e) { console.error('deps:', e); }
+}
+
 ipcMain.handle('whatsNew:pending', () => {
   const versions = whatsNewPending;
   whatsNewPending = [];
@@ -7992,6 +8055,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   const mig = MS.migrateConnections(raw.projects, raw.mcpServers);
   const base = P.normalizeState({ ...raw, projects: mig.projects });
   state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}) };
+  state = { ...state, depsAttempt: DEPS.normalizeAttempt(raw.depsAttempt) || undefined };   // first-run setup: a failed attempt turns auto-install off
   state = { ...state, voice: VC.normalizeSettings(raw.voice) };   // v3.119 voice input settings
   for (const id of GS.cleanTermTabs(raw.termTabs, state.projects.flatMap((p) => P.ptyIdsOf(p)))) termTabs.add(id);   // v3.110
   // v3.83 the staff, cleaned against the projects, accounts and preset roles that exist (written only once used)

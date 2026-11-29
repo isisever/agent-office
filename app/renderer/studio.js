@@ -55,6 +55,7 @@ function el(tag, props = {}, ...kids) {
  *     openOfficeSettings: () => void, sidebar: () => any, showPanel: (selector: string) => boolean,
  *     appInfo: () => { version: string | null, ready: string | null }, installUpdate: () => void, toggle: () => void,
  *     openWhatsNew?: () => void,
+ *     openSetup?: () => void,
  *     openFloat?: (selector: string) => boolean, closeFloat?: (selector: string) => void,
  *     setSceneTeam?: (team: { members: any[], onOpen: (id: string) => void, onMore: (x: number, y: number) => void } | null) => void,
  *     openDesk: (projectId: string, staffId: string) => Promise<string | null>, startDesk: (projectId: string, staffId: string, text: string) => Promise<{ ok: boolean, failed?: { step: string, why: string, detail: string } }>, activePty: () => string | null, hasSession: () => boolean,
@@ -145,7 +146,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const settingsPage = mountSettingsPage({
     el, t, host: /** @type {HTMLElement} */ (document.getElementById('terminal') || document.body),
     studioTheme: () => studioTheme(), setStudioTheme: (v) => setStudioTheme(v),
-    hooks: { sidebar: hooks.sidebar, showPanel: hooks.showPanel, selectHq: hooks.selectHq, openBoard: hooks.openBoard, appInfo: hooks.appInfo, installUpdate: hooks.installUpdate, openWhatsNew: hooks.openWhatsNew, openTeam: () => openTeam() },
+    hooks: { sidebar: hooks.sidebar, showPanel: hooks.showPanel, selectHq: hooks.selectHq, openBoard: hooks.openBoard, appInfo: hooks.appInfo, installUpdate: hooks.installUpdate, openWhatsNew: hooks.openWhatsNew, openSetup: hooks.openSetup, openTeam: () => openTeam() },
   });
   // v3.124 Studio's Team page (renderer/studio-team.js), in the main region like Settings
   const teamPage = mountTeamPage({
