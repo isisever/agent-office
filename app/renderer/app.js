@@ -1529,7 +1529,7 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   setProjectAccount: (projectId, accountId) => { void setAccount(projectId, accountId); },   // v3.163 header account picker
   addProject: () => { void addProject(); },   // the Studio Projects heading menu: the same flow as Cmd/Ctrl+O
   selectHq: () => { userSelect(); leaveBoard(); selectProject(HQ_ROW.id); },
-  openBoard: (tab) => { userSelect(); selectProject(HQ_ROW.id); document.body.classList.add('studio-board'); hqUi?.showBoard(tab === 'reports' ? 'reports' : 'board'); },   // v3.131 the board (renderer/board-view.js): Board, Reports; Routines
+  openBoard: (tab) => { userSelect(); selectProject(HQ_ROW.id); document.body.classList.add('studio-board'); hqUi?.showBoard(tab === 'reports' || tab === 'routines' ? tab : 'board'); },   // v3.131 the board (renderer/board-view.js): Board, Reports; Routines
   openOfficeSettings: () => sidebar?.openSettings(),
   sidebar: () => sidebar,
   showPanel: (sel) => Boolean(studio?.showPanel(sel)),
