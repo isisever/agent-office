@@ -4,6 +4,8 @@
 import { hasText, locale, onLang, t } from './i18n.js';
 import { modLabel, platform } from './platform.js';
 import { voiceSettingsRows, voiceControls } from './voice.js';
+import { applyDraft } from '../src/draft-apply.mjs';
+import { accountChoices, accountToSet } from '../src/studio-account-picker.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
 import { OFFICE_ORDER } from '../src/settings-model.mjs';
 import { economyEffects, meterView, amountText } from '../src/economy-view.mjs';
@@ -387,15 +389,17 @@ export function mountSidebar(el, on) {
           const eng = Object.keys(ENGINE_OPT).find((k) => ENGINE_OPT[k] === v) || null;
           // leaving agy/cmd for another Claude account: the account first, so the restarted tabs use it
           const leaving = !eng && engine !== 'claude';
-          if (leaving && v !== p.accountId) await on.setAccount(p.id, v);
+          // the Studio picker's rule: the same account still counts while the project remembers a stale home account
+          const setTo = eng ? null : accountToSet(accountChoices(accounts, p.accountId), v, Boolean(p.homeAccount));
+          if (leaving && setTo) await on.setAccount(p.id, setTo);
           if (eng || engine !== 'claude') {
             const r = await on.setEngine?.(p.id, eng);
             if (!r || r.refused) { // failed: the old account again, if it was already moved
-              if (leaving && v !== p.accountId) await on.setAccount(p.id, p.accountId);
+              if (leaving && setTo) await on.setAccount(p.id, p.accountId);
               return;
             }
           }
-          if (!eng && !leaving && v !== p.accountId) on.setAccount(p.id, v);
+          if (!eng && !leaving && setTo) await on.setAccount(p.id, setTo);
         });
       },
     }, accounts.map((a) => h('option', { value: a.id, selected: now === a.id }, labelOf(a))));
@@ -914,9 +918,9 @@ export function mountSidebar(el, on) {
     ];
     const save = h('button', {
       class: 'sb-btn primary', onclick: async () => {
-        const fns = [...map.entries()].sort((a, b) => (a[0] === 'account' ? -1 : 0) - (b[0] === 'account' ? -1 : 0)).map((x) => x[1]);
+        const pending = new Map(map);
         closeModal();
-        for (const fn of fns) { try { await fn(); } catch (e) { console.error(e); } }
+        await applyDraft(pending);
       },
     }, t('sidebar.save'));
     saveButton = save;
@@ -1625,9 +1629,9 @@ export function mountSidebar(el, on) {
         dirty: () => map.size > 0,
         bindSave: (/** @type {HTMLButtonElement} */ btn) => { saveButton = btn; syncSave(); },
         save: async () => {
-          const fns = [...map.entries()].sort((a, b) => (a[0] === 'account' ? -1 : 0) - (b[0] === 'account' ? -1 : 0)).map((x) => x[1]);
+          const pending = new Map(map);
           map.clear();
-          for (const fn of fns) { try { await fn(); } catch (e) { console.error(e); } }
+          await applyDraft(pending);
         },
       };
     },
