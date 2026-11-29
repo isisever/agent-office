@@ -185,11 +185,12 @@ const FORTI_LIST = `Available network connection services in the current set (*=
 * (Disconnected)   8A1B2C3D-0000-4000-8000-000000000001 PPP --> L2TP "Work VPN"                    [PPP:L2TP]
 `;
 const PROFILES_JSON = JSON.stringify({ Protalya: { AuthInfo: 'SECRET-NEVER-PRINTED', Server: 'vpn.protalya.example:10443' }, 'Tavuk Dünyası': { Server: 'ssl.tavuk.example' }, Almanya: {} });
-const fakeNc = (states, { list = FORTI_LIST, uiFail = false, show = '' } = {}) => {
+const fakeNc = (states, { list = FORTI_LIST, uiFail = false, show = '', popup = ['Almanya', 'Almanya', 'Protalya', 'Tavuk Dünyası'] } = {}) => {
   const calls = [];
   const execFile = (file, args, o, cb) => {
     calls.push(file === '/usr/sbin/scutil' ? args.join(' ') : `${file} ${file.endsWith('osascript') ? args.slice(2).join('|') : args.join(' ')}`);
     if (file.endsWith('plutil')) return cb(null, PROFILES_JSON, '');
+    if (file.endsWith('osascript') && args[2] === 'titles') return uiFail ? cb(new Error('boom'), '', 'execution error') : cb(null, `${popup.join('\n')}\n`, '');
     if (file.endsWith('osascript')) return uiFail ? cb(new Error('boom'), '', 'execution error') : cb(null, 'ok\n', '');
     if (args[1] === 'list') return cb(null, list, '');
     if (args[1] === 'show') return cb(null, show, '');
@@ -221,7 +222,7 @@ test('forticlient: no FortiClient service means no profiles', async () => {
 test('forticlient: up drives the app with the profile as an argument, not scutil start, then polls to Connected', async () => {
   const { execFile, calls } = fakeNc(['Connecting', 'Connecting', 'Connected']);
   await V.forticlientAdapter(execFile, opts).up('Protalya');
-  assert.ok(calls.some((c) => c === '/usr/bin/osascript connect|Protalya'));
+  assert.ok(calls.some((c) => c === '/usr/bin/osascript titles|0') && calls.some((c) => c === '/usr/bin/osascript connect|2'));
   assert.ok(!calls.some((c) => c.includes('start')));
   assert.equal(calls.filter((c) => c.startsWith('--nc status VPN')).length, 3);
   assert.ok(!calls.join('\n').includes('SECRET-NEVER-PRINTED'));
@@ -324,4 +325,43 @@ test('forticlient: adaptersFor adds it on darwin only', () => {
   const ids = (platform) => V.adaptersFor({ platform, execFile: () => {}, which: () => null }).map((a) => a.id);
   assert.ok(ids('darwin').includes('forticlient'));
   assert.ok(!ids('linux').includes('forticlient'));
+});
+
+const TAVUK_NFC = 'Tavuk D\u00fcnyas\u0131';
+const TAVUK_NFD = 'Tavuk Du\u0308nyas\u0131';
+const connectCalls = (calls) => calls.filter((c) => c.startsWith('/usr/bin/osascript connect|'));
+
+test('forticlient: profile name in NFC matches a popup title in NFD and selects it by index', async () => {
+  assert.notEqual(TAVUK_NFC, TAVUK_NFD);
+  const { execFile, calls } = fakeNc(['Connected'], { popup: ['Almanya', 'Almanya', 'Protalya', TAVUK_NFD] });
+  await V.forticlientAdapter(execFile, opts).up(TAVUK_NFC);
+  assert.deepEqual(connectCalls(calls), ['/usr/bin/osascript connect|3']);
+  assert.ok(!calls.some((c) => c.includes(TAVUK_NFC) || c.includes(TAVUK_NFD)));
+});
+
+test('forticlient: NFD name, padded title and case differences still match; already selected keeps the popup untouched', async () => {
+  const a = fakeNc(['Connected'], { popup: ['Almanya', 'Almanya', `  ${TAVUK_NFC} `] });
+  await V.forticlientAdapter(a.execFile, opts).up(TAVUK_NFD);
+  assert.deepEqual(connectCalls(a.calls), ['/usr/bin/osascript connect|2']);
+  const b = fakeNc(['Connected'], { popup: [TAVUK_NFD, 'Almanya', TAVUK_NFD] });
+  await V.forticlientAdapter(b.execFile, opts).up(TAVUK_NFC);
+  assert.deepEqual(connectCalls(b.calls), ['/usr/bin/osascript connect|0']);
+});
+
+test('forticlient: dotless i names match case-insensitively as a fallback', async () => {
+  const { execFile, calls } = fakeNc(['Connected'], { popup: ['Almanya', 'Almanya', 'TAVUK D\u00dcNYASI'] });
+  await V.forticlientAdapter(execFile, opts).up(TAVUK_NFC);
+  assert.deepEqual(connectCalls(calls), ['/usr/bin/osascript connect|2']);
+});
+
+test('forticlient: a title missing from the selector lists the available titles, names only', async () => {
+  const { execFile, calls } = fakeNc([], { popup: ['Almanya', 'Almanya', 'Protalya'] });
+  await assert.rejects(V.forticlientAdapter(execFile, opts).up(TAVUK_NFC), /not found in the selector: Tavuk D\u00fcnyas\u0131; available: Almanya, Protalya$/);
+  assert.deepEqual(connectCalls(calls), []);
+});
+
+test('forticlient: the active profile is compared Unicode-normalized', async () => {
+  const a = fakeNc(['Connected', 'Connected'], { list: FORTI_LIST.replace('(Disconnected)   8A1B2C3D-0000-4000-8000-000000000009', '(Connected)      8A1B2C3D-0000-4000-8000-000000000009'), show: 'RemoteAddress : ssl.tavuk.example' });
+  await V.forticlientAdapter(a.execFile).up(TAVUK_NFD);
+  assert.ok(!a.calls.some((c) => c.includes('osascript')));
 });
