@@ -120,7 +120,7 @@ test('keys-save: a failing write at start (rename EPERM after the retries, or an
   fs.renameSync = (a, b) => { if (String(a).endsWith('.tmp')) { calls++; throw coded('EPERM', 'operation not permitted'); } return realRename(a, b); };
   let r;
   try { r = w.boot(); } finally { fs.renameSync = realRename; }
-  assert.equal(calls, 4);   // the first try and three retries
+  assert.equal(calls, process.platform === 'win32' ? 4 : 1);   // Windows: the first try and three retries; elsewhere one try
   expectFailure(w, r, 'keys-save', 'EPERM');
   same(fs.readFileSync(w.f('keys.bin')), before);
   assert.deepEqual(fs.readdirSync(w.f('.')).filter((n) => n.endsWith('.tmp')), []);
