@@ -1,0 +1,17 @@
+{
+  "version": "1.1.10",
+  "items": [
+    {
+      "id": "forticlient-unicode-profiles",
+      "experience": "both",
+      "title": {
+        "en": "FortiClient profiles with Turkish characters work",
+        "tr": "Türkçe karakterli FortiClient profilleri çalışıyor"
+      },
+      "body": {
+        "en": "FortiClient profiles with Turkish characters (e.g. Tavuk Dünyası) are found and connected",
+        "tr": "Türkçe karakterli FortiClient profilleri (ör. Tavuk Dünyası) bulunup bağlanıyor"
+      }
+    }
+  ]
+}
