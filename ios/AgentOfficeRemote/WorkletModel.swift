@@ -317,6 +317,20 @@ final class WorkletModel: ObservableObject {
     send(["t": "forget"])
   }
 
+  /// Set by a tapped notification (its projectId); the Office tab opens that project and clears it.
+  @Published var openProjectId: String?
+
+  /// Push: the APNs token and the app state go to the desktop over the existing link; the desktop talks to the relay.
+  func sendPushToken(_ hex: String) {
+    #if DEBUG
+    let env = "sandbox"
+    #else
+    let env = "production"
+    #endif
+    send(["t": "push-token", "token": hex, "env": env])
+  }
+  func sendPushOff() { send(["t": "push-off"]) }
+
   func suspend() {
     guard worklet != nil else { return }
     send(["t": "suspend"])

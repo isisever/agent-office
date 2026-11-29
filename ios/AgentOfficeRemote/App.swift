@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct AgentOfficeRemoteApp: App {
+  @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
   @StateObject private var link = WorkletModel()
   @Environment(\.scenePhase) private var scenePhase
 
@@ -23,12 +24,13 @@ struct AgentOfficeRemoteApp: App {
     WindowGroup {
       ContentView(link: link)
         .tint(Theme.accent)
-        .onAppear { link.start() }
+        .onAppear { PushCoordinator.shared.link = link; link.start() }
+        .onChange(of: link.hasPairing) { paired in if paired { PushCoordinator.shared.refresh() } }
     }
     .onChange(of: scenePhase) { phase in
       switch phase {
-      case .background: link.suspend()
-      case .active: link.resume(); link.refreshOffice()
+      case .background: link.suspend()   // the worklet tells the desktop "background" before the swarm suspends
+      case .active: link.resume(); link.refreshOffice(); PushCoordinator.shared.refresh()
       default: break
       }
     }

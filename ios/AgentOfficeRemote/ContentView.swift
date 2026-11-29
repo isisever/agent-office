@@ -22,6 +22,7 @@ struct ContentView: View {
       }
     }
     .animation(.easeInOut(duration: 0.35), value: link.hasPairing)
+    .onChange(of: link.openProjectId) { id in if id != nil { tab = 0 } }
     .onChange(of: link.hasPairing) { paired in
       if paired { UINotificationFeedbackGenerator().notificationOccurred(.success) }
     }
@@ -95,6 +96,7 @@ struct OfficeView: View {
   @ObservedObject var link: WorkletModel
   // Demo/screenshot hook: launch with `-uiProject YES` (or `-uiSession YES`) to open the first project that needs approval.
   @State private var showFirst = UserDefaults.standard.bool(forKey: "uiProject") || UserDefaults.standard.bool(forKey: "uiSession")
+  @State private var tappedProject: String?
 
   private var sorted: [Project] {
     let rank = ["approval": 0, "working": 1, "idle": 2]
@@ -144,8 +146,20 @@ struct OfficeView: View {
       .navigationDestination(isPresented: $showFirst) {
         if let p = sorted.first { ProjectView(link: link, projectId: p.id) }
       }
+      .navigationDestination(isPresented: Binding(get: { tappedProject != nil }, set: { if !$0 { tappedProject = nil } })) {
+        if let id = tappedProject { ProjectView(link: link, projectId: id) }
+      }
+      .onAppear { takeTappedProject() }
+      .onChange(of: link.openProjectId) { _ in takeTappedProject() }
       .toolbar { ToolbarItem(placement: .navigationBarTrailing) { ConnectionBadge(state: link.state) } }
     }
+  }
+
+  /// A tapped push notification names a project: open it here and clear the request.
+  private func takeTappedProject() {
+    guard let id = link.openProjectId else { return }
+    link.openProjectId = nil
+    tappedProject = id
   }
 
   private var summary: some View {

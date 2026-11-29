@@ -1054,7 +1054,7 @@ class Link extends EventEmitter {
       clearInterval(beat);
       clearTimeout(silence);
       for (const s of [...this.sessOut.values()]) if (s.conn === conn) this.endSess(s.key, null, 'offline');
-      if (this.ctlConns.get(device.pub) === c) { this.ctlConns.delete(device.pub); this.peers.delete(device.pub); }
+      if (this.ctlConns.get(device.pub) === c) { this.ctlConns.delete(device.pub); this.peers.delete(device.pub); this.emit('push-drop', device.pub); }
       this.emit('change');
     });
     this.write(conn, { t: 'hello', v: C.PROTOCOL, name: this.name, ...(this.appVersion ? { app: this.appVersion } : {}), caps: W.CTL_CAPS });
@@ -1065,6 +1065,7 @@ class Link extends EventEmitter {
     if (!C.isController(this.devices, this.secrets, device.pub)) return conn.destroy();   // forgotten or unsealed: at once
     const d = this.devices.find((x) => x.pub === device.pub) || device;
     if (raw?.t === 'ping') return;
+    if (raw?.t === 'push-token' || raw?.t === 'push-off' || raw?.t === 'app-state') { const pm = W.validatePush(raw); return pm ? void this.emit('push', d.pub, pm) : onInvalid(); }   // phone push: the host decides (src/phone-push.js)
     if (raw?.t === 'hello') {   // only the caps a phone may have count: 'ctl' and 'sess' (it then gets sess-end)
       const caps = Array.isArray(raw.caps) ? raw.caps.filter((c) => W.CTL_CAPS.includes(c)) : [];
       const again = this.peers.has(d.pub);
@@ -1417,6 +1418,7 @@ class Link extends EventEmitter {
     this.conns.delete(pub);
     this.ctlConns.get(pub)?.conn.destroy();
     this.ctlConns.delete(pub);
+    this.emit('push-unpair', pub);
     this.remotes.delete(pub);
     this.forgetPeer(pub);
     this.dropLogins(pub);

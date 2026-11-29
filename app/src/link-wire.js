@@ -264,6 +264,18 @@ function cleanCtlProj(p) {
     ...(pending.length ? { pending } : {}) };
 }
 
+/** Phone push frames (phone → desktop, key `t`; an extra `type` key from iOS is ignored). Whitelist: push-token, push-off, app-state. null when malformed. */
+function validatePush(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+  switch (m.t) {
+    case 'push-token':
+      return typeof m.token === 'string' && /^[0-9a-fA-F]{32,200}$/.test(m.token) && (m.env === 'sandbox' || m.env === 'production') ? { t: 'push-token', token: m.token, env: m.env } : null;
+    case 'push-off': return { t: 'push-off' };
+    case 'app-state': return m.state === 'foreground' || m.state === 'background' ? { t: 'app-state', state: m.state } : null;
+    default: return null;
+  }
+}
+
 /** Every ctl-* message, validated with size limits; null when malformed. Sent only to and from a peer with cap 'ctl'. */
 function validateCtl(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
@@ -389,5 +401,5 @@ module.exports = {
   PAIR_TTL_MS, MAX_FRAME, MAX_COMMAND, MAX_NAME, CODE_WORDS, WORDS, PAIR_SALT, SCRYPT, KINDS,
   buildCtlAsk, ctlAnswersOf, CTL_ASK_QUESTIONS, CTL_STATUS, CTL_CAPS, CTL_SESSIONS, CTL_ASK_OPTIONS, CTL_ASK_KINDS, CTL_ACK, CTL_ACK_OPS, CTL_ACK_REASONS, CTL_PROJ_ERRORS, CTL_HQ_STATUS, CTL_REASONS, CTL_PROJECTS, CTL_REPORTS, CTL_REPORT_TEXT, CTL_BOARD, CTL_BOARD_STATES, CTL_BOARD_ACTIONS,
   ESCAPES, CONTROLS, cleanLine, deviceName, isStr, isInt, isId, hex, isHex, toHex, fromHex, utf8Len, normalizeCode,
-  LineReader, encode, validatePair, validateCtl, cleanCtlView, createWire, pairUrl, parsePairUrl,
+  LineReader, encode, validatePair, validateCtl, validatePush, cleanCtlView, createWire, pairUrl, parsePairUrl,
 };

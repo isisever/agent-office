@@ -184,6 +184,11 @@ function setupLink(d) {
       link = new C_Link({ keyPair: { publicKey: keys.publicKey, secretKey: keys.secretKey }, name: saved.name || os.hostname().replace(/\.local$/, ''), devices: moved ? moved.devices : C.sealOwn(saved.devices, ownSet, rec.state === 'ok' ? (keys.ctl || []).filter((k) => (/** @type {any} */ (rec).ctl || []).includes(k)) : []), secrets: keys.secrets, resultsFile, reportsFile: path.join(dir, 'reports-out.json'), tasksFile: path.join(dir, 'tasks-out.json'), seenFile: path.join(dir, 'tasks-seen.json'), app: typeof d.app.getVersion === 'function' ? d.app.getVersion() : '' });
       link.confirmPair = async (name) => (d.confirmPair ? (await d.confirmPair(name)) === true : false);   // no dialog wired = no pairing
       link.on('persist', save);
+      if (d.push) {   // phone push (src/phone-push.js): push-token / push-off / app-state, a dropped link, an unpaired phone
+        link.on('push', (pub, m) => { try { d.push.handle(pub, m); } catch { /* silent */ } });
+        link.on('push-drop', (pub) => { try { d.push.onDisconnect(pub); } catch { /* silent */ } });
+        link.on('push-unpair', (pub) => { try { d.push.onUnpair(pub); } catch { /* silent */ } });
+      }
       link.on('own', () => pump());   // v3.101 a paused device's queued entries are refused now
       // both files carry the marker and the same sets from here on (v3.102: and the header of their purpose)
       if (keys.fresh || !marked || rec.state !== 'ok' || keys.legacy || rec.legacy) guard('keys-save', () => link.persist());
@@ -325,7 +330,9 @@ function setupLink(d) {
     return defaults.get(id);
   }
   const opStatus = new Map();            // v3.33 `${devicePub}/${projectId}` → { op, state: 'sent'|'ok'|'failed', reason?, at } (our asks)
-  const view = () => ({ projOps: Object.fromEntries(opStatus), sessReaders: [...readers.values()].map((r) => ({ device: r.device, project: r.project })), ...(link ? { ...withTargets(link.view()), error: null, errorCode: null } : { name: os.hostname(), id: '', pairing: null, devices: [], remotes: [], outgoing: [], handoffs: { out: [], in: [] }, self: { app: '', res: null, catalog: [] }, error: error || 'off', errorCode, canReset: resettable(error), canRetry: Boolean(error && RESETTABLE.has(error)) }), owners: ownersView() });
+  // phone push: each phone row says whether it has a relay registration and whether pushes are on for it
+  const withPush = (v) => (d.push && Array.isArray(v.phones) ? { ...v, phones: v.phones.map((ph) => ({ ...ph, push: d.push.registered(ph.id) ? (d.push.enabled(ph.id) ? 'on' : 'off') : 'none' })) } : v);
+  const view = () => ({ projOps: Object.fromEntries(opStatus), sessReaders: [...readers.values()].map((r) => ({ device: r.device, project: r.project })), ...(link ? { ...withPush(withTargets(link.view())), error: null, errorCode: null } : { name: os.hostname(), id: '', pairing: null, devices: [], remotes: [], outgoing: [], handoffs: { out: [], in: [] }, self: { app: '', res: null, catalog: [] }, error: error || 'off', errorCode, canReset: resettable(error), canRetry: Boolean(error && RESETTABLE.has(error)) }), owners: ownersView() });
   let pushTimer = null;
   function push() {
     if (pushTimer) return;
@@ -917,6 +924,7 @@ function setupLink(d) {
   ipc('link:remove', async (l, id) => { for (const k of [...opStatus.keys()]) if (k.startsWith(`${id}/`)) opStatus.delete(k); const r = await l.remove(String(id)); try { d.onForget?.(String(id)); } catch { /* the group cleanup never blocks a forget */ } return r; });
   ipc('link:projOp', (_l, id, project, op) => { projOp(String(id), String(project), String(op)); });   // v3.33: the outcome comes in a later view
   ipc('link:setAllowHandoff', (l, id, on) => l.setAllowHandoff(String(id), on === true));
+  ipc('link:setPush', (_l, id, on) => { d.push?.setEnabled(String(id), on === true); });   // phone push: per-phone toggle
   ipc('link:setAllowAccounts', (l, id, on) => l.setAllowAccounts(String(id), on === true));   // v3.31
   // v3.100 reading a session on another machine: the items come as 'link:sess' events
   d.ipcMain.handle('link:sessOpen', (_e, id, project, sid) => { const l = start(); return l ? l.openSess(String(id), String(project), sid ? String(sid) : undefined) : { ok: false, reason: 'offline' }; });

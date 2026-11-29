@@ -14,6 +14,7 @@ const PURPOSE = Object.freeze({
   MCP_TOKEN: 'mcp-token',               // userData/mcp-tokens/<id>.bin
   CONNECTOR_TOKEN: 'connector-token',   // userData/connector-tokens/<id>.bin (v3.43, migration only)
   MAIL_SECRET: 'mail-secret',           // userData/mail-secrets/<id>.bin
+  PUSH_SECRET: 'push-secret',           // userData/push-secrets/<phone pub>.bin (relay pushId and pushSecret per phone)
 });
 
 const PURPOSE_RE = /^[a-z0-9-]{1,40}$/;

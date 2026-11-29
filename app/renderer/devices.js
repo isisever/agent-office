@@ -214,7 +214,11 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
       h('div', { class: 'sb-dev-top' },
         h('span', { class: 'sb-adot', title: t(ph.online ? 'devices.online' : 'devices.offline') }),
         h('span', { class: 'sb-name', title: `${t(ph.online ? 'devices.online' : 'devices.offline')} · ${new Date(ph.addedAt).toLocaleDateString()}` }, ph.name),
+        ph.push && ph.push !== 'none' ? h('label', { class: 'sb-phone-push', title: t('devices.phones.pushHint') }, h('input', { type: 'checkbox', class: 'sb-check sb-phone-push-on', checked: ph.push === 'on', onchange: (/** @type {Event} */ e) => apply(api.link.setPush?.(ph.id, /** @type {HTMLInputElement} */ (e.target).checked)) }), ` ${t('devices.phones.push')}`) : null,
         h('button', { class: 'sb-x sb-phone-forget', onclick: () => forget(ph) }, t('devices.phones.forget')))));
+    const relayRow = typeof api.prefs?.get === 'function' ? h('label', { class: 'sb-note sb-push-relay' }, `${t('devices.phones.pushRelay')} `,
+      h('input', { class: 'sb-dev-name sb-push-relay-url', type: 'url', placeholder: 'https://', onchange: (/** @type {Event} */ e) => { api.prefs.set({ pushRelayUrl: /** @type {HTMLInputElement} */ (e.target).value.trim() }); } })) : null;
+    if (relayRow) Promise.resolve(api.prefs.get()).then((pr) => { const i = relayRow.querySelector('input'); if (i && pr && typeof pr.pushRelayUrl === 'string') i.value = pr.pushRelayUrl; }).catch(() => {});
     const canInvite = typeof api.link?.invitePhone === 'function';
     const blocker = phoneAddBlocker(view, canInvite);
     const addPhone = () => {
@@ -246,6 +250,7 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
     return [
       h('div', { class: 'sb-sub' }, t('devices.phones.title')),
       phones.length ? h('ul', { class: 'sb-list' }, rows) : h('div', { class: 'sb-note' }, t('devices.phones.none')),
+      relayRow,
       pair,
     ];
   }
