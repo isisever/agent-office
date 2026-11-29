@@ -178,15 +178,15 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
       case 'mcpServers': return head(button(t('studio.set.open'), panel('#sb-panel-mcp')));
       case 'vpnConsents': {   // Network: the VPN profiles agents may connect without asking again, each revocable
         const box = el('div', { class: 'st-set-block' }, head(null));
-        /** @type {any} */ (window).api.vpn.consents().then((/** @type {string[]} */ ids) => {
+        /** @type {any} */ (window).agentOffice.vpn.consents().then((/** @type {string[]} */ ids) => {
           if (!ids.length) { box.append(notice(t('studio.set.noVpn'))); return; }
           for (const id of ids) box.append(el('div', { class: 'st-set-item' }, el('span', { class: 'st-set-item-name' }, id),
-            button(t('studio.set.revokeVpn'), async () => { await /** @type {any} */ (window).api.vpn.revoke(id); draw(); })));
+            button(t('studio.set.revokeVpn'), async () => { await /** @type {any} */ (window).agentOffice.vpn.revoke(id); draw(); })));
         }).catch(() => {});
         return box;
       }
       case 'authenticator': {   // Network: TOTP accounts with live codes, link to a VPN profile, delete (keys never reach this page)
-        const api = /** @type {any} */ (window).api.auth;
+        const api = /** @type {any} */ (window).agentOffice.auth;
         const box = el('div', { class: 'st-set-block' }, head(null));
         const rows = el('div', {});
         const msg = el('div', {});
