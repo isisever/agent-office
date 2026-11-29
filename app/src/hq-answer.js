@@ -27,4 +27,12 @@ function replyPlan(asks, text) {
   return ask ? { op: 'answer', askId: String(ask.id), answer: { text: body } } : { op: 'send', text: body };
 }
 
-module.exports = { MAX_REPLY, cleanReply, canReply, replyPlan };
+const PASS_THROUGH = ['stale', 'failed', 'not-allowed', 'unsupported'];
+
+/** The refusal shown for a failed reply: the real reason when it is a known one, 'locked' stays, anything else is 'not-running'. */
+function refusalOf(res) {
+  if (res === 'locked') return 'locked';
+  return PASS_THROUGH.includes(res) ? res : 'not-running';
+}
+
+module.exports = { MAX_REPLY, cleanReply, canReply, replyPlan, refusalOf };

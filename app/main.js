@@ -3270,7 +3270,7 @@ ipcMain.handle('hq:retry', async (_e, id) => {
 // Desktop Board "Answer": the typed reply goes where the phone's answer goes (ctlOpNow 'answer' for an open ask) or, with no
 // open ask left, through chat:send. → hqView() on success, { ...hqView(), refused } otherwise.
 ipcMain.handle('hq:answer', (_e, id, text) => {
-  if (typeof id !== 'string' || !HQA.canReply({ id, status: 'needs-approval' })) return { ...hqView(), refused: 'not-answerable' };
+  if (typeof id !== 'string' || !HQA.canReply(loadHqBoard().tasks.find((t) => t.id === id))) return { ...hqView(), refused: 'not-answerable' };
   if (!stateWritable) return { ...hqView(), refused: 'read-only' };
   const body = HQA.cleanReply(text);
   if (!body) return { ...hqView(), refused: 'empty' };
@@ -3281,7 +3281,7 @@ ipcMain.handle('hq:answer', (_e, id, text) => {
   if (!r || !t?.gui) return { ...hqView(), refused: 'not-running' };
   const plan = HQA.replyPlan(t.asks(), body);
   const res = plan.op === 'answer' ? ctlOpNow('answer', into, { askId: plan.askId, answer: plan.answer }, r, t) : chatSend(into, plan.text);
-  return res === 'ok' ? hqView() : { ...hqView(), refused: res === 'locked' ? 'locked' : 'not-running' };
+  return res === 'ok' ? hqView() : { ...hqView(), refused: HQA.refusalOf(res) };
 });
 ipcMain.handle('hq:openFolder', () => eShell.openPath(hqDir()));
 ipcMain.handle('hq:report', (_e, id) => { const f = HQ.taskFile(hqDir(), String(id), 'report.md'); try { return f ? fs.readFileSync(f, 'utf8') : ''; } catch { return ''; } });

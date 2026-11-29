@@ -23,3 +23,8 @@ test('replyPlan answers the open ask, else sends a message, else nothing', () =>
   assert.deepEqual(A.replyPlan(undefined, 'go on'), { op: 'send', text: 'go on' });
   assert.deepEqual(A.replyPlan([{ id: 'a1' }], '  '), { op: 'none' });
 });
+
+test('refusalOf passes known reasons through and collapses the rest to not-running', () => {
+  for (const r of ['stale', 'failed', 'not-allowed', 'unsupported', 'locked']) assert.equal(A.refusalOf(r), r);
+  for (const r of ['not-running', 'weird', undefined, false]) assert.equal(A.refusalOf(r), 'not-running');
+});
