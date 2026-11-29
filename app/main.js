@@ -95,11 +95,8 @@ const CH = require('./src/hq-chain.js');
 const DR = require('./src/desk-rules.js');
 const ROUT = require('./src/routines.js');
 const KA = require('./src/keep-awake.js');
-<<<<<<< HEAD
 const SL = require('./src/screen-lock.js');
-=======
 const AM = require('./src/away-mode.js');
->>>>>>> feat/away-mode
 const VC = require('./src/voice-core.js');   // v3.119 voice input
 const { createVoice } = require('./src/voice.js');
 const PTY = require('./src/pty-attach.js');
