@@ -15,7 +15,7 @@ const mk = (/** @type {string} */ tag, /** @type {Record<string, any>} */ props 
   e.append(...kids.filter((x) => x != null));
   return e;
 };
-const text = (/** @type {string} */ key, /** @type {string} */ fallback = '') => (hasText(key) ? t(key) : fallback);
+const T = (/** @type {string} */ key, /** @type {string} */ fallback = '') => (hasText(key) ? t(key) : fallback);
 
 /** One shared tooltip bubble, kept inside the window. */
 function tooltip() {
@@ -63,13 +63,13 @@ export function modePicker(select, opts = {}) {
   const tip = tooltip();
   let tipFor = /** @type {HTMLElement | null} */ (null);
   const rows = () => /** @type {HTMLElement[]} */ ([...list.querySelectorAll('.mode-row')]);
-  const label = (/** @type {string} */ m) => text(`chat.pick.mode.${m}`, m);
+  const label = (/** @type {string} */ m) => T(`chat.pick.mode.${m}`, m);
   const info = (/** @type {string} */ m, /** @type {boolean} */ state) => {
-    const base = text(`chat.pick.modeInfo.${m}`);
-    const extra = state ? text(`chat.pick.modeInfoState.${m}`) : '';
+    const base = T(`chat.pick.modeInfo.${m}`);
+    const extra = state ? T(`chat.pick.modeInfoState.${m}`) : '';
     return [base, extra].filter(Boolean).join(' ');
   };
-  const infoLabel = (/** @type {string} */ m) => text('chat.pick.modeInfoLabel', 'About {mode}').replace('{mode}', label(m));
+  const infoLabel = (/** @type {string} */ m) => T('chat.pick.modeInfoLabel', 'About {mode}').replace('{mode}', label(m));
 
   function hideTip() {
     tip.hidden = true; tipFor?.setAttribute('aria-expanded', 'false'); tipFor = null;
@@ -80,8 +80,8 @@ export function modePicker(select, opts = {}) {
     tip.id = 'mode-tip'; tip.textContent = body; tip.hidden = false;
     anchor.setAttribute('aria-describedby', 'mode-tip');
     const r = anchor.getBoundingClientRect(); const w = tip.offsetWidth; const h = tip.offsetHeight;
-    const left = r.right + 8 + w > innerWidth ? Math.max(8, r.left - 8 - w) : r.right + 8;   // flip left near the edge
-    const top = Math.min(Math.max(8, r.top - 4), innerHeight - h - 8);
+    const left = r.right + 8 + w > window.innerWidth ? Math.max(8, r.left - 8 - w) : r.right + 8;   // flip left near the edge
+    const top = Math.min(Math.max(8, r.top - 4), window.innerHeight - h - 8);
     tip.style.left = `${left}px`; tip.style.top = `${top}px`;
   }
   const toggleTip = (/** @type {HTMLElement} */ a, /** @type {string} */ body) => (tipFor === a ? hideTip() : showTip(a, body));
@@ -119,8 +119,8 @@ export function modePicker(select, opts = {}) {
     for (const o of select.options) {
       if (o.hidden) continue;
       const m = o.value;
-      if (ADVANCED_MODES.includes(m) && !sep) { sep = true; kids.push(mk('li', { class: 'mode-sep', role: 'presentation' }, text('chat.pick.advanced', 'Advanced'))); }
-      const rec = m === 'auto' ? mk('span', { class: 'mode-rec' }, text('chat.pick.recommended', 'recommended')) : null;
+      if (ADVANCED_MODES.includes(m) && !sep) { sep = true; kids.push(mk('li', { class: 'mode-sep', role: 'presentation' }, T('chat.pick.advanced', 'Advanced'))); }
+      const rec = m === 'auto' ? mk('span', { class: 'mode-rec' }, T('chat.pick.recommended', 'recommended')) : null;
       const row = mk('button', { class: 'mode-row', type: 'button', role: 'option', tabindex: '-1', 'data-value': m, 'data-tone': MODE_TONE[m] || 'neutral', 'aria-selected': 'false' },
         mk('span', { class: 'mode-dot', 'aria-hidden': 'true' }), mk('span', { class: 'mode-name' }, o.textContent || label(m)), rec);
       const i = !m ? null : mk('button', { class: 'mode-i', type: 'button', tabindex: '-1', 'aria-label': infoLabel(m), 'aria-expanded': 'false', 'data-value': m }, 'i');
@@ -167,10 +167,11 @@ export function modePicker(select, opts = {}) {
     root.hidden = select.hidden;
     root.dataset.tone = MODE_TONE[m] || 'neutral';
     root.classList.toggle('warn', m === FULL_ACCESS);   // persistent warning while Full access is active
-    caption.textContent = m ? text(`chat.pick.modeChip.${m}`, [...select.options].find((o) => o.value === m)?.textContent || m) : (select.options[0]?.textContent || '');
+    caption.textContent = m ? T(`chat.pick.modeChip.${m}`, [...select.options].find((o) => o.value === m)?.textContent || m) : (select.options[0]?.textContent || '');
     chip.disabled = select.disabled;
-    chip.title = select.title || '';
-    chip.setAttribute('aria-label', `${text('chat.pick.modeTitle', 'Permission mode')}: ${known && m ? label(m) : caption.textContent}`);
+    const full = m === FULL_ACCESS;
+    chip.title = select.title || (full ? T('chat.pick.fullAccessOn') : '');
+    chip.setAttribute('aria-label', `${T('chat.pick.modeTitle', 'Permission mode')}: ${full ? T('chat.pick.fullAccessWarn', label(m)) : known && m ? label(m) : caption.textContent}`);
     chipInfo.hidden = !m || !known;
     chipInfo.setAttribute('aria-label', m ? infoLabel(m) : '');
     for (const r of rows()) r.setAttribute('aria-selected', String(r.dataset.value === m));

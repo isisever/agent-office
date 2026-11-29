@@ -1034,8 +1034,8 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   function drawPickOptions() {
     drawPicks();
   }
-  /** v3.120 the account's reported modes (modeChoices); bypassPermissions is never offered: it only shows the mode of a
-   * session started with skip permissions. A mode with no text of its own shows its name. */
+  /** v3.120 the account's reported modes (modeChoices); bypassPermissions (Full access) is listed first; picking it in a free
+   * chat turns the project's Skip permissions on (confirm dialog, main restarts the idle chat). A mode with no text of its own shows its name. */
   function modeOptions() {
     const label = (/** @type {string} */ m) => (hasText(`chat.pick.mode.${m}`) ? t(`chat.pick.mode.${m}`) : m);
     return modeChoices(gui).map((m) => ({ value: m, label: label(m) }));
@@ -1088,8 +1088,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     if (r === 'ok') { picks = { ...picks, [key]: value }; if (gui) gui.settings = { model: '', mode: '', ...(gui.settings || {}), [key]: value }; note(''); }
     else {
       // claude's own error text when it refused; the pickers go back to what runs (drawPicks reads the unchanged state)
+      const busyFull = r === 'busy' && key === 'mode' && value === 'bypassPermissions';
       const detail = typeof r === 'string' && r.startsWith('error:') ? ` (${r.slice(6)})` : '';
-      note(`${t(`chat.pick.failed.${['busy', 'not-running'].includes(r) ? r : 'other'}`)}${detail}`);
+      note(busyFull ? t('chat.pick.fullAccessBusy') : `${t(`chat.pick.failed.${['busy', 'not-running'].includes(r) ? r : 'other'}`)}${detail}`);
     }
     drawPicks(true);
   }

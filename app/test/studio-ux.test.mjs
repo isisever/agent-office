@@ -34,7 +34,7 @@ test('startPlan maps the start screen choices to a tab mode and settings', () =>
   assert.deepEqual(startPlan({}), { tabMode: 'same', settings: [] });
   assert.deepEqual(startPlan(null), { tabMode: 'same', settings: [] });
   assert.deepEqual(startPlan({ worktree: true, model: 'opus', mode: 'plan' }), { tabMode: 'worktree', settings: [['model', 'opus'], ['mode', 'plan']] });
-  assert.deepEqual(startPlan({ model: 'gpt', mode: 'bypassPermissions' }), { tabMode: 'same', settings: [] });
+  assert.deepEqual(startPlan({ model: 'gpt', mode: 'bypassPermissions' }), { tabMode: 'same', settings: [['mode', 'bypassPermissions']] });
   assert.deepEqual(startPlan({ worktree: 'yes', mode: 'acceptEdits' }), { tabMode: 'same', settings: [['mode', 'acceptEdits']] });
 });
 
@@ -134,11 +134,11 @@ test('v3.120 Studio renames a GUI session with chat:rename, never with chat:comm
   assert.doesNotMatch(h, /switchMode|startPty/);
 });
 
-test('v3.120 start screen: a mode from the account\'s list (Auto included), never bypassPermissions', () => {
+test('v3.120 start screen: a mode from the account\'s list (Auto included), Full access first', () => {
   const caps = { gui: true, modeLock: '', modes: ['auto', 'default', 'dontAsk', 'bypassPermissions'] };
   assert.deepEqual(startPlan({ mode: 'auto' }, undefined, caps).settings, [['mode', 'auto']]);
   assert.deepEqual(startPlan({ mode: 'dontAsk' }, undefined, caps).settings, [['mode', 'dontAsk']]);
-  assert.deepEqual(startPlan({ mode: 'bypassPermissions' }, undefined, caps).settings, []);
+  assert.deepEqual(startPlan({ mode: 'bypassPermissions' }, undefined, caps).settings, [['mode', 'bypassPermissions']]);
   assert.deepEqual(startPlan({ mode: 'auto' }, undefined, { gui: true, modeLock: '' }).settings, [['mode', 'auto']], 'fallback has auto');
   assert.deepEqual(startPlan({ mode: 'auto' }, undefined, { ...caps, modeLock: 'desk' }).settings, [], 'a desk keeps its mode');
 });

@@ -132,13 +132,13 @@ test('v3.120 modes: the probe error and an initialize list parse; bad, repeated 
   assert.deepEqual(ML.parseModes(null), []);
 });
 
-test('v3.120 modes: the picker shows every reported mode except bypassPermissions, Auto first; fallback = old list + auto', () => {
+test('v3.120 modes: the picker shows Full access first, dontAsk last, every reported mode; fallback = the account-free list', () => {
   const reported = ML.parseModes(PROBE_ERROR);
-  assert.deepEqual(ML.pickerModes(reported), ['auto', 'default', 'acceptEdits', 'plan', 'dontAsk']);
-  assert.deepEqual(ML.pickerModes(null), ['auto', 'default', 'acceptEdits', 'plan']);
+  assert.deepEqual(ML.pickerModes(reported), ['bypassPermissions', 'auto', 'acceptEdits', 'default', 'plan', 'dontAsk']);
+  assert.deepEqual(ML.pickerModes(null), ['bypassPermissions', 'auto', 'acceptEdits', 'default', 'plan']);
   assert.deepEqual(ML.pickerModes([]), ML.pickerModes(undefined));
   assert.ok(ML.allowedMode(reported, 'dontAsk'));
-  assert.ok(!ML.allowedMode(reported, 'bypassPermissions'), 'never chosen in a picker');
+  assert.ok(ML.allowedMode(reported, 'bypassPermissions'), 'Full access is a normal pick now');
   assert.ok(!ML.allowedMode(null, 'dontAsk'), 'the fallback does not know it');
   assert.ok(ML.allowedMode(null, 'auto'));
   assert.ok(!ML.allowedMode(reported, 'nope'));

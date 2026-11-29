@@ -738,6 +738,12 @@ test('v3.121 chat:setting: only from the window; a skip-permissions or desk sess
   assert.equal(STU.leavesBypass('bypass', 'model', 'opus'), false);
   assert.equal(STU.leavesBypass('desk', 'mode', 'plan'), false, 'a desk keeps its rules');
   assert.equal(STU.leavesBypass('', 'mode', 'plan'), false);
+  // Full access picked in a free chat enters bypass; a held chat (bypass/desk), other modes and other keys do not
+  assert.equal(STU.entersBypass('', 'mode', 'bypassPermissions'), true);
+  assert.equal(STU.entersBypass('', 'mode', 'plan'), false);
+  assert.equal(STU.entersBypass('', 'model', 'bypassPermissions'), false);
+  assert.equal(STU.entersBypass('bypass', 'mode', 'bypassPermissions'), false, 'already on');
+  assert.equal(STU.entersBypass('desk', 'mode', 'bypassPermissions'), false, 'a desk keeps its rules');
   const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const h = MAIN.slice(MAIN.indexOf("ipcMain.handle('chat:setting'"), MAIN.indexOf("ipcMain.handle('chat:setting'") + 500);
   assert.match(h, /^ipcMain\.handle\('chat:setting', async \(e, id, key, value\) => \{\n\s+if \(!fromWin\(e\)\) return 'bad';/);
