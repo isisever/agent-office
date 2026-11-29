@@ -3,18 +3,19 @@
 //   item: { label, onSelect?, checked?, disabled? }            a row; a click runs onSelect and closes the whole menu
 //         { label, submenu: item[], disabled? }                 a row with a "›": opens a flyout to the right (left if it
 //                                                               would overflow) on hover, click, Enter or ArrowRight
+//         swatch (optional, on a row): a color chip before the label; a CSS color, or 'none' for an empty outlined chip
 //         { title }                                             a muted heading (not focusable)
 // Keys: ArrowUp/Down move, ArrowRight/Enter open a submenu and focus its first row, ArrowLeft/Escape go back to the parent
 // row (Escape on the top menu closes it). Only one menu is open at a time. Every text goes in with textContent.
 
 import { flyoutPosition, stepIndex, FLYOUT_MARGIN, HOVER_INTENT_MS } from '../src/menu-flyout.mjs';
 
-/** @typedef {{ label?: string, title?: string, onSelect?: () => void, checked?: boolean, disabled?: boolean, submenu?: MenuItem[] }} MenuItem */
+/** @typedef {{ label?: string, title?: string, onSelect?: () => void, checked?: boolean, swatch?: string, disabled?: boolean, submenu?: MenuItem[] }} MenuItem */
 
 /** @type {(() => void) | null} */
 let closeCurrent = null;
 
-/** @param {{ x: number, y: number, items: MenuItem[] }} opts */
+/** @param {{ x: number, y: number, items: MenuItem[], onClose?: () => void, focusFirst?: boolean }} opts */
 export function openMenu(opts) {
   closeCurrent?.();
   /** @type {{ el: HTMLElement, rows: { item: MenuItem, el: HTMLElement | null }[], idx: number, owner: HTMLElement | null }[]} */
@@ -32,6 +33,7 @@ export function openMenu(opts) {
     window.removeEventListener('blur', close);
     window.removeEventListener('resize', close);
     if (closeCurrent === close) closeCurrent = null;
+    opts.onClose?.();
   }
   /** @param {Event} e */
   function onOutside(e) { const t = e.target; if (t instanceof Node && stack.some((p) => p.el.contains(t))) return; close(); }
@@ -81,6 +83,13 @@ export function openMenu(opts) {
         c.setAttribute('aria-hidden', 'true');
         c.textContent = item.checked ? '✓' : '';
         r.append(c);
+      }
+      if (item.swatch) {
+        const sw = document.createElement('span');
+        sw.className = 'st-grp-tag' + (item.swatch === 'none' ? ' st-grp-none' : '');
+        sw.setAttribute('aria-hidden', 'true');
+        if (item.swatch !== 'none') sw.style.setProperty('--grp', item.swatch);
+        r.append(sw);
       }
       const label = document.createElement('span');
       label.className = 'st-ctx-label';
@@ -167,5 +176,6 @@ export function openMenu(opts) {
   window.addEventListener('blur', close);
   window.addEventListener('resize', close);
   closeCurrent = close;
+  if (opts.focusFirst) { const i = root.rows.findIndex((r) => r.el); if (i >= 0) setActive(0, i); }
   return { close };
 }

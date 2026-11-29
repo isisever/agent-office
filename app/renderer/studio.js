@@ -595,31 +595,20 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     setTimeout(() => { input.focus(); input.select(); }, 0);
     return input;
   }
-  /** v3.182 A group's right-click menu: rename, color (8 swatches or none), ungroup. */
+  /** v3.182 A group's right-click menu: rename, color (flyout of swatches or none), ungroup, via the shared openMenu. */
   function groupMenu(/** @type {{ name: string, color: string }} */ sec, /** @type {number} */ x, /** @type {number} */ y, /** @type {HTMLElement | null} */ back) {
-    document.querySelector('.st-ctx')?.remove();
-    const row = (/** @type {Node[]} */ kids, /** @type {() => void} */ run, /** @type {Record<string, string>} */ extra = {}) => el('div', { class: 'st-ctx-row', tabindex: '-1', ...extra, onclick: () => { close(); run(); } }, ...kids);
-    const colorRow = (/** @type {string} */ id) => row(
-      [id ? el('span', { class: 'st-grp-tag', style: `--grp: var(--grp-${id})`, 'aria-hidden': 'true' }) : el('span', { class: 'st-grp-tag st-grp-none', 'aria-hidden': 'true' }), el('span', {}, id ? t(`studio.groupColor_${id}`) : t('studio.groupColorNone')), sec.color === id || (!id && !sec.color) ? el('span', { class: 'st-ctx-check' }, '✓') : null].filter(Boolean),
-      () => { api.projects?.setGroupColor?.(sec.name, id)?.then?.(refresh); }, { role: 'menuitemradio', 'aria-checked': String(sec.color === id || (!id && !sec.color)) });
-    const menuEl = el('div', { class: 'st-ctx', role: 'menu', style: `left:${x}px;top:${y}px` },
-      row([t('studio.groupRename')], () => { editing = { name: sec.name }; draw(); }, { role: 'menuitem' }),
-      el('div', { class: 'st-ctx-title' }, t('studio.groupMenuColor')),
-      ...GROUP_COLORS.map(colorRow), colorRow(''),
-      row([t('studio.ungroup')], () => { closedSect.delete(sec.name); api.projects?.renameGroup?.(sec.name, '')?.then?.(refresh); }, { role: 'menuitem' }));
-    const off = (/** @type {Event} */ e) => { if (e.target instanceof Node && menuEl.contains(e.target)) return; close(); };
-    function close() { menuEl.remove(); document.removeEventListener('mousedown', off, true); back?.focus(); }
-    menuEl.addEventListener('keydown', (e) => {
-      const rows = /** @type {HTMLElement[]} */ ([...menuEl.querySelectorAll('.st-ctx-row')]);
-      const i = rows.indexOf(/** @type {HTMLElement} */ (document.activeElement));
-      if (e.key === 'Escape') { e.preventDefault(); close(); }
-      else if (e.key === 'ArrowDown') { e.preventDefault(); rows[(i + 1) % rows.length].focus(); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); rows[(i - 1 + rows.length) % rows.length].focus(); }
-      else if (e.key === 'Enter' && i >= 0) { e.preventDefault(); rows[i].click(); }
+    const cur = sec.color || '';
+    openMenu({
+      x, y, focusFirst: Boolean(back), onClose: () => back?.focus(),
+      items: [
+        { label: t('studio.groupRename'), onSelect: () => { editing = { name: sec.name }; draw(); } },
+        { label: t('studio.groupMenuColor'), submenu: [
+          ...GROUP_COLORS.map((id) => ({ label: t(`studio.groupColor_${id}`), swatch: `var(--grp-${id})`, checked: cur === id, onSelect: () => { api.projects?.setGroupColor?.(sec.name, id)?.then?.(refresh); } })),
+          { label: t('studio.groupColorNone'), swatch: 'none', checked: !cur, onSelect: () => { api.projects?.setGroupColor?.(sec.name, '')?.then?.(refresh); } },
+        ] },
+        { label: t('studio.ungroup'), onSelect: () => { closedSect.delete(sec.name); api.projects?.renameGroup?.(sec.name, '')?.then?.(refresh); } },
+      ],
     });
-    document.body.append(menuEl);
-    document.addEventListener('mousedown', off, true);
-    /** @type {HTMLElement | undefined} */ (menuEl.querySelector('.st-ctx-row'))?.focus();
   }
   /** A group heading: collapse, rename (double click), color + ungroup (right click); a project dropped on it goes to the end of the group. */
   function sectionHead(/** @type {{ name: string, items: any[], color: string }} */ sec) {
