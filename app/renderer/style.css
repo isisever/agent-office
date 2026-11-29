@@ -623,6 +623,8 @@ body.dragging #terminal, body.dragging #office, body.dragging .chat-host, body.d
 .chat-send { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 .chat-why { font-size: 11px; color: var(--danger); }
 .chat-why[hidden] { display: none; }
+.chat-fa-banner { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 1px solid var(--danger); border-radius: 8px; background: var(--raised); font-size: 12px; }
+.chat-fa-banner[hidden] { display: none; }
 .chat-menu { flex: 0 0 auto; max-height: 55%; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--approval); border-radius: 8px; background: var(--raised); }
 .chat-menu[hidden] { display: none; }
 .chat-menu-ctx { font-size: 11px; opacity: .7; font-family: var(--font-mono); overflow-wrap: anywhere; }
