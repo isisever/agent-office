@@ -4551,11 +4551,22 @@ ipcMain.handle('mcp:remove', (_e, sid) => {
 });
 
 // Opens the project's folder in the file manager; only a folder of a listed project.
-ipcMain.handle('projects:openFolder', async (_e, id) => {
+async function openProjectFolder(id) {
   const p = P.findProject(state, id);
   if (!p || !isDir(p.dir)) return false;
   return (await eShell.openPath(p.dir)) === ''; // '' = opened, else an error text
-});
+}
+ipcMain.handle('projects:openFolder', (_e, id) => openProjectFolder(id));
+/** The project context menu's file-manager entry: the label follows the OS; a missing folder shows an error box. */
+function showFolderItem(p) {
+  const labels = { finder: T('main.showInFinder'), explorer: T('main.showInExplorer'), folder: T('main.openFolderLinux') };
+  return {
+    label: labels[OS.fileManagerLabelKey()],
+    click: async () => {
+      if (!(await openProjectFolder(p.id))) dialog.showErrorBox(labels[OS.fileManagerLabelKey()], T('main.folderOpenFailed', { dir: p.dir }));
+    },
+  };
+}
 
 // Removing a project closes all its tabs; worktree folders are left untouched (like the project folder).
 // --- team: staff (contract v3.83, src/staff.js). The preset roles ship in roles/ (extraResources). With state.teamMode
@@ -6056,6 +6067,8 @@ ipcMain.handle('projects:menu', (_e, id) => {
         ...(p.group ? [{ label: T('main.removeFromGroup', { group: p.group }), click: () => setGroup('') }] : []),
       ],
     },
+    { type: 'separator' },
+    showFolderItem(p),
     { type: 'separator' },
     { label: T('main.moveSession'), enabled: P.engineOf(p) === 'claude', click: () => exportSession(p.id) },
     ...handoffMenu(p),

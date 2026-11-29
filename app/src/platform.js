@@ -82,6 +82,9 @@ const shortcuts = (platform = process.platform) => (isMac(platform)
   ? { paste: 'CmdOrCtrl+V', copy: null, cut: null }               // null: the role's own shortcut
   : { paste: 'Ctrl+Shift+V', copy: 'Ctrl+Shift+C', cut: 'Ctrl+Shift+X' });
 
+/** Which file-manager wording the OS uses: 'finder' (macOS), 'explorer' (Windows), 'folder' (Linux and others). */
+const fileManagerLabelKey = (platform = process.platform) => (isMac(platform) ? 'finder' : isWindows(platform) ? 'explorer' : 'folder');
+
 // The in-app updater: macOS (zip), Windows (NSIS installer, latest.yml) and the Linux AppImage. A .deb install is
 // the package manager's job.
 const canSelfUpdate = (platform = process.platform, env = process.env) =>
@@ -290,7 +293,7 @@ function dotPng(size, rgb) {
 }
 
 module.exports = {
-  isMac, isWindows, defaultShell, filesFromUriList, MAC_CLIPBOARD_FILES_JXA, filesFromMacPasteboard, linuxClipboardCommands, shortcuts, canSelfUpdate,
+  isMac, isWindows, defaultShell, filesFromUriList, MAC_CLIPBOARD_FILES_JXA, filesFromMacPasteboard, linuxClipboardCommands, shortcuts, fileManagerLabelKey, canSelfUpdate,
   envGet, withPathDir, findOnPath, findClaude, findAgy, findCommandCode, findOpenCode, cmdQuote, windowsCommand, findGitBash,
   filesFromDropFiles, filesFromFileNameW, windowsClipboardKind, pickWindowsFiles, windowsImageType, POWERSHELL_FILES, filesFromLines, dotPng,
 };
