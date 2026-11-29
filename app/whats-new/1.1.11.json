@@ -1,0 +1,77 @@
+{
+  "version": "1.1.11",
+  "items": [
+    {
+      "id": "run-while-locked",
+      "experience": "both",
+      "title": {
+        "en": "Keeps working while the Mac is locked",
+        "tr": "Mac kilitliyken de çalışmaya devam eder"
+      },
+      "body": {
+        "en": "The phone link stays up while the screen is locked and reconnects on unlock",
+        "tr": "Ekran kilitliyken telefon bağlantısı açık kalır, kilit açılınca yeniden bağlanır"
+      }
+    },
+    {
+      "id": "away-mode",
+      "experience": "both",
+      "title": {
+        "en": "Away mode",
+        "tr": "Uzakta modu"
+      },
+      "body": {
+        "en": "Black screen controlled from your phone, unlock with Touch ID or a PIN, with a fail-safe real lock",
+        "tr": "Telefondan yönetilen siyah ekran; Touch ID veya PIN ile açılır, güvenlik için gerçek kilit devreye girer"
+      }
+    },
+    {
+      "id": "vpn-globalprotect-openvpn",
+      "experience": "both",
+      "title": {
+        "en": "GlobalProtect and OpenVPN",
+        "tr": "GlobalProtect ve OpenVPN"
+      },
+      "body": {
+        "en": "Connect GlobalProtect and OpenVPN (Tunnelblick, OpenVPN GUI, openvpn) with per-profile auth modes, including password plus authenticator code",
+        "tr": "GlobalProtect ve OpenVPN (Tunnelblick, OpenVPN GUI, openvpn) profil bazlı kimlik doğrulama modlarıyla bağlanır; parola ve doğrulayıcı kodu dahil"
+      }
+    },
+    {
+      "id": "vpn-ask-password",
+      "experience": "both",
+      "title": {
+        "en": "Asks for the VPN password when not saved",
+        "tr": "Kayıtlı değilse VPN parolasını sorar"
+      },
+      "body": {
+        "en": "If no password is saved, you are asked for it when connecting",
+        "tr": "Parola kayıtlı değilse bağlanırken size sorulur"
+      }
+    },
+    {
+      "id": "sidebar-group-colors",
+      "experience": "both",
+      "title": {
+        "en": "Clearer sidebar groups with a free color picker",
+        "tr": "Daha net kenar çubuğu grupları ve serbest renk seçici"
+      },
+      "body": {
+        "en": "Group headers stand out and you can pick any color for a group",
+        "tr": "Grup başlıkları belirginleşti ve grup için istediğiniz rengi seçebilirsiniz"
+      }
+    },
+    {
+      "id": "studio-backup-account",
+      "experience": "both",
+      "title": {
+        "en": "Backup account in Studio project settings",
+        "tr": "Studio proje ayarlarında yedek hesap"
+      },
+      "body": {
+        "en": "Studio project settings now show the backup account",
+        "tr": "Studio proje ayarları artık yedek hesabı gösteriyor"
+      }
+    }
+  ]
+}

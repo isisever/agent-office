@@ -4040,6 +4040,7 @@ const away = AM.createAway({ BrowserWindow, screen, systemPreferences, app, ipcM
 });
 /** Exposed for other modules (power code) that only need to know whether Away mode is on. */
 const isAwayActive = () => away.isActive();
+SL.setAwayProbe(isAwayActive);   // Away mode is not a lock: the VPN screen-locked fast-fail must not trigger under it
 ipcMain.handle('away:state', () => ({ on: isAwayActive(), pin: !!readAwayPin(), touchId: away.hasLocalUnlock() && !readAwayPin() }));
 ipcMain.handle('away:set', (e, on) => (fromWin(e) ? (on ? away.enable() : away.disable()) : { ok: false, reason: 'not-allowed' }));
 ipcMain.handle('away:setPin', (e, pin) => {
