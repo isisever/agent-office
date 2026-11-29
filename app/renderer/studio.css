@@ -953,7 +953,12 @@ body.studio .st-ctx {
 }
 body.studio .st-ctx-title { padding: 4px 8px; color: var(--st-muted); font-size: 11px; }
 body.studio .st-ctx-row { padding: 6px 8px; border-radius: 5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body.studio .st-ctx-row:hover { background: var(--st-hover); }
+body.studio .st-ctx-row:hover, body.studio .st-ctx-row.st-ctx-active { background: var(--st-hover); }
+body.studio .st-ctx-row { display: flex; align-items: center; gap: 6px; outline: none; }
+body.studio .st-ctx-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+body.studio .st-ctx-check { width: 12px; flex: none; text-align: center; }
+body.studio .st-ctx-chevron { flex: none; margin-left: 12px; color: var(--st-muted); }
+body.studio .st-ctx-disabled { opacity: .5; cursor: default; }
 
 /* v3.150 flat Projects list: one row per project, names wrap (never an ellipsis), the account is a small muted tag */
 body.studio #studio-sidebar .st-proj { align-items: flex-start; padding-top: 4px; padding-bottom: 4px; }
