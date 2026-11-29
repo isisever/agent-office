@@ -2170,7 +2170,16 @@
     "certNames": "Geçerli adlar",
     "certValid": "Bitiş",
     "certHint": "Parmak izini BT ekibinizle karşılaştırın. Güvenirseniz yalnızca bu sertifika kabul edilir; sertifika değişirse yeniden sorulur.",
-    "certTrust": "Bu sertifikaya güven ve tekrar dene"
+    "certTrust": "Bu sertifikaya güven ve tekrar dene",
+    "card": {
+      "title": "Onayınızı bekleyen mail",
+      "attachments": "Ekler",
+      "moreLines": "…",
+      "sent": "Gönderildi.",
+      "failed": "Gönderilemedi: {reason}",
+      "discarded": "Silindi.",
+      "dismiss": "Kapat"
+    }
   },
   "voice": {
     "mic": "Konuş (basılı tut ya da tıkla, bitirmek için yine tıkla). Sesin bu bilgisayarda yazıya çevrilir.",

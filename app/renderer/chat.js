@@ -16,6 +16,7 @@ import { findPending } from '../src/chat-pending.mjs';
 import { blocks as mdBlocks } from '../src/chat-md.mjs';
 import { chipInfo, addChips, dropText, withMentions, splitMentions, pickerState, managerOffNote, modelChoices, modeChoices } from '../src/composer.mjs';
 import { icon } from './studio-icons.js';
+import { mountMailCard } from './mail-card.js';
 import { modePicker } from './mode-picker.js';
 import { shouldShowFullAccessBanner, markShown, readShown, STORE_KEY as FA_KEY } from '../src/fa-banner.mjs';
 import { parseBang, blockScript, needsConfirm, appendCapped } from '../src/chat-bash.mjs';
@@ -243,7 +244,8 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   agentView.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeAgent(); } });
   const vpnCard = h('div', { class: 'chat-menu chat-vpn-code' });
   vpnCard.hidden = true;
-  el.append(banner, fbBar, faBox, list, empty, agentView, picker, live, vpnCard, card, endBox, contBox, agentBar, replyBar, composer, why);
+  const mailCard = mountMailCard({ ptyId, h });   // pending mail drafts of this session: the person's Send / Discard
+  el.append(banner, fbBar, faBox, list, empty, agentView, picker, live, vpnCard, mailCard.el, card, endBox, contBox, agentBar, replyBar, composer, why);
   // v3.120 Studio UX: "jump to latest" while the list is scrolled up
   const jump = h('button', { class: 'chat-jump chat-studio-only', type: 'button', title: t('chat.jumpLatest'), 'aria-label': t('chat.jumpLatest'), onclick: () => { list.scrollTo?.({ top: list.scrollHeight, behavior: 'smooth' }); } }, icon('down', 14), h('span', {}, t('chat.jumpLatest')));
   jump.hidden = true;
@@ -1457,6 +1459,6 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     paste: () => pasteFromMenu(),
     /** v3.112 a line under the input (why the Terminal button did not switch). */
     note: (text) => note(String(text || '')),
-    destroy() { offBash?.(); offVpnReq?.(); offVpnDone?.(); window.clearInterval(vpnTick); for (const id of bashRuns.keys()) api.chat.bashStop(id); shown = false; window.clearInterval(timer); window.clearInterval(menuTimer); document.removeEventListener('click', closeMore); el.remove(); },
+    destroy() { mailCard.destroy(); offBash?.(); offVpnReq?.(); offVpnDone?.(); window.clearInterval(vpnTick); for (const id of bashRuns.keys()) api.chat.bashStop(id); shown = false; window.clearInterval(timer); window.clearInterval(menuTimer); document.removeEventListener('click', closeMore); el.remove(); },
   };
 }

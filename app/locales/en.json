@@ -2198,7 +2198,16 @@
     "certNames": "Valid names",
     "certValid": "Expires",
     "certHint": "Compare the fingerprint with your IT team. If you trust it, only this exact certificate is accepted; you are asked again when it changes.",
-    "certTrust": "Trust this certificate and try again"
+    "certTrust": "Trust this certificate and try again",
+    "card": {
+      "title": "Mail waiting for your approval",
+      "attachments": "Attachments",
+      "moreLines": "…",
+      "sent": "Sent.",
+      "failed": "Not sent: {reason}",
+      "discarded": "Discarded.",
+      "dismiss": "Close"
+    }
   },
   "voice": {
     "mic": "Talk (hold, or click and click again). Your voice is turned into text on this computer.",

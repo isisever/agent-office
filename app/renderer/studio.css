@@ -1184,3 +1184,15 @@ body.studio .chat-vpn-left { font-variant-numeric: tabular-nums; color: var(--st
 body.studio .chat-vpn-code .chat-send { background: var(--st-accent); color: var(--st-on-accent); border: 0; border-radius: var(--st-radius-s); }
 body.studio .chat-vpn-code .chat-cancel { background: transparent; color: var(--st-text); border: 1px solid var(--st-border-strong); border-radius: var(--st-radius-s); padding: 6px 14px; cursor: pointer; font: inherit; }
 body.studio .chat-vpn-code .chat-cancel:hover { background: var(--st-hover); }
+
+/* Mail card: a draft the session wrote, waiting for the person's Send */
+body.studio .chat-mail-cards { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; max-height: 45%; overflow-y: auto; }
+body.studio .chat-mail-card { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--st-border-strong); border-left: 3px solid var(--st-accent); border-radius: var(--st-radius); background: var(--st-raised); box-shadow: var(--st-shadow); font: 14px/1.5 var(--st-font); }
+body.studio .chat-mail-card.failed { border-left-color: var(--st-danger, #d9534f); }
+body.studio .chat-mail-card.sent { opacity: .8; }
+body.studio .chat-mail-row { overflow-wrap: anywhere; }
+body.studio .chat-mail-subject { font-weight: 600; }
+body.studio .chat-mail-body { font: 12.5px/1.5 var(--st-mono); color: var(--st-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+body.studio .chat-mail-files { margin: 2px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--st-muted); }
+body.studio .chat-mail-note { font-size: 12.5px; color: var(--st-muted); }
+body.studio .chat-mail-note:not([hidden]):not(.sent) { overflow-wrap: anywhere; }

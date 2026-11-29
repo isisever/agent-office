@@ -5179,7 +5179,7 @@ async function mailTool(tab, tool, args) {
       if (replyId && !source) return { error: 'read-first', hint: 'Read the mail with mail_read in this session before answering it.' };
       const att = MATT.validateAttachments(args.attachments, { userData: app.getPath('userData') });
       if (att.error) { mailAudit({ ...who, account: a.id, refused: att.error }); return { status: 'rejected', reason: att.error, ...(att.detail ? { file: att.detail } : {}) }; }
-      const r = MST.addDraft(loadOutbox(), { account: a, form: args, source, staff: d.staff, project: { id: d.project.id, name: d.project.name }, attachments: att.attachments });
+      const r = MST.addDraft(loadOutbox(), { account: a, form: args, source, staff: d.staff, project: { id: d.project.id, name: d.project.name }, attachments: att.attachments, tab });
       if (r.error) { mailAudit({ ...who, account: a.id, refused: r.error }); return { status: 'rejected', reason: r.error }; }
       saveOutbox(r.outbox);
       mailAudit({ ...who, account: a.id, draft: r.draft.id, to: r.draft.to.length + r.draft.cc.length, attachments: att.attachments.length, warnings: r.draft.warnings });
