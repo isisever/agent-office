@@ -74,6 +74,7 @@ function normalizeState(raw, { id = newId } = {}) {
       ...withHome(p.homeAccount, known, accountId),
       ...limitFields,   // v3.111
       ...delegatesField, // v3.56
+      ...(isStr(p.sessionId) && SID_RE.test(p.sessionId) ? { sessionId: p.sessionId } : {}),   // the main tab's conversation
       ...withTabs(normalizeTabs(p.tabs)),
     });
   }
@@ -171,6 +172,7 @@ function renameGroup(state, from, to) {
 // Tab = { n: number (≥ 2), dir?: string, worktree?: { root, repo, branch } }
 // Without dir the tab runs in the project folder; with worktree the tab is in a folder created by `git worktree add`.
 const MAIN_TAB = 1;
+const SID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/;
 const isObj = (o) => Boolean(o) && typeof o === 'object';
 const isStr = (s) => typeof s === 'string' && s.length > 0;
 
@@ -184,10 +186,9 @@ function normalizeTabs(list) {
     seen.add(t.n);
     const tab = { n: t.n };
     // v3.83 a desk: a staff member's tab (src/staff.js); sessionId = the conversation it continues
-    if (isStr(t.staffId) && /^s-[0-9a-f]{6,16}$/.test(t.staffId) && t.shell !== true) {
-      tab.staffId = t.staffId;
-      if (isStr(t.sessionId) && /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/.test(t.sessionId)) tab.sessionId = t.sessionId;
-    }
+    if (isStr(t.staffId) && /^s-[0-9a-f]{6,16}$/.test(t.staffId) && t.shell !== true) tab.staffId = t.staffId;
+    // the conversation a Claude tab continues after a restart or an update (every non-shell tab, not only desks)
+    if (t.shell !== true && isStr(t.sessionId) && /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/.test(t.sessionId)) tab.sessionId = t.sessionId;
     const w = t.worktree;
     if (isStr(t.dir) && isObj(w) && isStr(w.root) && isStr(w.repo) && isStr(w.branch)) {
       tab.dir = t.dir;
@@ -596,12 +597,19 @@ function setParallel(state, id, value) {
 /** v3.83 a project's desks (staff tabs) → [{ n, staffId, sessionId? }]; deskOf: one member's desk there, or null. */
 const desksOf = (project) => tabsOf(project).filter((t) => t.staffId);
 const deskOf = (project, staffId) => desksOf(project).find((t) => t.staffId === staffId) || null;
-/** v3.83 the desk's conversation id, kept on the tab so the desk continues it after a restart. */
+/** The tab's conversation id (n = MAIN_TAB: the project's own), kept so it continues that conversation after a restart or an update. An empty id clears it. */
 function setDeskSession(state, projectId, n, sessionId) {
   const p = findProject(state, projectId);
+  if (!p) return state;
+  const drop = (o) => { const { sessionId: _s, ...rest } = o; return rest; };
+  const apply = (o) => (sessionId ? { ...o, sessionId } : drop(o));
+  if (n === MAIN_TAB) {
+    if ((p.sessionId || '') === (sessionId || '')) return state;
+    return { ...state, projects: state.projects.map((x) => (x.id !== projectId ? x : apply(x))) };
+  }
   const t = tabsOf(p).find((x) => x.n === n);
-  if (!p || !t?.staffId || t.sessionId === sessionId) return state;
-  return { ...state, projects: state.projects.map((x) => (x.id !== projectId ? x : { ...x, tabs: tabsOf(x).map((y) => (y.n === n ? { ...y, sessionId } : y)) })) };
+  if (!t || t.shell || (t.sessionId || '') === (sessionId || '')) return state;
+  return { ...state, projects: state.projects.map((x) => (x.id !== projectId ? x : { ...x, tabs: tabsOf(x).map((y) => (y.n === n ? apply(y) : y)) })) };
 }
 
 /** Whether the project lets Agent Office add its files. */

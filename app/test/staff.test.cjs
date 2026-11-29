@@ -136,8 +136,10 @@ test('member tools (v3.84): known server ids kept; a desk gets them on top of it
 const P = require('../src/projects.js');
 
 test('desks: a staff tab keeps staffId and sessionId; resolvePty gives a desk its member’s own account', () => {
-  const tabs = P.normalizeTabs([{ n: 2, staffId: 's-a1b2c3', sessionId: 'abc-1' }, { n: 3, staffId: 'nope', sessionId: 'x' }, { n: 4, staffId: 's-a1b2c3', shell: true, dir: '/w' }]);
+  const tabs = P.normalizeTabs([{ n: 2, staffId: 's-a1b2c3', sessionId: 'abc-1' }, { n: 3, staffId: 'nope', sessionId: 'x y' }, { n: 4, staffId: 's-a1b2c3', shell: true, dir: '/w' }]);
   assert.deepEqual(tabs, [{ n: 2, staffId: 's-a1b2c3', sessionId: 'abc-1' }, { n: 3 }, { n: 4, dir: '/w', shell: true }]);
+  // an invalid id is dropped, a shell tab never keeps one, a plain tab keeps a valid one
+  assert.deepEqual(P.normalizeTabs([{ n: 5, sessionId: 'ok-1' }, { n: 6, sessionId: '../x' }, { n: 7, shell: true, dir: '/w', sessionId: 'ok-2' }]), [{ n: 5, sessionId: 'ok-1' }, { n: 6 }, { n: 7, dir: '/w', shell: true }]);
   const state = {
     accounts: [{ id: 'default' }, { id: 'work' }], projects: [{ id: 'p1', dir: '/w/p1', accountId: 'default', tabs: [{ n: 2, staffId: 's-a1b2c3' }, { n: 3, staffId: 's-bbbbbb' }] }],
     staff: [{ ...ayse, id: 's-a1b2c3', accountId: 'work' }, { id: 's-bbbbbb', name: 'Mert', role: { preset: 'qa' }, projects: 'all' }],

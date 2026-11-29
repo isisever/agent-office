@@ -24,6 +24,7 @@ const TA = require('./src/term-asks.js');
 const PO = require('./src/project-op.js');
 const TR = require('./src/transfer.js');
 const TIO = require('./src/transfer-io.js');
+const RP = require('./src/resume-pick.js');
 const CHAT = require('./src/chat.js');
 const GS = require('./src/gui-session.js');   // v3.108 GUI chat: the SDK protocol
 const GP = require('./src/gui-proc.js');
@@ -452,7 +453,7 @@ function killPty(id) {
 // Quitting (window closed, Quit, the updater's quitAndInstall): one last look at which tabs are mid-turn, so they
 // resume at the next launch; then the ptys go without clearing their marks.
 function killAll() {
-  if (!quitting && state) checkTurns();
+  if (!quitting && state) { checkTurns(); try { persistTabSessions(); } catch {} }
   quitting = true;
   for (const id of [...terms.keys(), ...logins.keys()]) killPty(id);
   for (const t of relays.values()) { release(t); if (t.pid) dying.push(t.pid); try { t.kill(); } catch {} }
@@ -1415,9 +1416,19 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   const sl = usageStatusLine(project, configDir, cwd, usageKey(id));
   const settings = M.withMemorySetting(sl?.settings, isDir(cwd) ? projectMemoryDir(cwd, configDir) : null);
   // v3.83 a desk continues its own conversation (kept on the tab), when its transcript is still there
-  if (!sessionId && tab?.staffId && tab.sessionId && TIO.findTranscript(cwd, tab.sessionId, configDir, app.getPath('home'))) sessionId = tab.sessionId;
-  const isResume = Boolean(sessionId) || (resume && (!tab || Boolean(tab.worktree)) && hasHistory(cwd, configDir));
-  const resumeArgs = sessionId ? ['--resume', sessionId] : isResume ? ['--continue'] : [];
+  let isResume = Boolean(sessionId);
+  let resumeArgs = sessionId ? ['--resume', sessionId] : [];
+  if (!sessionId) {
+    // v3.83 a desk continues its own conversation; since the update fix every Claude tab does (src/resume-pick.js)
+    const kind = tab?.staffId ? 'desk' : tab?.worktree ? 'worktree' : tab ? 'plain' : 'main';
+    const saved = (tab ? tab.sessionId : project.sessionId) || '';
+    const savedOf = (x) => (x === P.MAIN_TAB ? project.sessionId : P.tabsOf(project).find((t) => t.n === x)?.sessionId);
+    const claimed = RP.claimedFor({ live: liveSids(), order: [P.MAIN_TAB, ...P.tabsOf(project).map((t) => t.n)], selfN: tab?.n ?? P.MAIN_TAB, savedOf, main: kind === 'main' });
+    const pick = RP.pickResume({ kind, resume, savedSid: saved, savedTranscript: Boolean(saved) && Boolean(TIO.findTranscriptIn(cwd, saved, configDir, app.getPath('home'))), claimed, hasHistory: kind !== 'plain' && hasHistory(cwd, configDir), worktree: Boolean(tab?.worktree), newestFirst: () => TIO.sessionsNewestFirst(cwd, configDir, app.getPath('home')) });
+    resumeArgs = pick.args;
+    isResume = pick.args.length > 0;
+    if (pick.clear && kind !== 'desk') { state = P.setDeskSession(state, project.id, tab ? tab.n : P.MAIN_TAB, ''); saveState(); }
+  }
   // Default's plugins and MCP servers for other accounts, other projects' MCP servers (--plugin-dir each,
   // --mcp-config <file>; see shared-config.js) and the office directory naming them (contract v3.9)
   // v3.35 one boss: a manager-mode boss tab (the main tab) gets the agent-office MCP server; its token only in that file
@@ -2063,7 +2074,7 @@ function startWithPrompt(id, text) {
     const sid = validSid(readJson(Z.claudePidFile(A.accountOf(state, r.project).configDir, app.getPath('home'), t.pid))?.sessionId);
     if (sid && sessionPrompted(sid, A.accountOf(state, r.project).configDir)) return false;
   }
-  startPty(id, { resume: r.tab ? true : state.resume !== false, prompt: text, forcePrompt: true });
+  startPty(id, { resume: r.tab && (r.tab.staffId || r.tab.worktree) ? true : state.resume !== false, prompt: text, forcePrompt: true });   // a plain tab follows the resume setting
   const now = terms.get(id);
   if (!now) return false;
   startedWith.set(id, now);
@@ -5249,18 +5260,33 @@ function deskStates() {
 }
 // every 3 s: a desk's conversation id is kept on its tab (it continues it after a restart); the renderer gets the states
 let deskKey = '';
-setInterval(() => {
+// Keeps the live conversation id of every extra Claude tab (not only desks) in state.json: after a restart or an update
+// the tab resumes it (--resume) instead of starting an empty session. Also called from killAll, before the ptys die.
+function persistTabSessions() {
   if (!state || !isLoaded) return;
   let next = state;
-  for (const p of state.projects) for (const t of P.desksOf(p)) {
-    const id = P.tabPtyId(p.id, t.n);
-    const term = terms.get(id);
-    if (!term) continue;
-    const r = P.resolvePty(next, id);
-    const sid = r ? validSid(readJson(Z.claudePidFile(A.accountOf(next, r.project).configDir, app.getPath('home'), term.pid))?.sessionId) : '';
-    if (sid) next = P.setDeskSession(next, p.id, t.n, sid);
+  for (const p of state.projects) {
+    if (P.engineOf(p) !== 'claude') continue;
+    const proj = () => next.projects.find((x) => x.id === p.id);
+    const nums = [P.MAIN_TAB, ...P.tabsOf(p).filter((t) => !t.shell).map((t) => t.n)];
+    const rows = nums.map((n) => {
+      const id = P.tabPtyId(p.id, n);
+      const term = terms.get(id);
+      const r = P.resolvePty(next, id);
+      const saved = (n === P.MAIN_TAB ? proj()?.sessionId : P.tabsOf(proj()).find((t) => t.n === n)?.sessionId) || '';
+      const live = term && r ? (term.gui ? validSid(term.sessionId()) : validSid(readJson(Z.claudePidFile(A.accountOf(next, r.project).configDir, app.getPath('home'), term.pid))?.sessionId)) : '';
+      return { n, saved, live, running: Boolean(term) };
+    });
+    RP.dedupeSessions(rows).forEach(({ n, sid }, i) => {
+      const row = rows[i];
+      if (sid !== row.saved && (row.running || !sid)) next = P.setDeskSession(next, p.id, n, sid);
+    });
   }
   if (next !== state) commit(next);
+}
+setInterval(() => {
+  if (!state || !isLoaded) return;
+  persistTabSessions();
   const desks = deskStates();
   const k = JSON.stringify(desks);
   if (k !== deskKey) { deskKey = k; send('staff:desks', desks); }
