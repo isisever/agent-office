@@ -1847,7 +1847,9 @@
         "notResumable": "This stage can no longer be continued here.",
         "tooOld": "Blocked more than 7 days ago: have the work dispatched again.",
         "openCap": "Too many open tasks on the board. Try again when some have ended.",
-        "readOnly": "Agent Office cannot save its state right now, so nothing was sent."
+        "readOnly": "Agent Office cannot save its state right now, so nothing was sent.",
+        "notRunning": "The session is not running here, so the reply could not be sent.",
+        "locked": "This chat is locked right now; try again in a moment."
       }
     },
     "view": {
@@ -1858,6 +1860,9 @@
     "dismiss": "Dismiss",
     "readReport": "Read report",
     "answer": "Answer",
+    "answerPlaceholder": "Type your reply",
+    "answerSend": "Send",
+    "answerCancel": "Cancel",
     "retryTip": "Send this task again as a new one",
     "dismissTip": "Mark this task as handled; it is not sent again"
   },

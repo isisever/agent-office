@@ -71,6 +71,7 @@ const { createCtlQueue, serializeQueue, loadQueue } = require('./src/ctl-queue.j
 const OM = require('./src/office-mcp.js');
 const HQ = require('./src/hq.js');
 const { ctlRetry } = require('./src/ctl-retry.js');
+const HQA = require('./src/hq-answer.js');
 const HO = require('./src/hq-order.js');
 const CH = require('./src/hq-chain.js');
 const DR = require('./src/desk-rules.js');
@@ -3263,6 +3264,22 @@ ipcMain.handle('hq:retry', async (_e, id) => {
     dispatch: (args) => hqDispatch(args, { keepRequest: true }),
   }, id);
   return r.ok ? hqView() : { ...hqView(), refused: r.refused };
+});
+// Desktop Board "Answer": the typed reply goes where the phone's answer goes (ctlOpNow 'answer' for an open ask) or, with no
+// open ask left, through chat:send. → hqView() on success, { ...hqView(), refused } otherwise.
+ipcMain.handle('hq:answer', (_e, id, text) => {
+  if (typeof id !== 'string' || !HQA.canReply({ id, status: 'needs-approval' })) return { ...hqView(), refused: 'not-answerable' };
+  if (!stateWritable) return { ...hqView(), refused: 'read-only' };
+  const body = HQA.cleanReply(text);
+  if (!body) return { ...hqView(), refused: 'empty' };
+  const rec = loadDispatches().get(id);
+  const into = rec && rec.pub === 'self' ? rec.into : '';
+  const r = into ? P.resolvePty(state, into) : null;
+  const t = into ? terms.get(into) : null;
+  if (!r || !t?.gui) return { ...hqView(), refused: 'not-running' };
+  const plan = HQA.replyPlan(t.asks(), body);
+  const res = plan.op === 'answer' ? ctlOpNow('answer', into, { askId: plan.askId, answer: plan.answer }, r, t) : chatSend(into, plan.text);
+  return res === 'ok' ? hqView() : { ...hqView(), refused: res === 'locked' ? 'locked' : 'not-running' };
 });
 ipcMain.handle('hq:openFolder', () => eShell.openPath(hqDir()));
 ipcMain.handle('hq:report', (_e, id) => { const f = HQ.taskFile(hqDir(), String(id), 'report.md'); try { return f ? fs.readFileSync(f, 'utf8') : ''; } catch { return ''; } });
