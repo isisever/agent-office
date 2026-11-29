@@ -63,34 +63,135 @@ function scutilAdapter(execFile) {
   };
 }
 
+/** The FortiClient VPN profile names (keys of Profiles in vpn.plist). Only the names are read: the file also holds
+ *  encrypted credentials and server settings, which are never extracted, parsed or logged. */
+const FORTI_CONF = '/Library/Application Support/Fortinet/FortiClient/conf/vpn.plist';
+function parseFortiProfiles(json) {
+  let o; try { o = JSON.parse(json); } catch { return []; }
+  return Object.keys(o && typeof o === 'object' ? o : {}).map(cleanName).filter(Boolean).sort((a, b) => a.localeCompare(b));
+}
+
 /**
- * FortiClient on macOS registers a Network Extension VPN service (`com.fortinet.forticlient.macos.vpn`), so it is driven
- * with `scutil --nc` like a built-in VPN: no UI scripting, no credential handled here (FortiClient keeps its saved login;
- * a token/SSO prompt, if the gateway wants one, is shown by FortiClient itself and the up flow waits for the result).
- * `up` fails loudly when the service stays disconnected, instead of leaving the person to guess.
+ * System Events script that drives the FortiClient window (its web UI is exposed through AXManualAccessibility).
+ * argv: action ('connect' | 'disconnect') and the profile name; the name is data (an argv item), never spliced into code.
+ * Needs the Accessibility permission for the calling app. No credential is typed: FortiClient uses its saved login.
  */
-function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), settleMs = 1500, tries = 30 } = {}) {
+const FORTI_UI_SCRIPT = [
+  'on run argv',
+  '  set act to item 1 of argv',
+  '  set prof to item 2 of argv',
+  '  tell application "FortiClient" to activate',
+  '  tell application "System Events"',
+  '    repeat 20 times',
+  '      if exists process "FortiClient" then exit repeat',
+  '      delay 0.5',
+  '    end repeat',
+  '    tell process "FortiClient"',
+  '      try',
+  '        set value of attribute "AXManualAccessibility" to true',
+  '      end try',
+  '      repeat 20 times',
+  '        if (count of windows) > 0 then exit repeat',
+  '        delay 0.5',
+  '      end repeat',
+  '      if (count of windows) is 0 then error "FortiClient window not available"',
+  '      delay 1',
+  '      set els to entire contents of group 1 of window 1',
+  '      if act is "disconnect" then',
+  '        repeat with e in els',
+  '          try',
+  '            if role of e is "AXButton" and name of e is "Disconnect" then',
+  '              click e',
+  '              return "ok"',
+  '            end if',
+  '          end try',
+  '        end repeat',
+  '        error "FortiClient has no Disconnect button (not connected in the app)"',
+  '      end if',
+  '      set pop to missing value',
+  '      repeat with e in els',
+  '        try',
+  '          if role of e is "AXPopUpButton" and name of e is "VPN Name" then',
+  '            set pop to e',
+  '            exit repeat',
+  '          end if',
+  '        end try',
+  '      end repeat',
+  '      if pop is missing value then error "FortiClient VPN Name selector not found (already connected or on another page)"',
+  '      if (value of pop as text) is not prof then',
+  '        click pop',
+  '        delay 0.5',
+  '        set picked to false',
+  '        repeat with mi in (menu items of menu 1 of pop)',
+  '          try',
+  '            if (title of mi as text) is prof then',
+  '              click mi',
+  '              set picked to true',
+  '              exit repeat',
+  '            end if',
+  '          end try',
+  '        end repeat',
+  '        if not picked then error "FortiClient profile not found in the selector"',
+  '        delay 0.5',
+  '      end if',
+  '      repeat with e in els',
+  '        try',
+  '          if role of e is "AXButton" and name of e is "Connect" then',
+  '            click e',
+  '            return "ok"',
+  '          end if',
+  '        end try',
+  '      end repeat',
+  '      error "FortiClient Connect button not found"',
+  '    end tell',
+  '  end tell',
+  'end run',
+].join('\n');
+
+/**
+ * FortiClient on macOS has ONE system VPN service (Network Extension `com.fortinet.forticlient.macos.vpn`, listed as "VPN") for
+ * all its profiles; `scutil --nc start` only wakes the extension and never receives the server or user, so the tunnel does not
+ * come up. The FortiClient app pushes the chosen profile's config to the extension, so `up` drives the app (selector + Connect
+ * button through System Events, see FORTI_UI_SCRIPT; FortiClient exposes no URL scheme, CLI or AppleScript dictionary for
+ * this) and then polls the service state. Profiles are the FortiClient profile names. No credential is handled here.
+ */
+function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), settleMs = 1500, tries = 30, confPath = FORTI_CONF } = {}) {
   const nc = (...a) => run(execFile, '/usr/sbin/scutil', ['--nc', ...a]);
+  const service = async () => parseScutilList((await nc('list')).stdout).find((x) => x.forti);
+  const ui = (action, name) => run(execFile, '/usr/bin/osascript', ['-e', FORTI_UI_SCRIPT, action, name]).catch((e) => {
+    if (/not allowed assistive|1002|-25211/.test(e.message)) throw new Error('Agent Office needs the Accessibility permission (System Settings > Privacy & Security > Accessibility) to drive FortiClient');
+    throw e;
+  });
+  const profiles = async () => parseFortiProfiles((await run(execFile, '/usr/bin/plutil', ['-extract', 'Profiles', 'json', '-o', '-', confPath])).stdout);
   return {
     id: 'forticlient',
     available: () => true,
-    list: async () => parseScutilList((await nc('list')).stdout).filter((x) => x.forti).map((x) => x.name),
-    status: async (name) => parseScutilStatus((await nc('status', name)).stdout),
+    list: async () => ((await service()) ? profiles() : []),
+    // The service is shared by every profile, so this is the state of FortiClient's tunnel as a whole.
+    status: async () => { const s = await service(); return s ? parseScutilStatus((await nc('status', s.name)).stdout) : 'unknown'; },
     up: async (name) => {
-      const known = parseScutilList((await nc('list')).stdout).find((x) => x.forti && x.name === name);
-      if (!known) throw new Error('FortiClient VPN service not found');
-      if (known.state === 'connected') return;
-      if (known.state !== 'connecting') await nc('start', name);
+      const svc = await service();
+      if (!svc) throw new Error('FortiClient VPN service not found');
+      if (!(await profiles()).includes(name)) throw new Error(`FortiClient profile not found: ${name}`);
+      if (svc.state === 'connected') return;   // one tunnel at a time; disconnect first to switch profiles
+      if (svc.state !== 'connecting') await ui('connect', name);
       let last = 'unknown';
+      let seenActive = false;
       for (let i = 0; i < tries; i++) {
         await sleep(settleMs);
-        last = parseScutilStatus((await nc('status', name)).stdout);
+        last = parseScutilStatus((await nc('status', svc.name)).stdout);
         if (last === 'connected') return;
-        if (last === 'disconnected') throw new Error('FortiClient did not start the tunnel; connect once in FortiClient with "Save Password" enabled, then retry');
+        if (last === 'connecting') seenActive = true;
+        else if (last === 'disconnected' && seenActive) throw new Error('FortiClient could not bring the tunnel up; check the profile in FortiClient (saved password, token prompt)');
       }
       throw new Error(`FortiClient is still ${last === 'connecting' ? 'connecting' : last} after ${Math.round(tries * settleMs / 1000)}s (waiting for a login prompt or token in FortiClient?); not connected`);
     },
-    down: async (name) => { await nc('stop', name); },
+    down: async (name) => {
+      const svc = await service();
+      if (!svc) throw new Error('FortiClient VPN service not found');
+      if (svc.state === 'disconnected') return;
+      try { await ui('disconnect', name); } catch { await nc('stop', svc.name); }
+    },
   };
 }
 
@@ -231,8 +332,7 @@ const consentIds = (consent) => [...new Set(normalizeConsent(consent).map(idOf))
  */
 function decide({ consent, profileId, action, hash = '' }) {
   if (action !== 'up' && action !== 'down') return 'allow';
-  // 1.1.7 stored FortiClient consent as `scutil:<name>`; the profile is now `forticlient:<name>`
-  const entries = normalizeConsent(consent).map((e) => (e.startsWith('scutil:') && profileId.startsWith('forticlient:') && e.slice(7) === profileId.slice(12) ? profileId : e));
+  const entries = normalizeConsent(consent);
   return entries.includes(hash ? `${profileId}#${hash}` : profileId) ? 'allow' : 'ask';
 }
 const grant = (consent, profileId, hash = '') => normalizeConsent([...normalizeConsent(consent).filter((x) => idOf(x) !== profileId), hash ? `${profileId}#${hash}` : profileId]);
@@ -281,6 +381,6 @@ async function runCommand({ action, profile } = /** @type {{ action?: string, pr
 
 module.exports = {
   run, parseScutilList, parseScutilStatus, parseRasList, parseRasdialStatus, parseTailscaleStatus, whichIn,
-  scutilAdapter, forticlientAdapter, rasdialAdapter, wgAdapter, tailscaleAdapter, adaptersFor, createVpn,
+  scutilAdapter, forticlientAdapter, parseFortiProfiles, FORTI_UI_SCRIPT, rasdialAdapter, wgAdapter, tailscaleAdapter, adaptersFor, createVpn,
   normalizeConsent, consentIds, idOf, decide, grant, revoke, runCommand, ACTIONS,
 };
