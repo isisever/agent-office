@@ -51,6 +51,8 @@
     "commands": "Komutlar",
     "projects": "Projeler",
     "newGroup": "Yeni grup",
+    "addProject": "Proje ekle…",
+    "addMenu": "Proje veya grup ekle",
     "newGroupPh": "{project} için yeni grup",
     "ungrouped": "Grupsuz",
     "moveToGroup": "Gruba taşı",
