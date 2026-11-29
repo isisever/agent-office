@@ -38,7 +38,7 @@ function setGroupColor(state, name, id) {
 /** State without the colors of groups that have no member project. */
 function pruneGroupColors(state) {
   if (!state.groupColors) return state;
-  const used = new Set((state.projects || []).map((p) => groupKey(p.group)).filter(Boolean));
+  const used = new Set([...(state.projects || []).map((p) => groupKey(p.group)), ...Object.values(state.remoteGroups || {}).map((g) => groupKey(g))].filter(Boolean));   // v3.183 remote members count too
   const cur = cleanGroupColors(state.groupColors);
   const next = Object.fromEntries(Object.entries(cur).filter(([k]) => used.has(k)));
   if (Object.keys(next).length === Object.keys(state.groupColors).length) return state;

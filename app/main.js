@@ -6073,6 +6073,11 @@ ipcMain.handle('projects:renameGroup', (_e, from, to) => {
   broadcast();
   return { ok: true };
 });
+ipcMain.handle('projects:setRemoteGroup', (_e, key, group) => {   // v3.183 a remote project's group, keyed by machine id + remote project id
+  commit(P.setRemoteGroup(state, String(key || ''), group));
+  broadcast();
+  return { ok: true };
+});
 ipcMain.handle('projects:setGroupColor', (_e, name, colorId) => {
   commit(P.setGroupColor(state, String(name || ''), String(colorId || '')));
   broadcast();
@@ -7436,7 +7441,7 @@ ipcMain.handle('studio:sessions', (e) => {
     experience: STU.normalizeExperience(state.experience),
     user: studioUser(P.findProject(state, state.activeId)),
     // v3.153 paired machines' projects (live while online, last known when offline): the Projects list shows them as rows
-    remotes: HQ.remoteRows(peerCache(), liveRemotes()),
+    remotes: HQ.remoteRows(peerCache(), liveRemotes()).map((r) => ({ ...r, group: (state.remoteGroups || {})[r.key] || '' })),   // v3.183 group by remote key
     projects: STU.listSessions({ projects, status: snapshot().status, recent: studioRecentWithHistory(), activeId: state.activeId, staff: state.staff || [], accountOf: studioAccountLabel, homeOf: studioHomeLabel, infoOf: studioTabInfo, names: SN.normalizeNames(state.sessionNames) }),
   };
 });

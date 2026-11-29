@@ -466,7 +466,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       el('span', { class: 'st-title' }, name),
       rs === 'needs' ? needsLabel(stateText, t('studio.waiting')) : null);
   }
-  function remoteEl(/** @type {any} */ g) {
+  function remoteEl(/** @type {any} */ g, /** @type {string} */ color = '') {
     const open = remoteOpen.has(g.key) || Boolean(query);
     const rst = remoteState(g);
     const rText = rst === 'needs' ? t('studio.waitingShort') : rst === 'working' ? t('studio.working') : rst === 'asleep' ? t('studio.asleep') : '';
@@ -500,7 +500,14 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         kids.push(el('div', { class: `st-sub cmd-${o.status}` }, `${o.firstLine} — ${o.status === 'rejected' ? t('devices.cmd.rejected', { reason: t(`devices.reason.${o.reason}`) }) : t(`devices.cmd.${o.status}`)}`));
       }
     }
-    return el('div', { class: `st-group st-remote-group${g.dim ? ' st-dim' : ''}` }, head, ...kids);
+    head.dataset.remoteKey = g.key;
+    head.addEventListener('contextmenu', (e) => { e.preventDefault(); remoteMenu(g, e.clientX, e.clientY); });
+    head.addEventListener('keydown', (e) => {   // Shift+F10 / the ContextMenu key on the head or its caret
+      if (e.target instanceof HTMLInputElement) return;
+      if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); const r = head.getBoundingClientRect(); remoteMenu(g, r.left, r.bottom, true); }
+    });
+    return el('div', { class: `st-group st-remote-group${g.dim ? ' st-dim' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: var(--grp-${color})` } : {}) },
+      ...(color ? [el('span', { class: 'st-grp-rail', 'aria-hidden': 'true' })] : []), head, ...kids);
   }
 
   // v3.133 the project groups' thin budget meter (main's tokens:brief, about once a minute)
@@ -539,7 +546,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     guardNameInput(input, { finish, state: projectDraft });
     return input;
   }
-  /** @type {{ name?: string, fresh?: boolean, projectId?: string, draft?: string, start?: number, end?: number } | null} */
+  /** @type {{ name?: string, fresh?: boolean, projectId?: string, remoteKey?: string, draft?: string, start?: number, end?: number } | null} */
   let editing = null;   // a group heading being renamed, or the "new group" box
   const ordered = () => (view.projects || []).map((/** @type {any} */ p) => ({ id: p.id, group: p.group || '' }));
   async function applyMove(/** @type {string} */ id, /** @type {any} */ to, /** @type {boolean} */ byKey = false) {
@@ -593,8 +600,30 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   function focusGroupCaret(/** @type {string} */ name) {
     /** @type {HTMLElement | null} */ (lists.querySelector(`[data-group="${attrEsc(name)}"] .st-caret`))?.focus();
   }
+  /** v3.183 every group name in the list: local projects' and remote projects' (a group may hold only remote ones). */
+  const allGroupNames = () => studioSections([...ordered(), ...remoteGroups(view.remotes)]).map((x2) => x2.name).filter(Boolean);
+  /** Puts a remote project (by its machine:project key) into a group ('' = none). */
+  async function setRemoteGroup(/** @type {string} */ key, /** @type {string} */ group, /** @type {boolean} */ byKey = false) {
+    await api.projects?.setRemoteGroup?.(key, group);
+    await refresh();
+    if (byKey) /** @type {HTMLElement | null} */ (lists.querySelector(`[data-remote-key="${attrEsc(key)}"] .st-caret, [data-remote-key="${attrEsc(key)}"]`))?.focus?.();
+  }
+  /** A remote project row's right-click / keyboard menu: Move to group (existing groups, a new one, ungroup). */
+  function remoteMenu(/** @type {any} */ g, /** @type {number} */ x, /** @type {number} */ y, /** @type {boolean} */ byKey = false) {
+    if (!api.projects?.setRemoteGroup) return;
+    const groupItems = [
+      ...allGroupNames().map((n) => ({ label: n, checked: n === g.group, onSelect: () => { if (n !== g.group) setRemoteGroup(g.key, n, true); } })),
+      { label: t('studio.newGroup'), onSelect: () => { editing = { fresh: true, remoteKey: g.key }; draw(); } },
+      ...(g.group ? [{ label: t('studio.removeFromGroup', { group: g.group }), onSelect: () => setRemoteGroup(g.key, '', true) }] : []),
+    ];
+    openMenu({
+      x, y, focusFirst: byKey,
+      onClose: () => { if (byKey) /** @type {HTMLElement | null} */ (lists.querySelector(`[data-remote-key="${attrEsc(g.key)}"]`))?.focus?.(); },
+      items: [{ label: t('studio.moveToGroup'), submenu: groupItems }],
+    });
+  }
   function projectMenu(/** @type {any} */ g, /** @type {number} */ x, /** @type {number} */ y, /** @type {boolean} */ byKey = false) {
-    const names = studioSections(ordered()).map((x2) => x2.name).filter(Boolean);
+    const names = allGroupNames();
     // v3.171 change account (the header picker's path: setProjectAccount) and Sleep / Wake (projects:sleepNow)
     const choices = accountChoices(hooks.accounts?.() || [], g.account || '');
     const accountItems = pickerUseful(choices)
@@ -686,14 +715,17 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const target = editing?.projectId ? (view.projects || []).find((/** @type {any} */ p) => p.id === editing?.projectId) : cur;
     const heading = el('div', { class: 'st-head st-head-row' }, el('span', {}, t('studio.projects')),
       el('button', { class: 'st-add st-newgroup', title: t('studio.newGroup'), disabled: query ? 'disabled' : false, onclick: () => { editing = { fresh: true }; draw(); } }, icon('plus', 14)));
-    const fresh = editing?.fresh ? [el('div', { class: 'st-sect-head st-sect-new' }, nameInput('', t('studio.newGroupPh', { project: target?.name || '' }), (v) => { if (target) applyMove(target.id, { group: v }); }))] : [];
-    const remote = remoteGroups(view.remotes, query).map((g) => remoteEl(g));
-    if (!groups.length && !remote.length) return [heading, ...fresh, el('div', { class: 'st-empty' }, el('strong', {}, t('studio.noProjectsTitle')), el('span', {}, t('studio.noProjectsHint')), el('button', { type: 'button', onclick: () => { window.agentOffice.projects.add().catch((e) => console.error(e)); } }, t('studio.noProjectsAdd')))];
+    const rKey = editing?.remoteKey || '';
+    const rTarget = rKey ? remoteGroups(view.remotes).find((r) => r.key === rKey) : null;
+    const fresh = editing?.fresh ? [el('div', { class: 'st-sect-head st-sect-new' }, nameInput('', t('studio.newGroupPh', { project: rTarget?.name || target?.name || '' }), (v) => { if (rKey) setRemoteGroup(rKey, v); else if (target) applyMove(target.id, { group: v }); }))] : [];
+    const remoteAll = remoteGroups(view.remotes, query);
+    const remote = remoteAll.filter((g) => !g.group).map((g) => remoteEl(g));
+    if (!groups.length && !remoteAll.length) return [heading, ...fresh, el('div', { class: 'st-empty' }, el('strong', {}, t('studio.noProjectsTitle')), el('span', {}, t('studio.noProjectsHint')), el('button', { type: 'button', onclick: () => { window.agentOffice.projects.add().catch((e) => console.error(e)); } }, t('studio.noProjectsAdd')))];
     const tags = showAccountTags(groups);
-    const sections = studioSections(groups, view.groupColors);
+    const sections = studioSections([...groups, ...remoteAll.filter((g) => g.group)], view.groupColors);   // v3.183 grouped remote rows sit in their group
     const flat = sections.length === 1 && !sections[0].name;
     return [heading, ...fresh, ...sections.flatMap((sec) => {
-      const cards = (!query && sec.name && closedSect.has(sec.name)) ? [] : sec.items.map((g) => withDrag(groupEl(g, tags, sec.color), g));
+      const cards = (!query && sec.name && closedSect.has(sec.name)) ? [] : sec.items.map((g) => (g.remote ? remoteEl(g, sec.color) : withDrag(groupEl(g, tags, sec.color), g)));
       return flat ? cards : [sectionHead(sec), ...cards];
     }), ...(remote.length && !flat ? [el('div', { class: 'st-sect-head st-sect-fixed' }, el('span', { class: 'st-sect-name' }, t('studio.remote.heading')))] : []), ...remote];
   }
