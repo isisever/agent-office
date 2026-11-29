@@ -1,0 +1,33 @@
+# Deploying the push relay
+
+The relay is a Cloudflare Worker in `relay/`. You deploy it once with your own Cloudflare and Apple accounts.
+Agent Office never receives your Apple key; only the Worker holds it.
+
+## Prerequisites
+- A Cloudflare account (the free plan is enough).
+- An APNs auth key (`.p8`) from the Apple Developer portal, its Key ID, your Team ID, and the app bundle id.
+- Node.js 18 or newer.
+
+## Steps
+Run these from the `relay/` folder.
+
+1. `npx wrangler login`
+2. `npx wrangler kv namespace create PUSH_KV`
+   Copy the printed `id` into `relay/wrangler.toml` (replace `REPLACE_WITH_KV_NAMESPACE_ID`).
+3. Set the secrets (each command prompts for the value):
+   - `npx wrangler secret put APNS_KEY_P8` (paste the full contents of the `.p8` file)
+   - `npx wrangler secret put APNS_KEY_ID`
+   - `npx wrangler secret put APNS_TEAM_ID`
+   - `npx wrangler secret put APNS_TOPIC` (the app bundle id)
+4. `npx wrangler deploy`
+5. Copy the printed `https://...workers.dev` URL into Agent Office settings as `pushRelayUrl`.
+   Push stays off while `pushRelayUrl` is empty.
+
+## How it works
+- The Mac calls `POST /v1/register` with the phone's APNs token and gets a `pushId` and `pushSecret`.
+- On a new wait, the Mac calls `POST /v1/notify` with the secret as a bearer token. The relay signs an ES256 JWT (cached about 50 minutes) and sends to APNs: `api.sandbox.push.apple.com` for `sandbox` registrations, `api.push.apple.com` for `production`.
+- `DELETE /v1/register` removes a registration. APNs 410 or `BadDeviceToken` removes it automatically.
+- Limits: 30 notifications per minute per `pushId`, 4 KB request bodies. Only a SHA-256 hash of each secret is stored. Tokens, secrets and message bodies are never logged.
+
+## Testing locally
+`cd relay && node --test test/` (uses a throwaway key; contacts nothing).
