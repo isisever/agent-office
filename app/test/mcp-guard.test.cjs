@@ -23,11 +23,24 @@ test('thrash detector: boundaries spread over more than 10 minutes do not count'
   assert.equal(d.state(18 * MIN).compacts, 2);
 });
 
+test('thrash text: user or plain assistant text never trips it; an error result or flagged API error does', () => {
+  const d = G.createThrashDetector();
+  assert.equal(d.feed({ type: 'user', message: { content: 'what does "Autocompact is thrashing" mean?' } }), false);
+  assert.equal(d.feed({ type: 'assistant', message: { content: [{ type: 'text', text: 'Autocompact is thrashing means...' }] } }), false);
+  assert.equal(d.feed({ type: 'result', is_error: false, result: 'Autocompact is thrashing' }), false);
+  assert.equal(d.feed({ type: 'assistant', isApiErrorMessage: true, message: { content: [{ type: 'text', text: 'Autocompact is thrashing' }] } }), true);
+});
+
+test('needs-auth is not a failed server; a fresh detector starts clean', () => {
+  assert.deepEqual(G.failedServersOf([{ name: 'claude.ai Figma', status: 'needs-auth' }, { name: 'x', status: 'failed' }]), [{ name: 'x', status: 'failed' }]);
+  assert.equal(G.createThrashDetector().state().thrashing, false);
+});
+
 test('thrash detector: the error text alone trips it, in a result or an assistant message', () => {
   const a = G.createThrashDetector();
   assert.equal(a.feed({ type: 'result', is_error: true, result: 'API Error: Autocompact is thrashing: the context refilled' }), true);
   const b = G.createThrashDetector();
-  assert.equal(b.feed({ type: 'assistant', message: { content: [{ type: 'text', text: 'Autocompact is thrashing' }] } }), true);
+  assert.equal(b.feed({ type: 'assistant', isApiErrorMessage: true, message: { content: [{ type: 'text', text: 'Autocompact is thrashing' }] } }), true);
   assert.equal(G.createThrashDetector().feed({ type: 'result', result: 'all good' }), false);
 });
 
@@ -39,7 +52,7 @@ test('MCP tool count from init, failed servers keep only name and status', () =>
     { name: 'odoo-erp', status: 'failed', connector: false, headers: { Authorization: 'Bearer SECRET' } },
     { name: 'ok', status: 'connected' }, { name: 'bpm', status: 'needs-auth' },
   ]);
-  assert.deepEqual(failed, [{ name: 'odoo-erp', status: 'failed' }, { name: 'bpm', status: 'needs-auth' }]);
+  assert.deepEqual(failed, [{ name: 'odoo-erp', status: 'failed' }]);
   assert.ok(!JSON.stringify(failed).includes('SECRET'));
 });
 

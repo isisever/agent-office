@@ -999,7 +999,7 @@ sidebar = mountSidebar($('sidebar'), {
   setAutoApprove,
   setProjectShareMcp,
   setProjectMcpOnly,
-  listMcpNames: async (id) => [...new Set(((await api.mcp?.list?.(id))?.servers || []).map((s) => s.name).filter(Boolean))],
+  listMcpNames: async (id) => [...new Set(((await api.mcp?.list?.(id))?.servers || []).map((s) => s.name).filter((n) => n && !/^claude\.ai\s/i.test(n)))],
   setProjectEconomy,
   setBudget,
   setSkipPermissions,

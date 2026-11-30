@@ -187,6 +187,8 @@ function studioRecentOf(raw, base) {
 }
 /** The MCP guard state per running chat tab (mcp-guard.js), pushed to the window as 'mcp:guard'. */
 const mcpGuards = new Map();
+/** Drops a tab's guard state and tells the window (a new, restarted or ended session starts clean). */
+const clearGuard = (ptyId, projectId) => { if (mcpGuards.delete(ptyId)) send('mcp:guard', { projectId, ptyId, thrashing: false, compacts: 0, toolCount: null, failed: [] }); };
 const send = (ch, ...args) => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(ch, ...args); };
 const snapshot = () => ({
   projects: P.forRenderer(state.projects),
@@ -1626,7 +1628,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       // v3.161 Windows: claude starts directly (its .cmd shim through cmd.exe), piped, no console window; no login shell there
       const winGui = IS_WIN ? windowsClaude(guiArgv, env) : null;
       if (IS_WIN && !winGui) { sendNoClaude(id); return broadcast(); }
-      mcpGuards.delete(id);
+      clearGuard(id, project.id);
       t = guiProc = GP.spawnGui(spawn, winGui ? winGui.file : shell(), winGui ? (winGui.verbatim ? [winGui.args.join(' ')] : winGui.args) : ['-l', '-i', '-c', cmd, 'claude', ...guiArgv], {
         cwd: isDir(cwd) ? cwd : app.getPath('home'),
         env,
@@ -1634,6 +1636,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       }, { onGuard: (g) => { mcpGuards.set(id, g); send('mcp:guard', { projectId: project.id, ptyId: id, ...g }); }, onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(deskView(P.findProject(state, project.id) || project)), mailGuard: mailGuarded }),
         onModels: (models) => noteModels(configDir, models) });
       if (!t.pid) throw new Error('claude did not start');
+      t.onExit?.(() => clearGuard(id, project.id));   // the notice goes with the session
       // v3.151 an account with no cached modes starts in the default mode: probe it, noteModes then switches this chat to auto
       if (!startMode.length && !project.hq && !reportedModesOf(project).length) probeModels(configDir);
     } else t = pty.spawn(win32 ? win32.file : shell(), win32 ? ptyArgs(win32) : ['-l', '-i', '-c', cmd, 'claude', ...args], {

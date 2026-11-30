@@ -463,6 +463,7 @@
     "mcpThrashFix": "MCP sunucularını seç",
     "mcpFailed": "MCP {name}: {status}",
     "mcpFailedTitle": "Bu MCP sunucusu bağlanamadı (örneğin giriş reddedildi).",
+    "mcpOnlyNote": "Yalnız Claude Code veya Agent Office'te yapılandırılan sunucular listelenir. claude.ai bağlayıcıları ve eklentilerle gelen MCP sunucuları bu seçimin parçası değildir: katı mod bunları dışarıda bırakabilir.",
     "projectShareMcp": "Paylaşılan MCP sunucularımı kullan",
     "projectShareMcpTitle": "Bu projenin Claude oturumları, ofis genelindeki ayar kapalı olsa da diğer projelerinin ve hesaplarının MCP sunucularını da alır. Her sunucu, araç adlarını ve talimatlarını bu projenin her oturumuna ve alt ajanına ekler (çoğu zaman binlerce token). Ekip masaları ve HQ bunları hiç almaz. Bundan sonra başlayan Claude oturumlarında geçerli olur.",
     "shareDefault": "Varsayılan hesabın eklentilerini, skill'lerini ve MCP sunucularını kullan",

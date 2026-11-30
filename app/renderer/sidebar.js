@@ -619,16 +619,17 @@ export function mountSidebar(el, on) {
       h('option', { value: 'all' }, t('sidebar.mcpOnlyAll')), h('option', { value: 'some' }, t('sidebar.mcpOnlySome')));
     sel.value = Array.isArray(p.mcpOnly) ? 'some' : 'all';
     const list = h('div', { class: 'sb-note', title: t('sidebar.mcpOnlyTitle') });
+    const note = h('div', { class: 'sb-note' }, t('sidebar.mcpOnlyNote'));
     const apply = () => queue('mcpOnly', () => on.setProjectMcpOnly?.(p.id, sel.value === 'some' ? [...chosen] : null));
     const fill = (names) => {
       list.replaceChildren(...[...new Set([...names, ...chosen])].map((n) => h('label', { class: 'sb-acct-wrap', onclick: (e) => e.stopPropagation() },
         h('input', { type: 'checkbox', checked: chosen.has(n), onchange: (e) => { if (e.target.checked) chosen.add(n); else chosen.delete(n); apply(); } }), h('span', {}, n))));
-      list.hidden = sel.value !== 'some';
+      list.hidden = note.hidden = sel.value !== 'some';
     };
-    sel.onchange = () => { list.hidden = sel.value !== 'some'; apply(); };
+    sel.onchange = () => { list.hidden = note.hidden = sel.value !== 'some'; apply(); };
     fill([]);
     Promise.resolve(on.listMcpNames?.(p.id)).then((names) => fill(Array.isArray(names) ? names : [])).catch(() => {});
-    return h('div', {}, control(p, 'appMcp', t('sidebar.mcpOnly'), sel), list);
+    return h('div', {}, control(p, 'appMcp', t('sidebar.mcpOnly'), sel), list, note);
   }
 
   // MCP guard notice and failed-server badges for a project row (state pushed by main from the chat's stream-json)

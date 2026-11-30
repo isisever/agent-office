@@ -13,19 +13,27 @@ const LIMIT = 3;
 const MAX_NAME = 120;
 const MAX_ONLY = 100;
 const THRASH_TEXT = /autocompact is thrashing/i;
-const FAILED = new Set(['failed', 'needs-auth']);
+// needs-auth is not a failure: unauthenticated claude.ai connectors report it in every project
+const FAILED = new Set(['failed']);
 
 const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
-/** True when a stream-json message carries the thrash error text (result, error, assistant text). */
+/**
+ * True when a stream-json message is an API error / failed result carrying the thrash text. Plain user or assistant
+ * text (a person quoting the error, a model explaining it) never counts: only an error result, an error field, an
+ * assistant message flagged isApiErrorMessage, or a system message.
+ */
 function hasThrashText(msg) {
   if (!isObj(msg)) return false;
-  if (typeof msg.result === 'string' && THRASH_TEXT.test(msg.result)) return true;
-  if (typeof msg.error === 'string' && THRASH_TEXT.test(msg.error)) return true;
-  if (isObj(msg.error) && typeof msg.error.message === 'string' && THRASH_TEXT.test(msg.error.message)) return true;
-  const content = isObj(msg.message) ? msg.message.content : null;
-  if (Array.isArray(content)) return content.some((c) => isObj(c) && typeof c.text === 'string' && THRASH_TEXT.test(c.text));
-  return typeof content === 'string' && THRASH_TEXT.test(content);
+  const hit = (v) => typeof v === 'string' && THRASH_TEXT.test(v);
+  if (msg.type === 'result') return msg.is_error === true && hit(msg.result);
+  if (msg.type === 'system') return hit(msg.message) || hit(msg.content) || hit(msg.error);
+  if (msg.type === 'assistant') {
+    if (msg.isApiErrorMessage !== true && !msg.error) return false;
+    const content = isObj(msg.message) ? msg.message.content : null;
+    return Array.isArray(content) && content.some((c) => isObj(c) && hit(c.text));
+  }
+  return false;
 }
 
 /** The number of MCP tools an init message lists (names starting with mcp__), or null when it is not an init. */

@@ -464,6 +464,7 @@
     "mcpThrashFix": "Choose MCP servers",
     "mcpFailed": "MCP {name}: {status}",
     "mcpFailedTitle": "This MCP server failed to connect (for example the sign-in was rejected).",
+    "mcpOnlyNote": "Only servers configured in Claude Code or Agent Office are listed. claude.ai connectors and MCP servers that come with plugins are not part of this choice: strict mode may leave them out.",
     "projectShareMcp": "Use my shared MCP servers",
     "projectShareMcpTitle": "This project's Claude sessions also get the MCP servers of your other projects and accounts, even with the office-wide setting off. Each server adds its tool names and instructions to every session and sub-agent of this project (often thousands of tokens). Staff desks and HQ never get them. Applies to Claude sessions started afterwards.",
     "shareDefault": "Use Default's plugins, skills and MCP servers",
