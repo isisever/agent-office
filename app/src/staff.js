@@ -517,7 +517,11 @@ function findMember(staff, key) {
   return (Array.isArray(staff) ? staff : []).find((m) => m.id === key || m.name.toLocaleLowerCase('tr') === k) || null;
 }
 
+/** A task for `member` on `project` goes to the project's boss when the member is not assigned to it (never refused, never personal). */
+const routesToBoss = (member, project) => !mayWork(member, project);
+
 module.exports = {
+  routesToBoss,
   personalDraft, deskPermissions, deskModel, isOverloadText, picksAfterModelPlan, withMemberPermissions, personalTarget, setPersonalDraft, takePersonalDraft, routePersonalSetting, applyPersonalDraft, NOT_ALLOWED_HINT,
   STAFF_MAX, DEPARTMENTS, packMap, normalizeCustomRole, normalizeCustomRoles, customRoleFile, saveCustomRole, removeCustomRole, normalizeRoleDef, loadRoles, roleValue, normalizeMember, normalizeStaff, newStaffId, saveMember, deskRestartNeeded, removeMember,
   dropProject, dropAccount, mayWork, personalOf, memberRole, deskWorktree, appMadeWorktree, deskWaits, deskWaitsFor, createKeyedLock, deskRoleFile, teamRoster, staleRosterFiles, projectRosterFiles, ROSTER_MAX, machineStaff, findMember,

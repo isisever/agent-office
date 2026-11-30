@@ -3054,7 +3054,7 @@ async function hqDispatch(args, { approved = false, excludeId = '', waitingId = 
   // a member not assigned to the named project: the project's boss takes the task (never a personal workspace)
   if (args.staff && target && !remote && teamOn()) {
     const mm = ST.findMember(state.staff, args.staff);
-    if (mm && !ST.mayWork(mm, target)) { const { staff: _s, ...rest } = args; args = rest; }
+    if (mm && ST.routesToBoss(mm, target)) { const { staff: _s, ...rest } = args; args = rest; }
   }
   // v3.83 team: a task for a staff member goes to the member's desk in that project. Before consent only the checks
   // run (nothing is created): the member is known and may work there; the dialog names the member and the target.
@@ -3265,9 +3265,11 @@ async function hqDispatchStages(args, request, rrun) {
       if (s.staff) {
         const m = teamOn() ? ST.findMember(state.staff, s.staff) : null;
         if (!m) return no(teamOn() ? 'unknown-staff' : 'no-team', { stage: s.n });
-        if (!ST.mayWork(m, p)) return no('staff-not-allowed', { stage: s.n, hint: ST.NOT_ALLOWED_HINT });
-        s.staff = m.name;
-        s.staffId = m.id;   // v3.91 the target check goes by the member's id
+        if (ST.routesToBoss(m, p)) { delete s.staff; delete s.staffId; }   // not assigned to that project: the project's boss takes the stage
+        else {
+          s.staff = m.name;
+          s.staffId = m.id;   // v3.91 the target check goes by the member's id
+        }
       }
       Object.assign(s, { pub: 'self', machineName: selfName(), projectName: p.name, projectId: p.id });
     } else {

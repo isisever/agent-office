@@ -723,3 +723,9 @@ test('leanMcp: absent stays absent (existing members keep their setting); true i
   assert.equal(ST.mayWork(m, { id: 'p1' }), true);
   assert.equal(ST.mayWork(m, { id: 'p9' }), false);   // not assigned: main routes the task to the project's boss
 });
+
+test('routesToBoss: an unassigned member\'s task (single or staged) goes to the project boss', () => {
+  const m = ST.normalizeMember({ ...ayse }, { projectIds: ['p1', 'p2'] });
+  assert.equal(ST.routesToBoss(m, { id: 'p1' }), false);
+  assert.equal(ST.routesToBoss(m, { id: 'p9' }), true);
+});
