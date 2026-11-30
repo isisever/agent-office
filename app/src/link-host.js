@@ -218,7 +218,7 @@ function setupLink(d) {
           reply(why ? 'rejected' : 'queued', why || undefined);
         }, () => reply('rejected', 'failed'));
       });
-      if (d.ctlOp) link.on('ctl-op', ({ op, project, text, askId, answer, late, delivered, reply }) => { Promise.resolve().then(() => d.ctlOp(op, project, { text, askId, answer, late, delivered })).then((r) => reply(r), () => reply('failed')); });
+      if (d.ctlOp) link.on('ctl-op', ({ op, project, text, fresh, askId, answer, late, delivered, reply }) => { Promise.resolve().then(() => d.ctlOp(op, project, { text, fresh, askId, answer, late, delivered })).then((r) => reply(r), () => reply('failed')); });
       if (d.ctlAway) link.on('ctl-away', ({ authed, on, reply }) => { Promise.resolve().then(() => d.ctlAway({ authed, on })).then((r) => reply(r), () => reply('failed')); });
       if (d.awayState) d.awayState((on) => link.setAway(on));   // the app calls this whenever Away mode changes
       if (d.ctlAsks) d.ctlAsks((list) => link.setCtlAsks(list));   // the app calls this with its open asks whenever they change
