@@ -93,12 +93,13 @@ test('ctl-send acks: queued when the host accepts, the reason when it refuses (s
   assert.deepEqual(acks.map((m) => [m.status, m.reason]), [['queued', undefined], ['rejected', 'not-running'], ['rejected', 'locked'], ['rejected', 'engine'], ['rejected', 'failed']]);
 });
 
-test('main.js ctlOp starts or resumes a stopped project with the message; Swift follows the main session after a send', () => {
+test('main.js ctlOp starts or resumes a stopped project with the message; Swift stays on the session it sent to', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(main, /if \(!t && win && isLoaded && !handoffLocked\(id\) && String\(text \|\| ''\)\.trim\(\)\) \{[^}]*startPty\(id, \{ resume: true, prompt: text, forcePrompt: true \}\)/);
   const root = path.join(__dirname, '..', '..', 'ios', 'AgentOfficeRemote');
   const sw = fs.readFileSync(path.join(root, 'Sessions.swift'), 'utf8');
-  assert.match(sw, /followMain = true; link\.watch\(projectId, sid: nil\)/);
+  assert.match(sw, /link\.sendToProject\(projectId, text, fresh: startsNew && !sentFresh, attachments: files, sid: followMain \? nil : sid\)/);
+  assert.doesNotMatch(sw, /followMain = true/);
   const wm = fs.readFileSync(path.join(root, 'WorkletModel.swift'), 'utf8');
   assert.match(wm, /status == "queued", wanted\[a\.project\] != nil/);
 });
