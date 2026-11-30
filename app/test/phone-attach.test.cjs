@@ -1,42 +1,122 @@
-'use strict';
-// Files a phone attaches to a ctl-send: wire validation, limits, and the saved files the message points at.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const PA = require('../src/phone-attach.js');
+const A = require('../src/phone-attach.js');
 const W = require('../src/link-wire.js');
 
-const b64 = (s) => Buffer.from(s).toString('base64');
+const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+const mk = (opts = {}) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-'));
+  const clock = { t: 1000 };
+  const store = A.createUploadStore({ dir: path.join(dir, 'up'), now: () => clock.t, ...opts });
+  return { dir, clock, store };
+};
+const id = (n) => 'u' + n;
+function upload(store, owner, uid, buf, name = 'a.txt', step = 1000) {
+  assert.equal(store.begin(owner, { id: uid, name, size: buf.length, sha256: sha(buf) }), 'ok');
+  let seq = 0;
+  for (let o = 0; o < buf.length; o += step) {
+    assert.equal(store.chunk(owner, { id: uid, seq: seq++, data: buf.subarray(o, o + step).toString('base64') }), 'ok');
+  }
+  return store.end(owner, { id: uid });
+}
 
-test('safeName strips folders, spaces and leading dots', () => {
-  assert.equal(PA.safeName('../../etc/pass wd.txt'), 'pass_wd.txt');
-  assert.equal(PA.safeName('.hidden'), 'hidden');
-  assert.equal(PA.safeName(''), 'file');
-});
-
-test('cleanAttachments enforces count, base64 shape and total size', () => {
-  assert.equal(PA.cleanAttachments([]), null);
-  assert.equal(PA.cleanAttachments('x'), null);
-  assert.equal(PA.cleanAttachments([{ name: 'a', data: 'not base64!' }]), null);
-  assert.equal(PA.cleanAttachments(Array(PA.ATTACH_MAX_COUNT + 1).fill({ name: 'a', data: b64('x') })), null);
-  assert.equal(PA.cleanAttachments([{ name: 'a', data: 'A'.repeat(PA.ATTACH_MAX_B64 + 4) }]), null);
-  assert.deepEqual(PA.cleanAttachments([{ name: 'n.txt', data: b64('hi') }]), [{ name: 'n.txt', data: b64('hi') }]);
-});
-
-test('saveAttachments writes private files with the content and returns their paths', () => {
-  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'phone-attach-')), 'out');
-  const paths = PA.saveAttachments(dir, [{ name: 'note.txt', data: b64('hello') }, { name: '../x.png', data: b64('png') }]);
-  assert.equal(paths.length, 2);
-  assert.ok(paths.every((p) => path.dirname(p) === dir));
-  assert.equal(fs.readFileSync(paths[0], 'utf8'), 'hello');
+test('chunks reassemble into a 0600 file and take() returns its path once', () => {
+  const { store } = mk();
+  const buf = crypto.randomBytes(5000);
+  assert.equal(upload(store, 'dev', id(1), buf, 'pic.jpg'), 'ok');
+  const paths = store.take('dev', [id(1)]);
+  assert.equal(paths.length, 1);
+  assert.deepEqual(fs.readFileSync(paths[0]), buf);
   assert.equal(fs.statSync(paths[0]).mode & 0o777, 0o600);
-  assert.equal(PA.saveAttachments(dir, [{ name: 'a', data: '***' }]), null);
+  assert.equal(store.take('dev', [id(1)]), null);
 });
 
-test('ctl-send keeps attachments on the wire and bad-attachment is an ack reason', () => {
-  const m = { t: 'ctl-send', id: 'a1', project: 'p1', text: 'see file', attachments: [{ name: 'a.txt', data: b64('x') }] };
-  assert.deepEqual(W.validateCtl(m).attachments || JSON.parse(W.validateCtl(m)).attachments, m.attachments);
-  assert.ok(W.CTL_ACK_REASONS.includes('bad-attachment'));
+test('another device cannot take an upload', () => {
+  const { store } = mk();
+  upload(store, 'dev', id(1), Buffer.from('hello'));
+  assert.equal(store.take('other', [id(1)]), null);
+});
+
+test('sha256 mismatch is refused and nothing is kept', () => {
+  const { store } = mk();
+  const buf = Buffer.from('hello world');
+  store.begin('dev', { id: id(1), name: 'a.txt', size: buf.length, sha256: sha(Buffer.from('other')) });
+  store.chunk('dev', { id: id(1), seq: 0, data: buf.toString('base64') });
+  assert.equal(store.end('dev', { id: id(1) }), 'bad-attachment');
+  assert.equal(store.take('dev', [id(1)]), null);
+});
+
+test('size mismatch (short upload) is refused', () => {
+  const { store } = mk();
+  const buf = Buffer.from('hello world');
+  store.begin('dev', { id: id(1), name: 'a.txt', size: buf.length, sha256: sha(buf) });
+  store.chunk('dev', { id: id(1), seq: 0, data: buf.subarray(0, 4).toString('base64') });
+  assert.equal(store.end('dev', { id: id(1) }), 'bad-attachment');
+});
+
+test('size cap: a declared size over 10 MB is refused', () => {
+  const { store } = mk();
+  assert.equal(store.begin('dev', { id: id(1), name: 'big.bin', size: A.ATTACH_MAX_BYTES + 1, sha256: 'a'.repeat(64) }), 'too-large');
+  assert.equal(store.begin('dev', { id: id(2), name: 'empty', size: 0, sha256: 'a'.repeat(64) }), 'bad-attachment');
+});
+
+test('size cap: more data than declared aborts the upload', () => {
+  const { store } = mk();
+  store.begin('dev', { id: id(1), name: 'a.txt', size: 4, sha256: 'a'.repeat(64) });
+  assert.notEqual(store.chunk('dev', { id: id(1), seq: 0, data: Buffer.from('too long').toString('base64') }), 'ok');
+  assert.equal(store.end('dev', { id: id(1) }), 'stale');
+});
+
+test('a chunk out of order is refused', () => {
+  const { store } = mk();
+  store.begin('dev', { id: id(1), name: 'a.txt', size: 10, sha256: 'a'.repeat(64) });
+  assert.notEqual(store.chunk('dev', { id: id(1), seq: 1, data: Buffer.from('abc').toString('base64') }), 'ok');
+});
+
+test('an incomplete upload times out after 2 minutes', () => {
+  const { store, clock } = mk();
+  const buf = Buffer.from('hello world');
+  store.begin('dev', { id: id(1), name: 'a.txt', size: buf.length, sha256: sha(buf) });
+  store.chunk('dev', { id: id(1), seq: 0, data: buf.subarray(0, 5).toString('base64') });
+  clock.t += A.ATTACH_TIMEOUT_MS + 1;
+  store.sweep();
+  assert.equal(store.size(), 0);
+  assert.equal(store.chunk('dev', { id: id(1), seq: 1, data: buf.subarray(5).toString('base64') }), 'stale');
+  assert.equal(store.end('dev', { id: id(1) }), 'stale');
+});
+
+test('at most 3 files per message', () => {
+  const { store } = mk();
+  for (let n = 1; n <= 3; n++) assert.equal(upload(store, 'dev', id(n), Buffer.from('x' + n)), 'ok');
+  assert.equal(store.begin('dev', { id: id(4), name: 'd.txt', size: 1, sha256: 'a'.repeat(64) }), 'open-cap');
+  assert.equal(store.take('dev', [id(1), id(2), id(3), id(4)]), null);
+  assert.equal(store.take('dev', [id(1), id(1)]), null);
+  assert.equal(store.take('dev', [id(1), id(2)]).length, 2);
+});
+
+test('file names cannot escape the directory', () => {
+  const { store, dir } = mk();
+  upload(store, 'dev', id(1), Buffer.from('x'), '../../evil.sh');
+  const p = store.take('dev', [id(1)])[0];
+  assert.equal(path.dirname(p), path.join(dir, 'up'));
+  assert.equal(A.safeName('../../evil.sh').includes('/'), false);
+});
+
+test('wire: attach frames and ctl-send attachments are validated', () => {
+  assert.ok(W.CTL_CAPS.includes('attach'));
+  const begin = { t: 'ctl-attach-begin', id: 'abc', name: 'a.png', size: 5, sha256: 'a'.repeat(64) };
+  assert.ok(W.validateCtl(begin));
+  assert.ok(!W.validateCtl({ ...begin, sha256: 'zz' }));
+  assert.ok(!W.validateCtl({ ...begin, size: 1.5 }));
+  assert.ok(W.validateCtl({ t: 'ctl-attach-chunk', id: 'abc', seq: 0, data: 'AAAA' }));
+  assert.ok(!W.validateCtl({ t: 'ctl-attach-chunk', id: 'abc', seq: 0, data: 'A'.repeat(48 * 1024 + 1) }));
+  assert.ok(W.validateCtl({ t: 'ctl-attach-end', id: 'abc' }));
+  const send = { t: 'ctl-send', id: 'm1', project: 'p', text: 'hi', attachments: ['abc'] };
+  assert.ok(W.validateCtl(send));
+  assert.ok(!W.validateCtl({ ...send, attachments: ['a', 'b', 'c', 'd'] }));
+  assert.ok(!W.validateCtl({ ...send, attachments: [] }));
 });

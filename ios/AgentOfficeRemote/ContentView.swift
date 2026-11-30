@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 struct ContentView: View {
   @ObservedObject var link: WorkletModel
@@ -286,7 +287,7 @@ struct HQView: View {
   }
 
   private var composer: some View {
-    ComposerBar(placeholder: "Message HQ", animateSend: true, request: $composerRequest) { link.sendHq($0) }
+    ComposerBar(placeholder: "Message HQ", animateSend: true, request: $composerRequest) { text, _ in link.sendHq(text) }
       .padding(.horizontal, Space.l).padding(.vertical, Space.s)
       .background(Theme.background.opacity(0.96))
   }
@@ -300,17 +301,47 @@ struct ComposerBar: View {
   var busy = false
   var animateSend = false
   /// Set `text` to prefill the field, or just bump `tick` to focus it.
+  /// Set to show the paperclip (photos and files); the finished uploads' ids go to `onSend`.
+  var uploads: UploadCenter? = nil
   @Binding var request: ComposerRequest
-  let onSend: (String) -> Void
+  let onSend: (String, [String]) -> Void
+  @State private var showPhotos = false
+  @State private var showFiles = false
+  @State private var photoItem: PhotosPickerItem?
   @State private var draft = ""
   @State private var composerReset = ComposerReset()
   @StateObject private var dictation = Dictation()
   @FocusState private var focused: Bool
 
-  private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && canSendExtra }
+  private var canSend: Bool { (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !(uploads?.readyIds.isEmpty ?? true)) && canSendExtra && !(uploads?.busy ?? false) }
 
   var body: some View {
+    VStack(alignment: .leading, spacing: Space.xs) {
+      if let uploads { AttachStrip(uploads: uploads) }
+      row
+    }
+  }
+
+  private var row: some View {
     HStack(alignment: .bottom, spacing: Space.s) {
+      if let uploads {
+        Menu {
+          Button { showPhotos = true } label: { Label("Photo", systemImage: "photo") }
+          Button { showFiles = true } label: { Label("File", systemImage: "doc") }
+        } label: {
+          Image(systemName: "paperclip").font(.title3).foregroundColor(Theme.muted).frame(width: 36, height: 40)
+        }
+        .accessibilityLabel(Text("Attach"))
+        .photosPicker(isPresented: $showPhotos, selection: $photoItem, matching: .images)
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
+          if case .success(let urls) = result, let url = urls.first { uploads.addFile(url) }
+        }
+        .onChange(of: photoItem) { item in
+          guard let item else { return }
+          photoItem = nil
+          Task { await uploads.addPhoto(item) }
+        }
+      }
       TextField(placeholder, text: $draft, axis: .vertical)
         .lineLimit(1...5).focused($focused).id(composerReset.token)
         .onChange(of: draft) { new in ComposerReset.filter($composerReset, draft: $draft, new: new) }
@@ -320,7 +351,9 @@ struct ComposerBar: View {
       DictationButton(text: $draft, dictation: dictation)
       Button {
         let text = draft
-        dictation.stop(); onSend(text)
+        let files = uploads?.readyIds ?? []
+        dictation.stop(); onSend(text, files)
+        if !files.isEmpty { uploads?.consumed() }
         ComposerReset.clear($composerReset, draft: $draft, focused: $focused, sent: text)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
       } label: {

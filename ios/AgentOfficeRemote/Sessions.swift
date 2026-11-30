@@ -358,11 +358,11 @@ struct SessionView: View {
   }
 
   private var composer: some View {
-    ComposerBar(placeholder: "Message this project", canSendExtra: link.isOnline, busy: link.busy.contains("send:\(projectId)"), request: $composerRequest) { text in
+    ComposerBar(placeholder: "Message this project", canSendExtra: link.isOnline, busy: link.busy.contains("send:\(projectId)"), uploads: link.uploads, request: $composerRequest) { text, files in
       if sid != nil && !followMain {   // an older session is picked: the reply lands in the main session
         link.unwatch(projectId, sid: sid); followMain = true; link.watch(projectId, sid: nil)
       }
-      link.sendToProject(projectId, text, fresh: startsNew && !sentFresh)
+      link.sendToProject(projectId, text, fresh: startsNew && !sentFresh, attachments: files)
     }
   }
 
@@ -374,6 +374,7 @@ struct SessionView: View {
     case "not-running": return String(localized: "This project isn't running")
     case "rate-limited": return String(localized: "Too many messages, slow down")
     case "too-large": return String(localized: "Message is too long")
+    case "bad-attachment": return String(localized: "The attachment expired or was refused, attach it again")
     case "empty": return String(localized: "Message is empty")
     case "not-allowed": return String(localized: "Not allowed")
     default: return String(localized: "Couldn't send")
