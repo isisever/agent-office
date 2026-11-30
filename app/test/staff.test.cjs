@@ -448,7 +448,7 @@ test('main: the personal workspace takes the project setters, its draft at creat
   assert.match(ep, /ST\.takePersonalDraft\(/);
   assert.match(ep, /ST\.applyPersonalDraft\(state, m\.id, own\.id, \{ autoApprove: P\.setProjectAutoApprove, skipPermissions: P\.setProjectSkipPermissions \}\)/);
   assert.match(MAIN88, /reason: 'staff-not-allowed', hint: ST\.NOT_ALLOWED_HINT/);
-  assert.match(MAIN88, /no\('staff-not-allowed', \{ stage: s\.n, hint: ST\.NOT_ALLOWED_HINT \}\)/);
+  assert.match(MAIN88, /if \(ST\.routesToBoss\(m, p\)\) \{ delete s\.staff; delete s\.staffId; \}/);   // a staged task for an unassigned member goes to the project boss
   assert.match(ST.NOT_ALLOWED_HINT, /not assigned to that project.*member's settings/);
 });
 
