@@ -15,6 +15,19 @@ function sessionRows({ main = '', mainTitle = '', busy = false, recent = [], now
   return out.slice(0, 30);
 }
 
+/** The phone's list: only the sessions open on the desktop (one row per open tab, main first), never history. */
+function openSessionRows(open = [], now = Date.now()) {
+  const seen = new Set();
+  const out = [];
+  for (const o of open) {
+    if (!o || !o.sid || seen.has(o.sid)) continue;
+    seen.add(o.sid);
+    const row = { sid: o.sid, title: String(o.title || (o.main ? 'Current session' : 'Session')).slice(0, 80), at: now, running: Boolean(o.busy), main: Boolean(o.main) };
+    if (o.main) out.unshift(row); else out.push(row);
+  }
+  return out.slice(0, 30);
+}
+
 /**
  * What a phone's "new session" message does: 'start' = begin a fresh session with it as the first prompt (no tab, or
  * a tab that can be replaced without losing a turn), 'wait' = the tab is mid-turn, try again when it is idle, 'normal'
@@ -36,4 +49,4 @@ function tabIdle({ gui = false, asks = 0, busy = false, pidIdle = false } = {}) 
   return gui ? !(asks > 0 || busy) : Boolean(pidIdle);
 }
 
-module.exports = { sessionRows, freshPlan, tabIdle };
+module.exports = { openSessionRows, sessionRows, freshPlan, tabIdle };

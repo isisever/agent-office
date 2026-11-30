@@ -3,7 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { sessionRows, freshPlan, tabIdle } = require('../src/ctl-sessions.js');
+const CTLS = require('../src/ctl-sessions.js');
+const { sessionRows, freshPlan, tabIdle } = CTLS;
 const W = require('../src/link-wire.js');
 const { createCtlQueue, serializeQueue, loadQueue } = require('../src/ctl-queue.js');
 
@@ -72,4 +73,29 @@ test('a GUI tab is idle by its own state: an open ask or a running turn waits, a
 test('main.js uses the tab idleness for a fresh send', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(src, /idle: ctlTabIdle\(id, t\)/);
+});
+
+test('the wire keeps the sid of ctl-send and the host passes it on', () => {
+  assert.equal(W.validateCtl({ t: 'ctl-send', id: 'a1', project: 'p1', text: 'hi', sid: 's-2' }).sid, 's-2');
+  assert.equal(W.validateCtl({ t: 'ctl-send', id: 'a1', project: 'p1', text: 'hi' }).sid, undefined);
+  assert.equal(W.validateCtl({ t: 'ctl-send', id: 'a1', project: 'p1', text: 'hi', sid: 'bad id!' }).sid, undefined);
+  assert.match(fs.readFileSync(path.join(__dirname, '../src/link-host.js'), 'utf8'), /fresh, sid, attachments/);
+});
+
+test('two open sessions in one project: a send naming the second lands in the second tab', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(src, /if \(op === 'send' && sid\) \{\s*const hit = ctlOpenSessions\(id\)\.find\(\(o\) => o\.sid === sid\);\s*if \(!hit\) return 'stale';\s*id = hit\.pid;/);
+  assert.match(src, /\(r\.tab && !viaSid\)/);
+});
+
+test('the phone lists exactly the open sessions: main first, no history, no duplicates', () => {
+  const rows = CTLS.openSessionRows([
+    { sid: 'b', title: 'second', busy: true },
+    { sid: 'a', title: 'first', main: true },
+    { sid: 'b', title: 'dup' },
+  ]);
+  assert.deepEqual(rows.map((r) => [r.sid, r.main, r.running]), [['a', true, false], ['b', false, true]]);
+  assert.deepEqual(CTLS.openSessionRows([]), []);
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.doesNotMatch(src.slice(src.indexOf('function ctlProjSessions')).split('\n}\n')[0], /recent: all/);
 });

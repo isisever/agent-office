@@ -569,7 +569,7 @@ final class WorkletModel: ObservableObject {
     try? await Task.sleep(nanoseconds: 700_000_000)
   }
 
-  func sendToProject(_ project: String, _ text: String, fresh: Bool = false, attachments: [String] = []) {
+  func sendToProject(_ project: String, _ text: String, fresh: Bool = false, attachments: [String] = [], sid: String? = nil) {
     var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if t.isEmpty && !attachments.isEmpty { t = String(localized: "See the attached file.") }   // the desktop refuses an empty text
     guard !t.isEmpty else { return }
@@ -577,6 +577,7 @@ final class WorkletModel: ObservableObject {
     sendIssue[project] = nil
     var body: [String: Any] = ["t": "ctl-send", "project": project, "text": t]
     if !attachments.isEmpty { body["attachments"] = attachments }
+    if let sid, !fresh { body["sid"] = sid }   // the open session this message is for
     if fresh { body["fresh"] = true }   // the "New message to this project" card: start a new session, not the main one
     request(PendingAck(op: "send", project: project, text: t, fresh: fresh), body, busyKey: "send:\(project)")
   }
