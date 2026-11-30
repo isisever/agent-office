@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     setDelegates: (id, ids) => ipcRenderer.invoke('projects:setDelegates', id, ids), // string[] of other account ids the boss may delegate to (v3.56)
     setEngine: (id, value) => ipcRenderer.invoke('projects:setEngine', id, value), // 'agy' | 'commandcode' | null (Claude Code); { restarted: pty ids }, every tab fresh, or { restarted: [], refused } when a tab is working (v3.22, v3.25)
     setProjectFiles: (id, value) => ipcRenderer.invoke('projects:setProjectFiles', id, value), // true | false; { restarted, written, removed, refused } (v3.38)
+    setMcpOnly: (id, names) => ipcRenderer.invoke('projects:setMcpOnly', id, names), // string[] | null (all); { restarted }
     setShareMcp: (id, value) => ipcRenderer.invoke('projects:setShareMcp', id, value), // true | false; { restarted } (v3.128)
     setEconomy: (id, value) => ipcRenderer.invoke('projects:setEconomy', id, value), // 'inherit' | 'on' | 'off'; { restarted } (v3.133)
     setBudget: (id, value) => ipcRenderer.invoke('projects:setBudget', id, value), // { daily?, weekly?, unit: 'tokens' | 'usd' } | null; { ok, budget } (v3.133)
@@ -56,6 +57,8 @@ contextBridge.exposeInMainWorld('agentOffice', {
     set: (id, on) => ipcRenderer.invoke('skillPacks:set', id, on),   // global on/off → { restarted }
   },
   mcp: {   // contract v3.44: one MCP list; the token goes in, never out
+    guard: (projectId) => ipcRenderer.invoke('mcp:guard', projectId),   // { thrashing, compacts, toolCount, failed: [{ name, status }] } | null
+    onGuard: listen('mcp:guard'),
     list: (projectId) => ipcRenderer.invoke('mcp:list', projectId),   // { servers: [{ name, source, type, host, readOnly, id?, scope?, hasToken?, approved?, shadowed? }] }
     add: (form) => ipcRenderer.invoke('mcp:add', form),   // remote { name, url, type: 'http' | 'sse', token?, scope } | stdio { name, type: 'stdio', command, args: string[], env: {k: v}, scope }; scope: 'all' | projectId | projectId[] (v3.82) → { ok, restarted } | { ok: false, error }
     get: (id) => ipcRenderer.invoke('mcp:get', id),   // v3.69 → { ok, server: remote { id, name, type, url, urlHidden?, scope, hasToken } | stdio { id, name, type, command, args, env, scope } } (never the token)

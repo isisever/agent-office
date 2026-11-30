@@ -612,6 +612,37 @@ export function mountSidebar(el, on) {
   }
 
   // "Use my shared MCP servers" (contract v3.128): off by default; Claude Code only. The title says what it costs.
+  // MCP guard: "MCP servers: all / only selected" (Project.mcpOnly). Existing projects stay on "all". Saved with the popup.
+  function mcpOnlyControl(p) {
+    const chosen = new Set(Array.isArray(p.mcpOnly) ? p.mcpOnly : []);
+    const sel = h('select', { class: 'sb-select' },
+      h('option', { value: 'all' }, t('sidebar.mcpOnlyAll')), h('option', { value: 'some' }, t('sidebar.mcpOnlySome')));
+    sel.value = Array.isArray(p.mcpOnly) ? 'some' : 'all';
+    const list = h('div', { class: 'sb-note', title: t('sidebar.mcpOnlyTitle') });
+    const note = h('div', { class: 'sb-note' }, t('sidebar.mcpOnlyNote'));
+    const apply = () => queue('mcpOnly', () => on.setProjectMcpOnly?.(p.id, sel.value === 'some' ? [...chosen] : null));
+    const fill = (names) => {
+      list.replaceChildren(...[...new Set([...names, ...chosen])].map((n) => h('label', { class: 'sb-acct-wrap', onclick: (e) => e.stopPropagation() },
+        h('input', { type: 'checkbox', checked: chosen.has(n), onchange: (e) => { if (e.target.checked) chosen.add(n); else chosen.delete(n); apply(); } }), h('span', {}, n))));
+      list.hidden = note.hidden = sel.value !== 'some';
+    };
+    sel.onchange = () => { list.hidden = note.hidden = sel.value !== 'some'; apply(); };
+    fill([]);
+    Promise.resolve(on.listMcpNames?.(p.id)).then((names) => fill(Array.isArray(names) ? names : [])).catch(() => {});
+    return h('div', {}, control(p, 'appMcp', t('sidebar.mcpOnly'), sel), list, note);
+  }
+
+  // MCP guard notice and failed-server badges for a project row (state pushed by main from the chat's stream-json)
+  const mcpGuards = new Map();
+  function mcpGuardRow(p) {
+    const g = mcpGuards.get(p.id);
+    if (!g || (!g.thrashing && !(g.failed || []).length)) return null;
+    return h('div', { class: 'sb-meta sb-mcp-guard', onclick: (e) => e.stopPropagation() },
+      g.thrashing ? h('span', { class: 'sb-tag sb-warn', role: 'alert' }, t('sidebar.mcpThrash', { count: g.toolCount == null ? '?' : g.toolCount })) : null,
+      g.thrashing ? h('button', { class: 'sb-btn', onclick: (e) => { e.stopPropagation(); openProjectSettings(p); } }, t('sidebar.mcpThrashFix')) : null,
+      ...(g.failed || []).map((f) => h('span', { class: 'sb-tag sb-warn', title: t('sidebar.mcpFailedTitle') }, t('sidebar.mcpFailed', { name: f.name, status: f.status }))));
+  }
+
   function shareMcpToggle(p) {
     const box = h('input', {
       type: 'checkbox', class: 'sb-files', checked: p.shareMcp === true, title: t('sidebar.projectShareMcpTitle'),
@@ -917,7 +948,7 @@ export function mountSidebar(el, on) {
     badFields.clear();
     const body = [
       groupInput(p), accountSelect(p), managerSelect(p), bossModelSelect(p), agentModelSelect(p), projectFilesToggle(p), parallelToggle(p),
-      economySelect(p), budgetControl(p), contextCapSelect(p), savingsSelect(p), autoApproveToggle(p), skipPermissionsToggle(p), autoDevelopToggle(p), shareMcpToggle(p), backupSelect(p), limitModelSelect(p), delegatesControl(p), projectSkillsSection(p), projectToolsSection(p),
+      economySelect(p), budgetControl(p), contextCapSelect(p), savingsSelect(p), autoApproveToggle(p), skipPermissionsToggle(p), autoDevelopToggle(p), shareMcpToggle(p), mcpOnlyControl(p), backupSelect(p), limitModelSelect(p), delegatesControl(p), projectSkillsSection(p), projectToolsSection(p),
     ];
     const save = h('button', {
       class: 'sb-btn primary', onclick: async () => {
@@ -1253,6 +1284,7 @@ export function mountSidebar(el, on) {
           engineTag(p),
           h('span', { class: 'sb-stats', title: statsText(s) }, statsText(s)),
         ),
+        mcpGuardRow(p),
         h('button', {
           class: 'sb-cost', hidden: !cap(engineOfRow(p), 'cost').ok || !briefs.has(p.id), title: t('sidebar.costTitle'),
           onclick: (e) => { e.stopPropagation(); on.openUsage?.(p); },
@@ -1714,6 +1746,8 @@ export function mountSidebar(el, on) {
       renderTeam();
     },
     /** "Share MCP servers between projects" setting (v3.9). */
+    /** MCP guard: the thrash / failed-server state of a project's running chat (null clears it). */
+    setMcpGuard(/** @type {string} */ id, /** @type {any} */ g) { if (g) mcpGuards.set(id, g); else mcpGuards.delete(id); renderProjects(); },
     setShareMcp(on) { shareMcpBox.checked = on !== false; },
     setFullAccessDefault(on) { fullAccessDefaultBox.checked = on === true; },
     /** "Reload sessions when MCP changes" setting (v3.11). */

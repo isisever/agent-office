@@ -589,7 +589,7 @@ const mcpFingerprint = (plan) =>
  * name reaches the session already (the account's user and local servers, the project's .mcp.json, Default's shared
  * ones, other projects', `extra`; .mcp.json ones only when approved, SC.isApproved): what Claude Code's own files define wins. → also appShadowed (only when some): the names left out.
  */
-function prepareShared({ account, home, cwd, stageRoot, mcpFile, office = null, platform = process.platform, extra = null, app = null, desk = false, ownDir = null, leanMcp = false }) {
+function prepareShared({ account, home, cwd, stageRoot, mcpFile, office = null, platform = process.platform, extra = null, app = null, desk = false, ownDir = null, leanMcp = false, only = null }) {
   const configDir = account?.configDir;
   const claudeDir = path.join(home, '.claude');
   const isDefault = !configDir || samePath(configDir, claudeDir);
@@ -607,7 +607,7 @@ function prepareShared({ account, home, cwd, stageRoot, mcpFile, office = null, 
   const ownServers = desk
     ? (dir ? resolveServers(readProjectServers({ home, dir, configDir: isDefault ? null : configDir, share: on }), dir) : {})
     : { ...own.user, ...own.local, ...Object.fromEntries(Object.entries(own.project).filter(([n]) => isApproved(own.approvals, n))) };
-  const lean = LEAN.sessionMcp({ kind: desk ? 'desk' : 'boss', shared: planned, own: ownServers, app: isObj(app) ? app : {}, extra: extra || {}, leanMcp });
+  const lean = LEAN.sessionMcp({ kind: desk ? 'desk' : 'boss', shared: planned, own: ownServers, app: isObj(app) ? app : {}, extra: extra || {}, leanMcp, only });
   const servers = lean.servers;
   const appShadowed = lean.shadowed;
   let mcpConfig = null;

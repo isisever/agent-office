@@ -3,6 +3,7 @@
 const path = require('path');
 const crypto = require('crypto');
 const ECO = require('./economy.js');
+const MG = require('./mcp-guard.js');
 const BG = require('./budget.js');
 const { DEFAULT_ID, normalizeAccounts, SAVINGS_LEVELS, SAVINGS_DEFAULT, AGENT_MODEL_DEFAULT, CONTEXT_CAP_DEFAULT } = require('./accounts.js');
 const { withSkillPacks } = require('./skill-packs.js');
@@ -67,6 +68,7 @@ function normalizeState(raw, { id = newId } = {}) {
       ...(p.appMade === true ? { appMade: true } : {}),   // v3.83 fix: a personal workspace whose folder the app itself created (only that one is trusted)
       ...groupField,   // v3.86 the PROJECTS list's group (src/project-groups.mjs draws it)
       ...withAutoApprove(p.autoApprove),
+      ...(Array.isArray(p.mcpOnly) ? { mcpOnly: MG.normalizeOnly(p.mcpOnly) } : {}),   // MCP guard: only these servers (absent = all, as before)
       ...(p.shareMcp === true ? { shareMcp: true } : {}),   // v3.128 the project's opt-in to the office MCP share
       ...ecoFields,   // v3.133
       ...withSkipPermissions(p.skipPermissions),
@@ -649,6 +651,18 @@ function setProjectShareMcp(state, id, value) {
   }) };
 }
 
+/** Project.mcpOnly: a list of MCP server names this project's sessions get (strict); null/absent = all, as before. */
+function setProjectMcpOnly(state, id, value) {
+  const p = findProject(state, id);
+  const v = MG.normalizeOnly(value);
+  if (!p || JSON.stringify(Array.isArray(p.mcpOnly) ? p.mcpOnly : null) === JSON.stringify(v)) return state;
+  return { ...state, projects: state.projects.map((x) => {
+    if (x.id !== id) return x;
+    const { mcpOnly: _, ...rest } = x;
+    return v ? { ...rest, mcpOnly: v } : rest;
+  }) };
+}
+
 /** Whether the project's permission prompts are answered for the person: Claude Code projects only. */
 const autoApproveOf = (project) => project?.autoApprove === true && engineOf(project) === 'claude';
 
@@ -851,7 +865,7 @@ module.exports = {
   setProjectSavings, savingsOf,
   ENGINES, setProjectEngine, engineOf,
   setProjectFiles, projectFilesOf,
-  setProjectAutoApprove, autoApproveOf, setProjectShareMcp,
+  setProjectAutoApprove, autoApproveOf, setProjectShareMcp, setProjectMcpOnly,
   SKIP_PERMISSIONS_FLAG, setProjectAutoDevelop, setProjectSkipPermissions, skipPermissionsOf, skipPermissionsArgs,
   setProjectBackup, backupOf, fallbackTo, returnHome,
   setProjectDelegates, delegatesOf,
