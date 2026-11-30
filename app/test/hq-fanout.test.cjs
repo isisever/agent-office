@@ -112,11 +112,11 @@ test('consent per target: decided for each expanded task (a remote target and a 
 });
 
 test('main wiring: targets go through hqFanOut → hqDispatch per target in order, never a shortcut', () => {
-  assert.match(MAIN, /args\.targets !== undefined \? hqFanOut\(args\) : hqDispatch\(args\)/);
+  assert.match(MAIN, /args\.targets !== undefined \? hqFanOut\(args\) : hqDispatchRouted\(args\)/);
   const fan = fnBody('hqFanOut');
   assert.match(fan, /FO\.fanOutRefusal\(args\)/);
   assert.match(fan, /for \(const item of FO\.expandFanOut\(args\)\)/);
-  assert.match(fan, /await hqDispatch\(one\)/);   // sequential: each cap check sees the rows before it
+  assert.match(fan, /await hqDispatchRouted\(one\)/);   // sequential: each cap check sees the rows before it
   assert.doesNotMatch(fan, /officeDispatch|hqOrderEnqueue|addTask|approved: true/);   // no path around consent, caps, queue, redaction
   assert.match(fan, /FO\.pickMember\(/);
   assert.match(fan, /no-team|staff-local-only/);

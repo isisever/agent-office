@@ -83,3 +83,15 @@ test('main tab without a usable id never takes a sibling tab\'s saved transcript
   const t2 = claimedFor({ live: [], order: [1, 2], selfN: 2, savedOf: (n) => saved[n] });
   assert.deepEqual(pickResume({ ...base, kind: 'plain', savedSid: 'X', claimed: t2 }).args, ['--resume', 'X']);
 });
+
+test('desk: an HQ-started desk begins a new conversation; the person\'s own start still resumes', () => {
+  assert.deepEqual(pickResume({ ...base, kind: 'desk', savedSid: 's1', fresh: true }), { args: [], clear: false });
+  assert.deepEqual(pickResume({ ...base, kind: 'desk', savedSid: 's1' }), { args: ['--resume', 's1'], clear: false });
+  assert.deepEqual(pickResume({ ...base, kind: 'plain', savedSid: 's1', fresh: true }), { args: ['--resume', 's1'], clear: false });   // fresh only concerns desks
+});
+
+test('main: the fresh flag is consumed by every start and applies only with a prompt', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(src, /const freshStart = freshDesks\.delete\(id\) && Boolean\(prompt\)/);
+  assert.match(src, /fresh: kind === 'desk' && freshStart/);
+});

@@ -4,15 +4,17 @@
 
 /**
  * @param {{ kind: 'main'|'plain'|'worktree'|'desk', resume: boolean, savedSid?: string, savedTranscript: boolean,
- *   claimed?: Iterable<string>, hasHistory: boolean, worktree?: boolean, newestFirst?: (() => string[]) | null }} o
+ *   claimed?: Iterable<string>, hasHistory: boolean, worktree?: boolean, newestFirst?: (() => string[]) | null, fresh?: boolean }} o
  *   savedTranscript: the saved id's transcript exists in THIS tab's own folder (not the account-wide fallback).
  *   claimed: ids another tab of the project already resumes or runs.
  *   newestFirst: the folder's session ids, newest first (the main tab's --continue target is the first).
  *   worktree: a desk that runs in a worktree keeps the old --continue fallback.
+ *   fresh: a desk that HQ starts for an order begins a new conversation (the person's own Talk start keeps resuming).
  * @returns {{ args: string[], clear: boolean }} args: ['--resume', sid] | ['--continue'] | [] (fresh); clear: drop the saved id.
  */
-function pickResume({ kind, resume, savedSid = '', savedTranscript, claimed = [], hasHistory, worktree = false, newestFirst = null }) {
+function pickResume({ kind, resume, savedSid = '', savedTranscript, claimed = [], hasHistory, worktree = false, newestFirst = null, fresh = false }) {
   const taken = new Set(claimed);
+  if (kind === 'desk' && fresh) return { args: [], clear: false };
   if (kind === 'desk') return savedSid && savedTranscript ? { args: ['--resume', savedSid], clear: false } : { args: worktree && resume && hasHistory ? ['--continue'] : [], clear: false };
   if (kind === 'worktree') return { args: resume && hasHistory ? ['--continue'] : [], clear: false };
   if (!resume) return { args: [], clear: Boolean(savedSid) };   // the setting is off: start fresh and forget the stale id

@@ -448,7 +448,7 @@ test('main: the personal workspace takes the project setters, its draft at creat
   assert.match(ep, /ST\.takePersonalDraft\(/);
   assert.match(ep, /ST\.applyPersonalDraft\(state, m\.id, own\.id, \{ autoApprove: P\.setProjectAutoApprove, skipPermissions: P\.setProjectSkipPermissions \}\)/);
   assert.match(MAIN88, /reason: 'staff-not-allowed', hint: ST\.NOT_ALLOWED_HINT/);
-  assert.match(MAIN88, /no\('staff-not-allowed', \{ stage: s\.n, hint: ST\.NOT_ALLOWED_HINT \}\)/);
+  assert.match(MAIN88, /if \(ST\.routesToBoss\(m, p\)\) \{ delete s\.staff; delete s\.staffId; \}/);   // a staged task for an unassigned member goes to the project boss
   assert.match(ST.NOT_ALLOWED_HINT, /not assigned to that project.*member's settings/);
 });
 
@@ -713,4 +713,24 @@ test('leanMcp survives normalizeMember only when exactly true, and a change rest
   assert.equal(ST.normalizeMember({ ...base, leanMcp: true })?.leanMcp, true);
   for (const v of [false, 'true', 1, undefined]) assert.equal('leanMcp' in ST.normalizeMember({ ...base, leanMcp: v }), false);
   assert.equal(ST.deskRestartNeeded({ ...base }, { ...base, leanMcp: true }), true);
+});
+
+test('leanMcp: absent stays absent (existing members keep their setting); true is kept; mayWork gates desk vs boss routing', () => {
+  const k = { projectIds: ['p1', 'p2'] };
+  assert.equal(ST.normalizeMember({ ...ayse }, k).leanMcp, undefined);
+  assert.equal(ST.normalizeMember({ ...ayse, leanMcp: true }, k).leanMcp, true);
+  const m = ST.normalizeMember({ ...ayse }, k);
+  assert.equal(ST.mayWork(m, { id: 'p1' }), true);
+  assert.equal(ST.mayWork(m, { id: 'p9' }), false);   // not assigned: main routes the task to the project's boss
+});
+
+test('routesToBoss: an unassigned member\'s task (single or staged) goes to the project boss', () => {
+  const m = ST.normalizeMember({ ...ayse }, { projectIds: ['p1', 'p2'] });
+  assert.equal(ST.routesToBoss(m, { id: 'p1' }), false);
+  assert.equal(ST.routesToBoss(m, { id: 'p9' }), true);
+});
+
+test('routesToBoss: never into another member\'s personal workspace (it stays refused)', () => {
+  const m = ST.normalizeMember({ ...ayse }, { projectIds: ['p1', 'p2'] });
+  assert.equal(ST.routesToBoss(m, { id: 'personal-x', staffOwner: 's-zzzzzz' }), false);
 });

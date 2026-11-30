@@ -261,7 +261,7 @@ function resolvePty(state, id) {
   // v3.111 the second model belongs to the project's account move: a desk on its own account (which does not follow
   // the project, followsProjectAccount) keeps its own model
   if (own && seen.fallbackModel !== undefined) { const { fallbackModel: _, ...rest } = seen; seen = rest; }
-  if (packs) seen = { ...seen, skillPacks: { ...(seen.skillPacks || {}), ...packs } };
+  if (packs) seen = { ...seen, skillPacks: { ...(seen.skillPacks || {}), ...packs }, staffPacksOn: Object.keys(packs).filter((k) => packs[k] === true) };
   // v3.84 the member's own MCP tools (server ids), read by startPty (MS.withTools); never written to state
   if (Array.isArray(member?.tools) && member.tools.length) seen = { ...seen, staffTools: member.tools };
   // the member's opt-in to strict MCP (only its selected tools; no account servers or claude.ai connectors)

@@ -207,12 +207,13 @@ function prunePackDirs(base, packs, version) {
  * A Claude Code session's pack arguments: the enabled packs (global / project setting), minus `managerOff` packs in
  * a manager-mode boss tab, minus what the account already has (skipOwned); dirFor(pack, without) makes the copy and
  * returns its folder, or null when the copy failed (that pack is left out). Pure apart from dirFor.
- * @param {{ state: any, project: any, packs: any[], boss?: boolean, owned?: { plugins?: string[], skills?: string[] } | null, dirFor: (pack: any, without: string[]) => string | null }} o
+ * @param {{ state: any, project: any, packs: any[], boss?: boolean, desk?: boolean, explicitOn?: string[], owned?: { plugins?: string[], skills?: string[] } | null, dirFor: (pack: any, without: string[]) => string | null }} o
  * @returns {{ args: string[], ids: string[], skipped: { id: string, reason: string, skills?: string[] }[] }}
  */
-function sessionPacks({ state, project, packs, boss = false, owned = null, dirFor }) {
+function sessionPacks({ state, project, packs, boss = false, desk = false, explicitOn = [], owned = null, dirFor }) {
   const skipped = [];
   const enabled = enabledPacks(state, project, packs).filter((p) => {
+    if (desk && p.managerOff && !explicitOn.includes(p.id)) { skipped.push({ id: p.id, reason: 'desk' }); return false; }   // a desk drops them too unless its member turned the pack on itself
     if (boss && p.managerOff) { skipped.push({ id: p.id, reason: 'manager' }); return false; }
     return true;
   });
