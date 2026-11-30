@@ -1,0 +1,17 @@
+{
+  "version": "1.1.20",
+  "items": [
+    {
+      "id": "vpn-forti-profile-select",
+      "experience": "both",
+      "title": {
+        "en": "More reliable FortiClient profile selection",
+        "tr": "FortiClient profil seçimi daha güvenilir"
+      },
+      "body": {
+        "en": "ao-vpn's FortiClient profile selection now keeps the menu open until the click and waits for the window on a cold start.",
+        "tr": "ao-vpn'in FortiClient profil seçimi artık tıklamaya kadar menüyü açık tutuyor ve soğuk başlangıçta pencereyi bekliyor."
+      }
+    }
+  ]
+}
