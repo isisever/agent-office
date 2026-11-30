@@ -86,7 +86,7 @@ test('HQ, personal workspace and desk-tab asks are listed (labeled) and answerab
   assert.match(list, /ctlWhere\(p\)/);
   assert.match(MAIN, /memberById\(p\.tab\.staffId\)\?\.name[^\n]*\[p\.project\.name|\[p\.project\.name, p\.tab \? \(memberById\(p\.tab\.staffId\)\?\.name/);
   const op = MAIN.slice(MAIN.indexOf('function ctlOp('), MAIN.indexOf('/** One immediate attempt'));
-  assert.match(op, /op !== 'answer' && \(r\.tab \|\| r\.project\.hq \|\| r\.project\.staffOwner/);
+  assert.match(op, /op !== 'answer' && \(\(r\.tab && !viaSid\) \|\| r\.project\.hq \|\| r\.project\.staffOwner/);
   assert.match(LINK, /m\.project\.includes\(':'\) && m\.t !== 'ctl-answer'/);
 });
 
