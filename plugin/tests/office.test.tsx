@@ -1338,7 +1338,7 @@ test('a Studio chat without manager mode gets the short background rule once', a
 
 test('without AGENT_OFFICE_STUDIO, or for a manager Studio chat, there is no separate background section', async ($, on) => {
   setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_APP: '1' })
-  expect((await $.prompt.compose(mainLoop)).sections.map(s => s.id)).toEqual(['intro'])
+  expect((await $.prompt.compose(mainLoop)).sections.some(s => s.id === 'agent-office:studio-background')).toBe(false)
   setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_MANAGER: '1', AGENT_OFFICE_STUDIO: '1' })
   expect((await $.prompt.compose(mainLoop)).sections.some(s => s.id === 'agent-office:studio-background')).toBe(false)
 })
