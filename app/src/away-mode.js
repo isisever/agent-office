@@ -177,7 +177,9 @@ function createAway(electron, opts = {}) {
       try { w.setKiosk?.(false); } catch { /* destroyed */ }
       try { w.destroy?.(); } catch { /* gone */ }
     }
-    if (mac) { try { Promise.resolve(app?.dock?.show?.()).catch(() => {}); } catch { /* best effort */ } }
+    // Only when hidden: dock.show() on a visible Dock bounces focus.
+    if (mac) { try { if (app?.dock?.isVisible?.() !== true) Promise.resolve(app?.dock?.show?.()).catch(() => {}); } catch { /* best effort */ } }
+    if (kioskLost) (opts.log || console.warn)('[away] kiosk anchor was lost while Away was on; Dock and menu bar options may be left over');
     kioskLost = false;
   }
 
@@ -202,7 +204,13 @@ function createAway(electron, opts = {}) {
   }
 
   /** Re-raise every cover without taking the keyboard (mouse is blocked by the level alone). */
-  function raiseAll() { for (const w of covers.values()) { raise(w); try { w.show(); } catch { /* gone */ } } }
+  function raiseAll() {
+    for (const w of covers.values()) {
+      raise(w);
+      // show() activates the whole app on macOS (focus stolen at once, grace and cap bypassed): hidden covers use showInactive().
+      try { if (w.isVisible?.() === true) w.moveTop?.(); else w.showInactive?.(); } catch { /* gone */ }
+    }
+  }
 
   /**
    * Another app took the keyboard: covers go back on top at once, but the focus steal waits graceMs (restarted while

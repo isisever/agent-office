@@ -27,6 +27,7 @@ const LIMITS = {
   maxRelaunches: 3,
   handoffMaxAgeMs: 30000,   // an older handoff is stale and never restores Away
   dogGraceMs: 3000,         // app side: before it was first seen, the watchdog may be missing this long (launcher starting)
+  missingReadsToDisarm: 3,  // consecutive missing/unreadable state reads before the watchdog exits "disarmed"
   gapMs: 3000,              // a tick gap longer than this (sleep, clock jump) re-syncs instead of judging
   killWaitMs: 10000,        // a killed hung app must be gone within this before the relaunch, else lock
 };
@@ -90,6 +91,7 @@ function createWatchdog(d) {
   let lastMono = null;
   /** @type {number | null} */
   let lastWall = null;
+  let missingReads = 0;   // consecutive missing/unreadable state reads (one glitch must not disarm)
   const finish = (why, lock) => {
     if (lock) { try { d.lock(); } catch { /* best effort */ } }
     d.removeState(); d.removeHandoff();
@@ -106,8 +108,13 @@ function createWatchdog(d) {
   };
   function tick() {
     const s = d.readState();
+    if (!s) {
+      if (++missingReads < (L.missingReadsToDisarm ?? 3)) return { done: false, why: 'state-missing' };
+      d.removeHandoff(); return { done: true, why: 'disarmed' };
+    }
+    missingReads = 0;
     // A normal disable removed the file (or a newer activation replaced it): authorized, exit quietly.
-    if (!s || s.active !== true || s.nonce !== d.nonce) { if (!s || s.nonce === d.nonce) d.removeHandoff(); return { done: true, why: 'disarmed' }; }
+    if (s.active !== true || s.nonce !== d.nonce) { if (s.nonce === d.nonce) d.removeHandoff(); return { done: true, why: 'disarmed' }; }
     const m = mono(); const w = d.now();
     const gap = lastMono !== null && lastWall !== null && (m - lastMono > L.gapMs || Math.abs(w - lastWall) > L.gapMs);
     lastMono = m; lastWall = w;
@@ -158,7 +165,7 @@ function runWatchdog(dir, { exit = (c) => process.exit(c), intervalMs = 1000 } =
   const dog = createWatchdog({
     nonce: s0.nonce, selfPid: process.pid, now: Date.now, mono: monoNow, alive: pidAlive,
     readState: () => readJson(sf), removeState: () => rm(sf), removeHandoff: () => rm(hf), writeHandoff: (h) => writeJson(hf, h),
-    kill: (pid) => { execFile('taskkill', killArgs(pid), { windowsHide: true }, () => {}); },
+    kill: (pid) => { if (!isOurProcess(pid)) return; execFile('taskkill', killArgs(pid), { windowsHide: true }, () => {}); },
     relaunch: () => { spawnDetached(exe, args, { env: appEnv() }); return true; },
     lock: () => { lockWorkstation(); },
   });
@@ -166,7 +173,11 @@ function runWatchdog(dir, { exit = (c) => process.exit(c), intervalMs = 1000 } =
     let r; try { r = dog.tick(); } catch { return; }
     if (!r.done) return;
     clearInterval(timer);
-    const mine = readJson(df); if (!mine || mine.pid === process.pid) rm(df);
+    const mine = readJson(df);
+    // Leave an exit marker (only while the app still expects this watchdog: a normal disable already removed dog.json),
+    // so the app respawns quietly instead of treating the exit as a loss.
+    if (r.why === 'disarmed' && mine && mine.pid === process.pid) writeJson(df, { pid: process.pid, nonce: s0.nonce, exit: 'disarmed' });
+    else if (!mine || mine.pid === process.pid) rm(df);
     setTimeout(() => exit(0), 1500);   // let a LockWorkStation call finish
   }, intervalMs);
 }
@@ -234,16 +245,19 @@ function startWinWatchdog(o) {
   /** @type {number[]} */
   let respawns = [];
   let stopped = false; let paused = false;
+  /** @type {number | null} */
+  let lastLockAt = null;
   let timer = null; let resumeTimer = null;
   const check = () => {
     if (stopped || paused) return;
     try { beat(); } catch { /* next tick */ }
     const d = readJson(df);
     const t = now();
-    if (d && d.nonce === nonce && alive(d.pid)) { seen = true; seenAt = t; return; }
-    if (seen) {   // it was running and is gone while Away is armed: lock now, then start a fresh one
+    const quit = !!d && d.nonce === nonce && d.exit === 'disarmed';   // it left on a state-read glitch, not killed
+    if (d && d.nonce === nonce && !quit && alive(d.pid)) { seen = true; seenAt = t; return; }
+    if (seen) {   // it was running and is gone while Away is armed: lock now (at most once per minute), then start a fresh one
       seen = false; seenAt = t;
-      try { lockNow('watchdog-gone'); } catch { /* best effort */ }
+      if (!quit && (lastLockAt === null || t - lastLockAt >= 60_000)) { lastLockAt = t; try { lockNow('watchdog-gone'); } catch { /* best effort */ } }
       try { launch(); } catch { /* retried next time */ }
       return;
     }
