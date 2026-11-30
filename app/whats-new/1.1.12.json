@@ -1,0 +1,41 @@
+{
+  "version": "1.1.12",
+  "items": [
+    {
+      "id": "away-no-lock",
+      "experience": "both",
+      "title": {
+        "en": "Away mode no longer locks your Mac",
+        "tr": "Uzak mod artık Mac'i kilitlemiyor"
+      },
+      "body": {
+        "en": "Away mode never locks the Mac or drops to the password screen. Covers block the keyboard and mouse while the Mac stays unlocked and awake, and a stuck white cover can no longer remain",
+        "tr": "Uzak mod Mac'i kilitlemez ve parola ekranına düşürmez. Kapaklar klavye ve fareyi engellerken Mac açık ve uyanık kalır; takılı kalan beyaz kapak artık oluşmaz"
+      }
+    },
+    {
+      "id": "away-unlock-pin",
+      "experience": "both",
+      "title": {
+        "en": "Away mode requires an unlock PIN",
+        "tr": "Uzak mod için açma PIN'i gerekir"
+      },
+      "body": {
+        "en": "Away mode cannot be turned on until you set an unlock PIN",
+        "tr": "Açma PIN'i belirlemeden Uzak mod açılamaz"
+      }
+    },
+    {
+      "id": "away-emergency-hotkey",
+      "experience": "both",
+      "title": {
+        "en": "Emergency unlock shortcut",
+        "tr": "Acil açma kısayolu"
+      },
+      "body": {
+        "en": "Press Cmd+Opt+Ctrl+U to open the unlock prompt. Covers also recover automatically after a crash",
+        "tr": "Açma penceresini açmak için ⌘⌥⌃U tuşlarına basın. Kapaklar çökme sonrası kendiliğinden toparlanır"
+      }
+    }
+  ]
+}
