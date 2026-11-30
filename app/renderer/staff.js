@@ -32,6 +32,8 @@ export function teamRows(c) {
 
 /** v3.90: the desk most recently opened from a card, per member (renderer memory only). */
 const lastDesk = new Map();
+/** Member ids whose "+N" desk chips are expanded; survives re-renders (like board-view's expanded set). */
+const expandedDesks = new Set();
 
 /**
  * v3.90 "Talk": which desk a click opens. The most recently used open desk of the member, else any open desk, else the
@@ -45,6 +47,9 @@ export function talkTarget(m, desks, allowedIds, ownId) {
   if (pick) return pick.projectId === ownId ? '' : pick.projectId;
   return allowedIds.length === 1 ? allowedIds[0] : '';
 }
+
+/** Project chips shown on a member card before the rest fold into a "+N" toggle. */
+const DESK_CHIPS_SHOWN = 3;
 
 function card(c, m) {
   const { h, t } = c;
@@ -60,10 +65,14 @@ function card(c, m) {
   const own = c.projects.find((p) => p.staffOwner === m.id);
   const deskOf = (pid) => (c.desks || []).find((d) => d.staffId === m.id && d.projectId === pid);
   const mark = { busy: '●', idle: '○', asleep: '◌', off: '○' };
-  const chips = allowed.slice(0, 12).map((p) => {
+  // Desks that are at work or open come first so the collapsed row keeps the useful chips; the rest fold into "+N".
+  const rank = (p) => { const d = deskOf(p.id); return d?.state === 'busy' ? 0 : d && d.state !== 'off' ? 1 : 2; };
+  // While a card is expanded the chips keep their natural order, so they do not jump on desk state changes.
+  const ordered = expandedDesks.has(m.id) ? allowed : allowed.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i).map((x) => x.p);
+  const chips = ordered.map((p, i) => {
     const d = deskOf(p.id);
     return h('button', {
-      class: `sb-desk ${d ? d.state : 'none'}`, title: t(`staff.desk.${d ? d.state : 'none'}`, { project: p.name }),
+      class: `sb-desk sb-desk-proj ${d ? d.state : 'none'}${i >= DESK_CHIPS_SHOWN ? ' sb-desk-extra' : ''}`, title: `${p.name} - ${t(`staff.desk.${d ? d.state : 'none'}`, { project: p.name })}`,
       onclick: (e) => { e.stopPropagation(); lastDesk.set(m.id, p.id); c.onDesk?.(p.id, m.id); },
     }, `${d ? mark[d.state] : '+'} ${scoped ? t('staff.deskHere') : p.name}`);
   });
@@ -84,6 +93,20 @@ function card(c, m) {
       },
     }, t('staff.talk')));
   }
+  if (ordered.length > DESK_CHIPS_SHOWN) {
+    const isOpen = expandedDesks.has(m.id);
+    const more = h('button', {
+      class: 'sb-desk sb-desk-more', title: t('staff.moreDesks'),
+      onclick: (e) => {
+        e.stopPropagation();
+        const box = e.currentTarget.parentElement;
+        const open = box.classList.toggle('expanded');
+        if (open) expandedDesks.add(m.id); else expandedDesks.delete(m.id);
+        e.currentTarget.textContent = open ? '\u2212' : `+${ordered.length - DESK_CHIPS_SHOWN}`;
+      },
+    }, isOpen ? '\u2212' : `+${ordered.length - DESK_CHIPS_SHOWN}`);
+    chips.push(more);
+  }
   const atWork = (c.desks || []).filter((d) => d.staffId === m.id && d.state === 'busy' && (!scoped || d.projectId === c.scopeProject))
     .map((d) => c.projects.find((p) => p.id === d.projectId)?.name).filter(Boolean);
   return h('li', {
@@ -95,7 +118,7 @@ function card(c, m) {
   h('span', { class: 'sb-name' }, m.name),
   h('span', { class: 'sb-icons' }, h('button', { class: 'sb-x sb-gear', title: t('staff.edit'), onclick: (e) => { e.stopPropagation(); c.onEdit(m); } }, '⚙')),
   h('div', { class: `sb-staff-state${atWork.length ? ' working' : ''}` }, atWork.length && !scoped ? t('staff.working', { role: role.name, projects: atWork.join(', ') }) : role.name),
-  chips.length ? h('div', { class: 'sb-desks' }, ...chips) : scoped ? null : h('div', { class: 'sb-staff-where', title: projects }, t('staff.where', { projects })),
+  chips.length ? h('div', { class: `sb-desks${expandedDesks.has(m.id) && ordered.length > DESK_CHIPS_SHOWN ? ' expanded' : ''}` }, ...chips) : scoped ? null : h('div', { class: 'sb-staff-where', title: projects }, t('staff.where', { projects })),
   acc ? h('div', { class: 'sb-staff-where' }, c.labelOf(acc)) : null);
 }
 
