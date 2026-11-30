@@ -24,6 +24,7 @@ function safeName(name) {
 }
 
 /** The uploads of every paired phone, keyed by the phone's public key: begin / chunk / end return 'ok' or an ack reason. */
+/** @param {{ dir?: string, now?: () => number, timeoutMs?: number, readyMs?: number, maxBytes?: number }} [opts] */
 function createUploadStore({ dir, now = Date.now, timeoutMs = ATTACH_TIMEOUT_MS, readyMs = ATTACH_READY_MS, maxBytes = ATTACH_MAX_BYTES } = {}) {
   const open = new Map();    // `${owner}/${id}` → { owner, id, name, size, sha, chunks, got, next, at }
   const ready = new Map();   // `${owner}/${id}` → { owner, path, at }
