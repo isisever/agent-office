@@ -1,0 +1,29 @@
+{
+  "version": "1.1.19",
+  "items": [
+    {
+      "id": "phone-send-to-session",
+      "experience": "both",
+      "title": {
+        "en": "Phone messages reach the right session",
+        "tr": "Telefondan mesaj doğru oturuma ulaşıyor"
+      },
+      "body": {
+        "en": "A message sent from the phone to a session now lands in that session. This needs iPhone build 14; older builds still send to the main session.",
+        "tr": "Telefondan bir oturuma gönderilen mesaj artık o oturuma ulaşır. Bunun için iPhone build 14 gerekir; eski sürümler mesajı hâlâ ana oturuma gönderir."
+      }
+    },
+    {
+      "id": "phone-open-sessions-only",
+      "experience": "both",
+      "title": {
+        "en": "The phone lists only open sessions",
+        "tr": "Telefon yalnızca açık oturumları listeliyor"
+      },
+      "body": {
+        "en": "The phone now lists only the sessions that are open on the desktop.",
+        "tr": "Telefon artık yalnızca masaüstünde açık olan oturumları listeler."
+      }
+    }
+  ]
+}
