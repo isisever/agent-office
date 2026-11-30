@@ -208,7 +208,14 @@ function createPane(id) {
   hintEl.append(hintText, close);
   const host = document.createElement('div');
   host.className = 'term-host';
-  el.append(hintEl, host);
+  // Stop for a terminal tab mid-turn: sends Esc to its pty, like the phone's Stop (hidden when idle; see syncTermStops)
+  const stopBtn = document.createElement('button');
+  stopBtn.className = 'term-stop';
+  stopBtn.hidden = true;
+  stopBtn.textContent = t('chat.gui.stop');
+  stopBtn.title = t('chat.gui.stopTitle');
+  stopBtn.addEventListener('click', () => { api.pty.write(id, '\x1b'); focusActive(); });
+  el.append(hintEl, host, stopBtn);
   $('terminals').appendChild(el);
 
   const term = mountTerminal(host, { projectId: id, theme: termTheme() });
@@ -664,6 +671,18 @@ function applyProjects(s) {
   activeId = s.activeId ?? null;
   status = s.status || [];
   render();
+  syncTermStops();
+}
+
+/** Shows each terminal pane's Stop button while its claude is mid-turn (status isBusy from main's checkTurns). */
+function syncTermStops() {
+  for (const [id, p] of panes) {
+    const [projectId, n] = String(id).split(':');
+    const st = status.find((x) => x.id === projectId);
+    const busy = n ? st?.tabs?.find((x) => x.n === Number(n))?.isBusy : st?.isBusy;
+    const btn = p.el.querySelector('.term-stop');
+    if (btn) btn.hidden = !(busy && !guiRunning(id) && !chatShown(id));
+  }
 }
 
 function setAccounts(list) {

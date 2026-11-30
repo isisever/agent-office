@@ -193,13 +193,15 @@ const mcpGuards = new Map();
 /** Drops a tab's guard state and tells the window (a new, restarted or ended session starts clean). */
 const clearGuard = (ptyId, projectId) => { if (mcpGuards.delete(ptyId)) send('mcp:guard', { projectId, ptyId, thrashing: false, compacts: 0, toolCount: null, failed: [] }); };
 const send = (ch, ...args) => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(ch, ...args); };
+/** Terminal tabs whose claude is mid-turn (set by checkTurns); the renderer shows a Stop button on them. */
+const termBusy = new Set();
 const snapshot = () => ({
   projects: P.forRenderer(state.projects),
   activeId: state.activeId,
   status: state.projects.map((p) => ({
-    id: p.id, isRunning: terms.has(p.id), isAsleep: asleep.has(p.id), attention: attention.get(p.id) || null,
+    id: p.id, isRunning: terms.has(p.id), isAsleep: asleep.has(p.id), attention: attention.get(p.id) || null, isBusy: terms.has(p.id) && termBusy.has(p.id),
     isGui: guiMode(p.id),   // v3.120 the renderer shows the chat of a GUI tab (running, or stopped and starting as one)
-    tabs: P.tabsOf(p).map((t) => ({ n: t.n, isRunning: terms.has(P.tabPtyId(p.id, t.n)), isAsleep: asleep.has(P.tabPtyId(p.id, t.n)), isGui: guiMode(P.tabPtyId(p.id, t.n)) })),
+    tabs: P.tabsOf(p).map((t) => ({ n: t.n, isRunning: terms.has(P.tabPtyId(p.id, t.n)), isAsleep: asleep.has(P.tabPtyId(p.id, t.n)), isBusy: terms.has(P.tabPtyId(p.id, t.n)) && termBusy.has(P.tabPtyId(p.id, t.n)), isGui: guiMode(P.tabPtyId(p.id, t.n)) })),
   })),
 });
 /** v3.120 a running tab: does its claude run as a GUI chat; a stopped one: would it start as one (like guiInfo). */
@@ -563,6 +565,7 @@ function checkTurns() {
   if (pendingModel.size) flushPendingModels();
   let next = marks();
   let working = 0;   // v3.78: tabs mid-turn
+  let busyChanged = false;
   const home = app.getPath('home');
   for (const [id, t] of terms) {
     const r = P.resolvePty(state, id);
@@ -580,12 +583,14 @@ function checkTurns() {
     const sid = validSid(claude?.sessionId);
     const busy = R.isTurnBusy({ claude, office: sid ? office()?.readSession(sid) : undefined });
     if (sid) lastSid.set(id, sid);
+    if (busy !== termBusy.has(id)) { if (busy) termBusy.add(id); else termBusy.delete(id); busyChanged = true; }
     const w = ptyLimit.get(id);
     if (w && claude?.status === 'busy') w.busyAt = Date.now(); // v3.77: a compaction failure follows a running turn
     next = R.nextInterrupted(next, id, { busy, sessionId: sid });
     if (busy) working++;
   }
   setMarks(next);
+  if (busyChanged) broadcast();
   syncKeepAwake(KA.countBusy({ working, routines: routineRunsBusy(), links: (() => { try { return linkHost?.link()?.conns?.size || 0; } catch { return 0; } })() }));
   checkMcp();
   guiSwitchIdle();   // v3.108 a tab left in the other mode by a chat view change moves once it is idle
