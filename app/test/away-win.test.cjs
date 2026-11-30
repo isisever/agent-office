@@ -123,6 +123,7 @@ test('Windows: normal disable (PIN / phone) -> state removed, watchdog exits, ne
   r.ctl.stop();
   assert.equal(read(r.sf), null); assert.equal(read(path.join(r.dir, AW.DOG)), null);
   r.alive.delete(100);   // the app quits normally afterwards
+  assert.equal(r.dog.tick().why, 'state-missing'); assert.equal(r.dog.tick().why, 'state-missing');   // 3 missing reads in a row
   assert.deepEqual(r.dog.tick(), { done: true, why: 'disarmed' });
   assert.deepEqual(r.relaunches, []); assert.deepEqual(r.locks, []);
   // a later activation's state (new nonce) never revives an old watchdog
@@ -198,6 +199,7 @@ test('Windows: sign-out / shutdown stands the watchdog down (no relaunch, no loc
   assert.equal(read(r.sf), null);
   r.ctl.check(); assert.equal(read(r.sf), null);   // paused: no beat recreates the state
   r.alive.delete(100);
+  assert.equal(r.dog.tick().why, 'state-missing'); assert.equal(r.dog.tick().why, 'state-missing');   // 3 missing reads in a row
   assert.deepEqual(r.dog.tick(), { done: true, why: 'disarmed' });
   assert.deepEqual(r.relaunches, []); assert.deepEqual(r.locks, []);
   r.alive.add(100); r.timers.resume();   // the sign-out was cancelled: guard again with a fresh watchdog
@@ -252,4 +254,36 @@ test('Windows: the watchdog files are packed (src/**)', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
   assert.ok(pkg.build.files.includes('src/**/*'));
   for (const f of ['src/away-win.js', 'src/away-watchdog-win.js']) assert.ok(fs.existsSync(path.join(__dirname, '..', f)));
+});
+
+test('Windows: the watchdog disarms only after 3 consecutive missing state reads', () => {
+  const states = [null, null, { active: true, nonce: 'n', pid: 5, beat: 1, covers: 2, displays: 1 }, null, null, null];
+  let i = 0;
+  const dog = AW.createWatchdog({ nonce: 'n', selfPid: 1, now: () => 1000 * (i + 1), alive: () => true, readState: () => states[i++],
+    removeState() {}, removeHandoff() {}, writeHandoff() {}, kill() {}, relaunch: () => true, lock() {} });
+  assert.equal(dog.tick().done, false); assert.equal(dog.tick().done, false);
+  assert.equal(dog.tick().done, false);   // a good read resets the count
+  assert.equal(dog.tick().done, false); assert.equal(dog.tick().done, false);
+  const last = dog.tick(); assert.equal(last.done, true); assert.equal(last.why, 'disarmed');
+});
+
+test('Windows: a watchdog that left on a disarmed marker is respawned quietly; a real loss locks at most once per minute', () => {
+  const r = rig();
+  r.ctl.check();   // sees the live watchdog
+  fs.writeFileSync(path.join(r.dir, AW.DOG), JSON.stringify({ pid: 900, nonce: r.ctl.nonce, exit: 'disarmed' }));
+  r.advance(1000); r.ctl.check();
+  assert.deepEqual(r.locks, []); assert.equal(r.spawns.length, 2);
+  // killed twice within a minute: the first loss locks, the second only respawns
+  const lockCalls = [];
+  const r2 = rig();
+  const c2 = AW.startWinWatchdog({ dir: r2.dir, exe: 'x.exe', pid: 100, now: r2.now, alive: (p) => r2.alive.has(p), lockNow: (w) => lockCalls.push(w),
+    spawnFn: () => ({ unref() {}, on() {} }), setIntervalFn: () => ({ unref() {} }), clearIntervalFn() {}, adopt: { nonce: r2.ctl.nonce } });
+  for (let k = 0; k < 2; k++) {
+    fs.writeFileSync(path.join(r2.dir, AW.DOG), JSON.stringify({ pid: 900, nonce: c2.nonce })); r2.alive.add(900); c2.check();
+    r2.alive.delete(900); r2.advance(1000); c2.check();
+  }
+  assert.equal(lockCalls.length, 1);
+  fs.writeFileSync(path.join(r2.dir, AW.DOG), JSON.stringify({ pid: 900, nonce: c2.nonce })); r2.alive.add(900); c2.check();
+  r2.alive.delete(900); r2.advance(61_000); c2.check();
+  assert.equal(lockCalls.length, 2);
 });

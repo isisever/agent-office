@@ -207,7 +207,7 @@ test('failSafe destroys covers before it locks', () => {
 test('hide, minimize, blur never trip the fail-safe; the cover is shown again', () => {
   const t = setup();
   t.away.enable();
-  let shown = 0; t.wins[0].show = () => { shown++; };
+  let shown = 0; t.wins[0].show = () => { shown++; }; t.wins[0].showInactive = () => { shown++; };
   for (const ev of ['hide', 'minimize', 'blur', 'lock-screen', 'unlock-screen']) t.wins[0].emit(ev);
   assert.equal(t.locks.length, 0); assert.ok(t.away.isActive()); assert.equal(t.away.coverCount(), 2); assert.equal(shown, 3);   // hide, minimize and blur each bring the cover back
 });
@@ -302,7 +302,7 @@ test('disabling with leftover covers pushes the off state once', () => {
 test('blur is ignored while a prompt is open and when focus moved to another cover', async () => {
   let release;
   const t = touchSetup(() => new Promise((res) => { release = res; }));
-  let shown = 0; t.wins[0].show = () => { shown++; };
+  let shown = 0; t.wins[0].show = () => { shown++; }; t.wins[0].showInactive = () => { shown++; };
   t.away.tryUnlock('');
   t.wins[0].emit('blur'); assert.equal(shown, 0);   // prompt open
   release(); await new Promise((r) => setImmediate(r));
@@ -310,7 +310,7 @@ test('blur is ignored while a prompt is open and when focus moved to another cov
 
 test('blur to another cover does not refocus; blur elsewhere does', () => {
   const t = touchSetup(async () => {});
-  let shown = 0; t.wins[0].show = () => { shown++; };
+  let shown = 0; t.wins[0].show = () => { shown++; }; t.wins[0].showInactive = () => { shown++; };
   t.BW.focused = t.wins[1]; t.wins[0].emit('blur'); assert.equal(shown, 0);
   t.BW.focused = null; t.wins[0].emit('blur'); assert.equal(shown, 1);
 });
@@ -452,7 +452,7 @@ function stackSetup({ platform = 'darwin', promptTouchID = async () => {}, opts:
     return w;
   };
   BW.getFocusedWindow = () => BW.focused || null;
-  const dock = { shown: 0, show() { dock.shown++; return Promise.resolve(); } };
+  const dock = { shown: 0, visible: false, isVisible() { return dock.visible; }, show() { dock.shown++; return Promise.resolve(); } };
   const app = Object.assign(new EventEmitter(), { dock, focus: (o) => log.push([0, 'app-focus', o]) });
   const screen = Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 10, height: 10 } }, { id: 2, bounds: { x: 10, y: 0, width: 10, height: 10 } }] });
   const away = AM.createAway({ BrowserWindow: BW, screen, app, platform, now: () => clock, systemPreferences: { canPromptTouchID: () => true, promptTouchID } },
@@ -627,4 +627,43 @@ test('onCover lets the platform harden every cover it creates (Windows: src/away
   assert.equal(away.enable().ok, true);
   assert.equal(seen.length, 2); assert.equal(away.coverCount(), 2);
   away.disable();
+});
+
+test('raiseAll never calls show() on visible covers (show activates the app on macOS and would bypass the grace and the cap)', (c) => {
+  c.mock.timers.enable({ apis: ['setTimeout'] });
+  const t = stackSetup({ opts: { settleMs: [], graceMs: 1500 } });
+  t.away.enable();
+  let shows = 0; let inactive = 0;
+  for (const w of t.wins) {
+    w.isVisible = () => true;
+    w.show = () => { shows++; t.app.emit('did-become-active'); };   // a real show() activates the app, which cancels the grace timer
+    w.showInactive = () => { inactive++; };
+  }
+  t.BW.focused = null; t.log.length = 0;
+  t.app.emit('did-resign-active'); t.wins[0].emit('blur');
+  assert.equal(shows, 0); assert.equal(inactive, 0);
+  t.tick(1600, c.mock.timers);
+  assert.equal(t.steals(), 1);   // the graced steal still happens: nothing cancelled the timer
+  // A hidden cover is shown without activation.
+  t.wins[0].isVisible = () => false; shows = 0;
+  t.app.emit('did-resign-active');
+  assert.equal(inactive, 1); assert.equal(shows, 0);
+});
+
+test('disable shows the Dock only when it is hidden', () => {
+  const t = stackSetup({ opts: { settleMs: [] } });
+  t.away.enable(); t.dock.visible = true; t.away.disable();
+  assert.equal(t.dock.shown, 0);
+  const u = stackSetup({ opts: { settleMs: [] } });
+  u.away.enable(); u.dock.visible = false; u.away.disable();
+  assert.equal(u.dock.shown, 1);
+});
+
+test('a lost kiosk anchor is logged as a warning on disable', () => {
+  const lines = [];
+  const t = stackSetup({ opts: { settleMs: [], log: (m) => lines.push(m) } });
+  t.away.enable();
+  t.anchors[0].emit('closed');
+  t.away.disable();
+  assert.equal(lines.length, 1); assert.match(lines[0], /kiosk anchor was lost/);
 });
