@@ -1,0 +1,39 @@
+// The project screen of a paired phone: which sessions are listed as running, and where a message goes. Pure
+// functions (no Electron), tested with node --test.
+'use strict';
+
+/**
+ * The rows of a phone's project screen: the project's current session first, then the recent ones, newest first.
+ * `running` is a turn in progress right now (`busy`), never merely an open tab: an idle tab still holds its session
+ * but the phone must list it under "Recent".
+ * @param {{ main?: string, mainTitle?: string, busy?: boolean, recent?: { id: string, title?: string, prompt?: string, at?: number }[], now?: number, valid?: (sid: string) => boolean }} o
+ */
+function sessionRows({ main = '', mainTitle = '', busy = false, recent = [], now = Date.now(), valid = () => true } = {}) {
+  const out = [];
+  if (main) out.push({ sid: main, title: String(mainTitle || 'Current session').slice(0, 80), at: now, running: Boolean(busy), main: true });
+  for (const s of recent) if (s.id !== main && valid(s.id)) out.push({ sid: s.id, title: String(s.title || s.prompt || '').slice(0, 80), at: Number(s.at) || 0, running: false, main: false });
+  return out.slice(0, 30);
+}
+
+/**
+ * What a phone's "new session" message does: 'start' = begin a fresh session with it as the first prompt (no tab, or
+ * a tab that can be replaced without losing a turn), 'wait' = the tab is mid-turn, try again when it is idle, 'normal'
+ * = not a new-session message (typed into the current session as before).
+ * @param {{ fresh?: boolean, hasTab: boolean, idle: boolean }} o
+ */
+function freshPlan({ fresh = false, hasTab, idle }) {
+  if (!fresh) return 'normal';
+  if (!hasTab) return 'start';
+  return idle ? 'start' : 'wait';
+}
+
+/**
+ * Whether a tab may be replaced by a phone's new session: a GUI chat tab by its own state (no open ask, no turn running;
+ * its pid file is not consulted, a tab with no session yet is idle), a terminal tab by its idle pid-file session.
+ * @param {{ gui?: boolean, asks?: number, busy?: boolean, pidIdle?: boolean }} o
+ */
+function tabIdle({ gui = false, asks = 0, busy = false, pidIdle = false } = {}) {
+  return gui ? !(asks > 0 || busy) : Boolean(pidIdle);
+}
+
+module.exports = { sessionRows, freshPlan, tabIdle };

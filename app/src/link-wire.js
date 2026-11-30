@@ -315,7 +315,7 @@ function validateCtl(m) {
       return { t: 'ctl-proj', id: m.id, project: m.project };
     }
     case 'ctl-send':        // phone → desktop
-      return isId(m.id) && isId(m.project) && typeof m.text === 'string' && m.text.length <= MAX_COMMAND * 4 ? { t: 'ctl-send', id: m.id, project: m.project, text: m.text } : null;
+      return isId(m.id) && isId(m.project) && typeof m.text === 'string' && m.text.length <= MAX_COMMAND * 4 ? { t: 'ctl-send', id: m.id, project: m.project, text: m.text, ...(m.fresh === true ? { fresh: true } : {}) } : null;
     case 'ctl-ask': {       // desktop → phone: a pending approval/question
       const ask = cleanCtlAsk(m.ask);
       return isInt(m.seq) && isId(m.project) && ask ? { t: 'ctl-ask', seq: m.seq, project: m.project, ask } : null;

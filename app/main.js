@@ -31,6 +31,7 @@ const PO = require('./src/project-op.js');
 const TR = require('./src/transfer.js');
 const TIO = require('./src/transfer-io.js');
 const RP = require('./src/resume-pick.js');
+const CTLS = require('./src/ctl-sessions.js');
 const CHAT = require('./src/chat.js');
 const GS = require('./src/gui-session.js');   // v3.108 GUI chat: the SDK protocol
 const GP = require('./src/gui-proc.js');
@@ -7345,7 +7346,7 @@ function pushCtlAsks() {
   } catch (e) { console.error('ctl asks:', e.message); }
 }
 /** v3.178 a phone's ctl-send / ctl-answer / ctl-stop → 'ok' or an ack refusal reason. */
-function ctlOp(op, id, { text, askId, answer, late, delivered }) {
+function ctlOp(op, id, { text, fresh, askId, answer, late, delivered }) {
   id = String(id);
   if (op === 'retry') return ctlRetry({ load: loadHqBoard, save: saveHqBoard, maxOpen: HQ.MAX_OPEN, writable: stateWritable, brief: (tid) => { const f = HQ.taskFile(hqDir(), tid, 'brief.md'); return f ? fs.readFileSync(f, 'utf8') : ''; }, dispatch: (args) => hqDispatch(args, { keepRequest: true }) }, id);   // a phone's HQ Retry: the id is a board task
   const r = P.resolvePty(state, id);
@@ -7353,14 +7354,28 @@ function ctlOp(op, id, { text, askId, answer, late, delivered }) {
   if (!r || (op !== 'answer' && (r.tab || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID))) return 'unknown-project';   // HQ goes only through ctl-hq; a personal workspace is never remote
   if (op !== 'answer' && P.engineOf(r.project) !== 'claude') return 'engine';
   const t = terms.get(id);
-  if (op === 'send') return ctlQueue.submit(id, text, { late, delivered });   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
+  if (op === 'send') return ctlQueue.submit(id, text, { late, delivered, fresh: fresh === true });   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
   return ctlOpNow(op, id, { askId, answer }, r, t);
 }
+/** A tab a phone's new session may replace: a GUI chat tab by its own state (no open ask, no turn running), a terminal tab by its pid file (idleSession). */
+function ctlTabIdle(id, t) {
+  if (!t) return false;
+  return CTLS.tabIdle(t.gui ? { gui: true, asks: t.asks().length, busy: Boolean(t.live().busy) } : { pidIdle: Boolean(idleSession(id)) });
+}
 /** One immediate attempt of a phone's ctl-send: 'ok', 'wait' (try again when the session takes input) or a hard refusal. */
-function ctlSendNow(id, text) {
+function ctlSendNow(id, text, meta) {
   const t = terms.get(id);
   const r = P.resolvePty(state, id);
   {
+    // a phone's NEW session: always a fresh claude session with this text as its first prompt, never the tab's current one
+    const plan = CTLS.freshPlan({ fresh: Boolean(meta?.fresh), hasTab: Boolean(t), idle: ctlTabIdle(id, t) });
+    if (plan === 'wait') return 'wait';
+    if (plan === 'start') {
+      if (!win || !isLoaded || handoffLocked(id) || !String(text || '').trim()) return 'wait';
+      boardNoteRequest(id, r, text);
+      startPty(id, { prompt: text, forcePrompt: true });
+      return 'ok';
+    }
     if (!t && win && isLoaded && !handoffLocked(id) && String(text || '').trim()) {   // not running: start/resume it with this message like the GUI would
       boardNoteRequest(id, r, text);
       startPty(id, { resume: true, prompt: text, forcePrompt: true });
@@ -7375,7 +7390,7 @@ function ctlSendNow(id, text) {
   }
 }
 const ctlQueue = createCtlQueue({
-  attempt: (key, text) => (key === HQ.HQ_ID ? ctlHqNow(text) : ctlSendNow(key, text)),
+  attempt: (key, text, meta) => (key === HQ.HQ_ID ? ctlHqNow(text) : ctlSendNow(key, text, meta)),
   precheck: (key) => (key === HQ.HQ_ID && !(hqSettings().enabled && P.hqProject(state)) ? 'no-hq' : null),
   // a message acked 'queued' that is later dropped is told to the phone that sent it (meta = its late-reject callback)
   onDrop: (key, text, reason, meta) => {
@@ -7448,14 +7463,17 @@ function ctlProjSessions(id) {
   if (!r || r.tab) return { sessions: [] };
   const t = terms.get(id);
   const { configDir } = A.accountOf(state, r.project);
-  const out = [];
   const main = validSid(t?.sessionId?.() || '') || (t ? chatSession(id, r, configDir) : '');
   const all = CHAT.sessionList(TIO.historyDirsOf(r.dir, configDir, app.getPath('home')), {}) || [];
   const mainRow = all.find((x) => x.id === main);
-  if (main) out.push({ sid: main, title: String(mainRow?.title || mainRow?.prompt || 'Current session').slice(0, 80), at: Date.now(), running: Boolean(t), main: true });
-  const recent = all.filter((x) => x.id !== main);
-  for (const s of recent) if (validSid(s.id)) out.push({ sid: s.id, title: String(s.title || s.prompt || '').slice(0, 80), at: Number(s.at) || 0, running: false, main: false });
-  return { sessions: out.slice(0, 30), pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask) };
+  // running = a turn in progress (the same test checkTurns uses), not "the tab is open": an idle tab is listed as recent
+  let busy = false;
+  if (t) {
+    if (t.gui) busy = Boolean(R.guiTurn(t).busy);
+    else { const claude = readJson(Z.claudePidFile(configDir, app.getPath('home'), t.pid)); const sid = validSid(claude?.sessionId); busy = Boolean(R.isTurnBusy({ claude, office: sid ? office()?.readSession(sid) : undefined })); }
+  }
+  const out = CTLS.sessionRows({ main, mainTitle: mainRow?.title || mainRow?.prompt, busy, recent: all, valid: (s) => Boolean(validSid(s)) });
+  return { sessions: out, pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask) };
 }
 ipcMain.handle('chat:sessions', (_e, id) => chatSessionsOf(String(id), terms.get(String(id))) || []);
 ipcMain.handle('chat:resume', (_e, id, sid) => {

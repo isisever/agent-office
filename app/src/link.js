@@ -1128,7 +1128,7 @@ class Link extends EventEmitter {
       if (m.t === 'ctl-send') {
         const s = C.sanitizeCommand(m.text);
         if (!s.ok) return ack('rejected', W.CTL_ACK_REASONS.includes(s.reason) ? s.reason : 'failed');
-        arg = { text: s.text };
+        arg = { text: s.text, ...(m.fresh === true ? { fresh: true } : {}) };
       } else if (m.t === 'ctl-answer') arg = { askId: m.askId, answer: m.answer };
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       // the host replies 'ok' or a refusal reason; send is only queued into the session, answer and stop are done

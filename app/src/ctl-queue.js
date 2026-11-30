@@ -11,14 +11,14 @@ const PERSIST_MAX_TEXT = 20000;
 /** Pure: the waiting messages as the JSON text written to disk ({ v: 1, items: [{ key, text, at }] }). */
 function serializeQueue(entries) {
   const items = (entries || []).filter((e) => e && typeof e.key === 'string' && typeof e.text === 'string' && Number.isFinite(e.at))
-    .map((e) => ({ key: e.key, text: e.text, at: e.at }));
+    .map((e) => (e.fresh === true ? { key: e.key, text: e.text, at: e.at, fresh: true } : { key: e.key, text: e.text, at: e.at }));
   return JSON.stringify({ v: 1, items });
 }
 /** Pure: drop malformed entries and those older than maxAgeMs (or dated in the future by more than a minute). */
 function pruneQueue(entries, now, maxAgeMs = PERSIST_MAX_AGE_MS) {
   return (entries || []).filter((e) => e && typeof e.key === 'string' && e.key && typeof e.text === 'string' && e.text.trim()
     && e.text.length <= PERSIST_MAX_TEXT && Number.isFinite(e.at) && now - e.at <= maxAgeMs && e.at - now <= 60000)
-    .map((e) => ({ key: e.key, text: e.text, at: e.at }));
+    .map((e) => (e.fresh === true ? { key: e.key, text: e.text, at: e.at, fresh: true } : { key: e.key, text: e.text, at: e.at }));
 }
 /** Pure: the text of a queue file → the entries still worth delivering. A damaged or unknown file gives []. */
 function loadQueue(raw, now, maxAgeMs = PERSIST_MAX_AGE_MS) {
@@ -77,14 +77,14 @@ function createCtlQueue({ attempt, onDrop = () => {}, onDeliver = () => {}, onCh
   /** The waiting messages, oldest first per key, for persisting. */
   function snapshot() {
     const out = [];
-    for (const [key, q] of queues) for (const m of q) out.push({ key, text: m.text, at: m.at });
+    for (const [key, q] of queues) for (const m of q) out.push(m.meta?.fresh === true ? { key, text: m.text, at: m.at, fresh: true } : { key, text: m.text, at: m.at });
     return out;
   }
-  /** Put messages loaded from disk back (no meta: the phone link that sent them is gone). */
+  /** Put messages loaded from disk back (meta only keeps `fresh`: the phone link that sent them is gone). */
   function restore(entries) {
     for (const e of entries || []) {
       const q = queues.get(e.key) || [];
-      if (q.length < max) { q.push({ text: e.text, at: e.at }); queues.set(e.key, q); }
+      if (q.length < max) { q.push(e.fresh === true ? { text: e.text, at: e.at, meta: { fresh: true } } : { text: e.text, at: e.at }); queues.set(e.key, q); }
     }
   }
   return { submit, drain, pending, snapshot, restore, clear: (key) => { if (queues.delete(key)) onChange(); } };
