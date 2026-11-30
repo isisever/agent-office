@@ -46,6 +46,9 @@ export function talkTarget(m, desks, allowedIds, ownId) {
   return allowedIds.length === 1 ? allowedIds[0] : '';
 }
 
+/** Project chips shown on a member card before the rest fold into a "+N" toggle. */
+const DESK_CHIPS_SHOWN = 3;
+
 function card(c, m) {
   const { h, t } = c;
   const role = roleOf(m, c.presets, c.lang);
@@ -60,10 +63,13 @@ function card(c, m) {
   const own = c.projects.find((p) => p.staffOwner === m.id);
   const deskOf = (pid) => (c.desks || []).find((d) => d.staffId === m.id && d.projectId === pid);
   const mark = { busy: '●', idle: '○', asleep: '◌', off: '○' };
-  const chips = allowed.slice(0, 12).map((p) => {
+  // Desks that are at work or open come first so the collapsed row keeps the useful chips; the rest fold into "+N".
+  const rank = (p) => { const d = deskOf(p.id); return d?.state === 'busy' ? 0 : d && d.state !== 'off' ? 1 : 2; };
+  const ordered = allowed.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i).map((x) => x.p);
+  const chips = ordered.map((p, i) => {
     const d = deskOf(p.id);
     return h('button', {
-      class: `sb-desk ${d ? d.state : 'none'}`, title: t(`staff.desk.${d ? d.state : 'none'}`, { project: p.name }),
+      class: `sb-desk sb-desk-proj ${d ? d.state : 'none'}${i >= DESK_CHIPS_SHOWN ? ' sb-desk-extra' : ''}`, title: `${p.name} - ${t(`staff.desk.${d ? d.state : 'none'}`, { project: p.name })}`,
       onclick: (e) => { e.stopPropagation(); lastDesk.set(m.id, p.id); c.onDesk?.(p.id, m.id); },
     }, `${d ? mark[d.state] : '+'} ${scoped ? t('staff.deskHere') : p.name}`);
   });
@@ -83,6 +89,13 @@ function card(c, m) {
         if (pid) { lastDesk.set(m.id, pid); c.onDesk(pid, m.id); } else { if (own) lastDesk.set(m.id, own.id); c.onPersonal(m.id); }
       },
     }, t('staff.talk')));
+  }
+  if (ordered.length > DESK_CHIPS_SHOWN) {
+    const more = h('button', {
+      class: 'sb-desk sb-desk-more', title: t('staff.moreDesks'),
+      onclick: (e) => { e.stopPropagation(); const box = e.currentTarget.parentElement; const open = box.classList.toggle('expanded'); e.currentTarget.textContent = open ? '\u2212' : `+${ordered.length - DESK_CHIPS_SHOWN}`; },
+    }, `+${ordered.length - DESK_CHIPS_SHOWN}`);
+    chips.push(more);
   }
   const atWork = (c.desks || []).filter((d) => d.staffId === m.id && d.state === 'busy' && (!scoped || d.projectId === c.scopeProject))
     .map((d) => c.projects.find((p) => p.id === d.projectId)?.name).filter(Boolean);

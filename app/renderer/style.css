@@ -1526,7 +1526,7 @@ select option.rt-off { color: #888; }
 .sb-role-head { list-style: none; margin: 10px 8px 2px; padding-bottom: 2px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); border-bottom: 1px dashed currentColor; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-role-head:first-child { margin-top: 2px; }
 [data-look="claude"] .sb-role-head { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--muted, inherit); }
-.sb-staff { grid-template-columns: 22px 1fr auto; padding-top: 9px; padding-bottom: 9px; }
+.sb-staff { grid-template-columns: 22px minmax(0, 1fr) auto; min-width: 0; max-width: 100%; box-sizing: border-box; padding-top: 9px; padding-bottom: 9px; }
 .sb-staff .sb-name { font-weight: bold; }
 .sb-avatar {
   position: relative; width: 20px; height: 16px; opacity: 1;
@@ -1553,7 +1553,12 @@ select option.rt-off { color: #888; }
 .sb-scope label { display: flex; align-items: center; gap: 4px; font-size: 12px; }
 
 /* v3.83 desks on a team card: one chip per project (● at work, ○ open, ◌ asleep, + none yet) */
-.sb-desks { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.sb-desks { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 100%; }
+.sb-desk { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.sb-desks:not(.expanded) .sb-desk-extra { display: none; }
+.sb-desk-proj { max-width: 14ch; }
+.sb-desks.expanded .sb-desk-proj { max-width: 100%; }
+.sb-desk-more { opacity: .85; }
 .sb-desk { font: inherit; font-size: 10px; padding: 1px 6px; border-radius: 10px; cursor: pointer; color: var(--text); background: transparent; border: 1px solid var(--border); white-space: nowrap; }
 .sb-desk:hover { border-color: var(--line-strong); }
 .sb-desk.busy { color: var(--ok); border-color: var(--ok); }
@@ -2027,7 +2032,7 @@ body.studio.studio-float #machines-panel.studio-shown { display: block !importan
 .tpl-name-in { flex: 1; min-width: 0; }
 .bv-more { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 4px; margin-left: auto; }
 /* v3.135 live order tracking: the Orders strip at the top of HQ's pane (app rows, not HQ's transcript) */
-.hq-orders { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--border, rgba(127,127,127,.25)); font-size: 12px; max-height: 30vh; overflow: auto; flex: 0 0 auto; }
+.hq-orders { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--border, rgba(127,127,127,.25)); font-size: 12px; max-height: min(30vh, 150px); overflow: auto; flex: 0 1 auto; min-height: 0; }
 .hq-orders[hidden] { display: none; }
 .hq-orders-head { font-weight: 600; opacity: .7; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
 .hq-order { display: flex; align-items: center; gap: 8px; min-width: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; padding: 2px 4px; border-radius: 4px; cursor: pointer; }
