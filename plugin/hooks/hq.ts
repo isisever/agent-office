@@ -66,6 +66,13 @@ export const HQ_INITIATIVE_SWAPS: ReadonlyArray<readonly [string, string]> = [
 export const hqText = (ask = false): string =>
   ask ? HQ_TEMPLATE : HQ_INITIATIVE_SWAPS.reduce((text, [off, on]) => text.replace(off, on), HQ_TEMPLATE).replace(CLOSING, `${HQ_INITIATIVE_TEXT}\n\n${CLOSING}`)
 
+/** Studio without manager mode: the person's new messages reach the session only between tool calls, so a foreground
+ *  sub-agent or a long command would hold them. One short rule, only for a Studio chat that is neither HQ nor a manager. */
+export const STUDIO_BG_SECTION_ID = 'agent-office:studio-background'
+export const STUDIO_BG_TEXT = `# Studio (Agent Office)
+
+The person's new messages reach you only between tool calls. Start every Agent or Task call with run_in_background: true, and run long Bash commands (builds, tests, anything over about 30 seconds) in the background too, so a new message is never held behind them. Act on a new message before you read a background result.`
+
 /** Which brief a session gets: HQ's (only with AGENT_OFFICE_HQ=1), the manager's, or none; never both. */
 export function sectionKind(o: { hq: boolean; manager: boolean }): 'hq' | 'manager' | null {
   if (o.hq) return 'hq'
