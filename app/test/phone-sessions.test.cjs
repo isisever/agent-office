@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { sessionRows, freshPlan } = require('../src/ctl-sessions.js');
+const { sessionRows, freshPlan, tabIdle } = require('../src/ctl-sessions.js');
 const W = require('../src/link-wire.js');
 const { createCtlQueue, serializeQueue, loadQueue } = require('../src/ctl-queue.js');
 
@@ -57,4 +57,19 @@ test('a queued fresh message keeps fresh across an app restart; plain ones stay 
   q2.restore(loadQueue(raw, Date.now()));
   q2.drain();
   assert.deepEqual(seen.sort(), [['new one', true], ['plain', false]]);
+});
+
+test('a GUI tab is idle by its own state: an open ask or a running turn waits, an idle one (even without a session yet) does not', () => {
+  assert.equal(tabIdle({ gui: true, asks: 1 }), false);
+  assert.equal(tabIdle({ gui: true, busy: true }), false);
+  assert.equal(tabIdle({ gui: true }), true);
+  assert.equal(tabIdle({ gui: true, pidIdle: false }), true);   // the pid file is not consulted for a GUI tab
+  assert.equal(tabIdle({ pidIdle: true }), true);
+  assert.equal(tabIdle({ pidIdle: false }), false);
+  assert.equal(freshPlan({ fresh: true, hasTab: true, idle: tabIdle({ gui: true, busy: true }) }), 'wait');
+});
+
+test('main.js uses the tab idleness for a fresh send', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(src, /idle: ctlTabIdle\(id, t\)/);
 });

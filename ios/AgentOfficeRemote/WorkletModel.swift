@@ -189,7 +189,9 @@ final class WorkletModel: ObservableObject {
   @Published private(set) var details: [String: ProjectDetail] = [:]    // project id -> sessions (ctl-proj)
   @Published private(set) var asks: [String: [Ask]] = [:]               // project id -> pending approvals
   @Published private(set) var queuedSend: [String: String] = [:]       // project id -> text the Mac accepted but still holds in its queue (latest one)
-  private var queuedById: [String: (project: String, text: String)] = [:]   // ack id -> a queued send, so two sends to one project never clash
+  /// project -> whether the "New message" screen's first (fresh) send was accepted; false again when it is refused or dropped later.
+  @Published private(set) var freshStarted: [String: Bool] = [:]
+  private var queuedById: [String: (project: String, text: String, fresh: Bool)] = [:]   // ack id -> a queued send, so two sends to one project never clash
   private var waitingAcks: [String: String] = [:]                         // ack id -> project, until the Mac says the queued text was delivered
   @Published private(set) var sendIssue: [String: SendIssue] = [:]      // project id -> the last message that was not accepted
   @Published private(set) var busy: Set<String> = []                    // "send:<project>", "answer:<askId>", "stop:<project>"
@@ -566,6 +568,7 @@ final class WorkletModel: ObservableObject {
     request(PendingAck(op: "send", project: project, text: t, fresh: fresh), body, busyKey: "send:\(project)")
   }
 
+  func resetFreshStarted(_ project: String) { freshStarted[project] = nil }
   func retrySend(_ project: String) { if let i = sendIssue[project] { sendToProject(project, i.text, fresh: i.fresh) } }
   func dismissIssue(_ project: String) { sendIssue[project] = nil }
 
@@ -625,6 +628,7 @@ final class WorkletModel: ObservableObject {
         attempts[a.project] = 0
         if streams[a.project]?.ended != nil && openIds[a.project] == nil { open(a.project) }
       }
+      if a.fresh { freshStarted[a.project] = status != "rejected" }
       if status == "rejected" { sendIssue[a.project] = SendIssue(text: a.text ?? "", reason: reason ?? "failed", fresh: a.fresh) }
     case "answer":
       if let askId = a.askId {
@@ -805,14 +809,16 @@ final class WorkletModel: ObservableObject {
       let status = msg["status"] as? String ?? "rejected"
       // A text the Mac queued gets a second ack when it is delivered (done) or dropped later (rejected).
       if let project = waitingAcks.removeValue(forKey: id) {
-        let text = queuedById.removeValue(forKey: id)?.text
+        let gone = queuedById.removeValue(forKey: id)
+        let text = gone?.text
+        if status == "rejected", gone?.fresh == true { freshStarted[project] = false }   // the queued new-session message was dropped: the next send is fresh again
         if let latest = Array(queuedById.values).last(where: { $0.project == project }) { queuedSend[project] = latest.text } else { queuedSend[project] = nil }
         if status == "rejected" { sendIssue[project] = SendIssue(text: text ?? "", reason: msg["reason"] as? String ?? "failed") }
         break
       }
       if status == "queued", msg["waiting"] as? Bool == true, let a = pendingAcks[id], a.op == "send", let t = a.text {
         waitingAcks[id] = a.project
-        queuedById[id] = (project: a.project, text: t)
+        queuedById[id] = (project: a.project, text: t, fresh: a.fresh)
         queuedSend[a.project] = t
       }
       finish(id, status: status, reason: msg["reason"] as? String)

@@ -7357,13 +7357,18 @@ function ctlOp(op, id, { text, fresh, askId, answer, late, delivered }) {
   if (op === 'send') return ctlQueue.submit(id, text, { late, delivered, fresh: fresh === true });   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
   return ctlOpNow(op, id, { askId, answer }, r, t);
 }
+/** A tab a phone's new session may replace: a GUI chat tab by its own state (no open ask, no turn running), a terminal tab by its pid file (idleSession). */
+function ctlTabIdle(id, t) {
+  if (!t) return false;
+  return CTLS.tabIdle(t.gui ? { gui: true, asks: t.asks().length, busy: Boolean(t.live().busy) } : { pidIdle: Boolean(idleSession(id)) });
+}
 /** One immediate attempt of a phone's ctl-send: 'ok', 'wait' (try again when the session takes input) or a hard refusal. */
 function ctlSendNow(id, text, meta) {
   const t = terms.get(id);
   const r = P.resolvePty(state, id);
   {
     // a phone's NEW session: always a fresh claude session with this text as its first prompt, never the tab's current one
-    const plan = CTLS.freshPlan({ fresh: Boolean(meta?.fresh), hasTab: Boolean(t), idle: Boolean(t) && Boolean(idleSession(id)) });
+    const plan = CTLS.freshPlan({ fresh: Boolean(meta?.fresh), hasTab: Boolean(t), idle: ctlTabIdle(id, t) });
     if (plan === 'wait') return 'wait';
     if (plan === 'start') {
       if (!win || !isLoaded || handoffLocked(id) || !String(text || '').trim()) return 'wait';

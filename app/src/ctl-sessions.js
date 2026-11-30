@@ -27,4 +27,13 @@ function freshPlan({ fresh = false, hasTab, idle }) {
   return idle ? 'start' : 'wait';
 }
 
-module.exports = { sessionRows, freshPlan };
+/**
+ * Whether a tab may be replaced by a phone's new session: a GUI chat tab by its own state (no open ask, no turn running;
+ * its pid file is not consulted, a tab with no session yet is idle), a terminal tab by its idle pid-file session.
+ * @param {{ gui?: boolean, asks?: number, busy?: boolean, pidIdle?: boolean }} o
+ */
+function tabIdle({ gui = false, asks = 0, busy = false, pidIdle = false } = {}) {
+  return gui ? !(asks > 0 || busy) : Boolean(pidIdle);
+}
+
+module.exports = { sessionRows, freshPlan, tabIdle };
