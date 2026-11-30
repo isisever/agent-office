@@ -1,0 +1,41 @@
+{
+  "version": "1.1.14",
+  "items": [
+    {
+      "id": "phone-attach",
+      "experience": "both",
+      "title": {
+        "en": "Attach photos and files from the phone",
+        "tr": "Telefondan fotoğraf ve dosya ekleme"
+      },
+      "body": {
+        "en": "The phone can now attach photos and files to a chat message",
+        "tr": "Telefon artık sohbet mesajına fotoğraf ve dosya ekleyebilir"
+      }
+    },
+    {
+      "id": "phone-chat-stable",
+      "experience": "both",
+      "title": {
+        "en": "Phone chat stays put while typing",
+        "tr": "Telefon sohbeti yazarken yerinde kalır"
+      },
+      "body": {
+        "en": "The phone chat no longer jumps or resets while you type",
+        "tr": "Telefon sohbeti artık yazarken zıplamaz ve sıfırlanmaz"
+      }
+    },
+    {
+      "id": "mcp-bloat-guard",
+      "experience": "both",
+      "title": {
+        "en": "MCP server control and health badges",
+        "tr": "MCP sunucu denetimi ve durum rozetleri"
+      },
+      "body": {
+        "en": "Per-project 'only selected servers' MCP setting, an autocompact-thrash notice, and badges in the sidebar for failed MCP servers",
+        "tr": "Proje başına 'yalnızca seçili sunucular' MCP ayarı, otomatik sıkıştırma döngüsü uyarısı ve kenar çubuğunda başarısız MCP sunucuları için rozetler"
+      }
+    }
+  ]
+}
