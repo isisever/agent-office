@@ -7,7 +7,6 @@ const crypto = require('crypto');
 const P = require('./src/projects.js');
 const MS = require('./src/mcp-servers.js');
 const MCPL = require('./src/mcp-live.js');
-const MCPG = require('./src/mcp-guard.js');
 const SEALED = require('./src/sealed.js');
 const { renameRetry } = SEALED;
 const MF = require('./src/mcp-files.js');
