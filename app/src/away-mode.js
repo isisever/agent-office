@@ -58,6 +58,9 @@ function createAway(electron, opts = {}) {
   let healthy = false;   // a cover finished loading once: only then is the watchdog armed and a failure a respawn instead of an abort
   let respawns = [];     // timestamps of recent cover respawns (max 3 per minute)
   let blockers = [];     // powerSaveBlocker ids held while Away is on
+  let prompting = false; // a Touch ID prompt is open (one at a time)
+  let promptTimer = null;
+  const promptTimeoutMs = opts.promptTimeoutMs ?? 30_000;
   let tripped = false;   // the fail-safe lock already fired for this activation
   const lockNow = opts.lockNow || (() => require('./away-failsafe.js').realLock());
   const startWatchdog = opts.startWatchdog || (() => require('./away-failsafe.js').startWatchdog());
@@ -82,7 +85,20 @@ function createAway(electron, opts = {}) {
     respawns = respawns.filter((x) => t - x < 60_000);
     if (respawns.length >= 3) return void failSafe(why);
     respawns.push(t);
-    try { cover(display); } catch { failSafe(why); }
+    try { cover(display); } catch { retryCover(display, why); }
+  }
+
+  /** Creating a cover threw: charge the same 3-per-minute respawn budget; only an exhausted budget locks for real. */
+  function retryCover(display, why) {
+    if (!active) return;
+    const stray = covers.get(display.id);
+    if (stray) { covers.delete(display.id); destroyCover(stray); }
+    if (!healthy) return void abort(why);
+    const t = now();
+    respawns = respawns.filter((x) => t - x < 60_000);
+    if (respawns.length >= 3) return void failSafe(why);
+    respawns.push(t);
+    try { cover(display); } catch { retryCover(display, why); }
   }
 
   /** First loaded cover: only now does the detached watchdog arm (it never runs against a cover that never worked). */
@@ -130,10 +146,11 @@ function createAway(electron, opts = {}) {
     win.on('close', (e) => { if (active) e.preventDefault(); });   // Cmd+W and friends
     // Only a genuine death of an expected-alive cover counts (expected destroys remove 'closed' first).
     win.on('closed', () => { if (covers.get(display.id) === win) coverFailed(display, win, 'overlay-closed', true); });
-    // hide / minimize / blur / display sleep / lock events are NOT failures: bring the cover back instead.
+    // hide / minimize / blur are NOT failures: bring the cover back instead (blur not while the Touch ID prompt is up).
     const reshow = () => { if (active && covers.get(display.id) === win && win.isVisible?.() !== true) { try { win.show(); } catch { /* gone */ } } };
     win.on('hide', reshow);
     win.on('minimize', reshow);
+    win.on('blur', () => { if (active && !prompting && covers.get(display.id) === win) { try { win.show(); win.focus(); } catch { /* gone */ } } });
     win.webContents?.on?.('render-process-gone', () => coverFailed(display, win, 'overlay-crashed'));
     win.webContents?.on?.('did-finish-load', () => heartbeat());
     // A cover that could not be shown (page or preload failed) has no unlock UI: abort cleanly, state off, and never lock.
@@ -149,22 +166,23 @@ function createAway(electron, opts = {}) {
 
   function reconcile() {
     if (!active) return;
-    try { reconcileNow(); } catch { failSafe('recover-failed'); }
+    try { reconcileNow(); } catch { retryCoverAll(); }
   }
   function reconcileNow() {
     const ids = new Set(screen.getAllDisplays().map((d) => d.id));
     for (const [id, win] of [...covers]) if (!ids.has(id)) { covers.delete(id); destroyCover(win); }   // expected destroy: its 'closed' must not trip the fail-safe
     for (const d of screen.getAllDisplays()) {
-      if (covers.has(d.id)) { try { covers.get(d.id).setBounds(d.bounds); } catch { /* gone */ } } else cover(d);
+      if (covers.has(d.id)) { try { covers.get(d.id).setBounds(d.bounds); } catch { /* gone */ } } else { try { cover(d); } catch { retryCover(d, 'recover-failed'); } }
     }
   }
+  const retryCoverAll = () => { try { reconcileNow(); } catch { failSafe('recover-failed'); } };   // reconcileNow itself failed outside cover creation
   const onDisplay = () => reconcile();
 
   function enable() {
     if (active) return { ok: true, on: true };
     if (!getPinRecord()) return { ok: false, reason: 'no-pin' };   // a PIN is mandatory (Touch ID alone is not enough): never lock the person out of their own Mac
     if (!accessibilityOk()) return { ok: false, reason: 'no-accessibility' };   // the real lock is an osascript keystroke
-    active = true; tripped = false; healthy = false; respawns = [];
+    active = true; tripped = false; healthy = false; respawns = []; prompting = false;
     fails = 0; lockouts = 0; pausedUntil = 0;
     if (!listening) {
       listening = true;
@@ -190,6 +208,7 @@ function createAway(electron, opts = {}) {
       for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.removeListener?.(ev, onDisplay);
     }
     try { globalShortcut?.unregister?.(ESCAPE_KEY); } catch { /* gone */ }
+    clearTimeout(promptTimer); promptTimer = null; prompting = false;
     for (const id of blockers) { try { powerSaveBlocker?.stop?.(id); } catch { /* gone */ } }
     blockers = [];
     const leftover = covers.size > 0;
@@ -201,16 +220,19 @@ function createAway(electron, opts = {}) {
   /** Always ends Away: even when the state diverged (not active, covers left), covers go and the true state is pushed. */
   function disable() {
     const was = active;
-    teardown();
-    if (!was) opts.onChange?.(false);
+    const leftover = covers.size > 0;
+    teardown();   // pushes the false state itself when Away was on or covers were left
+    if (!was && !leftover) opts.onChange?.(false);
     return { ok: true, on: false };
   }
 
-  /** Touch ID dialogs sit below a screen-saver-level kiosk cover: lower every cover while the prompt is up. */
-  function setCoverLevel(high) {
-    for (const win of covers.values()) {
-      for (const fn of [() => win.setKiosk?.(high), () => (high ? win.setAlwaysOnTop(true, 'screen-saver') : win.setAlwaysOnTop(false))]) { try { fn(); } catch { /* gone */ } }
-    }
+  /** Touch ID dialogs sit below a screen-saver-level cover: drop to 'floating' while the prompt is up. Kiosk stays on. */
+  function setCoverLevel(level) {
+    for (const win of covers.values()) { try { win.setAlwaysOnTop(true, level); } catch { /* gone */ } }
+  }
+  function restoreCovers() {
+    clearTimeout(promptTimer); promptTimer = null;
+    if (active) setCoverLevel('screen-saver');
   }
 
   /** Local unlock attempt from a cover window: Touch ID first, else the PIN. */
@@ -218,8 +240,11 @@ function createAway(electron, opts = {}) {
     if (!active) return { ok: true };
     // Touch ID is not subject to the PIN lockout: wrong PINs must not lock the owner out.
     if (!pin && touchIdOk()) {
-      setCoverLevel(false);
-      try { await systemPreferences.promptTouchID('unlock Agent Office'); disable(); return { ok: true }; } catch { if (active) setCoverLevel(true); return { ok: false, reason: 'cancelled' }; }
+      if (prompting) return { ok: false, reason: 'busy' };   // one prompt at a time: a second hotkey or click is ignored
+      prompting = true;
+      setCoverLevel('floating');
+      promptTimer = setTimeout(restoreCovers, promptTimeoutMs); promptTimer.unref?.();   // never leave the covers low for long
+      try { await systemPreferences.promptTouchID('unlock Agent Office'); prompting = false; disable(); return { ok: true }; } catch { prompting = false; restoreCovers(); return { ok: false, reason: 'cancelled' }; }
     }
     if (!pin && !touchIdOk()) { for (const w of covers.values()) { try { w.show(); w.focus(); w.webContents.send?.('away:focus-pin'); } catch { /* gone */ } } return { ok: false, reason: 'no-pin-given' }; }
     if (now() < pausedUntil) return { ok: false, reason: 'paused', retryMs: pausedUntil - now() };
@@ -251,7 +276,7 @@ function createAway(electron, opts = {}) {
 /**
  * A phone's away.set command. Only the paired, authenticated controller channel may pass `authed: true`
  * (src/link.js does, after the device-key handshake); anything else is refused.
- * @returns {'ok' | 'not-allowed' | 'no-unlock' | 'no-accessibility' | 'failed'}
+ * @returns {'ok' | 'not-allowed' | 'no-pin' | 'no-unlock' | 'no-accessibility' | 'failed'}
  */
 function handleAwayCommand(away, { authed, on }) {
   if (authed !== true) return 'not-allowed';

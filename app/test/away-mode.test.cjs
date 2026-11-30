@@ -164,7 +164,7 @@ test('wrong-PIN lockouts back off exponentially and reset after an unlock', asyn
   let clock = 0;
   const wins = [];
   const away = AM.createAway({ BrowserWindow: function () { const w = mkWin(); wins.push(w); return w; }, screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1, height: 1 } }] }), systemPreferences: { canPromptTouchID: () => false }, app: {}, platform: 'darwin', now: () => clock },
-    { getPinRecord: () => AM.hashPin('1234'), getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }), lockNow: () => Promise.resolve() });
+    { getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }), lockNow: () => Promise.resolve() });
   away.enable();
   const burst = async () => { let r; for (let i = 0; i < AM.MAX_FAILS; i++) r = await away.tryUnlock('0000'); return r; };
   assert.equal((await burst()).retryMs, AM.PAUSE_MS);
@@ -208,7 +208,7 @@ test('hide, minimize, blur never trip the fail-safe; the cover is shown again', 
   t.away.enable();
   let shown = 0; t.wins[0].show = () => { shown++; };
   for (const ev of ['hide', 'minimize', 'blur', 'lock-screen', 'unlock-screen']) t.wins[0].emit(ev);
-  assert.equal(t.locks.length, 0); assert.ok(t.away.isActive()); assert.equal(t.away.coverCount(), 2); assert.equal(shown, 2);
+  assert.equal(t.locks.length, 0); assert.ok(t.away.isActive()); assert.equal(t.away.coverCount(), 2); assert.equal(shown, 3);   // hide, minimize and blur each bring the cover back
 });
 
 test('expected destroys (disable, display removed) never lock', () => {
@@ -228,19 +228,72 @@ test('phone off clears diverged state: covers left while inactive are destroyed 
   assert.equal(t.away.isActive(), false); assert.equal(t.changes.at(-1), false);
 });
 
-test('Touch ID prompt lowers the covers and restores them when cancelled', async () => {
-  const t = setup();
-  let seen = null;
-  t.away.enable();
-  const calls = []; t.wins.forEach((w) => { w.setKiosk = (v) => calls.push(['kiosk', v]); w.setAlwaysOnTop = (v) => calls.push(['top', v]); });
-  const sp = { canPromptTouchID: () => true, promptTouchID: async () => { seen = calls.slice(); throw new Error('cancel'); } };
-  const away = AM.createAway({ BrowserWindow: function () { const w = mkWin(); w.setKiosk = (v) => calls.push(['kiosk', v]); w.setAlwaysOnTop = (v) => calls.push(['top', v]); return w; }, screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1, height: 1 } }] }), systemPreferences: sp, app: {}, platform: 'darwin' }, { getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }) });
+function touchSetup(promptTouchID, extra = {}) {
+  const calls = []; const wins = [];
+  const away = AM.createAway({ BrowserWindow: function () { const w = mkWin(); w.setKiosk = (v) => calls.push(['kiosk', v]); w.setAlwaysOnTop = (v, l) => calls.push(['top', v, l]); wins.push(w); return w; }, screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1, height: 1 } }] }), systemPreferences: { canPromptTouchID: () => true, promptTouchID }, app: {}, platform: 'darwin' }, { getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }), ...extra });
   away.enable(); calls.length = 0;
-  const r = await away.tryUnlock('');
+  return { away, calls, wins };
+}
+
+test('Touch ID prompt drops the covers to floating (kiosk stays) and restores screen-saver when cancelled', async () => {
+  let seen = null; let t;
+  t = touchSetup(async () => { seen = t.calls.slice(); throw new Error('cancel'); });
+  const r = await t.away.tryUnlock('');
   assert.equal(r.ok, false);
-  assert.ok(seen.some((c) => c[0] === 'kiosk' && c[1] === false)); assert.ok(seen.some((c) => c[0] === 'top' && c[1] === false));
-  assert.deepEqual(calls.filter((c) => c[0] === 'top').at(-1), ['top', true]);
-  assert.ok(away.isActive());
+  assert.deepEqual(seen, [['top', true, 'floating']]);
+  assert.ok(!t.calls.some((c) => c[0] === 'kiosk'));
+  assert.deepEqual(t.calls.at(-1), ['top', true, 'screen-saver']);
+  assert.ok(t.away.isActive());
+});
+
+test('a second unlock prompt while one is open is ignored', async () => {
+  let release; let prompts = 0;
+  const t = touchSetup(() => { prompts++; return new Promise((res) => { release = res; }); });
+  const first = t.away.tryUnlock('');
+  const second = await t.away.tryUnlock('');
+  assert.equal(second.ok, false); assert.equal(second.reason, 'busy'); assert.equal(prompts, 1);
+  release(); assert.equal((await first).ok, true);
+  assert.equal(t.away.isActive(), false);
+});
+
+test('covers return to screen-saver after the prompt timeout even if the prompt hangs', async () => {
+  const t = touchSetup(() => new Promise(() => {}), { promptTimeoutMs: 20 });
+  t.away.tryUnlock('');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(t.calls.at(-1), ['top', true, 'screen-saver']);
+  t.away.disable();
+});
+
+function flakySetup(failures) {
+  let left = 0; let attempts = 0; const locks = []; const displays = [{ id: 1, bounds: { x: 0, y: 0, width: 10, height: 10 } }];
+  const screen = Object.assign(new EventEmitter(), { getAllDisplays: () => displays });
+  const away = AM.createAway({ BrowserWindow: function () { attempts++; if (left > 0) { left--; throw new Error('no window'); } return mkWin(); }, screen, systemPreferences: { canPromptTouchID: () => false }, app: {}, platform: 'darwin' },
+    { getPinRecord: () => 'scrypt$dummy', lockNow: (why) => { locks.push(why); return Promise.resolve(); }, startWatchdog: () => ({ stop() {} }) });
+  away.enable();
+  left = failures; attempts = 0;
+  displays.push({ id: 9, bounds: { x: 10, y: 0, width: 10, height: 10 } });
+  screen.emit('display-added');
+  return { away, locks, attempts: () => attempts };
+}
+
+test('a cover that cannot be created after a display change is retried within the respawn budget, no lock', () => {
+  const t = flakySetup(1);
+  assert.equal(t.locks.length, 0); assert.ok(t.away.isActive()); assert.equal(t.away.coverCount(), 2);
+});
+
+test('the real lock happens only after the respawn budget is exhausted', () => {
+  const t = flakySetup(100);
+  assert.equal(t.attempts(), 4);   // the first try plus three budgeted respawns
+  assert.deepEqual(t.locks, ['recover-failed']); assert.equal(t.away.isActive(), false);
+});
+
+test('disabling with leftover covers pushes the off state once', () => {
+  const t = setup();
+  t.away.enable(); t.away.failSafe('crash');
+  const stray = mkWin(); t.wins.push(stray);
+  t.changes.length = 0;
+  t.away.disable();
+  assert.equal(t.changes.filter((c) => c === false).length, 1);
 });
 
 test('emergency hotkey registers while active, unregisters when off, and prompts unlock', async () => {

@@ -4033,7 +4033,6 @@ const phonePush = PP.createPhonePush({
 const awayPinFile = () => path.join(app.getPath('userData'), 'away-pin.json');
 const readAwayPin = () => { try { const r = JSON.parse(fs.readFileSync(awayPinFile(), 'utf8')).record; return typeof r === 'string' ? r : null; } catch { return null; } };
 let awaySink = null;   // the link host's setAway
-try { require('./src/away-failsafe.js').clearStale(); } catch { /* none */ }   // Away never persists across restarts: disarm any leftover watchdog
 const away = AM.createAway({ BrowserWindow, screen, systemPreferences, app, ipcMain, globalShortcut: require('electron').globalShortcut, powerSaveBlocker: require('electron').powerSaveBlocker }, {
   getPinRecord: readAwayPin,
   onChange: (on) => { try { awaySink?.(on); } catch { /* best effort */ } send('away:state', { on }); },
@@ -7962,7 +7961,7 @@ function buildMenu() {
   const withKey = (item, accelerator) => (accelerator ? { ...item, accelerator } : item);
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: name, submenu: [{ role: 'about' }, { label: T('main.checkUpdates'), click: () => checkUpdatesNow() }, { type: 'separator' }, ...hideRoles, process.platform === 'win32' ? { role: 'quit' } : quitItem()] },
-    { label: 'Away mode', submenu: [{ label: away.isActive() ? 'Turn off (unlock)' : 'Turn on (cover screens)', click: () => { if (away.isActive()) { away.tryUnlock(''); } else away.enable(); } }] },
+    { label: 'Away mode', submenu: [{ label: away.isActive() ? 'Turn off (unlock)' : 'Turn on (cover screens)', click: () => { if (away.isActive()) { away.tryUnlock(''); } else { const r = away.enable(); if (r && r.ok === false) notify('Away mode', r.reason === 'no-pin' ? T('main.awayNoPin') : r.reason === 'no-accessibility' ? T('main.awayNoAccessibility') : T('main.awayFailed')); } } }] },
     { label: T('main.file'), submenu: [
       { label: T('main.openSessionFile'), click: () => importSession(null) },
       { label: T('main.moveSession'), click: () => exportSession(state.activeId) },
@@ -8431,6 +8430,7 @@ ipcMain.handle('language:set', (_e, setting) => {
 // launch passes its folder or .agentoffice file to this one. macOS opens files with open-file, also at launch.
 const isSecondInstance = app.isPackaged && !app.requestSingleInstanceLock();
 if (isSecondInstance) app.exit(0);
+else { try { require('./src/away-failsafe.js').clearStale(); } catch { /* none */ } }   // Away never persists across restarts: disarm leftover watchdogs (never from a second launch: it would wipe a live instance's)
 app.on('second-instance', (_e, argv, cwd) => {
   if (!state) return;
   const files = sessionFileArgs(argv.slice(1), cwd);

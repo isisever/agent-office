@@ -7,6 +7,15 @@ import { icon } from './studio-icons.js';
 const PIN_RE = /^\d{4,8}$/;
 
 /** @returns {any} the preload's away namespace, or null when this build has none (plain browser) */
+/** The refusal text for a failed away.set result.
+ * @param {(key: string) => string} t
+ * @param {{ reason?: string }} r */
+function refusalText(t, r) {
+  if (r.reason === 'no-unlock' || r.reason === 'no-pin') return t('away.needPin');
+  if (r.reason === 'no-accessibility') return t('away.needAccessibility');
+  return t('away.failed');
+}
+
 const awayApi = () => /** @type {any} */ (window).agentOffice?.away || null;
 
 /**
@@ -48,7 +57,7 @@ export function awayRow({ el, t, variant }) {
   enable.addEventListener('click', async () => {
     msg.textContent = '';
     const r = await api.set(!st.on).catch(() => null);
-    if (r && r.ok === false) msg.textContent = t((r.reason === 'no-unlock' || r.reason === 'no-pin') ? 'away.needPin' : r.reason === 'no-accessibility' ? 'away.needAccessibility' : 'away.failed');
+    if (r && r.ok === false) msg.textContent = refusalText(t, r);
     await refresh();
   });
   savePin.addEventListener('click', async () => {
@@ -101,7 +110,7 @@ export function mountAwayButton({ button, t }) {
   };
   button.addEventListener('click', async () => {
     const r = await api.set(!on).catch(() => null);
-    if (r && r.ok === false) button.title = t((r.reason === 'no-unlock' || r.reason === 'no-pin') ? 'away.needPin' : r.reason === 'no-accessibility' ? 'away.needAccessibility' : 'away.failed');
+    if (r && r.ok === false) button.title = refusalText(t, r);
     else if (r && typeof r.on === 'boolean') { on = r.on; paint(); }
   });
   api.onState?.((/** @type {any} */ s) => { if (s && typeof s.on === 'boolean') { on = s.on; paint(); } });
