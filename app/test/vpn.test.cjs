@@ -284,12 +284,64 @@ test('forticlient: active profile is matched by server host; status is per profi
   assert.deepEqual(V.parseFortiServers(PROFILES_JSON).Protalya, ['vpn.protalya.example']);
 });
 
-test('forticlient: up(B) while A is connected throws and never touches the app', async () => {
+// Wraps fakeNc so the scutil list flips from connected to disconnected once a disconnect (UI or `scutil --nc stop`) ran.
+const switching = (extra = {}) => {
+  const base = fakeNc([], { list: CONNECTED_LIST, show: ON_TAVUK, ...extra });
+  let dropped = false;
+  const execFile = (file, args, o, cb) => {
+    if (file.endsWith('osascript') && args[2] === 'disconnect' && !extra.uiFail) dropped = true;
+    if (args[0] === '--nc' && args[1] === 'stop') dropped = true;
+    if (dropped && args[1] === 'list') { base.calls.push('--nc list'); return cb(null, FORTI_LIST, ''); }
+    if (dropped && args[1] === 'status') { base.calls.push('--nc status VPN'); return cb(null, 'Disconnected\n', ''); }
+    return base.execFile(file, args, o, cb);
+  };
+  return { execFile, calls: base.calls };
+};
+
+test('forticlient: up(B) while A is connected disconnects A first, then connects B', async () => {
+  const a = switching();
+  const execFile = (file, args, o, cb) => (args[1] === 'status' && a.calls.some((c) => c.endsWith('connect|2')) ? cb(null, 'Connected\n', '') : a.execFile(file, args, o, cb));
+  await V.forticlientAdapter(execFile, opts).up('Protalya');
+  const ui = a.calls.filter((c) => c.includes('osascript')).map((c) => c.replace('/usr/bin/osascript ', ''));
+  assert.deepEqual(ui.map((c) => c.split('|')[0]), ['disconnect', 'titles', 'connect']);
+});
+
+test('forticlient: auto-switch falls back to scutil stop when the UI disconnect fails', async () => {
+  const a = switching({ uiFail: true });
+  await assert.rejects(V.forticlientAdapter(a.execFile, opts).up('Protalya'), /osascript failed/);   // titles still fail (uiFail), but only after the stop
+  assert.ok(a.calls.includes('--nc stop VPN') || a.calls.some((c) => c.startsWith('--nc stop')));
+});
+
+test('forticlient: up fails clearly when the previous profile stays connected', async () => {
   const a = fakeNc([], { list: CONNECTED_LIST, show: ON_TAVUK });
-  await assert.rejects(V.forticlientAdapter(a.execFile).up('Protalya'), /connected to another profile \(Tavuk Dünyası\); disconnect it first/);
-  assert.ok(!a.calls.some((c) => c.includes('osascript')));
+  await assert.rejects(V.forticlientAdapter(a.execFile, opts).up('Protalya'), /still connected to Tavuk Dünyası.*do not retry in a loop/);
   const u = fakeNc([], { list: CONNECTED_LIST, show: '' });
-  await assert.rejects(V.forticlientAdapter(u.execFile).up('Protalya'), /could not be determined/);
+  await assert.rejects(V.forticlientAdapter(u.execFile, opts).up('Protalya'), /still connected to another profile/);
+});
+
+test('forticlient: an empty selector is retried, then fails with an actionable message (no "(none)")', async () => {
+  const a = fakeNc([], { popup: ['Almanya'] });
+  await assert.rejects(V.forticlientAdapter(a.execFile, opts).up('Protalya'), /FortiClient window did not list profiles; open FortiClient once.*Do not retry in a loop/);
+  assert.equal(a.calls.filter((c) => c.endsWith('titles|0')).length, 2);
+  assert.ok(!a.calls.some((c) => c.endsWith('connect|0')));
+});
+
+test('forticlient: an empty first read that fills on the retry connects', async () => {
+  let n = 0;
+  const a = fakeNc(['Connected']);
+  const execFile = (file, args, o, cb) => (file.endsWith('osascript') && args[2] === 'titles' && n++ === 0 ? cb(null, 'Almanya\n', '') : a.execFile(file, args, o, cb));
+  await V.forticlientAdapter(execFile, opts).up('Protalya');
+  assert.equal(a.calls.filter((c) => c.endsWith('titles|0')).length, 1);   // the first (empty) read bypassed the recorder
+});
+
+test('forticlient: a hung UI script (killed by the timeout) gets a fail-fast message, and UI_MS is short', async () => {
+  const execFile = (file, args, o, cb) => (file.endsWith('osascript') ? cb(Object.assign(new Error('Command failed: osascript'), { killed: true }), '', '') : fakeNc([]).execFile(file, args, o, cb));
+  await assert.rejects(V.forticlientAdapter(execFile, opts).up('Protalya'), /did not respond within \d+s.*Do not retry in a loop/);
+});
+
+test('forticlient: the UI script waits for the popup to populate and raises the window', () => {
+  assert.match(V.FORTI_UI_SCRIPT, /count of menu items of menu 1 of pop/);
+  assert.match(V.FORTI_UI_SCRIPT, /AXRaise/);
 });
 
 test('forticlient: down(B) while A is connected disconnects nothing, including the scutil fallback', async () => {
@@ -314,11 +366,11 @@ test('vpn consent / mfa: stale forticlient:VPN and scutil:VPN entries are pruned
   assert.deepEqual(V.pruneStaleMfa({ 'forticlient:VPN': { mode: 'ask' }, 'forticlient:Protalya': { mode: 'none' } }), { 'forticlient:Protalya': { mode: 'none' } });
 });
 
-test('forticlient: ui calls get a long timeout; only real accessibility errors get the hint', async () => {
+test('forticlient: ui calls get a short timeout; only real accessibility errors get the hint', async () => {
   const seen = [];
   const execFile = (f, args, o, cb) => { seen.push(o.timeout); cb(f.endsWith('osascript') ? new Error('x') : null, args[1] === 'list' ? FORTI_LIST : PROFILES_JSON, 'execution error: Something 1002 ms'); };
   await assert.rejects(V.forticlientAdapter(execFile, opts).up('Protalya'), (e) => !/Accessibility permission/.test(e.message));
-  assert.ok(seen.includes(120000));
+  assert.ok(seen.includes(40000));
 });
 
 test('forticlient: adaptersFor adds it on darwin only', () => {
@@ -356,7 +408,7 @@ test('forticlient: dotless i names match case-insensitively as a fallback', asyn
 
 test('forticlient: a title missing from the selector lists the available titles, names only', async () => {
   const { execFile, calls } = fakeNc([], { popup: ['Almanya', 'Almanya', 'Protalya'] });
-  await assert.rejects(V.forticlientAdapter(execFile, opts).up(TAVUK_NFC), /not found in the selector: Tavuk D\u00fcnyas\u0131; available: Almanya, Protalya$/);
+  await assert.rejects(V.forticlientAdapter(execFile, opts).up(TAVUK_NFC), /not found in the selector: Tavuk D\u00fcnyas\u0131; available: Almanya, Protalya; check the name/);
   assert.deepEqual(connectCalls(calls), []);
 });
 

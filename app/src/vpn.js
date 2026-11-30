@@ -14,7 +14,7 @@ const screenLock = require('./screen-lock');
 
 const EXEC_MS = 30000;
 const NAME_MAX = 200;
-const UI_MS = 120000;   // the first osascript run waits for the Automation / Accessibility prompt
+const UI_MS = 40000;   // per osascript call; fail fast instead of hanging (the first run may wait for the Automation / Accessibility prompt)
 
 /** Promise wrapper over an execFile-style function. Rejects with a short message (never the argument list). */
 function run(execFile, file, args, opts = {}) {
@@ -112,7 +112,7 @@ const FORTI_UI_SCRIPT = [
   '    activate',
   '  end tell',
   '  tell application "System Events"',
-  '    repeat 20 times',
+  '    repeat 10 times',
   '      if exists process "FortiClient" then exit repeat',
   '      delay 0.5',
   '    end repeat',
@@ -120,13 +120,17 @@ const FORTI_UI_SCRIPT = [
   '      try',
   '        set value of attribute "AXManualAccessibility" to true',
   '      end try',
-  '      repeat 20 times',
+  '      repeat 10 times',
   '        if (count of windows) > 0 then exit repeat',
   '        delay 0.5',
   '      end repeat',
   '      if (count of windows) is 0 then error "FortiClient window not available"',
   '      try',
   '        set miniaturized of window 1 to false',
+  '      end try',
+  '      try',
+  '        set frontmost to true',
+  '        perform action "AXRaise" of window 1',
   '      end try',
   '      delay 1',
   '      set els to entire contents of group 1 of window 1',
@@ -153,15 +157,28 @@ const FORTI_UI_SCRIPT = [
   '      if pop is missing value then error "FortiClient VPN Name selector not found (already connected or on another page)"',
   '      if act is "titles" then',
   '        set out to (value of pop as text)',
-  '        click pop',
-  '        delay 0.5',
-  '        repeat with mi in (menu items of menu 1 of pop)',
-  '          try',
-  '            set out to out & linefeed & (title of mi as text)',
-  '          on error',
-  '            set out to out & linefeed',
-  '          end try',
+  '        set n to 0',
+  '        repeat 2 times',
+  '          click pop',
+  '          repeat 6 times',
+  '            delay 0.5',
+  '            try',
+  '              set n to count of menu items of menu 1 of pop',
+  '            end try',
+  '            if n > 0 then exit repeat',
+  '          end repeat',
+  '          if n > 0 then exit repeat',
+  '          key code 53',
   '        end repeat',
+  '        if n > 0 then',
+  '          repeat with mi in (menu items of menu 1 of pop)',
+  '            try',
+  '              set out to out & linefeed & (title of mi as text)',
+  '            on error',
+  '              set out to out & linefeed',
+  '            end try',
+  '          end repeat',
+  '        end if',
   '        key code 53',
   '        return out',
   '      end if',
@@ -207,11 +224,12 @@ function findTitleIndex(titles, name) {
   return i;
 }
 
-function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), settleMs = 1500, tries = 30, confPath = FORTI_CONF } = {}) {
+function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), settleMs = 1500, tries = 20, confPath = FORTI_CONF } = {}) {
   const nc = (...a) => run(execFile, '/usr/sbin/scutil', ['--nc', ...a]);
   const service = async () => parseScutilList((await nc('list')).stdout).find((x) => x.forti);
   const ui = (action, name) => (screenLock.isLocked() ? Promise.reject(screenLock.lockedError('Driving FortiClient')) : run(execFile, '/usr/bin/osascript', ['-e', FORTI_UI_SCRIPT, action, name], { timeout: UI_MS, encoding: 'utf8', env: { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' } }).catch((e) => {
     if (/not allowed assistive|\(-?(1002|25211|1719)\)/.test(e.message)) throw new Error('Agent Office needs the Accessibility permission (System Settings > Privacy & Security > Accessibility) to drive FortiClient');
+    if (e.killed || /ETIMEDOUT|timed out|SIGTERM/.test(e.message) || /^\/usr\/bin\/osascript failed: Command failed/.test(e.message)) throw new Error(`FortiClient did not respond within ${Math.round(UI_MS / 1000)}s; open FortiClient once, make sure its window shows the VPN page, and retry once. Do not retry in a loop`);
     throw e;
   }));
   const conf = async () => (await run(execFile, '/usr/bin/plutil', ['-extract', 'Profiles', 'json', '-o', '-', confPath])).stdout;
@@ -243,13 +261,23 @@ function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTi
       if (svc.state === 'connected') {
         const act = await active(svc);
         if (sameName(act, name)) return;
-        throw new Error(act ? `FortiClient is connected to another profile (${act}); disconnect it first` : 'FortiClient is connected, but its profile could not be determined; disconnect it first');
+        // One shared tunnel: drop the current profile first, then connect the requested one.
+        try { await ui('disconnect', act || ''); } catch { await nc('stop', svc.name); }
+        lastUp = null;
+        let cur = svc;
+        for (let i = 0; i < 6 && cur && cur.state !== 'disconnected'; i++) { await sleep(settleMs); cur = await service(); }
+        if (!cur || cur.state !== 'disconnected') throw new Error(`FortiClient is still connected to ${act || 'another profile'} after disconnecting; disconnect it in FortiClient and run ao-vpn up once more (do not retry in a loop)`);
+        svc.state = 'disconnected';
       }
       if (svc.state !== 'connecting') {
-        const lines = String((await ui('titles', '0')).stdout).split('\n').map((l) => l.replace(/\r$/, ''));
-        const [current, ...titles] = lines;
+        let current = ''; let titles = [];
+        for (let i = 0; i < 2 && !titles.map(normName).some(Boolean); i++) {
+          if (i) await sleep(settleMs);
+          [current, ...titles] = String((await ui('titles', '0')).stdout).split('\n').map((l) => l.replace(/\r$/, ''));
+        }
+        if (!titles.map(normName).some(Boolean)) throw new Error('FortiClient window did not list profiles; open FortiClient once (VPN page, window visible on this Space) and retry once. Do not retry in a loop');
         const at = findTitleIndex(titles, name);
-        if (at < 0) throw new Error(`FortiClient profile not found in the selector: ${name}; available: ${titles.map(normName).filter(Boolean).join(', ') || '(none)'}`);
+        if (at < 0) throw new Error(`FortiClient profile not found in the selector: ${name}; available: ${titles.map(normName).filter(Boolean).join(', ')}; check the name with ao-vpn list`);
         await ui('connect', sameName(current, titles[at]) ? '0' : String(at + 1));
         lastUp = name;
       }
@@ -260,7 +288,7 @@ function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTi
         last = parseScutilStatus((await nc('status', svc.name)).stdout);
         if (last === 'connected') return;
         if (last === 'connecting') seenActive = true;
-        else if (last === 'disconnected' && seenActive) { lastUp = null; throw new Error('FortiClient could not bring the tunnel up; check the profile in FortiClient (saved password, token prompt)'); }
+        else if (last === 'disconnected' && seenActive) { lastUp = null; throw new Error('FortiClient could not bring the tunnel up; check the profile in FortiClient (saved password, token prompt); report this to the person, do not retry in a loop'); }
       }
       throw new Error(`FortiClient is still ${last === 'connecting' ? 'connecting' : last} after ${Math.round(tries * settleMs / 1000)}s (waiting for a login prompt or token in FortiClient?); not connected`);
     },
