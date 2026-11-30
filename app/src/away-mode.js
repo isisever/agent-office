@@ -258,6 +258,7 @@ function createAway(electron, opts = {}) {
       webPreferences: { preload: PRELOAD, contextIsolation: true, nodeIntegration: false, sandbox: false },
     });
     covers.set(display.id, win);
+    try { opts.onCover?.(win); } catch { /* best effort */ }   // platform hardening (Windows: src/away-win.js)
     raise(win);
     // skipTransformProcessType: the default flips the app to a UIElement (Dock hidden for good) and deactivates it,
     // which silently voids the kiosk presentation options: Dock, menu bar and Cmd+Tab kept working (1.1.12 report).
