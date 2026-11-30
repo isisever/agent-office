@@ -1325,6 +1325,24 @@ test('with AGENT_OFFICE_STUDIO=1 the manager brief gains exactly that bullet and
   expect((await $.prompt.compose(mainLoop)).sections[1]?.text).toBe(studio)
 })
 
+// Studio without manager mode: a short background rule; terminal, manager and HQ sessions are unchanged
+test('a Studio chat without manager mode gets the short background rule once', async ($, on) => {
+  setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_STUDIO: '1' })
+  const { sections } = await $.prompt.compose(mainLoop)
+  const studio = sections.filter(s => s.id === 'agent-office:studio-background')
+  expect(studio).toHaveLength(1)
+  expect(studio[0]?.text).toContain('run_in_background: true')
+  expect(studio[0]?.text).toContain('30 seconds')
+  expect(sections.some(s => s.id === 'agent-office:manager')).toBe(false)
+})
+
+test('without AGENT_OFFICE_STUDIO, or for a manager Studio chat, there is no separate background section', async ($, on) => {
+  setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_APP: '1' })
+  expect((await $.prompt.compose(mainLoop)).sections.map(s => s.id)).toEqual(['intro'])
+  setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_MANAGER: '1', AGENT_OFFICE_STUDIO: '1' })
+  expect((await $.prompt.compose(mainLoop)).sections.some(s => s.id === 'agent-office:studio-background')).toBe(false)
+})
+
 test('the manager brief carries the Full access rule iff AGENT_OFFICE_FULL_ACCESS=1', async ($, on) => {
   const base = { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_MANAGER: '1' }
   setUpCompose(on, base)

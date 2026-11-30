@@ -24,7 +24,7 @@ import { appendEntry, directoryProjects, entryOf, JOURNAL_FILE, LOOKBACK_MS, new
 import type { Host, JournalSeen, OfficeProject } from './journal'
 import { inFlightCount, readTranscriptTail, readyText, ReportTracker, taskContext, taskTexts, typedTaskId, writeReport } from './reports'
 import type { PendingTask } from './reports'
-import { blockedText, DELEGATES_SECTION_ID, delegatesText, doneText, HQ_SECTION_ID, hqText, parseDelegates, sectionKind, VPN_SECTION_ID, vpnText } from './hq'
+import { blockedText, DELEGATES_SECTION_ID, delegatesText, doneText, HQ_SECTION_ID, hqText, parseDelegates, sectionKind, STUDIO_BG_SECTION_ID, STUDIO_BG_TEXT, VPN_SECTION_ID, vpnText } from './hq'
 import { memberText, parseMember, rosterText, ROSTER_SECTION_ID, STAFF_SECTION_ID, TEAM_SECTION_ID, TEAM_TEXT } from './staff'
 import { MAIL_SECTION_ID, MAIL_TEXT, mailGuardDecision } from './mail-guard'
 
@@ -1562,6 +1562,9 @@ export const register: Register = on => {
       const pinned = pinnedModel(await $.env.get('CLAUDE_CODE_SUBAGENT_MODEL_FORCE'), await $.env.get('CLAUDE_CODE_SUBAGENT_MODEL'))
       sections.push({ id: MANAGER_SECTION_ID, text: managerText(pinned, (await $.env.get('AGENT_OFFICE_STUDIO')) === '1', (await $.env.get('AGENT_OFFICE_FULL_ACCESS')) === '1'), scope: 'session' as const })
     }
+    // Studio without manager mode (not HQ): the same never-block-on-a-foreground-agent rule, short
+    if (kind === null && !e.traits.includes('teammate') && (await $.env.get('AGENT_OFFICE_STUDIO')) === '1' && e.tools.some(tool => AGENT_TOOLS.includes(tool)) && !sections.some(section => section.id === STUDIO_BG_SECTION_ID))
+      sections.push({ id: STUDIO_BG_SECTION_ID, text: STUDIO_BG_TEXT, scope: 'session' as const })
     // team (v3.83): HQ's team section and a desk's member section, each keyed on its own env var
     if (kind === 'hq' && (await $.env.get('AGENT_OFFICE_TEAM')) === '1' && !sections.some(section => section.id === TEAM_SECTION_ID))
       sections.push({ id: TEAM_SECTION_ID, text: TEAM_TEXT, scope: 'session' as const })
