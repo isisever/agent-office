@@ -445,7 +445,7 @@ test('forticlient: the UI script keeps the menu open until the click and has a c
   const s = V.FORTI_UI_SCRIPT;
   assert.match(s, /act is "close"/);
   assert.match(s, /set isOpen to/);
-  assert.match(s, /AXComboBox/);
+  assert.match(s, /AXPopUpButton/);
   assert.ok(!/key code 53',\n\s+' {8}return out'/.test(s), 'titles must not close the menu before returning');
   assert.match(s, /repeat 20 times'?,?\s*'?\s*if \(count of windows\) > 0/);
   assert.ok(!s.includes('Tavuk'));
@@ -456,4 +456,22 @@ test('forticlient UI script reads item titles from value when the AX title is em
   assert.match(s, /set t to \(title of mi as text\)/);
   assert.match(s, /set t to \(value of mi as text\)/);
   assert.match(s, /t is "missing value"/);
+});
+
+test('forticlient: the UI script selects with AXPress, never click menu item, and has no entire contents on the hot path', () => {
+  const s = V.FORTI_UI_SCRIPT;
+  assert.ok(!/click menu item/.test(s));
+  assert.ok(!/entire contents/.test(s));
+  assert.match(s, /perform action "AXPress" of menu item idx of menu 1 of pop/);
+  assert.match(s, /perform action "AXPress" of cb/);
+  assert.match(s, /on findEl\(/);
+  assert.match(s, /with timeout of \d+ seconds/);
+});
+
+test('forticlient: the UI script sends Escape on error, re-finds the selector after selecting, and handles an already-connected window', () => {
+  const s = V.FORTI_UI_SCRIPT;
+  assert.match(s, /on error errMsg[\s\S]*key code 53[\s\S]*error "FortiClient UI step failed/);
+  assert.ok(s.indexOf('menu item idx of menu 1 of pop') < s.lastIndexOf('my findEl(root, "AXPopUpButton", "VPN Name", 0)'));
+  assert.match(s, /my findEl\(root, "AXButton", "Disconnect", 0\)/);
+  assert.match(s, /already connected/);
 });
