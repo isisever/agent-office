@@ -1,0 +1,41 @@
+{
+  "version": "1.1.13",
+  "items": [
+    {
+      "id": "away-mac-cover-input",
+      "experience": "both",
+      "title": {
+        "en": "Away covers really block input on macOS",
+        "tr": "macOS'ta Uzakta ekranı girişi gerçekten engeller"
+      },
+      "body": {
+        "en": "Away covers now really block keyboard and mouse, and work on the first enable",
+        "tr": "Uzakta ekranları artık klavye ve fareyi gerçekten engeller ve ilk açılışta da çalışır"
+      }
+    },
+    {
+      "id": "away-windows-watchdog",
+      "experience": "both",
+      "title": {
+        "en": "Away survives Task Manager on Windows",
+        "tr": "Windows'ta Uzakta, Görev Yöneticisi'nden kapatılmaya dayanır"
+      },
+      "body": {
+        "en": "Ending Agent Office from Task Manager no longer lifts Away; it comes back or the PC locks",
+        "tr": "Agent Office'i Görev Yöneticisi'nden kapatmak artık Uzakta modunu kaldırmaz; uygulama geri gelir ya da bilgisayar kilitlenir"
+      }
+    },
+    {
+      "id": "phone-session-status",
+      "experience": "both",
+      "title": {
+        "en": "Correct session status on the phone",
+        "tr": "Telefonda doğru oturum durumu"
+      },
+      "body": {
+        "en": "The session status is correct, and a new session no longer continues the old one",
+        "tr": "Oturum durumu doğru gösterilir ve yeni oturum artık eskisini devam ettirmez"
+      }
+    }
+  ]
+}
