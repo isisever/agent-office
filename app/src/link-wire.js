@@ -318,12 +318,13 @@ function validateCtl(m) {
       return isId(m.id) && isId(m.project) && typeof m.text === 'string' && m.text.length <= MAX_COMMAND * 4 && (m.attachments === undefined || (Array.isArray(m.attachments) && m.attachments.length > 0 && m.attachments.length <= 3 && m.attachments.every(isId))) ? { t: 'ctl-send', id: m.id, project: m.project, text: m.text, ...(m.fresh === true ? { fresh: true } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) } : null;
     // --- cap 'attach': a phone uploads a file in frames, then a ctl-send names it by id (answered by ctl-acks with op 'attach')
     case 'ctl-attach-begin':
-      return isId(m.id) && typeof m.name === 'string' && m.name.length > 0 && m.name.length <= 255 && isInt(m.size) && typeof m.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(m.sha256)
+      return isId(m.id) && typeof m.name === 'string' && m.name.length > 0 && m.name.length <= 1024 && isInt(m.size) && typeof m.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(m.sha256)
         ? { t: 'ctl-attach-begin', id: m.id, name: m.name, size: m.size, sha256: m.sha256 } : null;
     case 'ctl-attach-chunk':
       return isId(m.id) && isInt(m.seq) && typeof m.data === 'string' && m.data.length <= 48 * 1024 ? { t: 'ctl-attach-chunk', id: m.id, seq: m.seq, data: m.data } : null;
+    case 'ctl-attach-cancel':
     case 'ctl-attach-end':
-      return isId(m.id) ? { t: 'ctl-attach-end', id: m.id } : null;
+      return isId(m.id) ? { t: m.t, id: m.id } : null;
     case 'ctl-ask': {       // desktop → phone: a pending approval/question
       const ask = cleanCtlAsk(m.ask);
       return isInt(m.seq) && isId(m.project) && ask ? { t: 'ctl-ask', seq: m.seq, project: m.project, ask } : null;

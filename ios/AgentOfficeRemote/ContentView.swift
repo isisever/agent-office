@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import PhotosUI
 
 struct ContentView: View {
@@ -305,6 +306,8 @@ struct ComposerBar: View {
   var uploads: UploadCenter? = nil
   @Binding var request: ComposerRequest
   let onSend: (String, [String]) -> Void
+  /// Bumped when the uploads change, so the send button follows them (the center is not a parent's observed object).
+  @State private var uploadsTick = 0
   @State private var showPhotos = false
   @State private var showFiles = false
   @State private var photoItem: PhotosPickerItem?
@@ -316,10 +319,12 @@ struct ComposerBar: View {
   private var canSend: Bool { (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !(uploads?.readyIds.isEmpty ?? true)) && canSendExtra && !(uploads?.busy ?? false) }
 
   var body: some View {
+    let _ = uploadsTick   // read so the send button re-evaluates when an upload finishes
     VStack(alignment: .leading, spacing: Space.xs) {
       if let uploads { AttachStrip(uploads: uploads) }
       row
     }
+    .onReceive(uploads?.objectWillChange.receive(on: RunLoop.main).eraseToAnyPublisher() ?? Empty<Void, Never>().eraseToAnyPublisher()) { _ in uploadsTick &+= 1 }
   }
 
   private var row: some View {

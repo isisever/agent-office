@@ -358,7 +358,7 @@ struct SessionView: View {
   }
 
   private var composer: some View {
-    ComposerBar(placeholder: "Message this project", canSendExtra: link.isOnline, busy: link.busy.contains("send:\(projectId)"), uploads: link.uploads, request: $composerRequest) { text, files in
+    ComposerBar(placeholder: "Message this project", canSendExtra: link.isOnline, busy: link.busy.contains("send:\(projectId)"), uploads: link.uploads(for: projectId), request: $composerRequest) { text, files in
       if sid != nil && !followMain {   // an older session is picked: the reply lands in the main session
         link.unwatch(projectId, sid: sid); followMain = true; link.watch(projectId, sid: nil)
       }

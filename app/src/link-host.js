@@ -186,7 +186,7 @@ function setupLink(d) {
       link.on('persist', save);
       if (d.push) {   // phone push (src/phone-push.js): push-token / push-off / app-state, a dropped link, an unpaired phone
         link.on('push', (pub, m) => { try { d.push.handle(pub, m); } catch { /* silent */ } });
-        link.on('push-drop', (pub) => { try { d.push.onDisconnect(pub); } catch { /* silent */ } });
+        link.on('push-drop', (pub) => { try { d.push.onDisconnect(pub); } catch { /* silent */ } try { d.ctlAttachDrop?.(pub); } catch { /* silent */ } });
         link.on('push-unpair', (pub) => { try { d.push.onUnpair(pub); } catch { /* silent */ } });
       }
       link.on('own', () => pump());   // v3.101 a paused device's queued entries are refused now

@@ -211,7 +211,14 @@ final class WorkletModel: ObservableObject {
   private var attempts: [String: Int] = [:]
   private var pendingAcks: [String: PendingAck] = [:]
   /// Files being uploaded for the message in the composer.
-  lazy var uploads = UploadCenter(transport: { [unowned self] in self.send(["t": "send", "msg": $0]) })
+  private var uploadCenters: [String: UploadCenter] = [:]
+  /// The composer of each project (or "hq") has its own upload list, so chips never show up in another chat.
+  func uploads(for key: String) -> UploadCenter {
+    if let c = uploadCenters[key] { return c }
+    let c = UploadCenter(transport: { [weak self] in self?.send(["t": "send", "msg": $0]) })
+    uploadCenters[key] = c
+    return c
+  }
   private var visibleProjects: [String: Int] = [:]       // project id -> number of visible screens showing it
   private var pollTask: Task<Void, Never>?
   private var watched: [String: Int] = [:]                // project id -> last ctl-proj request time (ms)
@@ -810,7 +817,7 @@ final class WorkletModel: ObservableObject {
       awayOn = msg["on"] as? Bool ?? false
     case "ctl-ack":
       guard let id = msg["id"] as? String else { break }
-      if msg["op"] as? String == "attach" { uploads.ack(id, status: msg["status"] as? String ?? "rejected", reason: msg["reason"] as? String); break }
+      if msg["op"] as? String == "attach" { uploadCenters.values.first { $0.owns(id) }?.ack(id, status: msg["status"] as? String ?? "rejected", reason: msg["reason"] as? String); break }
       let status = msg["status"] as? String ?? "rejected"
       // A text the Mac queued gets a second ack when it is delivered (done) or dropped later (rejected).
       if let project = waitingAcks.removeValue(forKey: id) {

@@ -35,11 +35,19 @@ final class UploadCenter: ObservableObject {
   var readyIds: [String] { items.filter { $0.phase == .done }.map(\.id) }
   var failure: String? { for i in items { if case .failed(let r) = i.phase { return r } }; return nil }
 
-  func add(name: String, data: Data) {
+  /// File names go over the wire up to 255 characters; a longer one is cut in the middle of the stem, the extension stays.
+  nonisolated static func shortName(_ name: String) -> String {
+    guard name.count > 255 else { return name }
+    let ext = (name as NSString).pathExtension
+    let tail = ext.isEmpty ? "" : "." + String(ext.prefix(16))
+    return String(name.prefix(255 - tail.count)) + tail
+  }
+
+  func add(name: String, data: Data, sha: String) {
     guard items.count < Self.maxCount else { fail(nil, "attach-limit"); return }
     guard !data.isEmpty, data.count <= Self.maxBytes else { fail(nil, "attach-too-large"); return }
     let id = UUID().uuidString.lowercased()
-    let sha = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    let name = Self.shortName(name)
     items.append(Item(id: id, name: name, size: data.count))
     payloads[id] = data
     transport(["t": "ctl-attach-begin", "id": id, "name": name, "size": data.count, "sha256": sha])
@@ -50,10 +58,18 @@ final class UploadCenter: ObservableObject {
     }
   }
 
-  func remove(_ id: String) { payloads[id] = nil; timeouts[id]?.cancel(); items.removeAll { $0.id == id } }
-  func clear() { for i in items { payloads[i.id] = nil; timeouts[i.id]?.cancel() }; items = [] }
-  /// Drops the uploads a message used (the Mac forgets an upload once its message names it).
-  func consumed() { clear() }
+  /// The person removed a chip: tell the Mac to forget the upload too, so it does not count toward the 3-file limit.
+  func remove(_ id: String) {
+    payloads[id] = nil; timeouts[id]?.cancel()
+    if items.contains(where: { $0.id == id }) { transport(["t": "ctl-attach-cancel", "id": id]) }
+    items.removeAll { $0.id == id }
+  }
+  /// The message that named the finished uploads was sent: the Mac owns them now, so no cancel frame.
+  func consumed() {
+    for i in items { payloads[i.id] = nil; timeouts[i.id]?.cancel() }
+    items = []
+  }
+  func owns(_ id: String) -> Bool { items.contains { $0.id == id } }
 
   /// An answer from the Mac to one of our frames.
   func ack(_ id: String, status: String, reason: String?) {
@@ -105,23 +121,38 @@ final class UploadCenter: ObservableObject {
 
   /// Reads a file the person picked (a security-scoped URL outside the app's sandbox).
   func addFile(_ url: URL) {
-    let scoped = url.startAccessingSecurityScopedResource()
-    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-    guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { error = "attach-unreadable"; return }
-    error = nil
-    add(name: url.lastPathComponent, data: data)
+    Task {
+      // reading and hashing a big file must not block the main thread
+      let loaded: (Data, String)? = await Task.detached(priority: .userInitiated) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), data.count <= UploadCenter.maxBytes else { return nil }
+        return (data, Self.sha256(data))
+      }.value
+      guard let (data, sha) = loaded else { error = "attach-unreadable"; return }
+      error = nil
+      add(name: url.lastPathComponent, data: data, sha: sha)
+    }
   }
+
+  nonisolated static func sha256(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
   /// Reads a photo and shrinks it (long edge 2048, JPEG 0.8) before it is uploaded.
   func addPhoto(_ item: PhotosPickerItem) async {
-    guard let raw = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: raw) else { error = "attach-unreadable"; return }
-    let scale = min(1, Self.photoSide / max(image.size.width, image.size.height))
-    let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-    let format = UIGraphicsImageRendererFormat(); format.scale = 1
-    let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-    guard let jpeg = small.jpegData(compressionQuality: Self.photoQuality) else { error = "attach-unreadable"; return }
+    guard let raw = try? await item.loadTransferable(type: Data.self) else { error = "attach-unreadable"; return }
+    let side = Self.photoSide, quality = Self.photoQuality
+    let made: (Data, String)? = await Task.detached(priority: .userInitiated) {
+      guard let image = UIImage(data: raw) else { return nil }
+      let scale = min(1, side / max(image.size.width, image.size.height))
+      let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+      let format = UIGraphicsImageRendererFormat(); format.scale = 1
+      let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+      guard let jpeg = small.jpegData(compressionQuality: quality) else { return nil }
+      return (jpeg, Self.sha256(jpeg))
+    }.value
+    guard let (jpeg, sha) = made else { error = "attach-unreadable"; return }
     error = nil
-    add(name: "photo-\(items.count + 1).jpg", data: jpeg)
+    add(name: "photo-\(items.count + 1).jpg", data: jpeg, sha: sha)
   }
 }
 

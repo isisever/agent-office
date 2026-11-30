@@ -1136,7 +1136,7 @@ class Link extends EventEmitter {
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       // the host replies 'ok' or a refusal reason; send is only queued into the session, answer and stop are done
       this.emit('ctl-op', { device: d, op, id: m.id, project: m.t === 'ctl-retry' ? m.task : m.project, ...arg, late: (reason) => ack('rejected', W.CTL_ACK_REASONS.includes(reason) ? reason : 'failed'), delivered: () => ack('done'), reply: (r) => (r === 'queued' ? ack('queued', undefined, true) : r === 'ok' ? ack(op === 'send' ? 'queued' : 'done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
-    } else if (m.t === 'ctl-attach-begin' || m.t === 'ctl-attach-chunk' || m.t === 'ctl-attach-end') {   // cap 'attach'
+    } else if (m.t === 'ctl-attach-begin' || m.t === 'ctl-attach-chunk' || m.t === 'ctl-attach-end' || m.t === 'ctl-attach-cancel') {   // cap 'attach'
       if (!this.ctl2(d.pub) || !this.attach(d.pub)) return onInvalid();
       const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op: 'attach', status, ...(reason ? { reason } : {}) }); };
       if (m.t === 'ctl-attach-begin' && !this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');

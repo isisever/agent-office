@@ -28,7 +28,8 @@ function createUploadStore({ dir, now = Date.now, timeoutMs = ATTACH_TIMEOUT_MS,
   const open = new Map();    // `${owner}/${id}` → { owner, id, name, size, sha, chunks, got, next, at }
   const ready = new Map();   // `${owner}/${id}` → { owner, path, at }
   const key = (owner, id) => `${owner}/${id}`;
-  const count = (owner) => [...open.values(), ...ready.values()].filter((u) => u.owner === owner).length;
+  // a finished file already named by a message (claimed) no longer counts: the cap is about the message being written
+  const count = (owner) => [...open.values(), ...[...ready.values()].filter((u) => !u.claimed)].filter((u) => u.owner === owner).length;
 
   function sweep() {
     const t = now();
@@ -42,6 +43,7 @@ function createUploadStore({ dir, now = Date.now, timeoutMs = ATTACH_TIMEOUT_MS,
   function begin(owner, { id, name, size, sha256 }) {
     sweep();
     if (open.has(key(owner, id)) || ready.has(key(owner, id))) return 'bad-attachment';
+    if (typeof name !== 'string' || !name || name.length > 255) return 'bad-attachment';
     if (!Number.isInteger(size) || size <= 0) return 'bad-attachment';
     if (size > maxBytes) return 'too-large';
     if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(sha256)) return 'bad-attachment';
@@ -79,20 +81,37 @@ function createUploadStore({ dir, now = Date.now, timeoutMs = ATTACH_TIMEOUT_MS,
     } catch (e) { console.error('phone attachments:', e.message); return 'failed'; }
   }
 
-  /** The saved paths of finished uploads a message names (each used once) → paths | null when one is unknown, not finished or twice named. */
+  /** The saved paths of finished uploads a message names → paths | null when one is unknown, not finished or twice named.
+   *  The files are only claimed (they stop counting toward the cap); settle() removes them once the message was delivered. */
   function take(owner, ids) {
     sweep();
     if (!Array.isArray(ids) || !ids.length || ids.length > ATTACH_MAX_COUNT || new Set(ids).size !== ids.length) return null;
     const items = ids.map((id) => ready.get(key(owner, id)));
     if (items.some((i) => !i)) return null;
-    ids.forEach((id) => ready.delete(key(owner, id)));
+    items.forEach((i) => { i.claimed = true; });
     return items.map((i) => i.path);
+  }
+
+  /** The message that named these ids was delivered (used = true: forget them) or refused / dropped (they can be used again). */
+  function settle(owner, ids, used) {
+    for (const id of ids || []) {
+      const k = key(owner, id);
+      if (used) ready.delete(k); else { const i = ready.get(k); if (i) { i.claimed = false; i.at = now(); } }
+    }
+  }
+
+  /** The phone removed a chip: forget the upload, open or finished, unless a message already claimed it. */
+  function cancel(owner, id) {
+    const k = key(owner, id);
+    open.delete(k);
+    if (!ready.get(k)?.claimed) ready.delete(k);
+    return 'ok';
   }
 
   /** A phone that disconnects or forgets its uploads. */
   function drop(owner) { for (const m of [open, ready]) for (const [k, u] of m) if (u.owner === owner) m.delete(k); }
 
-  return { begin, chunk, end, take, drop, sweep, size: () => open.size + ready.size };
+  return { begin, chunk, end, take, settle, cancel, drop, sweep, size: () => open.size + ready.size };
 }
 
 module.exports = { ATTACH_MAX_COUNT, ATTACH_MAX_BYTES, ATTACH_CHUNK_BYTES, ATTACH_CHUNK_B64, ATTACH_TIMEOUT_MS, safeName, createUploadStore };

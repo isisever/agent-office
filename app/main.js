@@ -4105,6 +4105,7 @@ function startLink() {
     // the owner's own typed turn: a live request id is minted (hqMintTyped) so HQ orders need no Mac consent dialog.
     ctlHq: (text, o) => { const r = ctlQueue.submit(HQ.HQ_ID, text, { late: o?.late }); return r === 'ok' || r === 'queued' ? 'queued' : r; },   // v3.179 a busy HQ queues the turn
     ctlAttach,
+    ctlAttachDrop: (device) => phoneUploads.drop(device),
     ctlOp,   // v3.178 ctl2: a phone sends, answers or stops
     ctlAway: ({ authed, on }) => AM.handleAwayCommand(away, { authed, on }),   // a phone's away.set: only the paired controller channel passes authed
     awayState: (sink) => { awaySink = sink; sink(away.isActive()); },
@@ -7366,6 +7367,7 @@ setInterval(() => phoneUploads.sweep(), 30000).unref();
 /** A phone's file upload frame (ctl-attach-begin / -chunk / -end) → 'ok' or an ack reason. */
 function ctlAttach(device, m) {
   if (m.t === 'ctl-attach-begin') return phoneUploads.begin(device, m);
+  if (m.t === 'ctl-attach-cancel') return phoneUploads.cancel(device, m.id);
   return m.t === 'ctl-attach-chunk' ? phoneUploads.chunk(device, m) : phoneUploads.end(device, m);
 }
 /** v3.178 a phone's ctl-send / ctl-answer / ctl-stop → 'ok' or an ack refusal reason. */
@@ -7382,7 +7384,14 @@ function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, 
     if (!paths) return 'bad-attachment';
     text = [text, ...paths.map(FM.mention)].join(' ');
   }
-  if (op === 'send') return ctlQueue.submit(id, text, { late, delivered, fresh: fresh === true });   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
+  if (op === 'send') {
+    // the phone's files are only consumed once the message is really delivered (now, or later from the queue)
+    const files = attachments || null;
+    const settle = (used) => { if (files) phoneUploads.settle(device, files, used); };
+    const res = ctlQueue.submit(id, text, { late, delivered: files ? () => { settle(true); delivered?.(); } : delivered, fresh: fresh === true });
+    if (res === 'ok') settle(true); else if (res !== 'queued') settle(false);
+    return res;
+  }   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
   return ctlOpNow(op, id, { askId, answer }, r, t);
 }
 /** A tab a phone's new session may replace: a GUI chat tab by its own state (no open ask, no turn running), a terminal tab by its pid file (idleSession). */

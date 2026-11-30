@@ -24,7 +24,7 @@ function upload(store, owner, uid, buf, name = 'a.txt', step = 1000) {
   return store.end(owner, { id: uid });
 }
 
-test('chunks reassemble into a 0600 file and take() returns its path once', () => {
+test('chunks reassemble into a 0600 file and take() returns its path until it is settled', () => {
   const { store } = mk();
   const buf = crypto.randomBytes(5000);
   assert.equal(upload(store, 'dev', id(1), buf, 'pic.jpg'), 'ok');
@@ -32,6 +32,7 @@ test('chunks reassemble into a 0600 file and take() returns its path once', () =
   assert.equal(paths.length, 1);
   assert.deepEqual(fs.readFileSync(paths[0]), buf);
   assert.equal(fs.statSync(paths[0]).mode & 0o777, 0o600);
+  store.settle('dev', [id(1)], true);
   assert.equal(store.take('dev', [id(1)]), null);
 });
 
@@ -119,4 +120,51 @@ test('wire: attach frames and ctl-send attachments are validated', () => {
   assert.ok(W.validateCtl(send));
   assert.ok(!W.validateCtl({ ...send, attachments: ['a', 'b', 'c', 'd'] }));
   assert.ok(!W.validateCtl({ ...send, attachments: [] }));
+});
+
+test('cancel forgets an open or finished upload and frees its slot', () => {
+  const { store } = mk();
+  upload(store, 'dev', id(1), Buffer.from('a'));
+  store.begin('dev', { id: id(2), name: 'b.txt', size: 3, sha256: 'a'.repeat(64) });
+  store.cancel('dev', id(1)); store.cancel('dev', id(2));
+  assert.equal(store.size(), 0);
+  assert.equal(store.take('dev', [id(1)]), null);
+});
+
+test('drop forgets everything of one phone and nothing of another', () => {
+  const { store } = mk();
+  upload(store, 'dev', id(1), Buffer.from('a'));
+  upload(store, 'other', id(2), Buffer.from('b'));
+  store.drop('dev');
+  assert.equal(store.take('dev', [id(1)]), null);
+  assert.equal(store.take('other', [id(2)]).length, 1);
+});
+
+test('cap counts only the message being written: claimed files do not count', () => {
+  const { store } = mk();
+  for (let n = 1; n <= 3; n++) upload(store, 'dev', id(n), Buffer.from('x' + n));
+  assert.equal(store.begin('dev', { id: id(4), name: 'd.txt', size: 1, sha256: 'a'.repeat(64) }), 'open-cap');
+  assert.equal(store.take('dev', [id(1), id(2), id(3)]).length, 3);   // a message names them (queued)
+  assert.equal(store.begin('dev', { id: id(4), name: 'd.txt', size: 1, sha256: 'a'.repeat(64) }), 'ok');
+});
+
+test('a claimed upload survives until the message is delivered; a refused message releases it', () => {
+  const { store } = mk();
+  upload(store, 'dev', id(1), Buffer.from('a'));
+  const p = store.take('dev', [id(1)]);
+  store.cancel('dev', id(1));                       // a late chip removal cannot pull the file from a queued message
+  assert.equal(store.take('dev', [id(1)]).length, 1);
+  store.settle('dev', [id(1)], false);              // refused: usable again
+  assert.equal(store.take('dev', [id(1)])[0], p[0]);
+  store.settle('dev', [id(1)], true);               // delivered: consumed
+  assert.equal(store.take('dev', [id(1)]), null);
+  assert.ok(fs.existsSync(p[0]));                   // the file itself stays for the 7-day cleanup
+});
+
+test('a name over 255 characters is answered with bad-attachment; the wire still carries it to the store', () => {
+  const { store } = mk();
+  const name = 'n'.repeat(300) + '.png';
+  assert.ok(W.validateCtl({ t: 'ctl-attach-begin', id: 'abc', name, size: 5, sha256: 'a'.repeat(64) }));
+  assert.equal(store.begin('dev', { id: id(1), name, size: 5, sha256: 'a'.repeat(64) }), 'bad-attachment');
+  assert.ok(W.validateCtl({ t: 'ctl-attach-cancel', id: 'abc' }));
 });
