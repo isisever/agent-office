@@ -111,7 +111,7 @@ function validatePair(m) {
 
 const CTL_STATUS = ['working', 'idle', 'approval'];
 /** v3.121 the caps a phone controller and the desktop exchange in their hello: 'sess' = it reads the HQ session (sess-end). */
-const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push'];   // 'push': the desktop accepts push-token / push-off / app-state
+const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach'];   // 'push': the desktop accepts push-token / push-off / app-state
 const CTL_HQ_STATUS = ['queued', 'delivered', 'rejected'];
 const CTL_REASONS = ['not-allowed', 'rate-limited', 'empty', 'too-large', 'not-text', 'no-hq', 'busy', 'offline', 'failed'];
 const CTL_PROJECTS = 50;
@@ -128,8 +128,8 @@ const CTL_SESSIONS = 30;
 const CTL_ASK_OPTIONS = 8;
 const CTL_ASK_KINDS = ['permission', 'question', 'plan'];
 const CTL_ACK = ['queued', 'done', 'rejected'];
-const CTL_ACK_OPS = ['send', 'answer', 'stop', 'retry', 'away'];
-const CTL_ACK_REASONS = ['unknown-project', 'engine', 'not-running', 'busy', 'locked', 'stale', 'too-large', 'empty', 'rate-limited', 'failed', 'not-allowed', 'not-retryable', 'has-after', 'request-gone', 'open-cap', 'read-only', 'no-brief', 'no-unlock', 'no-pin', 'no-accessibility'];
+const CTL_ACK_OPS = ['send', 'answer', 'stop', 'retry', 'away', 'attach'];
+const CTL_ACK_REASONS = ['unknown-project', 'engine', 'not-running', 'busy', 'locked', 'stale', 'too-large', 'bad-attachment', 'empty', 'rate-limited', 'failed', 'not-allowed', 'not-retryable', 'has-after', 'request-gone', 'open-cap', 'read-only', 'no-brief', 'no-unlock', 'no-pin', 'no-accessibility'];
 const CTL_PROJ_ERRORS = ['unknown-project', 'engine', 'rate-limited'];
 const ENGINES = ['claude', 'agy', 'commandcode', 'opencode'];
 
@@ -315,7 +315,16 @@ function validateCtl(m) {
       return { t: 'ctl-proj', id: m.id, project: m.project };
     }
     case 'ctl-send':        // phone → desktop
-      return isId(m.id) && isId(m.project) && typeof m.text === 'string' && m.text.length <= MAX_COMMAND * 4 ? { t: 'ctl-send', id: m.id, project: m.project, text: m.text, ...(m.fresh === true ? { fresh: true } : {}) } : null;
+      return isId(m.id) && isId(m.project) && typeof m.text === 'string' && m.text.length <= MAX_COMMAND * 4 && (m.attachments === undefined || (Array.isArray(m.attachments) && m.attachments.length > 0 && m.attachments.length <= 3 && m.attachments.every(isId))) ? { t: 'ctl-send', id: m.id, project: m.project, text: m.text, ...(m.fresh === true ? { fresh: true } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) } : null;
+    // --- cap 'attach': a phone uploads a file in frames, then a ctl-send names it by id (answered by ctl-acks with op 'attach')
+    case 'ctl-attach-begin':
+      return isId(m.id) && typeof m.name === 'string' && m.name.length > 0 && m.name.length <= 1024 && isInt(m.size) && typeof m.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(m.sha256)
+        ? { t: 'ctl-attach-begin', id: m.id, name: m.name, size: m.size, sha256: m.sha256 } : null;
+    case 'ctl-attach-chunk':
+      return isId(m.id) && isInt(m.seq) && typeof m.data === 'string' && m.data.length <= 48 * 1024 ? { t: 'ctl-attach-chunk', id: m.id, seq: m.seq, data: m.data } : null;
+    case 'ctl-attach-cancel':
+    case 'ctl-attach-end':
+      return isId(m.id) ? { t: m.t, id: m.id } : null;
     case 'ctl-ask': {       // desktop → phone: a pending approval/question
       const ask = cleanCtlAsk(m.ask);
       return isInt(m.seq) && isId(m.project) && ask ? { t: 'ctl-ask', seq: m.seq, project: m.project, ask } : null;

@@ -663,6 +663,8 @@ class Link extends EventEmitter {
   }
   /** v3.178 did this phone say it speaks 'ctl2' (any-project sessions, project screen, send/answer/stop)? */
   /** v3.181 did this phone say it speaks 'ctl3' (the HQ board rows)? */
+  /** did this phone say it speaks 'attach' (file upload frames)? */
+  attach(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('attach')); }
   ctl3(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('ctl3')); }
   ctl2(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('ctl2')); }
   /** A device asks to read one of our projects' sessions: only while it is paired and not paused (v3.101). */
@@ -1128,11 +1130,19 @@ class Link extends EventEmitter {
       if (m.t === 'ctl-send') {
         const s = C.sanitizeCommand(m.text);
         if (!s.ok) return ack('rejected', W.CTL_ACK_REASONS.includes(s.reason) ? s.reason : 'failed');
-        arg = { text: s.text, ...(m.fresh === true ? { fresh: true } : {}) };
+        if (m.attachments !== undefined && !this.attach(d.pub)) return ack('rejected', 'bad-attachment');
+        arg = { text: s.text, ...(m.fresh === true ? { fresh: true } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) };
       } else if (m.t === 'ctl-answer') arg = { askId: m.askId, answer: m.answer };
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       // the host replies 'ok' or a refusal reason; send is only queued into the session, answer and stop are done
       this.emit('ctl-op', { device: d, op, id: m.id, project: m.t === 'ctl-retry' ? m.task : m.project, ...arg, late: (reason) => ack('rejected', W.CTL_ACK_REASONS.includes(reason) ? reason : 'failed'), delivered: () => ack('done'), reply: (r) => (r === 'queued' ? ack('queued', undefined, true) : r === 'ok' ? ack(op === 'send' ? 'queued' : 'done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
+    } else if (m.t === 'ctl-attach-begin' || m.t === 'ctl-attach-chunk' || m.t === 'ctl-attach-end' || m.t === 'ctl-attach-cancel') {   // cap 'attach'
+      if (!this.ctl2(d.pub) || !this.attach(d.pub)) return onInvalid();
+      const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op: 'attach', status, ...(reason ? { reason } : {}) }); };
+      if (m.t === 'ctl-attach-begin' && !this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');
+      if (!this.listenerCount('ctl-attach')) return ack('rejected', 'failed');
+      // chunks are not acked while they succeed (the phone counts what it wrote); a refusal ends the upload
+      this.emit('ctl-attach', { device: d, msg: m, reply: (r) => { if (r !== 'ok') ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed'); else if (m.t !== 'ctl-attach-chunk') ack('done'); } });
     } else if (m.t === 'ctl-away') {   // cap 'ctl2', paired controller channel only (ctlSession checked isController before any message)
       if (!this.ctl2(d.pub)) return onInvalid();
       const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op: 'away', status, ...(reason ? { reason } : {}) }); };
