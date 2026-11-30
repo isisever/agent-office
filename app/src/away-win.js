@@ -12,9 +12,9 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { spawn, execFile } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
 
-const STATE = 'state.json';     // written by the app: { active, pid, nonce, beat, covers, exe, args }
+const STATE = 'state.json';     // written by the app: { active, pid, nonce, beat, covers, displays, exe, args }
 const DOG = 'dog.json';         // written by the watchdog: { pid, nonce }
 const HANDOFF = 'handoff.json'; // written by the watchdog right before a relaunch: { nonce, at, dogPid }
 
@@ -26,7 +26,9 @@ const LIMITS = {
   relaunchWindowMs: 300000, // at most maxRelaunches relaunches per window, then lock
   maxRelaunches: 3,
   handoffMaxAgeMs: 30000,   // an older handoff is stale and never restores Away
-  dogGraceMs: 3000,         // app side: the watchdog may be missing this long (launcher still starting it)
+  dogGraceMs: 3000,         // app side: before it was first seen, the watchdog may be missing this long (launcher starting)
+  gapMs: 3000,              // a tick gap longer than this (sleep, clock jump) re-syncs instead of judging
+  killWaitMs: 10000,        // a killed hung app must be gone within this before the relaunch, else lock
 };
 
 const stateDir = (userData) => path.join(userData, 'away-watchdog');
@@ -55,67 +57,109 @@ function spawnDetached(exe, args, { spawnFn = spawn, env = process.env } = {}) {
 /** The relaunched app must not inherit the watchdog's node mode. */
 function appEnv(env = process.env) { const e = { ...env }; delete e.ELECTRON_RUN_AS_NODE; return e; }
 
+/** taskkill arguments: only the main pid, never /T (that would take every agent terminal along). */
+const killArgs = (pid) => ['/PID', String(pid), '/F'];
+
+/** Monotonic milliseconds (not moved by wall-clock changes). */
+const monoNow = () => Number(process.hrtime.bigint() / 1000000n);
+
 /**
  * The watchdog's decision core, one tick per second. Pure: all I/O is injected.
+ * Staleness is judged on the watchdog's own monotonic clock (when did the beat value last change), never by comparing
+ * wall-clock timestamps across processes. Any tick gap > gapMs (sleep, hibernate, a wall-clock jump) only re-syncs.
+ * A hung app is killed (main pid only) and the relaunch waits until that pid is really gone.
  * @param {{ nonce: string, selfPid: number, readState: () => any, removeState: () => void, removeHandoff: () => void,
  *   writeHandoff: (h: any) => void, alive: (pid: number) => boolean, kill: (pid: number) => void, relaunch: (s: any) => boolean,
- *   lock: () => void, now: () => number, limits?: Partial<typeof LIMITS> }} d
+ *   lock: () => void, now: () => number, mono?: () => number, limits?: Partial<typeof LIMITS> }} d
  */
 function createWatchdog(d) {
   const L = { ...LIMITS, ...(d.limits || {}) };
+  const mono = d.mono || d.now;
   /** @type {{ oldPid: number, at: number, seen: boolean } | null} */
   let pending = null;
+  /** @type {{ pid: number, at: number, s: any } | null} */
+  let killing = null;
   /** @type {number | null} */
   let bareSince = null;
   /** @type {number[]} */
   let relaunches = [];
+  /** @type {any} */
+  let lastBeat;
+  let beatSeenAt = 0;
+  /** @type {number | null} */
+  let lastMono = null;
+  /** @type {number | null} */
+  let lastWall = null;
   const finish = (why, lock) => {
     if (lock) { try { d.lock(); } catch { /* best effort */ } }
     d.removeState(); d.removeHandoff();
     return { done: true, why };
   };
+  const relaunch = (s, m, why) => {
+    relaunches.push(m);
+    d.writeHandoff({ nonce: s.nonce, at: d.now(), dogPid: d.selfPid });
+    pending = { oldPid: s.pid, at: m, seen: false };
+    let ok = false;
+    try { ok = d.relaunch(s) !== false; } catch { ok = false; }
+    if (!ok) return finish('relaunch-failed', true);
+    return { done: false, why };
+  };
   function tick() {
     const s = d.readState();
     // A normal disable removed the file (or a newer activation replaced it): authorized, exit quietly.
     if (!s || s.active !== true || s.nonce !== d.nonce) { if (!s || s.nonce === d.nonce) d.removeHandoff(); return { done: true, why: 'disarmed' }; }
-    const t = d.now();
-    const fresh = typeof s.beat === 'number' && t - s.beat <= L.staleMs;
+    const m = mono(); const w = d.now();
+    const gap = lastMono !== null && lastWall !== null && (m - lastMono > L.gapMs || Math.abs(w - lastWall) > L.gapMs);
+    lastMono = m; lastWall = w;
+    if (s.beat !== lastBeat) { lastBeat = s.beat; beatSeenAt = m; }
+    if (gap) {   // woke from sleep or the clock jumped: restart every timer, judge nothing this tick
+      beatSeenAt = m; bareSince = null;
+      if (pending) pending.at = m;
+      if (killing) killing.at = m;
+      return { done: false, why: 'resync' };
+    }
+    const fresh = m - beatSeenAt <= L.staleMs;
+    const coversOk = s.covers > 0 || s.displays === 0;   // no display attached (monitor off): nothing to cover, not "covers lost"
+    if (killing) {
+      if (d.alive(killing.pid)) return m - killing.at > L.killWaitMs ? finish('kill-failed', true) : { done: false, why: 'killing' };
+      const k = killing; killing = null;
+      return relaunch(k.s, m, 'relaunching-hung');
+    }
     if (pending) {
       if (s.pid !== pending.oldPid && d.alive(s.pid)) pending.seen = true;
-      if (pending.seen && s.pid !== pending.oldPid && fresh && s.covers > 0) { pending = null; bareSince = null; return { done: false, why: 'restored' }; }
-      if (!pending.seen && t - pending.at > L.adoptMs) return finish('relaunch-failed', true);
-      if (t - pending.at > L.restoreMs) return finish('restore-failed', true);
+      if (pending.seen && s.pid !== pending.oldPid && fresh && coversOk) { pending = null; bareSince = null; return { done: false, why: 'restored' }; }
+      if (!pending.seen && m - pending.at > L.adoptMs) return finish('relaunch-failed', true);
+      if (m - pending.at > L.restoreMs) return finish('restore-failed', true);
       return { done: false, why: 'waiting' };
     }
-    if (s.covers > 0) bareSince = null; else if (bareSince === null) bareSince = t;
+    if (coversOk) bareSince = null; else if (bareSince === null) bareSince = m;
     const dead = !d.alive(s.pid);
-    const bare = bareSince !== null && t - bareSince > L.coverGraceMs;
+    const bare = bareSince !== null && m - bareSince > L.coverGraceMs;
     if (!dead && fresh && !bare) return { done: false, why: 'ok' };
-    if (!dead) { try { d.kill(s.pid); } catch { /* gone */ } }   // hung or bare: a live instance would hold the single-instance lock
-    relaunches = relaunches.filter((x) => t - x < L.relaunchWindowMs);
+    relaunches = relaunches.filter((x) => m - x < L.relaunchWindowMs);
     if (relaunches.length >= L.maxRelaunches) return finish('too-many-relaunches', true);
-    relaunches.push(t);
-    d.writeHandoff({ nonce: s.nonce, at: t, dogPid: d.selfPid });
-    pending = { oldPid: s.pid, at: t, seen: false };
-    let ok = false;
-    try { ok = d.relaunch(s) !== false; } catch { ok = false; }
-    if (!ok) return finish('relaunch-failed', true);
-    return { done: false, why: dead ? 'relaunching' : 'relaunching-hung' };
+    if (dead) return relaunch(s, m, 'relaunching');
+    // hung or bare: a live instance holds the single-instance lock, so kill it first and relaunch once it is gone
+    try { d.kill(s.pid); } catch { /* gone */ }
+    killing = { pid: s.pid, at: m, s };
+    return { done: false, why: 'killing' };
   }
   return { tick };
 }
 
-/** The watchdog process body (away-watchdog-win.js --run <dir>). */
+/** The watchdog process body (away-watchdog-win.js --run <dir>). The relaunch target is fixed at start. */
 function runWatchdog(dir, { exit = (c) => process.exit(c), intervalMs = 1000 } = {}) {
   const sf = path.join(dir, STATE); const df = path.join(dir, DOG); const hf = path.join(dir, HANDOFF);
   const s0 = readJson(sf);
   if (!s0 || s0.active !== true || typeof s0.nonce !== 'string') return exit(0);
+  const exe = process.execPath;   // the same Agent Office.exe (running in node mode), never a path read later from disk
+  const args = Array.isArray(s0.args) ? s0.args.filter((a) => typeof a === 'string') : [];
   writeJson(df, { pid: process.pid, nonce: s0.nonce });
   const dog = createWatchdog({
-    nonce: s0.nonce, selfPid: process.pid, now: Date.now, alive: pidAlive,
+    nonce: s0.nonce, selfPid: process.pid, now: Date.now, mono: monoNow, alive: pidAlive,
     readState: () => readJson(sf), removeState: () => rm(sf), removeHandoff: () => rm(hf), writeHandoff: (h) => writeJson(hf, h),
-    kill: (pid) => { execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => {}); },
-    relaunch: (s) => { if (typeof s.exe !== 'string' || !s.exe) return false; spawnDetached(s.exe, Array.isArray(s.args) ? s.args : [], { env: appEnv() }); return true; },
+    kill: (pid) => { execFile('taskkill', killArgs(pid), { windowsHide: true }, () => {}); },
+    relaunch: () => { spawnDetached(exe, args, { env: appEnv() }); return true; },
     lock: () => { lockWorkstation(); },
   });
   const timer = setInterval(() => {
@@ -127,18 +171,34 @@ function runWatchdog(dir, { exit = (c) => process.exit(c), intervalMs = 1000 } =
   }, intervalMs);
 }
 
+/** Image name of a live pid on Windows (tasklist), or null. */
+function imageOf(pid, { run = (c, a) => execFileSync(c, a, { encoding: 'utf8', timeout: 3000, windowsHide: true }) } = {}) {
+  try {
+    const m = /^"([^"]+)","(\d+)"/m.exec(String(run('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'])));
+    return m && Number(m[2]) === pid ? m[1] : null;
+  } catch { return null; }
+}
+/** A live pid that runs our own executable (a recycled pid of some other program does not count). */
+function isOurProcess(pid, { alive = pidAlive, image = imageOf, exe = process.execPath, platform = process.platform } = {}) {
+  if (!alive(pid)) return false;
+  if (platform !== 'win32') return true;
+  const img = image(pid);
+  return !!img && img.toLowerCase() === path.win32.basename(exe).toLowerCase();
+}
+
 /**
- * App start (first instance only): honour an Away handoff only when the watchdog that wrote it is alive, its nonce
- * matches the state file and it is fresh. Then adopt the state at once (the watchdog sees the relaunch arrived).
- * Anything else is stale: remove it all, which makes any leftover watchdog exit without acting.
+ * App start (first instance only). While Away is armed (state active) and its watchdog is alive and really ours,
+ * every start restores Away, with or without a handoff file (a manual relaunch right after End task included); the
+ * state is adopted at once so the watchdog sees the app arrived. A live watchdog's files are never wiped. With no live
+ * watchdog everything is stale: remove it all, so a normal restart never brings Away back.
  */
-function takeHandoff(dir, { now = Date.now(), alive = pidAlive, pid = process.pid } = {}) {
+function takeHandoff(dir, { now = Date.now(), alive = (p) => isOurProcess(p), pid = process.pid } = {}) {
   const sf = path.join(dir, STATE); const hf = path.join(dir, HANDOFF); const df = path.join(dir, DOG);
-  const h = readJson(hf); const s = readJson(sf); const dog = readJson(df);
+  const s = readJson(sf); const dog = readJson(df);
   rm(hf);
-  const ok = !!(h && s && dog && s.active === true && typeof s.nonce === 'string' && h.nonce === s.nonce && dog.nonce === s.nonce
-    && dog.pid === h.dogPid && typeof h.at === 'number' && now >= h.at && now - h.at <= LIMITS.handoffMaxAgeMs && alive(dog.pid));
-  if (!ok) { rm(sf); rm(df); return null; }
+  const dogLive = !!(dog && Number.isInteger(dog.pid) && alive(dog.pid));
+  const armed = dogLive && !!(s && s.active === true && typeof s.nonce === 'string' && dog.nonce === s.nonce);
+  if (!armed) { if (!dogLive) { rm(sf); rm(df); } return null; }
   try { writeJson(sf, { ...s, pid, beat: now, covers: 0 }); } catch { return null; }
   return { nonce: s.nonce };
 }
@@ -146,48 +206,78 @@ function takeHandoff(dir, { now = Date.now(), alive = pidAlive, pid = process.pi
 /** Removes every watchdog file (the watchdog exits on its next tick). */
 function disarm(dir) { for (const f of [STATE, HANDOFF, DOG]) rm(path.join(dir, f)); }
 
+/** @type {{ suspend: (ms?: number) => void, stop: () => void } | null} */
+let current = null;
+/** Sign-out / shutdown: stand the watchdog down so it neither relaunches nor locks; re-armed if the session goes on. */
+function sessionEnding(ms) { try { current?.suspend(ms); } catch { /* best effort */ } }
+
 /**
  * App side: writes the state file, starts the detached watchdog (or adopts the running one after a handoff), beats
- * every second with the cover count and respawns the watchdog when it is killed (3 per minute, then lockNow).
+ * every second with the cover and display counts. Before the watchdog was ever seen it is respawned (3 per minute,
+ * then lockNow); once seen, its disappearance while Away is armed locks at once (and a new one is started).
  * Returns { stop() } — stop is the authorized disable.
  */
 function startWinWatchdog(o) {
-  const { dir, exe, args = [], getCovers = () => 1, adopt = null, lockNow = () => lockWorkstation(), spawnFn = spawn, now = Date.now,
-    alive = pidAlive, intervalMs = 1000, pid = process.pid, execPath = process.execPath, script = path.join(__dirname, 'away-watchdog-win.js'),
-    setIntervalFn = setInterval, clearIntervalFn = clearInterval } = o;
+  const { dir, exe, args = [], getCovers = () => 1, getDisplays = () => 1, adopt = null, lockNow = () => lockWorkstation(), spawnFn = spawn,
+    now = Date.now, alive = pidAlive, intervalMs = 1000, pid = process.pid, execPath = process.execPath,
+    script = path.join(__dirname, 'away-watchdog-win.js'), setIntervalFn = setInterval, clearIntervalFn = clearInterval,
+    setTimeoutFn = setTimeout, clearTimeoutFn = clearTimeout } = o;
   fs.mkdirSync(dir, { recursive: true });
   const sf = path.join(dir, STATE); const df = path.join(dir, DOG);
   const nonce = adopt?.nonce || require('crypto').randomBytes(16).toString('hex');
-  const beat = () => writeJson(sf, { active: true, pid, nonce, beat: now(), covers: getCovers(), exe, args });
+  const beat = () => writeJson(sf, { active: true, pid, nonce, beat: now(), covers: getCovers(), displays: getDisplays(), exe, args });
   const launch = () => spawnDetached(execPath, [script, '--launch', dir], { spawnFn, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
   beat();
   if (!adopt) launch();
   let seenAt = now();
+  let seen = false;
   /** @type {number[]} */
   let respawns = [];
-  let stopped = false;
-  let timer = null;
+  let stopped = false; let paused = false;
+  let timer = null; let resumeTimer = null;
   const check = () => {
-    if (stopped) return;
+    if (stopped || paused) return;
     try { beat(); } catch { /* next tick */ }
     const d = readJson(df);
-    if (d && d.nonce === nonce && alive(d.pid)) { seenAt = now(); return; }
     const t = now();
-    if (t - seenAt < LIMITS.dogGraceMs) return;
+    if (d && d.nonce === nonce && alive(d.pid)) { seen = true; seenAt = t; return; }
+    if (seen) {   // it was running and is gone while Away is armed: lock now, then start a fresh one
+      seen = false; seenAt = t;
+      try { lockNow('watchdog-gone'); } catch { /* best effort */ }
+      try { launch(); } catch { /* retried next time */ }
+      return;
+    }
+    if (t - seenAt < LIMITS.dogGraceMs) return;   // the launcher is still starting it
     respawns = respawns.filter((x) => t - x < 60_000);
     if (respawns.length >= 3) { stopped = true; clearIntervalFn(timer); try { lockNow('watchdog-gone'); } catch { /* best effort */ } return; }
     respawns.push(t); seenAt = t;
     try { launch(); } catch { /* retried next time */ }
   };
   timer = setIntervalFn(check, intervalMs); timer?.unref?.();
-  return {
+  const ctl = {
     file: sf, nonce, check,
     stop() {
-      stopped = true; clearIntervalFn(timer);
+      stopped = true; clearIntervalFn(timer); if (resumeTimer) clearTimeoutFn(resumeTimer);
       rm(sf); rm(path.join(dir, HANDOFF));
       const d = readJson(df); if (!d || d.nonce === nonce) rm(df);
+      if (current === ctl) current = null;
+    },
+    /** Disarm the watchdog (it exits quietly); re-arm after ms unless stopped (a cancelled sign-out must not leave Away unguarded). */
+    suspend(ms = 20_000) {
+      if (stopped) return;
+      paused = true; rm(sf); rm(path.join(dir, HANDOFF));
+      if (resumeTimer) clearTimeoutFn(resumeTimer);
+      resumeTimer = setTimeoutFn(() => {
+        resumeTimer = null;
+        if (stopped) return;
+        paused = false; seen = false; seenAt = now();
+        try { beat(); launch(); } catch { /* next check retries */ }
+      }, ms);
+      resumeTimer?.unref?.();
     },
   };
+  current = ctl;
+  return ctl;
 }
 
 // --- cover hardening -------------------------------------------------------------------------------------------
@@ -237,4 +327,4 @@ function hardenCover(win, { isActive, getFocused = () => null, intervalMs = 500,
   return reassert;
 }
 
-module.exports = { LIMITS, BLOCKED_KEYS, STATE, DOG, HANDOFF, stateDir, appEnv, blockKeys, createWatchdog, disarm, hardenCover, lockWorkstation, pidAlive, runWatchdog, spawnDetached, startWinWatchdog, takeHandoff };
+module.exports = { LIMITS, imageOf, isOurProcess, killArgs, sessionEnding, BLOCKED_KEYS, STATE, DOG, HANDOFF, stateDir, appEnv, blockKeys, createWatchdog, disarm, hardenCover, lockWorkstation, pidAlive, runWatchdog, spawnDetached, startWinWatchdog, takeHandoff };
