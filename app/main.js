@@ -7441,12 +7441,19 @@ function ctlAttach(device, m) {
   return m.t === 'ctl-attach-chunk' ? phoneUploads.chunk(device, m) : phoneUploads.end(device, m);
 }
 /** v3.178 a phone's ctl-send / ctl-answer / ctl-stop → 'ok' or an ack refusal reason. */
-function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, delivered }) {
+function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, delivered, sid }) {
   id = String(id);
+  let viaSid = false;
   if (op === 'retry') return ctlRetry({ load: loadHqBoard, save: saveHqBoard, maxOpen: HQ.MAX_OPEN, writable: stateWritable, brief: (tid) => { const f = HQ.taskFile(hqDir(), tid, 'brief.md'); return f ? fs.readFileSync(f, 'utf8') : ''; }, dispatch: (args) => hqDispatch(args, { keepRequest: true }) }, id);   // a phone's HQ Retry: the id is a board task
+  // a send names the open session it is for: it goes to the tab running that session, never to the project's first one
+  if (op === 'send' && sid) {
+    const hit = ctlOpenSessions(id).find((o) => o.sid === sid);
+    if (!hit) return 'stale';
+    id = hit.pid; viaSid = true;
+  }
   const r = P.resolvePty(state, id);
   // v3.190 an ANSWER may target any chat session (HQ, a personal workspace, a desk tab): the ask itself says where it runs
-  if (!r || (op !== 'answer' && (r.tab || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID))) return 'unknown-project';   // HQ goes only through ctl-hq; a personal workspace is never remote
+  if (!r || (op !== 'answer' && ((r.tab && !viaSid) || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID))) return 'unknown-project';   // HQ goes only through ctl-hq; a personal workspace is never remote
   if (op !== 'answer' && P.engineOf(r.project) !== 'claude') return 'engine';
   const t = terms.get(id);
   if (op === 'send' && attachments) {   // a phone's files: saved under the app's folder and mentioned as @paths in the message
@@ -7563,24 +7570,38 @@ function ctlOpNow(op, id, { askId, answer }, r, t) {
   if (res === 'ok') { const act = activity.get(id); if (act) act.at = Date.now(); setImmediate(() => { if (lastOffice) updateAttention(); pushCtlAsks(); }); return 'ok'; }
   return res === 'gone' ? 'stale' : 'failed';
 }
-/** v3.178 the sessions of one project for a phone: the running one first (from its tab), then the recent ones, newest first. */
+/** The pty ids of a project's open claude tabs (main first) with the transcript session each one is on. */
+function ctlOpenSessions(projectId) {
+  const r = P.resolvePty(state, projectId);
+  if (!r || r.tab) return [];
+  const out = [];
+  for (const pid of P.ptyIdsOf(r.project)) {
+    const t = terms.get(pid);
+    const tr = t && P.resolvePty(state, pid);
+    if (!tr) continue;
+    const { configDir } = A.accountOf(state, tr.project);
+    const sid = validSid(t.sessionId?.() || '') || (pid === projectId ? chatSession(pid, tr, configDir) : '');
+    if (sid) out.push({ pid, sid, t, tr, configDir, main: pid === projectId });
+  }
+  return out;
+}
+/** v3.178 the sessions of one project for a phone: exactly the tabs open on the desktop (a closed tab or an ended session is not listed), the main one first. */
 function ctlProjSessions(id) {
   id = String(id);
   const r = P.resolvePty(state, id);
   if (!r || r.tab) return { sessions: [] };
-  const t = terms.get(id);
+  const open = ctlOpenSessions(id);
   const { configDir } = A.accountOf(state, r.project);
-  const main = validSid(t?.sessionId?.() || '') || (t ? chatSession(id, r, configDir) : '');
   const all = CHAT.sessionList(TIO.historyDirsOf(r.dir, configDir, app.getPath('home')), {}) || [];
-  const mainRow = all.find((x) => x.id === main);
-  // running = a turn in progress (the same test checkTurns uses), not "the tab is open": an idle tab is listed as recent
-  let busy = false;
-  if (t) {
-    if (t.gui) busy = Boolean(R.guiTurn(t).busy);
-    else { const claude = readJson(Z.claudePidFile(configDir, app.getPath('home'), t.pid)); const sid = validSid(claude?.sessionId); busy = Boolean(R.isTurnBusy({ claude, office: sid ? office()?.readSession(sid) : undefined })); }
-  }
-  const out = CTLS.sessionRows({ main, mainTitle: mainRow?.title || mainRow?.prompt, busy, recent: all, valid: (s) => Boolean(validSid(s)) });
-  return { sessions: out, pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask) };
+  const rows = open.map((o) => {
+    const row = all.find((x) => x.id === o.sid);
+    // running = a turn in progress (the same test checkTurns uses), not "the tab is open": an idle tab is listed as recent
+    let busy = false;
+    if (o.t.gui) busy = Boolean(R.guiTurn(o.t).busy);
+    else { const claude = readJson(Z.claudePidFile(o.configDir, app.getPath('home'), o.t.pid)); const sid = validSid(claude?.sessionId); busy = Boolean(R.isTurnBusy({ claude, office: sid ? office()?.readSession(sid) : undefined })); }
+    return { sid: o.sid, title: row?.title || row?.prompt, busy, main: o.main };
+  });
+  return { sessions: CTLS.openSessionRows(rows), pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask) };
 }
 ipcMain.handle('chat:sessions', (_e, id) => chatSessionsOf(String(id), terms.get(String(id))) || []);
 ipcMain.handle('chat:resume', (_e, id, sid) => {

@@ -60,7 +60,7 @@ test('HQ: the old ctlTurn refused a busy HQ (the phone lost the turn); the queue
 
 test('main.js routes a phone send and an HQ turn through the queue', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.match(src, /if \(op === 'send'\) return ctlQueue\.submit\(id, text, \{ late, delivered, fresh: fresh === true \}\)/);
+  assert.match(src, /const res = ctlQueue\.submit\(id, text, \{ late, delivered: files \? \(\) => \{ settle\(true\); delivered\?\.\(\); \} : delivered, fresh: fresh === true \}\)/);
   assert.match(src, /ctlHq: \(text, o\) => \{ const r = ctlQueue\.submit\(HQ\.HQ_ID, text, \{ late: o\?\.late \}\)/);
   assert.match(src, /return \['busy', 'locked', 'not-running'\]\.includes\(why\) \? 'wait' : why/);
 });
