@@ -200,6 +200,8 @@ final class WorkletModel: ObservableObject {
   @Published private(set) var reportsLoaded = false
   @Published private(set) var networkUp = true
   @Published private(set) var lines: [String] = []
+  @Published private(set) var connectingLong = false   // still "connecting" after 30 s: the UI adds a hint
+  private var connectingTask: Task<Void, Never>?
   @Published private(set) var fatalError: String?
 
   private let logger = Logger(subsystem: "com.savasisisever.agentoffice.remote", category: "worklet")
@@ -711,6 +713,18 @@ final class WorkletModel: ObservableObject {
     let was = state
     state = s
     if s == "pairing" { pairError = nil }
+    if s == "connecting" {
+      if was != "connecting" {
+        connectingTask?.cancel()
+        connectingTask = Task { [weak self] in
+          try? await Task.sleep(nanoseconds: 30_000_000_000)
+          if !Task.isCancelled { self?.connectingLong = (self?.state == "connecting") }
+        }
+      }
+    } else {
+      connectingTask?.cancel(); connectingTask = nil
+      connectingLong = false
+    }
     if s == "online" && was != "online" { onOnline() }
     if s == "unpaired" && paired != nil && was != "pairing" { /* the worklet restarted without a pairing: keep the stored one */ }
   }

@@ -4,6 +4,8 @@
 'use strict';
 const W = require('../../app/src/link-wire.js');
 
+const RECONNECT_LADDER_MS = [4000, 10000, 20000, 40000, 60000];
+
 class CtlClient {
   /**
    * @param {{ Hyperswarm: any, crypto: any, keyPair: { publicKey: Uint8Array, secretKey: Uint8Array }, name?: string,
@@ -92,8 +94,78 @@ class CtlClient {
   }
   /** Rejects the pairing in progress, if any (reason: its error message). */
   cancelPair(reason = 'cancelled') { if (this.pairing) this.pairing.reject(new Error(reason)); }
-  /** Reconnects to the paired desktop (its pair topic). */
-  connect() { if (this.paired) this.swarm.join(this.wire.pairTopic(this.paired.secret), { server: true, client: true }); }
+  /**
+   * Reconnects to the paired desktop (its pair topic) and keeps trying until a connection is up: the same recovery as a
+   * first pairing. The swarm is rebuilt (new DHT socket) on a back-off ladder and the topic is looked up again every 3 s.
+   * All timers stop once connected and start again when the connection drops.
+   */
+  connect() {
+    if (!this.paired) return;
+    this.joinPaired();
+    this.startRecovery();
+  }
+  joinPaired() {
+    this.disc = this.swarm.join(this.wire.pairTopic(this.paired.secret), { server: true, client: true });
+    return this.disc;
+  }
+  /** Delay before rebuild number `i` (0-based) of one recovery round: 4 s, 10 s, 20 s, 40 s, then every 60 s. */
+  static rebuildDelay(i) { return RECONNECT_LADDER_MS[Math.min(i, RECONNECT_LADDER_MS.length - 1)]; }
+  startRecovery({ immediate = false } = {}) {
+    if (!this.paired || this.pairing || (this.conn && !this.conn.destroyed)) return;
+    this.stopRecovery();
+    const rec = { rebuilds: 0, refresh: null, timer: null };
+    this.rec = rec;
+    const d = this.diagState || (this.diagState = { attempts: 0, lastAttemptAt: 0, lastRebuildAt: 0 });
+    rec.refresh = setInterval(() => { if (this.rec !== rec) return; d.attempts++; d.lastAttemptAt = Date.now(); this.disc?.refresh?.().catch?.(() => {}); }, 3000);
+    rec.refresh.unref?.();
+    const next = () => {
+      rec.timer = setTimeout(() => {
+        if (this.rec !== rec) return;
+        this.rebuildPaired();
+        rec.rebuilds++;
+        next();
+      }, CtlClient.rebuildDelay(rec.rebuilds));
+      rec.timer.unref?.();
+    };
+    if (immediate) { this.rebuildPaired(); rec.rebuilds++; }
+    next();
+  }
+  stopRecovery() {
+    const rec = this.rec;
+    this.rec = null;
+    if (!rec) return;
+    clearInterval(rec.refresh);
+    clearTimeout(rec.timer);
+  }
+  /** Replaces the swarm with a fresh one (new DHT socket) and joins the paired topic again. */
+  rebuildPaired() {
+    if (!this.paired || this.pairing) return;
+    const old = this.swarm;
+    this.swarm = this.makeSwarm();
+    Promise.resolve(old.destroy()).catch(() => {});
+    this.joinPaired();
+    const d = this.diagState || (this.diagState = { attempts: 0, lastAttemptAt: 0, lastRebuildAt: 0 });
+    d.lastRebuildAt = Date.now();
+    this.onEvent({ t: 'diag', line: this.diagLine('rebuild') });
+  }
+  /** App back in the foreground: wake the swarm and, when not connected, rebuild it at once. */
+  async resume() {
+    await this.swarm.resume?.()?.catch?.(() => {});
+    if (!this.paired || this.pairing || (this.conn && !this.conn.destroyed)) return;
+    this.startRecovery({ immediate: true });
+  }
+  /** What the diagnostics show: the last connect attempt, the attempt count and the DHT state. */
+  diag() {
+    const d = this.diagState || { attempts: 0, lastAttemptAt: 0, lastRebuildAt: 0 };
+    const dht = this.swarm?.dht;
+    return { attempts: d.attempts, lastAttemptAt: d.lastAttemptAt, lastRebuildAt: d.lastRebuildAt, connected: !!(this.conn && !this.conn.destroyed),
+      dht: !dht ? 'none' : dht.destroyed ? 'destroyed' : dht.suspended ? 'suspended' : dht.online ? 'online' : dht.bootstrapped ? 'bootstrapped' : 'offline' };
+  }
+  diagLine(why) {
+    const g = this.diag();
+    const ago = (t) => (t ? `${Math.round((Date.now() - t) / 1000)}s ago` : 'never');
+    return `connect ${why}: attempts=${g.attempts} last=${ago(g.lastAttemptAt)} rebuilt=${ago(g.lastRebuildAt)} dht=${g.dht}`;
+  }
 
   onConnection(conn) {
     conn.on('error', () => {});
@@ -133,6 +205,7 @@ class CtlClient {
   session(conn) {
     if (this.conn && this.conn !== conn) this.conn.destroy();
     this.conn = conn;
+    this.stopRecovery();   // connected: no rebuild or refresh timer is needed
     this.write({ t: 'hello', v: 2, name: this.name, caps: W.CTL_CAPS });   // 'sess': it reads the HQ session
     const beat = setInterval(() => this.write({ t: 'ping' }), 5000);
     beat.unref?.();
@@ -141,6 +214,7 @@ class CtlClient {
       if (this.conn === conn) { this.conn = null; this.failWaits(); }   // no answer can come on a closed connection
       if (this.conn === null) { this.peerCaps = null; for (const w of this.capWaits.splice(0)) w(null); }
       this.onEvent({ t: 'offline' });
+      if (this.conn === null) this.startRecovery();   // dropped: look for the desktop again
     });
     this.onEvent({ t: 'online' });
   }
@@ -184,7 +258,7 @@ class CtlClient {
     this.write({ t: 'sess-open', id, project: 'hq' });
     return { id, keep: () => this.write({ t: 'sess-keep', id }), close: () => this.write({ t: 'sess-close', id }) };
   }
-  destroy() { this.cancelPair('destroyed'); this.failWaits(); try { this.conn?.destroy(); } catch {} return this.swarm.destroy(); }
+  destroy() { this.stopRecovery(); this.cancelPair('destroyed'); this.failWaits(); try { this.conn?.destroy(); } catch {} return this.swarm.destroy(); }
 }
 
 module.exports = { CtlClient };
