@@ -1,0 +1,17 @@
+{
+  "version": "1.1.18",
+  "items": [
+    {
+      "id": "studio-background-agents",
+      "experience": "both",
+      "title": {
+        "en": "Studio no longer holds your messages",
+        "tr": "Studio artık mesajlarınızı bekletmiyor"
+      },
+      "body": {
+        "en": "In Studio, when manager mode is off, sub-agents and long commands now run in the background, so a new message you type is no longer held until they finish.",
+        "tr": "Studio'da yönetici modu kapalıyken alt ajanlar ve uzun komutlar artık arka planda çalışır; yazdığınız yeni mesaj onlar bitene kadar bekletilmez."
+      }
+    }
+  ]
+}
