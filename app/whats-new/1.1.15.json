@@ -1,0 +1,41 @@
+{
+  "version": "1.1.15",
+  "items": [
+    {
+      "id": "mac-close-to-hide",
+      "experience": "both",
+      "title": {
+        "en": "Closing the window keeps Agent Office running",
+        "tr": "Pencereyi kapatmak Agent Office'i çalışır tutar"
+      },
+      "body": {
+        "en": "On Mac, closing the window keeps Agent Office running in the Dock; press Cmd+Q to quit",
+        "tr": "Mac'te pencereyi kapatmak Agent Office'i Dock'ta çalışır tutar; çıkmak için Cmd+Q'ya basın"
+      }
+    },
+    {
+      "id": "phone-reconnect",
+      "experience": "both",
+      "title": {
+        "en": "Phone reconnects reliably",
+        "tr": "Telefon güvenilir şekilde yeniden bağlanır"
+      },
+      "body": {
+        "en": "The phone reconnects reliably over cellular and after the network changes, with a hint if it cannot reach the Mac",
+        "tr": "Telefon mobil veriyle ve ağ değiştikten sonra güvenilir şekilde yeniden bağlanır; Mac'e ulaşamazsa bir ipucu gösterir"
+      }
+    },
+    {
+      "id": "exit-log",
+      "experience": "both",
+      "title": {
+        "en": "App exits are logged",
+        "tr": "Uygulama çıkışları kaydedilir"
+      },
+      "body": {
+        "en": "App exits are logged to ~/Library/Logs/Agent Office/exit.log",
+        "tr": "Uygulama çıkışları ~/Library/Logs/Agent Office/exit.log dosyasına kaydedilir"
+      }
+    }
+  ]
+}
