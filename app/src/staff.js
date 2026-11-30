@@ -517,11 +517,36 @@ function findMember(staff, key) {
   return (Array.isArray(staff) ? staff : []).find((m) => m.id === key || m.name.toLocaleLowerCase('tr') === k) || null;
 }
 
-/** A task for `member` on `project` goes to the project's boss when the member is not assigned to it (never refused, never personal); another member's personal workspace (staffOwner) is not a project to fall back to: it stays refused. */
+/** True when a task for `member` on `project` cannot go to that member's own desk (not assigned there); another member's personal workspace (staffOwner) is never a fallback: it stays refused. */
 const routesToBoss = (member, project) => !project?.staffOwner && !mayWork(member, project);
 
+/** How well an assigned member's role matches the named member's role: 3 same preset, 2 same role name, 1 one name contains the other, 0 none. */
+function roleMatchScore(named, cand, defs) {
+  const a = memberRole(named, defs), b = memberRole(cand, defs);
+  if (named?.role?.preset && named.role.preset === cand?.role?.preset) return 3;
+  const x = a.name.trim().toLocaleLowerCase('tr'), y = b.name.trim().toLocaleLowerCase('tr');
+  if (!x || !y) return 0;
+  if (x === y) return 2;
+  return x.includes(y) || y.includes(x) ? 1 : 0;
+}
+
+/**
+ * Where a task for `member` on `project` goes. { mode: 'own' } the member is assigned (or the project is a personal
+ * workspace: the caller's own checks decide); { mode: 'reassign', member } the member is not assigned but the project
+ * has assigned members: the one whose role fits best (first assigned member on a tie or no match); { mode: 'boss' }
+ * nobody is assigned: the project's boss takes it.
+ */
+function routeMember(member, project, staff, defs) {
+  if (!routesToBoss(member, project)) return { mode: 'own' };
+  const assigned = (Array.isArray(staff) ? staff : []).filter((m) => m.id !== member?.id && mayWork(m, project));
+  if (!assigned.length) return { mode: 'boss' };
+  let best = assigned[0], top = -1;
+  for (const m of assigned) { const sc = roleMatchScore(member, m, defs); if (sc > top) { best = m; top = sc; } }
+  return { mode: 'reassign', member: best };
+}
+
 module.exports = {
-  routesToBoss,
+  routesToBoss, routeMember, roleMatchScore,
   personalDraft, deskPermissions, deskModel, isOverloadText, picksAfterModelPlan, withMemberPermissions, personalTarget, setPersonalDraft, takePersonalDraft, routePersonalSetting, applyPersonalDraft, NOT_ALLOWED_HINT,
   STAFF_MAX, DEPARTMENTS, packMap, normalizeCustomRole, normalizeCustomRoles, customRoleFile, saveCustomRole, removeCustomRole, normalizeRoleDef, loadRoles, roleValue, normalizeMember, normalizeStaff, newStaffId, saveMember, deskRestartNeeded, removeMember,
   dropProject, dropAccount, mayWork, personalOf, memberRole, deskWorktree, appMadeWorktree, deskWaits, deskWaitsFor, createKeyedLock, deskRoleFile, teamRoster, staleRosterFiles, projectRosterFiles, ROSTER_MAX, machineStaff, findMember,

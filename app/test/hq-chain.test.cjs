@@ -150,7 +150,7 @@ function stageHarness({ ask = false, allow = true, link = null, realConfirm = fa
     // v3.83 team: members and their personal workspaces (ensurePersonal applies the member's draft switches, as main does)
     const ST = env.mods.ST; const teamOn = () => state.teamMode === true && (state.staff || []).length > 0;
     const memberById = (id) => (state.staff || []).find((m) => m.id === id) || null;
-    const personalFolderName = (m) => m.name + ' - personal';
+    const presetRoles = () => []; const personalFolderName = (m) => m.name + ' - personal';
     const hqStaffDesk = async (args) => ({ desk: '', staffName: args.staffName || args.staff });
     const ensurePersonal = (m) => { const have = ST.personalOf(state.projects, m.id); if (have) return have; env.made = (env.made || 0) + 1;
       const own = { id: 'own-' + m.id, name: personalFolderName(m), dir: '/w/own', staffOwner: m.id, ...ST.personalDraft(m.personal) }; state.projects.push(own); return own; };
