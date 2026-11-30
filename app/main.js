@@ -20,6 +20,7 @@ const WG = require('./src/wait-gate.js');
 const OS = require('./src/platform.js');
 const KILL_TREE = require('./src/kill-tree.js');
 const PG = require('./src/pty-guard.js');
+const exitLog = require('./src/exit-log.js').createExitLog(path.join(app.getPath('logs')));
 const L = require('./src/locales.js');
 const PP = require('./src/phone-push.js');
 const APNS = require('./src/apns-direct.js');
@@ -7834,7 +7835,9 @@ async function createWindow() {
 
   // If the pty starts before the renderer sets up its size and listeners, output is lost; wait for the load.
   // log only: a renderer that dies (crash, OOM, killed) leaves a trace in the console, behaviour unchanged
-  win.webContents.on('render-process-gone', (_e, details) => { console.error('[agent-office] render-process-gone:', details?.reason, 'exitCode', details?.exitCode); });
+  win.webContents.on('render-process-gone', (_e, details) => { console.error('[agent-office] render-process-gone:', details?.reason, 'exitCode', details?.exitCode); exitLog.log('render-process-gone', { reason: details?.reason, exitCode: details?.exitCode }); });
+  win.on('minimize', () => exitLog.log('window-minimize'));
+  win.on('close', () => exitLog.log('window-close', { quitting, installing }));
   win.webContents.on('did-finish-load', () => { isLoaded = true; startMissing(); flushImports(); setTimeout(depsAtStart, 1500); });
   await win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   startPolling();
@@ -8606,6 +8609,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   return created;
 });
 app.on('activate', () => { if (!win && state) createWindow(); });
-app.on('window-all-closed', () => { killAll(); app.quit(); });
+app.on('window-all-closed', () => { exitLog.log('window-all-closed'); killAll(); app.quit(); });
+app.on('child-process-gone', (_e, d) => exitLog.log('child-process-gone', { type: d?.type, reason: d?.reason, exitCode: d?.exitCode, name: d?.name }));
 app.on('will-quit', () => { away.onAppExit(); });   // a quit that got past the guard: lock for real
-app.on('before-quit', (e) => { if (away.blockQuit(e)) return; appQuitting = true; for (const end of [...modelProbes.values()]) end(); killAll(); vpnCodeAdapters.killAll(); voice?.stop(); });
+app.on('before-quit', (e) => { if (away.blockQuit(e)) return; exitLog.log('before-quit', { installing, updateReady: updateReady || '' }); appQuitting = true; for (const end of [...modelProbes.values()]) end(); killAll(); vpnCodeAdapters.killAll(); voice?.stop(); });
