@@ -64,6 +64,8 @@ function createAway(electron, opts = {}) {
   let promptTimer = null;
   const promptTimeoutMs = opts.promptTimeoutMs ?? 30_000;
   let tripped = false;   // the fail-safe lock already fired for this activation
+  const mac = platform === 'darwin';
+  let kioskHolder = null; // macOS: the one cover that owns the kiosk presentation options (they are app-global)
   const lockNow = opts.lockNow || (() => require('./away-failsafe.js').realLock());
   const startWatchdog = opts.startWatchdog || (() => require('./away-failsafe.js').startWatchdog());
 
@@ -82,6 +84,7 @@ function createAway(electron, opts = {}) {
     if (!active || covers.get(display.id) !== win) return;
     covers.delete(display.id);
     if (!alreadyGone) destroyCover(win);
+    else if (win === kioskHolder) { kioskHolder = null; try { win.setKiosk?.(false); } catch { /* already destroyed */ } }   // release before a survivor takes over
     if (!healthy) return void abort(why);
     const t = now();
     respawns = respawns.filter((x) => t - x < 60_000);
@@ -121,8 +124,10 @@ function createAway(electron, opts = {}) {
 
   /** Releases a cover completely (kiosk presentation options, level, listeners) and destroys it; its 'closed' is expected. */
   function destroyCover(win) {
+    const held = win === kioskHolder;
+    if (held) kioskHolder = null;
     try { win.removeAllListeners?.('closed'); win.removeAllListeners?.('hide'); win.removeAllListeners?.('minimize'); win.removeAllListeners?.('close'); } catch { /* gone */ }
-    for (const fn of [() => win.setKiosk?.(false), () => win.setFullScreen?.(false), () => win.setAlwaysOnTop?.(false), () => win.hide?.(), () => win.destroy()]) { try { fn(); } catch { /* gone */ } }
+    for (const fn of [() => { if (held || !mac) win.setKiosk?.(false); }, () => { if (!mac) win.setFullScreen?.(false); }, () => win.setAlwaysOnTop?.(false), () => win.hide?.(), () => win.destroy()]) { try { fn(); } catch { /* gone */ } }
   }
 
   const touchIdOk = () => { try { return platform === 'darwin' && !!systemPreferences?.canPromptTouchID?.(); } catch { return false; } };
@@ -131,19 +136,68 @@ function createAway(electron, opts = {}) {
   const accessibilityOk = opts.accessibilityOk || (() => { try { return platform !== 'darwin' || systemPreferences?.isTrustedAccessibilityClient?.(false) !== false; } catch { return true; } });
   const hasLocalUnlock = () => touchIdOk() || !!getPinRecord();
 
+  /** Topmost level for a cover: above every app window, the Dock and the menu bar. */
+  function raise(win) { try { win.setAlwaysOnTop(true, 'screen-saver', 1); } catch { /* gone */ } }
+
+  /**
+   * macOS: kiosk presentation options (hide Dock and menu bar, no Cmd+Tab, no force quit, no log out) without native
+   * fullscreen. They are app-global and only take effect while the app is active, so exactly one cover holds them
+   * (several holders would restore each other's options in the wrong order on teardown).
+   */
+  function holdKiosk() {
+    if (!mac || !active) return;
+    if (kioskHolder && [...covers.values()].includes(kioskHolder)) return;
+    kioskHolder = covers.values().next().value || null;
+    try { kioskHolder?.setKiosk?.(true); } catch { /* best effort */ }
+  }
+
+  /** The cover that should own keyboard focus: the one already focused, else the first. */
+  function primaryCover() {
+    let f = null; try { f = BrowserWindow.getFocusedWindow?.() ?? null; } catch { /* none */ }
+    const all = [...covers.values()];
+    return all.includes(f) ? f : all[0] || null;
+  }
+
+  /**
+   * Puts the covers back in charge: topmost level on every display, the app active (it may have been switched away
+   * from), kiosk options held, and keyboard focus on one cover. Not while a Touch ID prompt is up (it must stay on top).
+   */
+  function reassert(target) {
+    if (!active || prompting) return;
+    for (const w of covers.values()) raise(w);
+    if (mac) { try { app?.focus?.({ steal: true }); } catch { /* best effort */ } holdKiosk(); }
+    const w = target && [...covers.values()].includes(target) ? target : primaryCover();
+    if (!w) return;
+    try { w.show(); w.moveTop?.(); w.focus(); } catch { /* gone */ }
+  }
+  const onResignActive = () => reassert(primaryCover());
+
   function cover(display) {
     if (covers.has(display.id) || !active) return;
     const b = display.bounds;
     const win = new BrowserWindow({
       x: b.x, y: b.y, width: b.width, height: b.height,
       frame: false, backgroundColor: '#000000', show: false, resizable: false, movable: false, minimizable: false,
-      maximizable: false, closable: true, fullscreenable: true, skipTaskbar: true, focusable: true, hasShadow: false,
-      kiosk: true,   // macOS: hides Dock/menu bar and disables process switching, force quit and session termination
+      maximizable: false, closable: true, skipTaskbar: true, focusable: true, hasShadow: false,
+      // macOS: never native fullscreen or kiosk-at-construction. Both put the cover into its own fullscreen Space, away
+      // from where the person is looking, and AppKit then manages its level. A borderless, non-fullscreenable window
+      // sized to the display at screen-saver level covers everything instead; holdKiosk() adds the presentation options.
+      fullscreenable: !mac,
+      kiosk: !mac,
+      ...(mac ? { fullscreen: false, roundedCorners: false, enableLargerThanScreen: true } : {}),
       webPreferences: { preload: PRELOAD, contextIsolation: true, nodeIntegration: false, sandbox: false },
     });
     covers.set(display.id, win);
-    try { win.setAlwaysOnTop(true, 'screen-saver'); } catch { /* best effort */ }
-    try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch { /* best effort */ }
+    raise(win);
+    // skipTransformProcessType: the default flips the app to a UIElement (Dock hidden for good) and deactivates it,
+    // which silently voids the kiosk presentation options: Dock, menu bar and Cmd+Tab kept working (1.1.12 report).
+    try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); } catch { /* best effort */ }
+    if (mac) {
+      try { win.setFullScreenable?.(false); } catch { /* best effort */ }
+      // Belt and braces: if anything still takes the cover into native fullscreen (its own Space), bring it back.
+      win.on('enter-full-screen', () => { if (covers.get(display.id) === win) { try { win.setFullScreen(false); } catch { /* gone */ } } });
+      win.on('leave-full-screen', () => { if (covers.get(display.id) === win) { try { win.setBounds(display.bounds); } catch { /* gone */ } raise(win); } });
+    }
     try { win.setBounds(b); } catch { /* best effort */ }
     win.on('close', (e) => { if (active) e.preventDefault(); });   // Cmd+W and friends
     // Only a genuine death of an expected-alive cover counts (expected destroys remove 'closed' first).
@@ -156,7 +210,7 @@ function createAway(electron, opts = {}) {
       if (!active || prompting || covers.get(display.id) !== win) return;
       let other = null; try { other = BrowserWindow.getFocusedWindow?.() ?? null; } catch { /* none */ }
       if (other && other !== win && [...covers.values()].includes(other)) return;   // focus moved to another cover: no multi-display fight
-      try { win.show(); win.focus(); } catch { /* gone */ }
+      reassert(win);
     });
     win.webContents?.on?.('render-process-gone', () => coverFailed(display, win, 'overlay-crashed'));
     win.webContents?.on?.('did-finish-load', () => heartbeat());
@@ -166,7 +220,7 @@ function createAway(electron, opts = {}) {
     win.webContents?.on?.('before-input-event', (e, input) => {   // swallow keys that would leave the cover
       if (active && input && (input.meta || input.alt || input.control) && /^(q|w|h|m|tab)$/i.test(input.key || '')) e.preventDefault();
     });
-    win.once('ready-to-show', () => { try { win.show(); win.focus(); } catch { /* gone */ } });
+    win.once('ready-to-show', () => { if (prompting) { try { win.show(); } catch { /* gone */ } } else reassert(win); });
     win.loadFile(PAGE, { query: { touchId: touchIdOk() ? '1' : '0', pin: getPinRecord() ? '1' : '0' } }).catch?.(() => {});
     try { win.show(); } catch { /* shown on ready-to-show */ }
   }
@@ -201,6 +255,8 @@ function createAway(electron, opts = {}) {
     } catch { /* best effort */ }
     try { reconcileNow(); } catch { teardown(); return { ok: false, reason: 'failed' }; }   // a cover that cannot even be created: no lock
     if (!active) return { ok: false, reason: 'failed' };
+    if (mac) { try { app?.on?.('did-resign-active', onResignActive); } catch { /* best effort */ } }   // another app came forward: take it back
+    reassert(primaryCover());
     opts.onChange?.(true);
     return { ok: true, on: true };
   }
@@ -215,6 +271,7 @@ function createAway(electron, opts = {}) {
       for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.removeListener?.(ev, onDisplay);
     }
     try { globalShortcut?.unregister?.(ESCAPE_KEY); } catch { /* gone */ }
+    try { app?.removeListener?.('did-resign-active', onResignActive); } catch { /* gone */ }
     clearTimeout(promptTimer); promptTimer = null; prompting = false; session++;
     for (const id of blockers) { try { powerSaveBlocker?.stop?.(id); } catch { /* gone */ } }
     blockers = [];
@@ -235,11 +292,12 @@ function createAway(electron, opts = {}) {
 
   /** Touch ID dialogs sit below a screen-saver-level cover: drop to 'floating' while the prompt is up. Kiosk stays on. */
   function setCoverLevel(level) {
-    for (const win of covers.values()) { try { win.setAlwaysOnTop(true, level); } catch { /* gone */ } }
+    for (const win of covers.values()) { try { win.setAlwaysOnTop(true, level, level === 'screen-saver' ? 1 : 0); } catch { /* gone */ } }
   }
+  /** After the prompt: back to screen-saver level, app active and a cover focused (the prompt took both away). */
   function restoreCovers() {
     clearTimeout(promptTimer); promptTimer = null;
-    if (active) setCoverLevel('screen-saver');
+    if (active) { setCoverLevel('screen-saver'); reassert(primaryCover()); }
   }
 
   /** Local unlock attempt from a cover window: Touch ID first, else the PIN. */

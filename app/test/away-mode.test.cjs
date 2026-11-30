@@ -427,3 +427,100 @@ test('the wire accepts no-pin as an ack reason and Settings disables Turn on now
   assert.match(ui, /const can = st\.pin;/); assert.match(ui, /away\.needPin/);
   for (const l of ['en', 'tr']) assert.ok(JSON.parse(fs.readFileSync(path.join(__dirname, `../locales/${l}.json`), 'utf8')).away.needPin);
 });
+
+// Cover stacking on macOS (1.1.12 field report: keyboard and mouse still reached other apps while Away was on).
+function stackSetup({ platform = 'darwin', promptTouchID = async () => {} } = {}) {
+  const log = []; const wins = []; const opts = [];
+  const BW = function (o) {
+    const w = mkWin(); opts.push(o); wins.push(w); w.id = wins.length;
+    w.setAlwaysOnTop = (...a) => log.push([w.id, 'top', ...a]);
+    w.setVisibleOnAllWorkspaces = (...a) => log.push([w.id, 'spaces', ...a]);
+    w.setFullScreenable = (v) => log.push([w.id, 'fullscreenable', v]);
+    w.setFullScreen = (v) => log.push([w.id, 'fullscreen', v]);
+    w.setKiosk = (v) => log.push([w.id, 'kiosk', v]);
+    w.moveTop = () => log.push([w.id, 'moveTop']);
+    w.focus = () => { BW.focused = w; log.push([w.id, 'focus']); };
+    return w;
+  };
+  BW.getFocusedWindow = () => BW.focused || null;
+  const app = Object.assign(new EventEmitter(), { focus: (o) => log.push([0, 'app-focus', o]) });
+  const screen = Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 10, height: 10 } }, { id: 2, bounds: { x: 10, y: 0, width: 10, height: 10 } }] });
+  const away = AM.createAway({ BrowserWindow: BW, screen, app, platform, systemPreferences: { canPromptTouchID: () => true, promptTouchID } },
+    { getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }), lockNow: () => Promise.resolve() });
+  return { away, log, wins, opts, app, BW };
+}
+
+test('macOS covers: no native fullscreen or kiosk Space, screen-saver level, all Spaces without the process-type flip', () => {
+  const t = stackSetup();
+  t.away.enable();
+  for (const o of t.opts) {
+    assert.equal(o.kiosk, false); assert.equal(o.fullscreenable, false); assert.equal(o.fullscreen, false);
+    assert.equal(o.roundedCorners, false); assert.equal(o.enableLargerThanScreen, true); assert.equal(o.frame, false);
+  }
+  for (const id of [1, 2]) {
+    assert.ok(t.log.some((c) => c[0] === id && c[1] === 'top' && c[2] === true && c[3] === 'screen-saver' && c[4] === 1));
+    assert.ok(t.log.some((c) => c[0] === id && c[1] === 'spaces' && c[2] === true && c[3].visibleOnFullScreen === true && c[3].skipTransformProcessType === true));
+    assert.ok(t.log.some((c) => c[0] === id && c[1] === 'fullscreenable' && c[2] === false));
+  }
+  assert.ok(!t.log.some((c) => c[1] === 'fullscreen' && c[2] === true));
+  assert.deepEqual(t.log.filter((c) => c[1] === 'kiosk'), [[1, 'kiosk', true]]);   // exactly one holder of the app-global options
+  assert.ok(t.log.some((c) => c[1] === 'app-focus' && c[2].steal === true));      // the app is made active, so the options apply
+  assert.ok(t.wins.includes(t.BW.focused));                                      // a cover has keyboard focus
+  t.away.disable();
+  assert.deepEqual(t.log.filter((c) => c[1] === 'kiosk'), [[1, 'kiosk', true], [1, 'kiosk', false]]);
+});
+
+test('other platforms keep the kiosk window', () => {
+  const t = stackSetup({ platform: 'win32' });
+  t.away.enable();
+  assert.ok(t.opts.every((o) => o.kiosk === true && o.fullscreenable === true));
+  t.away.disable();
+});
+
+test('another app becoming active re-raises every cover, steals activation back and refocuses a cover', () => {
+  const t = stackSetup();
+  t.away.enable();
+  t.BW.focused = null; t.log.length = 0;
+  t.app.emit('did-resign-active');
+  for (const id of [1, 2]) assert.ok(t.log.some((c) => c[0] === id && c[1] === 'top' && c[3] === 'screen-saver' && c[4] === 1));
+  assert.ok(t.log.some((c) => c[1] === 'app-focus' && c[2].steal === true));
+  assert.equal(t.log.filter((c) => c[1] === 'focus').length, 1);   // one cover only: no multi-display focus fight
+  assert.ok(t.log.some((c) => c[1] === 'moveTop'));
+  t.away.disable();
+  t.log.length = 0; t.app.emit('did-resign-active');
+  assert.deepEqual(t.log, []);   // listener gone after Away
+  assert.equal(t.app.listenerCount('did-resign-active'), 0);
+});
+
+test('resign-active and blur do not fight the Touch ID prompt; restore goes back to screen-saver and refocuses', async () => {
+  let release; let t;
+  t = stackSetup({ promptTouchID: () => new Promise((res, rej) => { release = rej; }) });
+  t.away.enable();
+  const p = t.away.tryUnlock('');
+  t.log.length = 0;
+  t.app.emit('did-resign-active'); t.wins[0].emit('blur');
+  assert.ok(!t.log.some((c) => c[1] === 'app-focus' || c[1] === 'focus' || (c[1] === 'top' && c[3] === 'screen-saver')));
+  release(new Error('cancel')); await p;
+  const tops = t.log.filter((c) => c[1] === 'top');
+  assert.deepEqual(tops.at(-1).slice(2), [true, 'screen-saver', 1]);
+  assert.ok(t.log.some((c) => c[1] === 'app-focus') && t.log.some((c) => c[1] === 'focus'));
+  t.away.disable();
+});
+
+test('a cover pushed into native fullscreen is pulled back out', () => {
+  const t = stackSetup();
+  t.away.enable(); t.log.length = 0;
+  t.wins[1].emit('enter-full-screen');
+  assert.deepEqual(t.log, [[2, 'fullscreen', false]]);
+  t.away.disable();
+});
+
+test('the kiosk holder dying hands the options to a surviving cover', () => {
+  const t = stackSetup();
+  t.away.enable();
+  t.wins[0].emit('closed');   // genuine death: respawned within budget
+  t.app.emit('did-resign-active');
+  const k = t.log.filter((c) => c[1] === 'kiosk');
+  assert.deepEqual(k[0], [1, 'kiosk', true]); assert.deepEqual(k[1], [1, 'kiosk', false]); assert.equal(k[2][2], true); assert.notEqual(k[2][0], 1);
+  t.away.disable();
+});
