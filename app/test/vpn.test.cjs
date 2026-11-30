@@ -446,7 +446,7 @@ test('forticlient: the UI script keeps the menu open until the click and has a c
   assert.match(s, /act is "close"/);
   assert.match(s, /set isOpen to/);
   assert.match(s, /AXComboBox/);
-  assert.ok(!/key code 53',\n\s+'        return out'/.test(s), 'titles must not close the menu before returning');
+  assert.ok(!/key code 53',\n\s+' {8}return out'/.test(s), 'titles must not close the menu before returning');
   assert.match(s, /repeat 20 times'?,?\s*'?\s*if \(count of windows\) > 0/);
   assert.ok(!s.includes('Tavuk'));
 });
