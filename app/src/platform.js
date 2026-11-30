@@ -145,8 +145,8 @@ function linuxClipboardCommands(env = process.env) {
 // Keyboard shortcuts. macOS: ⌘ (metaKey). Linux and Windows: Ctrl+Shift, because keys such as Ctrl+V, Ctrl+O, Ctrl+C
 // go to Claude Code in the terminal (e.g. Ctrl+V pastes an image, Ctrl+O opens the transcript).
 const shortcuts = (platform = process.platform) => (isMac(platform)
-  ? { paste: 'CmdOrCtrl+V', copy: null, cut: null }               // null: the role's own shortcut
-  : { paste: 'Ctrl+Shift+V', copy: 'Ctrl+Shift+C', cut: 'Ctrl+Shift+X' });
+  ? { paste: 'CmdOrCtrl+V', copy: null, cut: null, selectAll: null }               // null: the role's own shortcut
+  : { paste: 'Ctrl+Shift+V', copy: 'Ctrl+Shift+C', cut: 'Ctrl+Shift+X', selectAll: 'Ctrl+Shift+A' });
 
 /** Which file-manager wording the OS uses: 'finder' (macOS), 'explorer' (Windows), 'folder' (Linux and others). */
 const fileManagerLabelKey = (platform = process.platform) => (isMac(platform) ? 'finder' : isWindows(platform) ? 'explorer' : 'folder');
