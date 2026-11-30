@@ -1,0 +1,29 @@
+{
+  "version": "1.1.22",
+  "items": [
+    {
+      "id": "terminal-stop-button",
+      "experience": "both",
+      "title": {
+        "en": "Stop button on terminal tabs",
+        "tr": "Terminal sekmelerinde Durdur düğmesi"
+      },
+      "body": {
+        "en": "Terminal tabs now show a Stop button while Claude is working, and Stop from the phone now actually stops the selected session.",
+        "tr": "Claude çalışırken terminal sekmelerinde Durdur düğmesi görünüyor; telefondan Durdur artık seçili oturumu gerçekten durduruyor."
+      }
+    },
+    {
+      "id": "select-all-shortcuts",
+      "experience": "both",
+      "title": {
+        "en": "Select all and copy shortcuts",
+        "tr": "Tümünü seç ve kopyala kısayolları"
+      },
+      "body": {
+        "en": "Ctrl+A selects all in text inputs. On Windows and Linux, Ctrl+Shift+A selects all and Ctrl+Shift+C copies in the terminal.",
+        "tr": "Ctrl+A metin kutularında tümünü seçer. Windows ve Linux'ta terminalde Ctrl+Shift+A tümünü seçer, Ctrl+Shift+C kopyalar."
+      }
+    }
+  ]
+}
