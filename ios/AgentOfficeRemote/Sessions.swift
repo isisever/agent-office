@@ -24,7 +24,7 @@ struct ProjectView: View {
         } else {
         ForEach(link.asksFor(projectId)) { AskCard(link: link, ask: $0) }
         NavigationLink {
-          SessionView(link: link, projectId: projectId, sid: nil, title: project?.name ?? "")
+          SessionView(link: link, projectId: projectId, sid: nil, title: project?.name ?? "", startsNew: true)
         } label: {
           HStack(spacing: Space.m) {
             Image(systemName: "square.and.pencil").font(.headline).foregroundColor(Theme.accent)
@@ -256,6 +256,7 @@ struct SessionView: View {
   let projectId: String
   let sid: String?
   let title: String
+  var startsNew = false   // the "New message to this project" card: a send starts a new session
   @State private var draft = ""
   @State private var composerReset = ComposerReset()
   @StateObject private var dictation = Dictation()
@@ -370,7 +371,7 @@ struct SessionView: View {
           link.unwatch(projectId, sid: sid); followMain = true; link.watch(projectId, sid: nil)
         }
         let text = draft
-        dictation.stop(); link.sendToProject(projectId, text)
+        dictation.stop(); link.sendToProject(projectId, text, fresh: startsNew)
         ComposerReset.clear($composerReset, draft: $draft, focused: $focused, sent: text)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
       } label: {

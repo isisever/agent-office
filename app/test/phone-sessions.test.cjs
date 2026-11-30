@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { sessionRows, freshPlan } = require('../src/ctl-sessions.js');
 const W = require('../src/link-wire.js');
-const { createCtlQueue } = require('../src/ctl-queue.js');
+const { createCtlQueue, serializeQueue, loadQueue } = require('../src/ctl-queue.js');
 
 test('an open but idle tab is listed under Recent (running false), a live turn is running', () => {
   const recent = [{ id: 'old1', title: 'Old' }];
@@ -45,4 +45,16 @@ test('the queue hands the fresh flag to the attempt, and a waiting fresh message
   busy = false;
   q.drain();
   assert.deepEqual(seen, [['first', true]]);
+});
+
+test('a queued fresh message keeps fresh across an app restart; plain ones stay plain', () => {
+  const q = createCtlQueue({ attempt: () => 'wait' });
+  q.submit('p1', 'new one', { fresh: true });
+  q.submit('p2', 'plain', {});
+  const raw = serializeQueue(q.snapshot());
+  const seen = [];
+  const q2 = createCtlQueue({ attempt: (k, text, meta) => { seen.push([text, meta?.fresh === true]); return 'ok'; } });
+  q2.restore(loadQueue(raw, Date.now()));
+  q2.drain();
+  assert.deepEqual(seen.sort(), [['new one', true], ['plain', false]]);
 });

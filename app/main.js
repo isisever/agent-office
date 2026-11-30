@@ -7467,7 +7467,7 @@ function ctlProjSessions(id) {
     if (t.gui) busy = Boolean(R.guiTurn(t).busy);
     else { const claude = readJson(Z.claudePidFile(configDir, app.getPath('home'), t.pid)); const sid = validSid(claude?.sessionId); busy = Boolean(R.isTurnBusy({ claude, office: sid ? office()?.readSession(sid) : undefined })); }
   }
-  const out = CTLS.sessionRows({ main, mainTitle: mainRow?.title || mainRow?.prompt, busy, recent: all, valid: validSid });
+  const out = CTLS.sessionRows({ main, mainTitle: mainRow?.title || mainRow?.prompt, busy, recent: all, valid: (s) => Boolean(validSid(s)) });
   return { sessions: out, pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask) };
 }
 ipcMain.handle('chat:sessions', (_e, id) => chatSessionsOf(String(id), terms.get(String(id))) || []);

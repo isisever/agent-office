@@ -157,6 +157,7 @@ struct Stream: Equatable {
 struct SendIssue: Equatable {
   var text: String
   var reason: String
+  var fresh: Bool = false
 }
 
 private struct PendingAck {
@@ -164,6 +165,7 @@ private struct PendingAck {
   var project: String
   var text: String?
   var askId: String?
+  var fresh: Bool = false
 }
 
 // MARK: - Model
@@ -554,15 +556,17 @@ final class WorkletModel: ObservableObject {
     try? await Task.sleep(nanoseconds: 700_000_000)
   }
 
-  func sendToProject(_ project: String, _ text: String) {
+  func sendToProject(_ project: String, _ text: String, fresh: Bool = false) {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !t.isEmpty else { return }
-    guard isOnline else { sendIssue[project] = SendIssue(text: t, reason: "offline"); return }
+    guard isOnline else { sendIssue[project] = SendIssue(text: t, reason: "offline", fresh: fresh); return }
     sendIssue[project] = nil
-    request(PendingAck(op: "send", project: project, text: t), ["t": "ctl-send", "project": project, "text": t], busyKey: "send:\(project)")
+    var body: [String: Any] = ["t": "ctl-send", "project": project, "text": t]
+    if fresh { body["fresh"] = true }   // the "New message to this project" card: start a new session, not the main one
+    request(PendingAck(op: "send", project: project, text: t, fresh: fresh), body, busyKey: "send:\(project)")
   }
 
-  func retrySend(_ project: String) { if let i = sendIssue[project] { sendToProject(project, i.text) } }
+  func retrySend(_ project: String) { if let i = sendIssue[project] { sendToProject(project, i.text, fresh: i.fresh) } }
   func dismissIssue(_ project: String) { sendIssue[project] = nil }
 
   func answer(_ ask: Ask, _ answer: [String: Any]) {
@@ -621,7 +625,7 @@ final class WorkletModel: ObservableObject {
         attempts[a.project] = 0
         if streams[a.project]?.ended != nil && openIds[a.project] == nil { open(a.project) }
       }
-      if status == "rejected" { sendIssue[a.project] = SendIssue(text: a.text ?? "", reason: reason ?? "failed") }
+      if status == "rejected" { sendIssue[a.project] = SendIssue(text: a.text ?? "", reason: reason ?? "failed", fresh: a.fresh) }
     case "answer":
       if let askId = a.askId {
         busy.remove("answer:\(askId)")
