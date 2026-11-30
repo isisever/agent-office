@@ -1,0 +1,53 @@
+{
+  "version": "1.1.16",
+  "items": [
+    {
+      "id": "faster-members",
+      "experience": "both",
+      "title": {
+        "en": "Team members are faster and cheaper",
+        "tr": "Ekip üyeleri daha hızlı ve daha ucuz"
+      },
+      "body": {
+        "en": "HQ orders always run in the project folder and start fresh sessions, the boss takes over when a member is not assigned to the project, the superpowers pack is no longer loaded, new members get a lean MCP set, and personal workspaces default to Full access (except with mail)",
+        "tr": "HQ emirleri her zaman proje klasöründe ve yeni oturumlarla çalışır, üye projeye atanmamışsa patron devralır, superpowers paketi artık yüklenmez, yeni üyeler hafif bir MCP seti alır ve kişisel çalışma alanları varsayılan olarak Tam erişimle açılır (mail hariç)"
+      }
+    },
+    {
+      "id": "member-cards-fit",
+      "experience": "both",
+      "title": {
+        "en": "Member cards fit the left panel",
+        "tr": "Üye kartları sol panele sığar"
+      },
+      "body": {
+        "en": "Member cards no longer overflow the left panel; extra projects fold into a +N toggle",
+        "tr": "Üye kartları artık sol paneli taşırmaz; fazla projeler +N düğmesinde toplanır"
+      }
+    },
+    {
+      "id": "forti-vpn",
+      "experience": "both",
+      "title": {
+        "en": "More reliable FortiClient VPN",
+        "tr": "Daha güvenilir FortiClient VPN"
+      },
+      "body": {
+        "en": "FortiClient connects fail fast, wait for the profile list, switch profiles cleanly, and agents no longer retry in loops",
+        "tr": "FortiClient bağlantıları hızlı hata verir, profil listesini bekler, profiller arasında temiz geçiş yapar ve ajanlar artık döngüde yeniden denemez"
+      }
+    },
+    {
+      "id": "claude-in-chrome",
+      "experience": "both",
+      "title": {
+        "en": "Claude in Chrome",
+        "tr": "Claude in Chrome"
+      },
+      "body": {
+        "en": "New \"Claude in Chrome\" setting (on by default, with a per-project override) lets any chat drive your Chrome through the extension",
+        "tr": "Yeni \"Claude in Chrome\" ayarı (varsayılan açık, proje bazında geçersiz kılınabilir) herhangi bir sohbetin uzantı üzerinden Chrome'unuzu yönetmesini sağlar"
+      }
+    }
+  ]
+}
