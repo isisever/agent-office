@@ -222,7 +222,7 @@ test('machineStaff / findMember: HQ sees roles, allowed projects and desks; memb
 
 test('main.js: HQ dispatch to staff — checks, the desk, the lock, the member’s env', () => {
   const fs = require('fs');
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const src = require('fs').readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const fn = (name) => src.slice(src.indexOf(`function ${name}(`), src.indexOf('\n}\n', src.indexOf(`function ${name}(`)));
   const hs = fn('hqStaffDesk');
   for (const r of ['staff-local-only', 'no-team', 'unknown-staff', 'staff-not-allowed']) assert.ok(hs.includes(`'${r}'`), r);
@@ -387,7 +387,7 @@ test('v3.83 review fix: only a folder the app made (or a real, empty one) is tru
   const seen = P.resolvePty({ ...state, staff: [{ id: 's-a1b2c3', name: 'Ada', accountId: 'work' }] }, 'p9:2');
   assert.deepEqual([seen.project.accountId, seen.project.appMade, seen.dir], ['work', true, '/w/ada']);
   assert.equal(P.resolvePty({ ...state, staff: [{ id: 's-a1b2c3', name: 'Ada' }] }, 'p9:2').project.accountId, 'default', 'no account of their own: the project\'s');
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const src = require('fs').readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const fn = (name) => src.slice(src.indexOf(`function ${name}(`), src.indexOf('\n}\n', src.indexOf(`function ${name}(`)));
   assert.match(fn('ensurePersonal'), /const appMade = PD\.appMadeFolder\(dir, Boolean\(made\)\);/);
   assert.doesNotMatch(fn('ensurePersonal'), /trustFolder|realpath/, 'creating a workspace trusts nothing by itself');
@@ -448,7 +448,7 @@ test('main: the personal workspace takes the project setters, its draft at creat
   assert.match(ep, /ST\.takePersonalDraft\(/);
   assert.match(ep, /ST\.applyPersonalDraft\(state, m\.id, own\.id, \{ autoApprove: P\.setProjectAutoApprove, skipPermissions: P\.setProjectSkipPermissions \}\)/);
   assert.match(MAIN88, /reason: 'staff-not-allowed', hint: ST\.NOT_ALLOWED_HINT/);
-  assert.match(MAIN88, /if \(ST\.routesToBoss\(m, p\)\) \{ delete s\.staff; delete s\.staffId; \}/);   // a staged task for an unassigned member goes to the project boss
+  assert.match(MAIN88, /const rt = ST\.routeMember\(m, p, state\.staff, presetRoles\(\)\);\n\s+if \(rt\.mode === 'boss'\) \{ delete s\.staff; delete s\.staffId;/);   // a staged task for an unassigned member goes to a fitting assigned member, else the boss
   assert.match(ST.NOT_ALLOWED_HINT, /not assigned to that project.*member's settings/);
 });
 
@@ -530,7 +530,7 @@ test('v3.94 appMadeWorktree: only the folder the app makes for that desk (userDa
 
 test('v3.94 main trusts that worktree on every start, in the desk\'s account, only when the project itself is trusted', () => {
   const fs = require('fs');
-  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const src = require('fs').readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(src, /function startPty\([^\n]*\n[^\n]*\n {2}trustPersonalDesk\(id\);\n {2}trustDeskWorktree\(id\);/);
   const fn = src.slice(src.indexOf('function trustDeskWorktree('), src.indexOf("ipcMain.handle('staff:personal'"));
   assert.match(fn, /ST\.appMadeWorktree\(app\.getPath\('userData'\), r\.project\.id, r\.tab\)/);
@@ -733,4 +733,27 @@ test('routesToBoss: an unassigned member\'s task (single or staged) goes to the 
 test('routesToBoss: never into another member\'s personal workspace (it stays refused)', () => {
   const m = ST.normalizeMember({ ...ayse }, { projectIds: ['p1', 'p2'] });
   assert.equal(ST.routesToBoss(m, { id: 'personal-x', staffOwner: 's-zzzzzz' }), false);
+});
+
+test('routeMember: assigned member keeps the task; unassigned goes to the best-fitting assigned member, else the boss', () => {
+  const mk = (id, name, role, projects) => ST.normalizeMember({ ...ayse, id, name, role: { name: role }, projects }, { projectIds: ['p1', 'p2'] });
+  const dev = mk('s-a1b201', 'Dev', 'Software Developer', ['p1']);
+  const qa = mk('s-a1b202', 'Qa', 'QA Engineer', ['p1']);
+  const other = mk('s-a1b203', 'Other', 'QA', ['p2']);
+  const staff = [dev, qa, other];
+  assert.equal(ST.routeMember(dev, { id: 'p1' }, staff, []).mode, 'own');
+  const r = ST.routeMember(other, { id: 'p1' }, staff, []);   // 'QA' is contained in 'QA Engineer'
+  assert.deepEqual([r.mode, r.member.id], ['reassign', 's-a1b202']);
+  const nomatch = mk('s-a1b204', 'Des', 'Designer', ['p2']);
+  assert.equal(ST.routeMember(nomatch, { id: 'p1' }, [dev, qa, nomatch], []).member.id, 's-a1b201');   // no match: first assigned
+  assert.equal(ST.routeMember(dev, { id: 'p9' }, staff, []).mode, 'boss');   // nobody assigned
+  assert.equal(ST.routeMember(dev, { id: 'personal-x', staffOwner: 's-zzzzzz' }, staff, []).mode, 'own');   // personal workspace stays refused downstream
+});
+
+test('hq dispatch wiring: single, routed and staged paths reassign before falling back to the boss', () => {
+  const src = require('fs').readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(src, /reassignedFrom: m0\.name, member: route\.member\.name/);
+  assert.match(src, /route\.mode === 'boss'\) return \{ \.\.\.r, routedToBoss: true \}/);
+  assert.match(src, /if \(rt\.mode === 'reassign'\) args = \{ \.\.\.args, staff: rt\.member\.name \}/);
+  assert.match(src, /s\.reassignedFrom = m\.name/);
 });

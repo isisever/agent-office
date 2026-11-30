@@ -3004,13 +3004,15 @@ async function hqFanOut(args) {
 // v3.91 consentGiven: an approved call whose consent is known (a first stage of a consented chain, a held card the
 // person allowed); its row is stamped `consented`
 // v3.99 noDialog: a stage for a paired machine that went without a dialog (the chain's rule decided): the person is told when it is sent
-/** HQ's office_dispatch; a task for a member not assigned to the named project goes to the project's boss: the result says so (routedToBoss) so HQ does not claim the member does it. */
+/** HQ's office_dispatch; a task for a member not assigned to the named project goes to the assigned member whose role fits best (result: reassignedFrom, member), or to the project's boss when nobody is assigned (routedToBoss), so HQ reports truthfully. */
 async function hqDispatchRouted(args, opts = {}) {
   const m0 = args?.staff && !args.targets && teamOn() ? ST.findMember(state.staff, args.staff) : null;
   const t0 = m0 && !String(args.machine || '').trim() && !HQ.parseRemoteKey(args.project) ? byName(state.projects, args.project) : null;
-  const toBoss = Boolean(m0 && t0 && ST.routesToBoss(m0, t0));
-  const r = await hqDispatch(args, opts);
-  return toBoss && r && typeof r === 'object' ? { ...r, routedToBoss: true } : r;
+  const route = m0 && t0 ? ST.routeMember(m0, t0, state.staff, presetRoles()) : { mode: 'own' };
+  const r = await hqDispatch(route.mode === 'reassign' ? { ...args, staff: route.member.name } : args, opts);
+  if (!r || typeof r !== 'object') return r;
+  if (route.mode === 'boss') return { ...r, routedToBoss: true };
+  return route.mode === 'reassign' ? { ...r, reassignedFrom: m0.name, member: route.member.name } : r;
 }
 async function hqDispatch(args, { approved = false, excludeId = '', waitingId = '', sentByInitiative = false, consentGiven = false, noDialog = false, keepRequest = false, fromQueue = /** @type {any} */ (null) } = {}) {
   if (args?.targets !== undefined) return hqFanOut(args);   // v3.132 never a fan-out past its per-target path
@@ -3062,10 +3064,12 @@ async function hqDispatch(args, { approved = false, excludeId = '', waitingId = 
     for (const d of dropped) if (d.qid) hqStatus(d.qid, 'rejected', 'budget-cap');
     return { id: qid, status: 'queued', reason: 'budget', request };
   }
-  // a member not assigned to the named project: the project's boss takes the task (never a personal workspace)
+  // a member not assigned to the named project: the best-fitting assigned member, else the project's boss (never a personal workspace)
   if (args.staff && target && !remote && teamOn()) {
     const mm = ST.findMember(state.staff, args.staff);
-    if (mm && ST.routesToBoss(mm, target)) { const { staff: _s, ...rest } = args; args = rest; }
+    const rt = mm ? ST.routeMember(mm, target, state.staff, presetRoles()) : { mode: 'own' };
+    if (rt.mode === 'reassign') args = { ...args, staff: rt.member.name };
+    else if (rt.mode === 'boss') { const { staff: _s, ...rest } = args; args = rest; }
   }
   // v3.83 team: a task for a staff member goes to the member's desk in that project. Before consent only the checks
   // run (nothing is created): the member is known and may work there; the dialog names the member and the target.
@@ -3276,10 +3280,13 @@ async function hqDispatchStages(args, request, rrun) {
       if (s.staff) {
         const m = teamOn() ? ST.findMember(state.staff, s.staff) : null;
         if (!m) return no(teamOn() ? 'unknown-staff' : 'no-team', { stage: s.n });
-        if (ST.routesToBoss(m, p)) { delete s.staff; delete s.staffId; }   // not assigned to that project: the project's boss takes the stage
+        const rt = ST.routeMember(m, p, state.staff, presetRoles());
+        if (rt.mode === 'boss') { delete s.staff; delete s.staffId; s.routedToBoss = true; }   // nobody is assigned to that project: the project's boss takes the stage
         else {
-          s.staff = m.name;
-          s.staffId = m.id;   // v3.91 the target check goes by the member's id
+          const who = rt.mode === 'reassign' ? rt.member : m;   // not assigned: the assigned member whose role fits best
+          if (rt.mode === 'reassign') s.reassignedFrom = m.name;
+          s.staff = who.name;
+          s.staffId = who.id;   // v3.91 the target check goes by the member's id
         }
       }
       Object.assign(s, { pub: 'self', machineName: selfName(), projectName: p.name, projectId: p.id });
