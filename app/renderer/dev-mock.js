@@ -167,6 +167,7 @@ let modeSetting = normalizeMode(q.get('mode'));
 let resumeSetting = true;
 let resumeWorkSetting = true;
 let managerSetting = true;
+let chromeSetting = true;
 let shareMcpSetting = false;
 let fullAccessDefaultSetting = false;
 let reloadMcpSetting = true;
@@ -253,7 +254,7 @@ let keepAwakeSetting = 'working';
 // "Resume unfinished work" (v3.8): the first click finds two projects with unfinished work (?unfinished=0: none);
 // a stopped one starts, as main starts a lazy tab with --resume
 let mockUnfinished = q.get('unfinished') !== '0';
-const prefsNow = () => ({ resume: resumeSetting, resumeWork: resumeWorkSetting, theme: themeSetting, look: lookSetting, mode: modeSetting, manager: managerSetting, shareMcp: shareMcpSetting, fullAccessDefault: fullAccessDefaultSetting, reloadMcp: reloadMcpSetting, fallback: fallbackSetting, sleepMinutes: sleepSetting, keepAwake: keepAwakeSetting, ...engineRows, chatView: chatViewSetting, office3d: office3dSetting, teamMode: teamSetting, experience: experienceSetting });
+const prefsNow = () => ({ resume: resumeSetting, resumeWork: resumeWorkSetting, theme: themeSetting, look: lookSetting, mode: modeSetting, manager: managerSetting, chrome: chromeSetting, shareMcp: shareMcpSetting, fullAccessDefault: fullAccessDefaultSetting, reloadMcp: reloadMcpSetting, fallback: fallbackSetting, sleepMinutes: sleepSetting, keepAwake: keepAwakeSetting, ...engineRows, chatView: chatViewSetting, office3d: office3dSetting, teamMode: teamSetting, experience: experienceSetting });
 const engineRows = { showAgyAccount: null, showCmdAccount: null, showOcAccount: null }; // v3.30
 
 window.agentOffice = {
@@ -285,6 +286,11 @@ window.agentOffice = {
       const p = projects.find((x) => x.id === id);
       if (p) p.accountId = accountId;
       for (const tid of p ? tabIds(p) : [id]) { ev.exit.emit(tid, 0); boot(tid); }
+    },
+    setChrome: async (id, value) => {
+      const p = projects.find((x) => x.id === id);
+      if (p) { if (typeof value === 'boolean') p.chrome = value; else delete p.chrome; changed(); }
+      return { restarted: [] };
     },
     setManager: async (id, value) => {
       const p = projects.find((x) => x.id === id);
@@ -717,6 +723,7 @@ window.agentOffice = {
       if (typeof p?.shareMcp === 'boolean') shareMcpSetting = p.shareMcp;
       if (typeof p?.fullAccessDefault === 'boolean') fullAccessDefaultSetting = p.fullAccessDefault;
       if (typeof p?.reloadMcp === 'boolean') reloadMcpSetting = p.reloadMcp;
+      if (typeof p?.chrome === 'boolean') chromeSetting = p.chrome;
       if (typeof p?.fallback === 'boolean') fallbackSetting = p.fallback;
       if (typeof p?.chatView === 'boolean') chatViewSetting = p.chatView;
       if (typeof p?.office3d === 'boolean') office3dSetting = p.office3d;

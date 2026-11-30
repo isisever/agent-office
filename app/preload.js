@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     setActive: (id) => ipcRenderer.invoke('projects:setActive', id),
     sleepNow: (id, op) => ipcRenderer.invoke('projects:sleepNow', id, op),   // v3.171 'sleep' | 'wake' → { ok, reason? } (reason: engine | draft | permission | busy)
     setAccount: (id, accountId) => ipcRenderer.invoke('projects:setAccount', id, accountId),
+    setChrome: (id, value) => ipcRenderer.invoke('projects:setChrome', id, value),   // true | false | null (app-wide setting); { restarted: pty ids }
     setManager: (id, value) => ipcRenderer.invoke('projects:setManager', id, value),   // true | false | null (global setting); { restarted: pty ids } (v3.10)
     setBossModel: (id, value) => ipcRenderer.invoke('projects:setBossModel', id, value), // 'sonnet' | 'opus' | 'haiku' | null (Auto); { restarted: pty ids } (v3.27)
     runningModel: (id) => ipcRenderer.invoke('projects:runningModel', id), // the model the project's GUI chat runs now ('' if none)

@@ -152,6 +152,10 @@ export function mountSidebar(el, on) {
   const managerLabel = h('span', {});
   const managerBox = h('input', { type: 'checkbox', class: 'sb-check', onchange: (e) => on.setManager?.(e.target.checked) });
   const managerRow = h('label', { class: 'sb-botcolor sb-langrow' }, managerLabel, managerBox);
+  // Claude in Chrome (--chrome) for every Claude session; sessions started afterwards
+  const chromeLabel = h('span', {});
+  const chromeBox = h('input', { type: 'checkbox', class: 'sb-check', onchange: (e) => on.setChrome?.(e.target.checked) });
+  const chromeRow = h('label', { class: 'sb-botcolor sb-langrow' }, chromeLabel, chromeBox);
   // v3.83 team: the TEAM panel (staff kept in Agent Office, renderer/staff.js); off = no panel
   let team = { teamMode: false, staff: [], presets: [] };
   let desks = [];   // v3.83 main's desk states
@@ -268,6 +272,8 @@ export function mountSidebar(el, on) {
     resumeWorkLabel.textContent = t('sidebar.resumeWork');
     resumeWorkRow.title = t('sidebar.resumeWorkTitle');
     managerLabel.textContent = t('sidebar.manager');
+    chromeLabel.textContent = t('sidebar.chrome');
+    chromeRow.title = t('sidebar.chromeTitle');
     teamLabel.textContent = t('staff.mode');
     teamRow.title = t('staff.modeTitle');
     teamHead.textContent = t('staff.panel');
@@ -438,6 +444,21 @@ export function mountSidebar(el, on) {
     h('option', { value: 'on', selected: now === 'on' }, t('sidebar.projectManagerOn')),
     h('option', { value: 'off', selected: now === 'off' }, t('sidebar.projectManagerOff')));
     return control(p, 'manager', t('sidebar.projectManager'), sel);
+  }
+
+  // Claude in Chrome for this project: the app-wide setting, on or off. Applies when the project's Claude starts next.
+  function chromeSelect(p) {
+    const now = typeof p.chrome === 'boolean' ? (p.chrome ? 'on' : 'off') : 'default';
+    const sel = h('select', {
+      class: 'sb-acct sb-mode',
+      title: t('sidebar.projectChromeTitle'),
+      onclick: (e) => e.stopPropagation(),
+      onchange: (e) => queue('chrome', () => on.setProjectChrome?.(p.id, MANAGER_VALUES[e.target.value] ?? null)),
+    },
+    h('option', { value: 'default', selected: now === 'default' }, t('sidebar.projectChromeDefault')),
+    h('option', { value: 'on', selected: now === 'on' }, t('sidebar.projectChromeOn')),
+    h('option', { value: 'off', selected: now === 'off' }, t('sidebar.projectChromeOff')));
+    return control(p, 'chrome', t('sidebar.projectChrome'), sel);
   }
 
   // The model of the project's boss session (contract v3.27): Auto (claude's default) or one model, `--model`.
@@ -947,7 +968,7 @@ export function mountSidebar(el, on) {
     const map = new Map();
     badFields.clear();
     const body = [
-      groupInput(p), accountSelect(p), managerSelect(p), bossModelSelect(p), agentModelSelect(p), projectFilesToggle(p), parallelToggle(p),
+      groupInput(p), accountSelect(p), managerSelect(p), chromeSelect(p), bossModelSelect(p), agentModelSelect(p), projectFilesToggle(p), parallelToggle(p),
       economySelect(p), budgetControl(p), contextCapSelect(p), savingsSelect(p), autoApproveToggle(p), skipPermissionsToggle(p), autoDevelopToggle(p), shareMcpToggle(p), mcpOnlyControl(p), backupSelect(p), limitModelSelect(p), delegatesControl(p), projectSkillsSection(p), projectToolsSection(p),
     ];
     const save = h('button', {
@@ -1208,9 +1229,9 @@ export function mountSidebar(el, on) {
 
   /** The global popup (contract v3.42): the rows that used to sit under ACCOUNTS; each change applies at once. */
   // v3.122 each row by its key in the settings model (src/settings-model.mjs); Studio's Settings page drives the same controls
-  const officeRows = { resume: resumeRow, resumeWork: resumeWorkRow, manager: managerRow, team: teamRow, shareMcp: shareMcpRow, fullAccessDefault: fullAccessDefaultRow, reloadMcp: reloadMcpRow, fallback: fallbackRow, sleep: sleepRow, economy: economyRow, keepAwake: keepAwakeRow, lang: langRow, look: lookRow, mode: modeRow, office3d: office3dRow, experience: experienceRow, chatView: chatViewRow, theme: themeRow, bot: botRow };
+  const officeRows = { resume: resumeRow, resumeWork: resumeWorkRow, manager: managerRow, chrome: chromeRow, team: teamRow, shareMcp: shareMcpRow, fullAccessDefault: fullAccessDefaultRow, reloadMcp: reloadMcpRow, fallback: fallbackRow, sleep: sleepRow, economy: economyRow, keepAwake: keepAwakeRow, lang: langRow, look: lookRow, mode: modeRow, office3d: office3dRow, experience: experienceRow, chatView: chatViewRow, theme: themeRow, bot: botRow };
   /** @type {Record<string, [HTMLElement, HTMLInputElement | HTMLSelectElement]>} each row's label and its control */
-  const officeControls = { resume: [resumeLabel, resumeBox], resumeWork: [resumeWorkLabel, resumeWorkBox], manager: [managerLabel, managerBox], team: [teamLabel, teamBox], shareMcp: [shareMcpLabel, shareMcpBox], fullAccessDefault: [fullAccessDefaultLabel, fullAccessDefaultBox], reloadMcp: [reloadMcpLabel, reloadMcpBox], fallback: [fallbackLabel, fallbackBox], sleep: [sleepLabel, sleepSelect], economy: [economyLabel, economyBox], keepAwake: [keepAwakeLabel, keepAwakeSelect], lang: [langLabel, langSelect], look: [lookLabel, lookSelect], mode: [modeLabel, modeSelect], office3d: [office3dLabel, office3dBox], experience: [experienceLabel, experienceSelect], chatView: [chatViewLabel, chatViewBox], theme: [themeLabel, themeSelect], bot: [botLabel, botInput] };
+  const officeControls = { resume: [resumeLabel, resumeBox], resumeWork: [resumeWorkLabel, resumeWorkBox], manager: [managerLabel, managerBox], chrome: [chromeLabel, chromeBox], team: [teamLabel, teamBox], shareMcp: [shareMcpLabel, shareMcpBox], fullAccessDefault: [fullAccessDefaultLabel, fullAccessDefaultBox], reloadMcp: [reloadMcpLabel, reloadMcpBox], fallback: [fallbackLabel, fallbackBox], sleep: [sleepLabel, sleepSelect], economy: [economyLabel, economyBox], keepAwake: [keepAwakeLabel, keepAwakeSelect], lang: [langLabel, langSelect], look: [lookLabel, lookSelect], mode: [modeLabel, modeSelect], office3d: [office3dLabel, office3dBox], experience: [experienceLabel, experienceSelect], chatView: [chatViewLabel, chatViewBox], theme: [themeLabel, themeSelect], bot: [botLabel, botInput] };
   function openSettings() {
     openModal(t('sidebar.settings'),
       [...OFFICE_ORDER.flatMap((k) => (k === 'voice' ? voiceSettingsRows() : k === 'skills' ? [skillsSection()] : [officeRows[k]])), awayRow({ el: h, t, variant: 'office' }), aboutRow],   // v3.123 About last
@@ -1734,6 +1755,7 @@ export function mountSidebar(el, on) {
     },
     /** Manager mode setting (the boss delegates to agents). */
     setManager(on) { managerBox.checked = on !== false; },
+    setChrome(on) { chromeBox.checked = on !== false; },
     /** v3.83 team mode, the staff and the preset roles (main's staff:list). */
     setDesks(list) {
       const next = Array.isArray(list) ? list : [];
