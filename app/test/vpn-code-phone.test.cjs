@@ -120,3 +120,86 @@ test('cancel from the phone is one-shot and id-checked, and resolves the request
   assert.equal(W.validateCtl({ t: 'ctl-vpn-cancel', id: 'a1' }), null);
   assert.deepEqual(W.validateCtl({ t: 'ctl-ack', id: 'a1', op: 'vpn-cancel', status: 'done' }), { t: 'ctl-ack', id: 'a1', op: 'vpn-cancel', status: 'done' });
 });
+
+// ---- link.js: reconnect hello, setVpnAsks and the ctl2 gate ----
+const EventEmitter = require('events');
+const C = require('../src/link-core.js');
+const { Link } = require('../src/link.js');
+
+function fakeLink(caps) {
+  const pub = 'a'.repeat(64);
+  const l = Object.create(Link.prototype);
+  EventEmitter.call(l);
+  const dev = { pub, name: 'Phone', kind: 'controller', own: false, ctl: true };
+  Object.assign(l, { devices: [dev], secrets: { [pub]: 'ee'.repeat(32) }, peers: new Map(), sessOut: new Map(), sessOpens: new Map(), ctlConns: new Map(), ctlSeq: 0,
+    now: () => 1000, ctlHq: 'idle', name: 'Desk', limiter: new C.RateLimiter({ now: () => 1000 }), queryLimiter: new C.RateLimiter({ burst: 16, everyMs: 2000, now: () => 1000 }),
+    snap: { projects: [], workers: [], delivered: 0 } });
+  l.sealed = () => l.devices;
+  const sent = [];
+  l.write = (conn, m) => sent.push(m);
+  l.emit = EventEmitter.prototype.emit.bind(l);
+  l.on = EventEmitter.prototype.on.bind(l);
+  l.listenerCount = EventEmitter.prototype.listenerCount.bind(l);
+  l.flushCtlAsks = () => {};
+  const conn = { destroyed: false, destroy() { this.destroyed = true; } };
+  l.ctlConns.set(pub, { conn, sentJson: '', statuses: new Map() });
+  return { l, dev, conn, sent, hello: () => l.handleCtl(conn, dev, { t: 'hello', v: 2, caps }) };
+}
+
+const REQ = (id) => ({ id, profile: 'Corp', kind: 'code', expiresAt: 99 });
+
+test('a reconnect hello sends ctl-vpn-state to a ctl2 phone, also when the list is empty', () => {
+  const a = fakeLink(['ctl', 'sess', 'ctl2']);
+  a.hello();
+  assert.deepEqual(a.sent.filter((m) => m.t === 'ctl-vpn-state').map((m) => m.reqs), [[]]);
+  const b = fakeLink(['ctl', 'sess', 'ctl2']);
+  b.l.setVpnAsks([REQ('r1')]);
+  b.sent.length = 0;
+  b.hello();
+  assert.deepEqual(b.sent.find((m) => m.t === 'ctl-vpn-state').reqs, [REQ('r1')]);
+  const old = fakeLink(['ctl', 'sess']);
+  old.hello();
+  assert.ok(!old.sent.some((m) => m.t === 'ctl-vpn-state'));
+});
+
+test('setVpnAsks pushes only on change (dedup)', () => {
+  const { l, sent } = fakeLink(['ctl', 'sess', 'ctl2']);
+  l.handleCtl(l.ctlConns.values().next().value.conn, l.devices[0], { t: 'hello', v: 2, caps: ['ctl', 'sess', 'ctl2'] });
+  const n = () => sent.filter((m) => m.t === 'ctl-vpn-state').length;
+  const base = n();
+  l.setVpnAsks([]);
+  assert.equal(n(), base);                  // empty to empty: nothing
+  l.setVpnAsks([REQ('r1')]);
+  assert.equal(n(), base + 1);
+  l.setVpnAsks([REQ('r1')]);
+  assert.equal(n(), base + 1);              // same list: nothing
+  l.setVpnAsks([]);
+  assert.equal(n(), base + 2);
+});
+
+test('setVpnAsks drops only the bad entries and caps at 8 after filtering', () => {
+  const { l } = fakeLink(['ctl', 'sess', 'ctl2']);
+  l.setVpnAsks([{ id: 'bad id', profile: 'x', kind: 'code', expiresAt: 1 }, REQ('r1'), { id: 'r2', profile: 'x', kind: 'other', expiresAt: 1 }, null, REQ('r3')]);
+  assert.deepEqual(l.vpnAsks.map((r) => r.id), ['r1', 'r3']);
+  l.setVpnAsks([{ id: 'bad id' }, ...Array.from({ length: 12 }, (_, i) => REQ(`q${i}`))]);
+  assert.equal(l.vpnAsks.length, 8);
+  assert.equal(l.vpnAsks[0].id, 'q0');
+});
+
+test('a non-ctl2 phone cannot send ctl-vpn-code or ctl-vpn-cancel', () => {
+  const old = fakeLink(['ctl', 'sess']);
+  old.hello();
+  const seen = [];
+  old.l.on('ctl-vpn-code', (o) => seen.push(o));
+  old.l.on('ctl-vpn-cancel', (o) => seen.push(o));
+  old.l.handleCtl(old.conn, old.dev, { t: 'ctl-vpn-code', id: 'a1', req: 'r1', code: CODE });
+  old.l.handleCtl(old.conn, old.dev, { t: 'ctl-vpn-cancel', id: 'a2', req: 'r1' });
+  assert.equal(seen.length, 0);
+  assert.ok(!old.sent.some((m) => m.t === 'ctl-ack'));
+  const ok2 = fakeLink(['ctl', 'sess', 'ctl2']);
+  ok2.hello();
+  const got = [];
+  ok2.l.on('ctl-vpn-code', (o) => got.push(o));
+  ok2.l.handleCtl(ok2.conn, ok2.dev, { t: 'ctl-vpn-code', id: 'a1', req: 'r1', code: CODE });
+  assert.equal(got.length, 1);
+});

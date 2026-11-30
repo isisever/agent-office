@@ -935,6 +935,7 @@ final class WorkletModel: ObservableObject {
 
   private func resetData() {
     projects = []; groups = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; queuedSend = [:]; queuedById = [:]; waitingAcks = [:]; busy = []
+    vpnRequests = []; vpnIssue = nil
     outbox = []; reports = []; reportsLoaded = false; openIds = [:]; wanted = [:]; watched = [:]; pendingAcks = [:]
     keepTask?.cancel(); keepTask = nil
   }

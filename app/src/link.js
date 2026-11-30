@@ -1107,7 +1107,7 @@ class Link extends EventEmitter {
       if (again && cc && (cc.refreshAt === undefined || this.now() - cc.refreshAt >= 2000)) { cc.refreshAt = this.now(); cc.sentJson = ''; this.flushCtl(); return; }
       if (cc && this.ctl2(d.pub)) this.write(conn, { t: 'ctl-away-state', on: this.awayOn, at: this.now() });
       this.flushCtlAsks();   // a ctl2 phone that has just said hello gets the asks that are open now
-      if (cc && this.ctl2(d.pub) && this.vpnAsks?.length) this.write(conn, { t: 'ctl-vpn-state', at: this.now(), reqs: this.vpnAsks });
+      if (cc && this.ctl2(d.pub)) this.write(conn, { t: 'ctl-vpn-state', at: this.now(), reqs: this.vpnAsks || [] });   // always, even empty: a reconnecting phone drops stale requests
       return;
     }
     if (raw?.t === 'sess-open' || raw?.t === 'sess-keep' || raw?.t === 'sess-close') {
@@ -1219,8 +1219,13 @@ class Link extends EventEmitter {
   }
   /** The host tells the open VPN code requests ([{ id, profile, kind, expiresAt }], no secrets); ctl2 phones get the whole list on every change. */
   setVpnAsks(list) {
-    const v = W.validateCtl({ t: 'ctl-vpn-state', at: 0, reqs: Array.isArray(list) ? list.slice(0, 8) : [] });
-    const reqs = v ? v.reqs : [];
+    // validate each entry on its own so one bad entry does not hide the good ones; cap after filtering
+    const reqs = [];
+    for (const r of Array.isArray(list) ? list : []) {
+      const v = W.validateCtl({ t: 'ctl-vpn-state', at: 0, reqs: [r] });
+      if (v) reqs.push(v.reqs[0]);
+      if (reqs.length >= 8) break;
+    }
     if (JSON.stringify(reqs) === JSON.stringify(this.vpnAsks || [])) return;
     this.vpnAsks = reqs;
     for (const [pub, c] of this.ctlConns) if (this.ctl2(pub)) this.write(c.conn, { t: 'ctl-vpn-state', at: this.now(), reqs });

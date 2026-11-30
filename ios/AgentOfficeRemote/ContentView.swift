@@ -7,6 +7,19 @@ struct ContentView: View {
   @State private var tab = UserDefaults.standard.integer(forKey: "uiTab")
   @State private var dismissedVpn: String?
 
+  /// The newest open VPN request that was not dismissed on this phone. Expiry is the Mac's call (it removes the request).
+  private var vpnItem: VpnRequest? {
+    guard link.hasPairing else { return nil }
+    let open = link.vpnRequests.filter { $0.id != dismissedVpn }
+    return open.max { $0.expiresAt < $1.expiresAt }
+  }
+
+  private var vpnSheetItem: Binding<VpnRequest?> {
+    Binding<VpnRequest?>(
+      get: { vpnItem },
+      set: { newValue in if newValue == nil, let id = vpnItem?.id { dismissedVpn = id } })
+  }
+
   var body: some View {
     Group {
       if link.hasPairing {
@@ -25,7 +38,7 @@ struct ContentView: View {
       }
     }
     .animation(.easeInOut(duration: 0.35), value: link.hasPairing)
-    .sheet(item: Binding(get: { link.hasPairing ? link.vpnRequests.filter { Double($0.expiresAt) > Date().timeIntervalSince1970 * 1000 && $0.id != dismissedVpn }.max { $0.expiresAt < $1.expiresAt } : nil }, set: { _ in })) { req in
+    .sheet(item: vpnSheetItem) { req in
       VpnCodeSheet(link: link, request: req, onClose: { dismissedVpn = req.id })
     }
     .onChange(of: link.openProjectId) { id in if id != nil { tab = 0 } }
@@ -56,6 +69,7 @@ struct VpnCodeSheet: View {
             .keyboardType(request.isPassword ? .default : .numberPad)
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
+            .onChange(of: code) { v in if v.count > 256 { code = String(v.prefix(256)) } }
           if let issue = link.vpnIssue { Text(issue).font(.footnote).foregroundColor(.red) }
         } header: { Text(request.profile) } footer: {
           Text(request.isPassword ? "Agent Office on your Mac is waiting for the VPN password." : "Agent Office on your Mac is waiting for the VPN code.")
@@ -71,6 +85,7 @@ struct VpnCodeSheet: View {
           .disabled(!link.isOnline || busy || code.isEmpty)
           Button("Cancel", role: .cancel) { link.cancelVpn(request); onClose() }
             .disabled(!link.isOnline || busy)
+          Button("Close") { onClose() }   // local only: the request stays open on the Mac
         }
       }
       .navigationTitle("VPN")

@@ -155,6 +155,7 @@
 "Password" = "Parola";
 "One-time code" = "Tek kullanımlık kod";
 "Connect" = "Bağlan";
+"Close" = "Kapat";
 "Agent Office on your Mac is waiting for the VPN password." = "Mac'inizdeki Agent Office VPN parolasını bekliyor.";
 "Agent Office on your Mac is waiting for the VPN code." = "Mac'inizdeki Agent Office VPN kodunu bekliyor.";
 "This request is no longer open on the Mac" = "Bu istek Mac'te artık açık değil";
