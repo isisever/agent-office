@@ -295,9 +295,11 @@ function createCodeBroker(deps) {
   const pending = new Map();
   const tm = deps.setTimeout || setTimeout, ct = deps.clearTimeout || clearTimeout;
   const newId = deps.newId || (() => crypto.randomBytes(8).toString('hex'));
+  const notify = () => { try { deps.onChange?.(); } catch { /* a sink must not break the ask */ } };
   const end = (id, v) => {
     const p = pending.get(id); if (!p) return false;
     pending.delete(id); ct(p.timer); ct(p.shownTimer);
+    notify();
     deps.send('vpn:codeDone', { id });
     try { deps.closeNative?.(id); } catch { /* window gone */ }
     p.resolve(v); return true;
@@ -311,7 +313,7 @@ function createCodeBroker(deps) {
         const p = { resolve, timer, shownTimer: null, shown: false, req };
         pending.set(id, p);
         deps.send('vpn:codeRequest', req);
-        // TODO(phone): mirror this card to the paired phone once the phone/relay permission path has a generic prompt kind.
+        notify();   // the phone shows the same request
         p.shownTimer = tm(() => { if (pending.get(id) && !p.shown && deps.native) Promise.resolve(deps.native(req)).catch(() => end(id, { status: 'cancelled' })); }, deps.shownMs || SHOWN_MS);
       });
     },
@@ -327,6 +329,29 @@ function createCodeBroker(deps) {
     cancel(id) { return end(String(id), { status: 'cancelled' }); },
     open: () => [...pending.values()].map((p) => p.req),
   };
+}
+
+/** The open requests as a phone may see them: id, profile name, kind and expiry. Never a code, host or config path. */
+function phoneVpnAsks(open, now = Date.now()) {
+  return open.filter((r) => r.expiresAt > now).slice(0, 8).map((r) => ({ id: r.id, profile: r.profile, kind: r.kind, expiresAt: r.expiresAt }));
+}
+
+/**
+ * A phone typed the code for request `id`. One-shot: the request is answered through the same broker path as the Mac's own card
+ * (which also closes the card and the native window). Returns 'ok' | 'request-gone' (unknown, answered already or expired) | 'failed' (malformed).
+ * The code is passed on and never logged, stored or returned.
+ */
+function submitFromPhone(broker, id, code, now = Date.now()) {
+  const req = broker.open().find((r) => r.id === String(id));
+  if (!req || req.expiresAt <= now) return 'request-gone';
+  return broker.submit(req.id, code, false) ? 'ok' : 'failed';
+}
+
+/** A phone cancels one open request: one-shot and id-checked, like submitFromPhone. Returns 'ok' | 'request-gone'. */
+function cancelFromPhone(broker, id, now = Date.now()) {
+  const req = broker.open().find((r) => r.id === String(id));
+  if (!req || req.expiresAt <= now) return 'request-gone';
+  return broker.cancel(req.id) ? 'ok' : 'request-gone';
 }
 
 /** True when `sender` is one of the allowed web contents (a request from any other frame or window is ignored). */
@@ -415,4 +440,4 @@ async function upWithMfa(p, deps, info = {}) {
   return say(await deps.vpn.status(p).catch(() => 'unknown'));
 }
 
-module.exports = { sweepTemp, TEMP_ROOT, senderAllowed, hashOf, UP_MARKERS, hostOf, authUserPass, syncLink, MODES, CODE_RE, ASK_MS, FORTICLIENT_WAIT, normalizeMfa, modeOf, withMode, codeAdapters, configsIn, feedManagement, spawnWithStdin, createCodeBroker, upWithMfa };
+module.exports = { sweepTemp, TEMP_ROOT, senderAllowed, hashOf, UP_MARKERS, hostOf, authUserPass, syncLink, MODES, CODE_RE, ASK_MS, FORTICLIENT_WAIT, normalizeMfa, modeOf, withMode, codeAdapters, configsIn, feedManagement, spawnWithStdin, createCodeBroker, phoneVpnAsks, submitFromPhone, cancelFromPhone, upWithMfa };

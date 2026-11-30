@@ -128,7 +128,7 @@ const CTL_SESSIONS = 30;
 const CTL_ASK_OPTIONS = 8;
 const CTL_ASK_KINDS = ['permission', 'question', 'plan'];
 const CTL_ACK = ['queued', 'done', 'rejected'];
-const CTL_ACK_OPS = ['send', 'answer', 'stop', 'retry', 'away', 'attach'];
+const CTL_ACK_OPS = ['send', 'answer', 'stop', 'retry', 'away', 'attach', 'vpn-code', 'vpn-cancel'];
 const CTL_ACK_REASONS = ['unknown-project', 'engine', 'not-running', 'busy', 'locked', 'stale', 'too-large', 'bad-attachment', 'empty', 'rate-limited', 'failed', 'not-allowed', 'not-retryable', 'has-after', 'request-gone', 'open-cap', 'read-only', 'no-brief', 'no-unlock', 'no-pin', 'no-accessibility'];
 const CTL_PROJ_ERRORS = ['unknown-project', 'engine', 'rate-limited'];
 const ENGINES = ['claude', 'agy', 'commandcode', 'opencode'];
@@ -350,6 +350,14 @@ function validateCtl(m) {
       return isId(m.id) && typeof m.on === 'boolean' ? { t: 'ctl-away', id: m.id, on: m.on } : null;
     case 'ctl-away-state':  // desktop → phone: Away mode now (on hello and on every change)
       return typeof m.on === 'boolean' && isInt(m.at) ? { t: 'ctl-away-state', on: m.on, at: m.at } : null;
+    case 'ctl-vpn-code':    // phone → desktop: the one-time code (or password) for an open VPN request; answered by a ctl-ack with op 'vpn-code'
+      return isId(m.id) && isId(m.req) && typeof m.code === 'string' && m.code.length >= 1 && m.code.length <= 256 ? { t: 'ctl-vpn-code', id: m.id, req: m.req, code: m.code } : null;
+    case 'ctl-vpn-cancel':  // phone → desktop: cancel an open VPN request (answered by a ctl-ack with op 'vpn-cancel')
+      return isId(m.id) && isId(m.req) ? { t: 'ctl-vpn-cancel', id: m.id, req: m.req } : null;
+    case 'ctl-vpn-state':   // desktop → phone: the VPN requests waiting for a code now (no secrets), on hello and on every change
+      return isInt(m.at) && Array.isArray(m.reqs) && m.reqs.length <= 8
+        && m.reqs.every((r) => r && isId(r.id) && isStr(r.profile, 64) && (r.kind === 'code' || r.kind === 'password') && isInt(r.expiresAt))
+        ? { t: 'ctl-vpn-state', at: m.at, reqs: m.reqs.map((r) => ({ id: r.id, profile: r.profile, kind: r.kind, expiresAt: r.expiresAt })) } : null;
     case 'ctl-ack':         // desktop → phone: the result of ctl-send / ctl-answer / ctl-stop
       return isId(m.id) && CTL_ACK_OPS.includes(m.op) && CTL_ACK.includes(m.status) && (m.reason == null || CTL_ACK_REASONS.includes(m.reason))
         ? { t: 'ctl-ack', id: m.id, op: m.op, status: m.status, ...(m.reason ? { reason: m.reason } : {}), ...(m.waiting === true ? { waiting: true } : {}) } : null;
