@@ -32,6 +32,7 @@ function verifyPin(pin, record, crypto = nodeCrypto) {
 }
 
 const ESCAPE_KEY = 'CommandOrControl+Alt+Control+U';   // emergency local unlock prompt (Touch ID or PIN box)
+const KIOSK_ANCHOR_TITLE = 'Away kiosk anchor';   // macOS: the hidden window that owns the kiosk presentation options
 const PAGE = path.join(__dirname, 'away.html');
 const PRELOAD = path.join(__dirname, 'away-preload.js');
 
@@ -67,7 +68,15 @@ function createAway(electron, opts = {}) {
   const mac = platform === 'darwin';
   let settleTimers = [];  // delayed re-asserts after enable / first show
   const settleMs = opts.settleMs ?? [0, 300];
-  let kioskHolder = null; // macOS: the one cover that owns the kiosk presentation options (they are app-global)
+  let kioskAnchor = null; // macOS: hidden content-less window that alone owns the app-global kiosk presentation options
+  let kioskLost = false;  // the anchor died while Away was on: never re-take kiosk (a new owner would save kiosk as its "restore" state)
+  const graceMs = opts.graceMs ?? 1500;          // another app may keep the keyboard this long (automation, system dialogs)
+  const stealCap = opts.stealCap ?? 5;           // at most this many focus steals ...
+  const stealWindowMs = opts.stealWindowMs ?? 10_000;   // ... per this window, then
+  const stealBackoffMs = opts.stealBackoffMs ?? 10_000; // back off this long
+  let graceTimer = null;
+  let steals = [];
+  let backoffUntil = 0;
   const lockNow = opts.lockNow || (() => require('./away-failsafe.js').realLock());
   const startWatchdog = opts.startWatchdog || (() => require('./away-failsafe.js').startWatchdog());
 
@@ -86,7 +95,6 @@ function createAway(electron, opts = {}) {
     if (!active || covers.get(display.id) !== win) return;
     covers.delete(display.id);
     if (!alreadyGone) destroyCover(win);
-    else if (win === kioskHolder) { kioskHolder = null; try { win.setKiosk?.(false); } catch { /* already destroyed */ } }   // release before a survivor takes over
     if (!healthy) return void abort(why);
     const t = now();
     respawns = respawns.filter((x) => t - x < 60_000);
@@ -126,10 +134,8 @@ function createAway(electron, opts = {}) {
 
   /** Releases a cover completely (kiosk presentation options, level, listeners) and destroys it; its 'closed' is expected. */
   function destroyCover(win) {
-    const held = win === kioskHolder;
-    if (held) kioskHolder = null;
     try { win.removeAllListeners?.('closed'); win.removeAllListeners?.('hide'); win.removeAllListeners?.('minimize'); win.removeAllListeners?.('close'); } catch { /* gone */ }
-    for (const fn of [() => { if (held || !mac) win.setKiosk?.(false); }, () => { if (!mac) win.setFullScreen?.(false); }, () => win.setAlwaysOnTop?.(false), () => win.hide?.(), () => win.destroy()]) { try { fn(); } catch { /* gone */ } }
+    for (const fn of [() => { if (!mac) win.setKiosk?.(false); }, () => { if (!mac) win.setFullScreen?.(false); }, () => win.setAlwaysOnTop?.(false), () => win.hide?.(), () => win.destroy()]) { try { fn(); } catch { /* gone */ } }
   }
 
   const touchIdOk = () => { try { return platform === 'darwin' && !!systemPreferences?.canPromptTouchID?.(); } catch { return false; } };
@@ -146,14 +152,33 @@ function createAway(electron, opts = {}) {
 
   /**
    * macOS: kiosk presentation options (hide Dock and menu bar, no Cmd+Tab, no force quit, no log out) without native
-   * fullscreen. They are app-global and only take effect while the app is active, so exactly one cover holds them
-   * (several holders would restore each other's options in the wrong order on teardown).
+   * fullscreen. They are app-global and only take effect while the app is active. They are held by one hidden window
+   * with no page that is not a cover, so a cover dying or respawning never touches them. Electron's setKiosk(true) saves
+   * the current options as the ones to restore, so a second owner taking over after a death would save the kiosk
+   * options themselves and leave the Mac stuck in them after Away. If the anchor ever dies, kiosk is not taken again.
    */
   function holdKiosk() {
-    if (!mac || !active) return;
-    if (kioskHolder && [...covers.values()].includes(kioskHolder)) return;
-    kioskHolder = covers.values().next().value || null;
-    try { kioskHolder?.setKiosk?.(true); } catch { /* best effort */ }
+    if (!mac || !active || kioskAnchor || kioskLost) return;
+    let w;
+    try {
+      w = new BrowserWindow({ title: KIOSK_ANCHOR_TITLE, show: false, frame: false, fullscreenable: false, fullscreen: false, roundedCorners: false, focusable: false, skipTaskbar: true, width: 1, height: 1 });
+    } catch { return; }
+    kioskAnchor = w;
+    w.on?.('close', (e) => { if (active) e.preventDefault(); });
+    w.on?.('closed', () => { if (kioskAnchor === w) { kioskAnchor = null; if (active) kioskLost = true; } });
+    w.on?.('enter-full-screen', () => { try { w.setFullScreen(false); } catch { /* gone */ } });
+    try { w.setKiosk?.(true); } catch { /* best effort */ }
+  }
+  /** Teardown: give the Mac back its normal presentation (options restored by the owner, Dock icon shown). */
+  function releaseKiosk() {
+    const w = kioskAnchor; kioskAnchor = null;
+    if (w) {
+      try { w.removeAllListeners?.('closed'); w.removeAllListeners?.('close'); } catch { /* gone */ }
+      try { w.setKiosk?.(false); } catch { /* destroyed */ }
+      try { w.destroy?.(); } catch { /* gone */ }
+    }
+    if (mac) { try { Promise.resolve(app?.dock?.show?.()).catch(() => {}); } catch { /* best effort */ } }
+    kioskLost = false;
   }
 
   /** The cover that should own keyboard focus: the one already focused, else the first. */
@@ -175,7 +200,35 @@ function createAway(electron, opts = {}) {
     if (!w) return;
     try { w.show(); w.moveTop?.(); w.focus(); } catch { /* gone */ }
   }
-  const onResignActive = () => reassert(primaryCover());
+
+  /** Re-raise every cover without taking the keyboard (mouse is blocked by the level alone). */
+  function raiseAll() { for (const w of covers.values()) { raise(w); try { w.show(); } catch { /* gone */ } } }
+
+  /**
+   * Another app took the keyboard: covers go back on top at once, but the focus steal waits graceMs (restarted while
+   * activations keep coming) so agent/FortiClient automation and system dialogs can finish, and is capped at stealCap
+   * per stealWindowMs, then backs off stealBackoffMs.
+   */
+  function stealSoon(target) {
+    if (!active || prompting) return;
+    raiseAll();
+    clearTimeout(graceTimer);
+    const t = now();
+    const wait = Math.max(graceMs, backoffUntil - t);
+    graceTimer = setTimeout(() => {
+      graceTimer = null;
+      if (!active || prompting) return;
+      const t2 = now();
+      if (t2 < backoffUntil) return void stealSoon(target);
+      steals = steals.filter((x) => t2 - x < stealWindowMs);
+      if (steals.length >= stealCap) { backoffUntil = t2 + stealBackoffMs; steals = []; return void stealSoon(target); }
+      steals.push(t2);
+      reassert(target);
+    }, wait);
+    graceTimer.unref?.();
+  }
+  const onResignActive = () => stealSoon(primaryCover());
+  const onBecomeActive = () => { clearTimeout(graceTimer); graceTimer = null; };
 
   /**
    * First enable after app start: the app is often not active (turned on from the phone while another app is
@@ -227,7 +280,7 @@ function createAway(electron, opts = {}) {
       if (!active || prompting || covers.get(display.id) !== win) return;
       let other = null; try { other = BrowserWindow.getFocusedWindow?.() ?? null; } catch { /* none */ }
       if (other && other !== win && [...covers.values()].includes(other)) return;   // focus moved to another cover: no multi-display fight
-      reassert(win);
+      stealSoon(win);
     });
     win.webContents?.on?.('render-process-gone', () => coverFailed(display, win, 'overlay-crashed'));
     win.webContents?.on?.('did-finish-load', () => heartbeat());
@@ -273,7 +326,7 @@ function createAway(electron, opts = {}) {
     } catch { /* best effort */ }
     try { reconcileNow(); } catch { teardown(); return { ok: false, reason: 'failed' }; }   // a cover that cannot even be created: no lock
     if (!active) return { ok: false, reason: 'failed' };
-    if (mac) { try { app?.on?.('did-resign-active', onResignActive); } catch { /* best effort */ } }   // another app came forward: take it back
+    if (mac) { try { app?.on?.('did-resign-active', onResignActive); app?.on?.('did-become-active', onBecomeActive); } catch { /* best effort */ } }   // another app came forward: take it back after a grace period
     reassert(primaryCover());
     settle();
     opts.onChange?.(true);
@@ -290,7 +343,8 @@ function createAway(electron, opts = {}) {
       for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.removeListener?.(ev, onDisplay);
     }
     try { globalShortcut?.unregister?.(ESCAPE_KEY); } catch { /* gone */ }
-    try { app?.removeListener?.('did-resign-active', onResignActive); } catch { /* gone */ }
+    try { app?.removeListener?.('did-resign-active', onResignActive); app?.removeListener?.('did-become-active', onBecomeActive); } catch { /* gone */ }
+    clearTimeout(graceTimer); graceTimer = null; steals = []; backoffUntil = 0;
     clearTimeout(promptTimer); promptTimer = null; prompting = false; session++;
     for (const t of settleTimers) clearTimeout(t);
     settleTimers = [];
@@ -299,6 +353,7 @@ function createAway(electron, opts = {}) {
     const leftover = covers.size > 0;
     for (const win of [...covers.values()]) destroyCover(win);
     covers.clear();
+    releaseKiosk();
     if (was || leftover) opts.onChange?.(false);
   }
 
@@ -316,9 +371,11 @@ function createAway(electron, opts = {}) {
     for (const win of covers.values()) { try { win.setAlwaysOnTop(true, level, level === 'screen-saver' ? 1 : 0); } catch { /* gone */ } }
   }
   /** After the prompt: back to screen-saver level, app active and a cover focused (the prompt took both away). */
-  function restoreCovers() {
+  function restoreCovers(steal = true) {
     clearTimeout(promptTimer); promptTimer = null;
-    if (active) { setCoverLevel('screen-saver'); reassert(primaryCover()); }
+    if (!active) return;
+    setCoverLevel('screen-saver');
+    if (steal) reassert(primaryCover());   // the prompt is gone: take the keyboard back
   }
 
   /** Local unlock attempt from a cover window: Touch ID first, else the PIN. */
@@ -331,7 +388,7 @@ function createAway(electron, opts = {}) {
       const mySession = session; const myPrompt = ++promptId;
       const stale = () => session !== mySession || promptId !== myPrompt;
       setCoverLevel('floating');
-      promptTimer = setTimeout(() => { if (stale()) return; prompting = false; restoreCovers(); }, promptTimeoutMs); promptTimer.unref?.();   // never leave the covers low (or the prompt flag set) for long
+      promptTimer = setTimeout(() => { if (stale()) return; prompting = false; restoreCovers(false); }, promptTimeoutMs); promptTimer.unref?.();   // never leave the covers low (or the prompt flag set) for long; no focus steal: the prompt may still be up
       try { await systemPreferences.promptTouchID('unlock Agent Office'); } catch { if (!stale()) { prompting = false; restoreCovers(); } return { ok: false, reason: 'cancelled' }; }
       if (stale()) return { ok: false, reason: 'stale' };   // Away was turned off/on (or the prompt timed out) meanwhile
       prompting = false; disable(); return { ok: true };
@@ -378,4 +435,4 @@ function handleAwayCommand(away, { authed, on }) {
 /** away:set from the app window: it may turn Away on, never off (off needs Touch ID / PIN / phone). */
 function rendererSet(away, on) { return on ? away.enable() : away.isActive() ? { ok: false, reason: 'not-allowed' } : { ok: true, on: false }; }
 
-module.exports = { ESCAPE_KEY, createAway, rendererSet, pauseFor, handleAwayCommand, hashPin, verifyPin, validPin, PIN_MIN, PIN_MAX, MAX_FAILS, PAUSE_MS };
+module.exports = { ESCAPE_KEY, KIOSK_ANCHOR_TITLE, createAway, rendererSet, pauseFor, handleAwayCommand, hashPin, verifyPin, validPin, PIN_MIN, PIN_MAX, MAX_FAILS, PAUSE_MS };

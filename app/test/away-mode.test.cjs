@@ -18,11 +18,12 @@ function setup({ touchId = true, pin = 'scrypt$dummy', displays = [{ id: 1, boun
   const screen = Object.assign(new EventEmitter(), { getAllDisplays: () => displays });
   const locks = []; const dogs = []; const changes = [];
   const systemPreferences = { canPromptTouchID: () => touchId, promptTouchID: async () => {} };
-  const away = AM.createAway({ BrowserWindow: function () { const w = mkWin(); wins.push(w); return w; }, screen, systemPreferences, app: {}, platform: 'darwin', ipcMain: null }, {
+  const anchors = [];
+  const away = AM.createAway({ BrowserWindow: function (o) { const w = mkWin(); (o?.title === AM.KIOSK_ANCHOR_TITLE ? anchors : wins).push(w); return w; }, screen, systemPreferences, app: {}, platform: 'darwin', ipcMain: null }, {
     getPinRecord: () => pin, onChange: (o) => changes.push(o), lockNow: (why) => { locks.push(why); return Promise.resolve(); },
     startWatchdog: () => { const d = { stopped: false, stop() { d.stopped = true; } }; dogs.push(d); return d; },
   });
-  return { away, wins, screen, locks, dogs, changes, displays };
+  return { away, wins, anchors, screen, locks, dogs, changes, displays };
 }
 
 test('enable covers every display, disable removes them and stops the watchdog', () => {
@@ -428,26 +429,36 @@ test('the wire accepts no-pin as an ack reason and Settings disables Turn on now
   for (const l of ['en', 'tr']) assert.ok(JSON.parse(fs.readFileSync(path.join(__dirname, `../locales/${l}.json`), 'utf8')).away.needPin);
 });
 
-// Cover stacking on macOS (1.1.12 field report: keyboard and mouse still reached other apps while Away was on).
-function stackSetup({ platform = 'darwin', promptTouchID = async () => {} } = {}) {
-  const log = []; const wins = []; const opts = [];
+// Presentation state of the fake app: kiosk saves the current options and restores them on exit (Electron's model).
+function stackSetup({ platform = 'darwin', promptTouchID = async () => {}, opts: extra = {} } = {}) {
+  const log = []; const wins = []; const opts = []; const anchors = [];
+  const pres = { mode: 'normal' };   // 'normal' or 'kiosk'
+  let clock = 0;
   const BW = function (o) {
-    const w = mkWin(); opts.push(o); wins.push(w); w.id = wins.length;
+    const w = mkWin(); w.id = wins.length + anchors.length + 1;
+    if (o?.title === AM.KIOSK_ANCHOR_TITLE) anchors.push(w); else { opts.push(o); wins.push(w); }
+    let saved = null;
     w.setAlwaysOnTop = (...a) => log.push([w.id, 'top', ...a]);
     w.setVisibleOnAllWorkspaces = (...a) => log.push([w.id, 'spaces', ...a]);
     w.setFullScreenable = (v) => log.push([w.id, 'fullscreenable', v]);
     w.setFullScreen = (v) => log.push([w.id, 'fullscreen', v]);
-    w.setKiosk = (v) => log.push([w.id, 'kiosk', v]);
+    w.setKiosk = (v) => {
+      if (w.destroyed) throw new Error('Object has been destroyed');
+      log.push([w.id, 'kiosk', v]);
+      if (v && saved === null) { saved = pres.mode; pres.mode = 'kiosk'; } else if (!v && saved !== null) { pres.mode = saved; saved = null; }
+    };
     w.moveTop = () => log.push([w.id, 'moveTop']);
     w.focus = () => { BW.focused = w; log.push([w.id, 'focus']); };
     return w;
   };
   BW.getFocusedWindow = () => BW.focused || null;
-  const app = Object.assign(new EventEmitter(), { focus: (o) => log.push([0, 'app-focus', o]) });
+  const dock = { shown: 0, show() { dock.shown++; return Promise.resolve(); } };
+  const app = Object.assign(new EventEmitter(), { dock, focus: (o) => log.push([0, 'app-focus', o]) });
   const screen = Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 10, height: 10 } }, { id: 2, bounds: { x: 10, y: 0, width: 10, height: 10 } }] });
-  const away = AM.createAway({ BrowserWindow: BW, screen, app, platform, systemPreferences: { canPromptTouchID: () => true, promptTouchID } },
-    { getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }), lockNow: () => Promise.resolve() });
-  return { away, log, wins, opts, app, BW };
+  const away = AM.createAway({ BrowserWindow: BW, screen, app, platform, now: () => clock, systemPreferences: { canPromptTouchID: () => true, promptTouchID } },
+    { getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }), lockNow: () => Promise.resolve(), ...extra });
+  const steals = () => log.filter((c) => c[1] === 'app-focus').length;
+  return { away, log, wins, opts, anchors, app, BW, pres, dock, steals, tick: (ms, mt) => { clock += ms; mt.tick(ms); } };
 }
 
 test('macOS covers: no native fullscreen or kiosk Space, screen-saver level, all Spaces without the process-type flip', () => {
@@ -457,42 +468,99 @@ test('macOS covers: no native fullscreen or kiosk Space, screen-saver level, all
     assert.equal(o.kiosk, false); assert.equal(o.fullscreenable, false); assert.equal(o.fullscreen, false);
     assert.equal(o.roundedCorners, false); assert.equal(o.enableLargerThanScreen, true); assert.equal(o.frame, false);
   }
-  for (const id of [1, 2]) {
-    assert.ok(t.log.some((c) => c[0] === id && c[1] === 'top' && c[2] === true && c[3] === 'screen-saver' && c[4] === 1));
-    assert.ok(t.log.some((c) => c[0] === id && c[1] === 'spaces' && c[2] === true && c[3].visibleOnFullScreen === true && c[3].skipTransformProcessType === true));
-    assert.ok(t.log.some((c) => c[0] === id && c[1] === 'fullscreenable' && c[2] === false));
+  for (const w of t.wins) {
+    assert.ok(t.log.some((c) => c[0] === w.id && c[1] === 'top' && c[2] === true && c[3] === 'screen-saver' && c[4] === 1));
+    assert.ok(t.log.some((c) => c[0] === w.id && c[1] === 'spaces' && c[2] === true && c[3].visibleOnFullScreen === true && c[3].skipTransformProcessType === true));
+    assert.ok(t.log.some((c) => c[0] === w.id && c[1] === 'fullscreenable' && c[2] === false));
   }
   assert.ok(!t.log.some((c) => c[1] === 'fullscreen' && c[2] === true));
-  assert.deepEqual(t.log.filter((c) => c[1] === 'kiosk'), [[1, 'kiosk', true]]);   // exactly one holder of the app-global options
+  assert.equal(t.anchors.length, 1); assert.equal(t.pres.mode, 'kiosk');
+  assert.deepEqual(t.log.filter((c) => c[1] === 'kiosk'), [[t.anchors[0].id, 'kiosk', true]]);   // only the hidden anchor, never a cover
   assert.ok(t.log.some((c) => c[1] === 'app-focus' && c[2].steal === true));      // the app is made active, so the options apply
   assert.ok(t.wins.includes(t.BW.focused));                                      // a cover has keyboard focus
   t.away.disable();
-  assert.deepEqual(t.log.filter((c) => c[1] === 'kiosk'), [[1, 'kiosk', true], [1, 'kiosk', false]]);
+  assert.deepEqual(t.log.filter((c) => c[1] === 'kiosk'), [[t.anchors[0].id, 'kiosk', true], [t.anchors[0].id, 'kiosk', false]]);
+  assert.equal(t.pres.mode, 'normal'); assert.ok(t.anchors[0].destroyed); assert.equal(t.dock.shown, 1);
 });
 
 test('other platforms keep the kiosk window', () => {
   const t = stackSetup({ platform: 'win32' });
   t.away.enable();
   assert.ok(t.opts.every((o) => o.kiosk === true && o.fullscreenable === true));
+  assert.equal(t.anchors.length, 0);
   t.away.disable();
+  assert.equal(t.dock.shown, 0);
 });
 
-test('another app becoming active re-raises every cover, steals activation back and refocuses a cover', () => {
+test('a dying cover never moves the kiosk options; cover close then disable leaves the Mac in its normal state', () => {
   const t = stackSetup();
+  t.away.enable();
+  t.wins[0].destroy();   // genuine death of a cover (formerly the kiosk owner): respawned within budget
+  t.app.emit('did-resign-active'); t.wins.at(-1).emit('ready-to-show');
+  assert.deepEqual(t.log.filter((c) => c[1] === 'kiosk').map((c) => c[0]), [t.anchors[0].id]);   // nobody else took the options
+  assert.doesNotThrow(() => t.away.disable());   // setKiosk on a destroyed window throws in the fake
+  assert.equal(t.pres.mode, 'normal'); assert.equal(t.dock.shown, 1);
+  for (const w of t.wins) assert.ok(w.destroyed);
+});
+
+test('the kiosk anchor cannot be closed while Away is on; if it dies anyway, nothing takes the options over', () => {
+  const t = stackSetup();
+  t.away.enable();
+  let prevented = false; t.anchors[0].emit('close', { preventDefault: () => { prevented = true; } });
+  assert.ok(prevented);
+  t.anchors[0].destroy();
+  t.app.emit('did-resign-active'); t.wins[1].emit('ready-to-show');
+  assert.equal(t.anchors.length, 1); assert.equal(t.log.filter((c) => c[1] === 'kiosk' && c[2] === true).length, 1);
+  assert.doesNotThrow(() => t.away.disable());
+  assert.equal(t.dock.shown, 1);   // the Dock icon is restored explicitly on every macOS disable
+  t.away.enable(); assert.equal(t.anchors.length, 2); t.away.disable();   // the next Away gets a fresh anchor
+});
+
+test('another app becoming active re-raises the covers at once and steals the keyboard only after the grace period', (c) => {
+  c.mock.timers.enable({ apis: ['setTimeout'] });
+  const t = stackSetup({ opts: { settleMs: [], graceMs: 1500 } });
   t.away.enable();
   t.BW.focused = null; t.log.length = 0;
   t.app.emit('did-resign-active');
-  for (const id of [1, 2]) assert.ok(t.log.some((c) => c[0] === id && c[1] === 'top' && c[3] === 'screen-saver' && c[4] === 1));
-  assert.ok(t.log.some((c) => c[1] === 'app-focus' && c[2].steal === true));
-  assert.equal(t.log.filter((c) => c[1] === 'focus').length, 1);   // one cover only: no multi-display focus fight
-  assert.ok(t.log.some((c) => c[1] === 'moveTop'));
+  for (const w of t.wins) assert.ok(t.log.some((x) => x[0] === w.id && x[1] === 'top' && x[3] === 'screen-saver' && x[4] === 1));
+  assert.equal(t.steals(), 0);
+  t.tick(1000, c.mock.timers); t.app.emit('did-resign-active');   // still busy: the grace restarts
+  t.tick(1000, c.mock.timers); assert.equal(t.steals(), 0);
+  t.tick(600, c.mock.timers);
+  assert.equal(t.steals(), 1); assert.ok(t.log.some((x) => x[1] === 'app-focus' && x[2].steal === true));
+  assert.equal(t.log.filter((x) => x[1] === 'focus').length, 1);   // one cover only: no multi-display focus fight
+  assert.ok(t.log.some((x) => x[1] === 'moveTop'));
+  // The user (or a cover) brought the app back first: no steal.
+  t.log.length = 0; t.app.emit('did-resign-active'); t.app.emit('did-become-active'); t.tick(5000, c.mock.timers);
+  assert.equal(t.steals(), 0);
   t.away.disable();
-  t.log.length = 0; t.app.emit('did-resign-active');
-  assert.deepEqual(t.log, []);   // listener gone after Away
-  assert.equal(t.app.listenerCount('did-resign-active'), 0);
+  t.log.length = 0; t.app.emit('did-resign-active'); t.tick(5000, c.mock.timers);
+  assert.deepEqual(t.log, []);   // listeners gone after Away
+  assert.equal(t.app.listenerCount('did-resign-active'), 0); assert.equal(t.app.listenerCount('did-become-active'), 0);
 });
 
-test('resign-active and blur do not fight the Touch ID prompt; restore goes back to screen-saver and refocuses', async () => {
+test('focus steals are capped at 5 per 10 s, then back off 10 s', (c) => {
+  c.mock.timers.enable({ apis: ['setTimeout'] });
+  const t = stackSetup({ opts: { settleMs: [], graceMs: 1500 } });
+  t.away.enable(); t.log.length = 0;
+  for (let i = 0; i < 6; i++) { t.app.emit('did-resign-active'); t.tick(1500, c.mock.timers); }   // 9 s of another app fighting back
+  assert.equal(t.steals(), 5);
+  t.tick(9000, c.mock.timers); assert.equal(t.steals(), 5);   // backing off
+  t.tick(1500, c.mock.timers); assert.equal(t.steals(), 6);   // after the back-off the covers take the keyboard again
+  t.away.disable();
+});
+
+test('blur to another app raises at once and refocuses after the grace period', (c) => {
+  c.mock.timers.enable({ apis: ['setTimeout'] });
+  const t = stackSetup({ opts: { settleMs: [], graceMs: 1500 } });
+  t.away.enable(); t.BW.focused = null; t.log.length = 0;
+  t.wins[0].emit('blur');
+  assert.ok(t.log.some((x) => x[1] === 'top')); assert.equal(t.steals(), 0);
+  t.tick(1500, c.mock.timers); assert.equal(t.steals(), 1);
+  t.away.disable();
+});
+
+test('resign-active and blur do not fight the Touch ID prompt; cancel goes back to screen-saver and refocuses', async () => {
   let release; let t;
   t = stackSetup({ promptTouchID: () => new Promise((res, rej) => { release = rej; }) });
   t.away.enable();
@@ -507,42 +575,47 @@ test('resign-active and blur do not fight the Touch ID prompt; restore goes back
   t.away.disable();
 });
 
+test('Touch ID prompt timeout re-raises the covers but does not steal focus from a prompt that may still be up', (c) => {
+  c.mock.timers.enable({ apis: ['setTimeout'] });
+  const t = stackSetup({ promptTouchID: () => new Promise(() => {}), opts: { settleMs: [], promptTimeoutMs: 1000 } });
+  t.away.enable();
+  t.away.tryUnlock('');
+  t.log.length = 0;
+  t.tick(1000, c.mock.timers);
+  const tops = t.log.filter((x) => x[1] === 'top');
+  assert.equal(tops.length, t.wins.length); assert.deepEqual(tops.at(-1).slice(2), [true, 'screen-saver', 1]);
+  assert.ok(!t.log.some((x) => x[1] === 'app-focus' || x[1] === 'focus'));
+  t.away.disable();
+});
+
 test('a cover pushed into native fullscreen is pulled back out', () => {
   const t = stackSetup();
   t.away.enable(); t.log.length = 0;
   t.wins[1].emit('enter-full-screen');
-  assert.deepEqual(t.log, [[2, 'fullscreen', false]]);
+  assert.deepEqual(t.log, [[t.wins[1].id, 'fullscreen', false]]);
   t.away.disable();
 });
 
-test('the kiosk holder dying hands the options to a surviving cover', () => {
-  const t = stackSetup();
+test('first enable: ready-to-show arriving after enable() returned, with the app inactive, still raises, activates and focuses', (c) => {
+  c.mock.timers.enable({ apis: ['setTimeout'] });
+  const t = stackSetup({ opts: { settleMs: [0, 300] } });
   t.away.enable();
-  t.wins[0].emit('closed');   // genuine death: respawned within budget
-  t.app.emit('did-resign-active');
-  const k = t.log.filter((c) => c[1] === 'kiosk');
-  assert.deepEqual(k[0], [1, 'kiosk', true]); assert.deepEqual(k[1], [1, 'kiosk', false]); assert.equal(k[2][2], true); assert.notEqual(k[2][0], 1);
-  t.away.disable();
-});
-
-test('first enable with the app inactive: level, Spaces, activation and focus are re-applied after show and again later', async () => {
-  const t = stackSetup();
-  t.away.enable();
-  t.BW.focused = null; t.log.length = 0;   // another app is frontmost: nothing focused yet
-  t.wins[0].emit('ready-to-show');
+  t.tick(400, c.mock.timers);                 // the enable-time settle re-asserts are spent
+  t.BW.focused = null; t.log.length = 0;      // another app is frontmost: nothing focused yet
+  t.wins[0].emit('ready-to-show');            // late first show
   t.wins[0].emit('show');
   const afterShow = t.log.slice();
-  assert.ok(afterShow.some((c) => c[0] === 1 && c[1] === 'top' && c[3] === 'screen-saver' && c[4] === 1));
-  assert.ok(afterShow.some((c) => c[0] === 1 && c[1] === 'spaces' && c[3].skipTransformProcessType === true));
-  assert.ok(afterShow.some((c) => c[1] === 'app-focus' && c[2].steal === true));
-  assert.ok(afterShow.some((c) => c[0] === 1 && c[1] === 'moveTop'));
-  const i = afterShow.findIndex((c) => c[1] === 'app-focus');
-  assert.ok(afterShow.findIndex((c, k) => k > i && c[1] === 'focus') > i);   // the app is activated before a cover takes focus
+  const id = t.wins[0].id;
+  assert.ok(afterShow.some((x) => x[0] === id && x[1] === 'top' && x[3] === 'screen-saver' && x[4] === 1));
+  assert.ok(afterShow.some((x) => x[0] === id && x[1] === 'spaces' && x[3].skipTransformProcessType === true));
+  assert.ok(afterShow.some((x) => x[1] === 'app-focus' && x[2].steal === true));
+  assert.ok(afterShow.some((x) => x[0] === id && x[1] === 'moveTop'));
+  const i = afterShow.findIndex((x) => x[1] === 'app-focus');
+  assert.ok(afterShow.findIndex((x, k) => k > i && x[1] === 'focus') > i);   // the app is activated before a cover takes focus
   t.BW.focused = null; t.log.length = 0;
-  await new Promise((r) => setTimeout(r, 350));   // next-tick and ~300 ms re-asserts
-  assert.ok(t.log.filter((c) => c[1] === 'app-focus').length >= 2);
-  assert.ok(t.log.some((c) => c[1] === 'focus'));
+  t.tick(0, c.mock.timers); t.tick(300, c.mock.timers);   // next-tick and ~300 ms re-asserts after the late show
+  assert.ok(t.steals() >= 2); assert.ok(t.log.some((x) => x[1] === 'focus'));
   t.away.disable(); t.log.length = 0;
-  await new Promise((r) => setTimeout(r, 350));
-  assert.deepEqual(t.log.filter((c) => c[1] === 'app-focus' || c[1] === 'focus'), []);   // timers cleared on disable
+  t.tick(1000, c.mock.timers);
+  assert.deepEqual(t.log.filter((x) => x[1] === 'app-focus' || x[1] === 'focus'), []);   // timers cleared on disable
 });
