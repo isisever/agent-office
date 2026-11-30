@@ -450,3 +450,10 @@ test('forticlient: the UI script keeps the menu open until the click and has a c
   assert.match(s, /repeat 20 times'?,?\s*'?\s*if \(count of windows\) > 0/);
   assert.ok(!s.includes('Tavuk'));
 });
+
+test('forticlient UI script reads item titles from value when the AX title is empty', () => {
+  const s = V.FORTI_UI_SCRIPT;
+  assert.match(s, /set t to \(title of mi as text\)/);
+  assert.match(s, /set t to \(value of mi as text\)/);
+  assert.match(s, /t is "missing value"/);
+});
