@@ -17,6 +17,8 @@
 // - hq: only `extra` (the agent-office server), strict (contract v3.46).
 // A server the person attached to the project (an app server scoped to it, a member tool) is never dropped here.
 
+const GUARD = require('./mcp-guard.js');
+
 const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
 /** A stable JSON text (sorted keys) of a value. */
@@ -80,11 +82,17 @@ const deskAppServers = (servers, toolIds = []) => (Array.isArray(servers) ? serv
  * own: for a boss the servers Claude Code loads by itself (account user, local, approved project ones), for a desk
  * the project's own servers (they go into the file); app: the app servers this session gets;
  * extra: the servers Agent Office adds (agent-office, mail). leanMcp: a desk only, strict (account servers and
- * claude.ai connectors do not load).
+ * claude.ai connectors do not load). only: Project.mcpOnly, a list of names (any kind but hq): the file holds just those
+ * (plus extra) and the session is strict.
  * → { servers, strict, dropped: shared names left out as duplicates, shadowed: app names left out (name taken) }
  */
-function sessionMcp({ kind = 'boss', shared = {}, own = {}, app = {}, extra = {}, leanMcp = false } = {}) {
+function sessionMcp({ kind = 'boss', shared = {}, own = {}, app = {}, extra = {}, leanMcp = false, only = null } = {}) {
   const obj = (v) => (isObj(v) ? v : {});
+  // Project.mcpOnly (mcp-guard.js): only the chosen servers, plus what Agent Office adds (`extra`), strict. Not for the HQ session.
+  if (kind !== 'hq' && Array.isArray(only)) {
+    const chosen = GUARD.pickServers({ ...obj(shared), ...obj(own), ...obj(app), }, only);
+    return { servers: { ...chosen, ...obj(extra) }, strict: true, dropped: [], shadowed: [] };
+  }
   if (kind === 'hq') return { servers: { ...obj(extra) }, strict: true, dropped: [], shadowed: [] };
   const desk = kind === 'desk';
   let servers;

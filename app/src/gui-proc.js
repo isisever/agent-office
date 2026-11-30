@@ -7,6 +7,7 @@ const GS = require('./gui-session.js');
 const ML = require('./model-list.js');
 const MR = require('./model-readout.js');
 const MCPL = require('./mcp-live.js');
+const MG = require('./mcp-guard.js');
 const { killTree } = require('./kill-tree.js');
 
 const STDERR_MAX = 64 * 1024;
@@ -17,11 +18,12 @@ const SETTING_WAIT = 10000;   // ms to wait for claude's answer to a setting req
 /**
  * @param {(file: string, args: string[], opts: object) => any} spawn child_process.spawn (or a fake)
  * @param {string} file @param {string[]} args @param {{ cwd: string, env: object, spawnExtra?: object }} opts
- * @param {{ onAsk?: (ask: any, input: any) => boolean, onModels?: (models: import('./model-list.js').ModelOption[]) => void, killGroup?: (pid: number, signal: string) => void }} [hooks]
+ * @param {{ onAsk?: (ask: any, input: any) => boolean, onModels?: (models: import('./model-list.js').ModelOption[]) => void, onGuard?: (g: any) => void, killGroup?: (pid: number, signal: string) => void }} [hooks]
+ *   onGuard: called with { thrashing, compacts, toolCount, failed } when the thrash state or the live servers change (mcp-guard.js);
  *   onAsk: true when main answered the request itself; onModels: the models claude reported at start (v3.120);
  *   killGroup: process.kill (a test passes a fake)
  */
-function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onModels, killGroup = process.kill } = {}) {
+function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onModels, onGuard, killGroup = process.kill } = {}) {
   // its own process group (as a pty's session is): a stop reaches claude's shells and MCP servers too, not only claude
   const child = spawn(file, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', ...spawnExtra });
   const lines = GS.createLines();
@@ -45,6 +47,8 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
   let reportedMode = '';   // the permissionMode claude's system init message reports (the mode really in force)
   /** @type {{ model: string, usage: null | { input_tokens: number, cache_read_input_tokens: number, cache_creation_input_tokens: number }, models: import('./model-list.js').ModelOption[], mcp: null | { name: string, status: string, connector: boolean }[] }} */
   const info = { model: '', usage: null, models: [], mcp: null };
+  const thrash = MG.createThrashDetector();
+  const guardNow = () => ({ ...thrash.state(), failed: MG.failedServersOf(info.mcp) });
   let initAnswered = false;   // v3.120 claude answered our initialize (until then the model list is not known yet)   // v3.120 Studio UX: the running model and the last answer's usage
   /** @type {Map<string, { key: string, value: string, done: (r: string) => void, timer: any }>} */
   const pending = new Map();   // v3.121 setting requests waiting for claude's control_response
@@ -61,7 +65,10 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
       if (msg.type === 'system' && msg.subtype === 'init' && typeof msg.session_id === 'string') { sid = msg.session_id; if (typeof msg.permissionMode === 'string') reportedMode = msg.permissionMode; }
       // v3.120 Studio UX: the model the session runs (init, then each answer) and the last answer's usage (context ring)
       const liveMcp = MCPL.liveServersOf(msg);
-      if (liveMcp) info.mcp = liveMcp;   // the servers this session really loaded (shown in the MCP panel)
+      if (liveMcp) info.mcp = liveMcp;
+      // MCP guard: repeated compaction / the thrash error, and servers that failed to connect (name + status only)
+      const thrashChanged = thrash.feed(msg);
+      if (thrashChanged || liveMcp) { try { onGuard?.(guardNow()); } catch (e) { console.error('mcp guard:', e.message); } }   // the servers this session really loaded (shown in the MCP panel)
       const seen = MR.modelOfMessage(msg);
       if (seen) info.model = seen;
       if (msg.type === 'assistant' && msg.parent_tool_use_id == null && msg.message && typeof msg.message === 'object') {
@@ -190,6 +197,7 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
     },
     settings: () => ({ ...settings, reportedMode }),
     info: () => ({ model: info.model, usage: info.usage ? { ...info.usage } : null }),
+    guard: guardNow,
     liveMcp: () => (info.mcp ? info.mcp.map((x) => ({ ...x })) : null),
     /** v3.120 Studio UX: the models claude reported for this session ([] until it answers, or when it lists none) */
     models: () => info.models.slice(),

@@ -827,6 +827,16 @@ async function setProjectShareMcp(projectId, value) {
   } catch (e) { console.error(e); }
 }
 
+/** MCP guard: "only these MCP servers" (null = all); main restarts the idle tabs. */
+async function setProjectMcpOnly(projectId, names) {
+  try {
+    const r = await api.projects.setMcpOnly?.(projectId, names);
+    for (const id of r?.restarted || []) panes.get(id)?.term.reset({ restarting: true });
+    applyProjects(await api.projects.list());
+  } catch (e) { console.error(e); }
+}
+api.mcp?.onGuard?.((g) => { if (g && typeof g.projectId === 'string') sidebar.setMcpGuard(g.projectId, g); });
+
 /** Auto-approve permission prompts (v3.71): true | false; main restarts the idle tabs. */
 async function setAutoApprove(projectId, value) {
   try {
@@ -988,6 +998,8 @@ sidebar = mountSidebar($('sidebar'), {
   setProjectFiles,
   setAutoApprove,
   setProjectShareMcp,
+  setProjectMcpOnly,
+  listMcpNames: async (id) => [...new Set(((await api.mcp?.list?.(id))?.servers || []).map((s) => s.name).filter(Boolean))],
   setProjectEconomy,
   setBudget,
   setSkipPermissions,

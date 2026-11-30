@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const P = require('./src/projects.js');
 const MS = require('./src/mcp-servers.js');
 const MCPL = require('./src/mcp-live.js');
+const MCPG = require('./src/mcp-guard.js');
 const SEALED = require('./src/sealed.js');
 const { renameRetry } = SEALED;
 const MF = require('./src/mcp-files.js');
@@ -184,6 +185,8 @@ function studioRecentOf(raw, base) {
   const list = STU.normalizeRecent(raw.studioRecent, base.projects.map((p) => p.id));
   return list.length ? { studioRecent: list } : {};
 }
+/** The MCP guard state per running chat tab (mcp-guard.js), pushed to the window as 'mcp:guard'. */
+const mcpGuards = new Map();
 const send = (ch, ...args) => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(ch, ...args); };
 const snapshot = () => ({
   projects: P.forRenderer(state.projects),
@@ -1291,6 +1294,7 @@ function sharedConfig(account, project, cwd, key, extra = null, appMcp = null, {
       stageRoot: path.join(app.getPath('userData'), 'shared-plugins'),
       mcpFile: path.join(mcpDir(), SC.mcpFileName(key)), extra, app: appMcp,
       // v3.128 a desk: no shared set, the project's own servers from its folder (not the worktree); strict only for a member with leanMcp
+      ...(!desk && Array.isArray(project.mcpOnly) ? { only: project.mcpOnly } : {}),
       ...(desk ? { desk: true, ownDir: isDir(project.dir) ? project.dir : null, leanMcp: project.staffLeanMcp === true } : {}),
     });
   } catch (e) {
@@ -1622,11 +1626,12 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       // v3.161 Windows: claude starts directly (its .cmd shim through cmd.exe), piped, no console window; no login shell there
       const winGui = IS_WIN ? windowsClaude(guiArgv, env) : null;
       if (IS_WIN && !winGui) { sendNoClaude(id); return broadcast(); }
+      mcpGuards.delete(id);
       t = guiProc = GP.spawnGui(spawn, winGui ? winGui.file : shell(), winGui ? (winGui.verbatim ? [winGui.args.join(' ')] : winGui.args) : ['-l', '-i', '-c', cmd, 'claude', ...guiArgv], {
         cwd: isDir(cwd) ? cwd : app.getPath('home'),
         env,
         spawnExtra: winGui ? { windowsHide: true, windowsVerbatimArguments: Boolean(winGui.verbatim) } : {},
-      }, { onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(deskView(P.findProject(state, project.id) || project)), mailGuard: mailGuarded }),
+      }, { onGuard: (g) => { mcpGuards.set(id, g); send('mcp:guard', { projectId: project.id, ptyId: id, ...g }); }, onAsk: (ask, input) => guiAsk(id, ask, input, { autoApprove: !project.hq && P.autoApproveOf(deskView(P.findProject(state, project.id) || project)), mailGuard: mailGuarded }),
         onModels: (models) => noteModels(configDir, models) });
       if (!t.pid) throw new Error('claude did not start');
       // v3.151 an account with no cached modes starts in the default mode: probe it, noteModes then switches this chat to auto
@@ -5950,6 +5955,21 @@ ipcMain.handle('budget:act', (_e, id, action) => {
   budgetRelease(id);
   pushTokenBriefs();
   return { ok: true, budget: P.findProject(state, id)?.budget || null };
+});
+// MCP guard: the project's "only these MCP servers" choice (null = all, as before); idle tabs restart with it
+ipcMain.handle('projects:setMcpOnly', (_e, target, value) => {
+  const { next, id } = personalSetting(target, (s, pid) => P.setProjectMcpOnly(s, pid, value));
+  if (next === state) return { restarted: [] };
+  commit(next);
+  const p = P.findProject(state, id);
+  return { restarted: p && P.engineOf(p) === 'claude' ? restartIdle(p) : [] };
+});
+// MCP guard: the guard state of a project's running chat ({ thrashing, compacts, toolCount, failed }) or null
+ipcMain.handle('mcp:guard', (_e, projectId) => {
+  const p = P.findProject(state, projectId);
+  if (!p) return null;
+  for (const pid of P.ptyIdsOf(p)) { const g = mcpGuards.get(pid); if (g) return g; }
+  return null;
 });
 ipcMain.handle('projects:setShareMcp', (_e, target, value) => {
   const { next, id } = personalSetting(target, (s, pid) => P.setProjectShareMcp(s, pid, value === true));
