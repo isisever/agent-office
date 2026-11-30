@@ -19,6 +19,7 @@ import { mountAwayButton } from './away-ui.js';
 import { mountBudgetBanner } from './budget-banner.js';
 import { startStep, startFailure, fullAccessDefaultChoice } from '../src/studio-ux.mjs';
 import { deskTarget, deskSend, staffInScope } from '../src/studio-team.mjs';
+import { isSelectAllKey, selectAllAction } from '../src/select-all.mjs';
 import { studioKey, otherExperience, experienceSwitch } from '../src/studio-keys.mjs';
 import { chatShownFor, chatButtonFor } from '../src/chat-view.mjs';
 import { themeChoices, effectiveTheme } from '../src/themes.mjs';
@@ -1298,6 +1299,18 @@ window.addEventListener('keydown', (e) => {
   else if (k.type === 'search') studio?.openPalette();   // ⌘K: the command palette (renderer/studio.js)
   else if (k.type === 'settings') studio?.openSettings();   // v3.122 ⌘, Studio's Settings page
   else studio?.selectIndex(k.index);
+}, true);
+
+// Ctrl+A (Cmd+A on macOS) selects all text in the focused text box itself, not only through the Edit menu's role,
+// which does not reach it on every Windows/Linux setup. The terminal (xterm) keeps Ctrl+A as a shell key.
+window.addEventListener('keydown', (e) => {
+  if (!isSelectAllKey(e, isMac)) return;
+  const el = /** @type {HTMLElement | null} */ (document.activeElement);
+  const action = selectAllAction(el);
+  if (!action || !el) return;
+  e.preventDefault();
+  if (action === 'select') /** @type {HTMLInputElement} */ (el).select();
+  else { const r = document.createRange(); r.selectNodeContents(el); const s = window.getSelection(); s?.removeAllRanges(); s?.addRange(r); }
 }, true);
 
 // ⌘O / ⌘1…9 (Ctrl+Shift+O / Ctrl+Shift+1…9 on Linux). A captured key does not reach the terminal (xterm).

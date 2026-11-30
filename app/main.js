@@ -8129,7 +8129,7 @@ function buildMenu() {
       { role: 'undo', label: T('main.undo') }, { role: 'redo', label: T('main.redo') }, { type: 'separator' },
       withKey({ role: 'cut', label: T('main.cut') }, keys.cut), withKey({ role: 'copy', label: T('main.copy') }, keys.copy),
       { label: T('main.paste'), accelerator: keys.paste, click: () => send('edit:paste') },
-      { role: 'selectAll', label: T('main.selectAll') },
+      withKey({ role: 'selectAll', label: T('main.selectAll') }, keys.selectAll),   // Windows/Linux: Ctrl+Shift+A, so plain Ctrl+A reaches the shell
     ] },
     { label: T('main.view'), submenu: [{ label: sceneHidden ? T('main.showOffice') : T('main.hideOffice'), accelerator: 'CmdOrCtrl+Alt+O', click: () => send('scene:toggle') }, { type: 'separator' }, { role: 'reload', label: T('main.reload') }, { role: 'toggleDevTools', label: T('main.devTools') }, { type: 'separator' }, { role: 'togglefullscreen', label: T('main.fullscreen') }] },
     { role: 'windowMenu', label: T('main.window') },

@@ -1046,8 +1046,8 @@ test('platform: pano komutları Wayland\'de önce wl-paste, X11\'de önce xclip'
 });
 
 test('platform: kısayollar macOS ⌘ (rol kısayolları), Linux Ctrl+Shift', () => {
-  assert.deepEqual(OS.shortcuts('darwin'), { paste: 'CmdOrCtrl+V', copy: null, cut: null });
-  assert.deepEqual(OS.shortcuts('linux'), { paste: 'Ctrl+Shift+V', copy: 'Ctrl+Shift+C', cut: 'Ctrl+Shift+X' });
+  assert.deepEqual(OS.shortcuts('darwin'), { paste: 'CmdOrCtrl+V', copy: null, cut: null, selectAll: null });
+  assert.deepEqual(OS.shortcuts('linux'), { paste: 'Ctrl+Shift+V', copy: 'Ctrl+Shift+C', cut: 'Ctrl+Shift+X', selectAll: 'Ctrl+Shift+A' });
 });
 
 // ---- tabs and worktrees (contract v3.0)

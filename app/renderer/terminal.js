@@ -4,6 +4,7 @@ import { Terminal } from '../node_modules/@xterm/xterm/lib/xterm.mjs';
 import { FitAddon } from '../node_modules/@xterm/addon-fit/lib/addon-fit.mjs';
 import { t } from './i18n.js';
 import { platform, isMac, isModKey, keyOf } from './platform.js';
+import { isTerminalSelectAllKey } from '../src/select-all.mjs';
 import { translateKey, isPasteKey, pasteAction, MOUSE_OFF, shouldReportSize } from '../src/terminal-keys.mjs';
 import { terminalTheme } from '../src/appearance.mjs';
 
@@ -118,6 +119,17 @@ export function mountTerminal(el, { projectId, theme, restartable = !String(proj
     // macOS: ⌘V and ⌘⇧V (Shift optional, as before); Linux: Ctrl+Shift+V; Windows: Ctrl+V and Ctrl+Shift+V
     if (isPasteKey(ev, platform)) {
       if (ev.type === 'keydown') { ev.preventDefault(); if (once()) paste(); }
+      return false;
+    }
+    // Windows/Linux: Ctrl+Shift+A selects all of the terminal (plain Ctrl+A stays the shell's line-start key);
+    // Ctrl+Shift+C copies the terminal selection.
+    if (isTerminalSelectAllKey(ev, isMac)) {
+      if (ev.type === 'keydown') { ev.preventDefault(); term.selectAll(); }
+      return false;
+    }
+    if (ev.type === 'keydown' && !isMac && isModKey(ev) && keyOf(ev) === 'c' && term.hasSelection()) {
+      ev.preventDefault();
+      navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
       return false;
     }
     if (ev.type !== 'keydown' || isMac || !isModKey(ev)) return true;
