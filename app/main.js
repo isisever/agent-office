@@ -47,6 +47,7 @@ const PF = require('./src/project-files.js');
 const OD = require('./src/office-directory.js');
 const ST = require('./src/staff.js');
 const FM = require('./src/file-match.js');           // v3.109 "@" files and Show in Finder in the chat
+const PHONE_ATTACH = require('./src/phone-attach.js');   // files a phone attaches to a message
 const RW = require('./src/role-wizard.js');
 // v3.85 mail: accounts, the outbox, the read-only readers, the guard and the desk's mail server
 const MG = require('./src/mail/guard.js');
@@ -7360,7 +7361,7 @@ function pushCtlAsks() {
   } catch (e) { console.error('ctl asks:', e.message); }
 }
 /** v3.178 a phone's ctl-send / ctl-answer / ctl-stop → 'ok' or an ack refusal reason. */
-function ctlOp(op, id, { text, fresh, askId, answer, late, delivered }) {
+function ctlOp(op, id, { text, fresh, attachments, askId, answer, late, delivered }) {
   id = String(id);
   if (op === 'retry') return ctlRetry({ load: loadHqBoard, save: saveHqBoard, maxOpen: HQ.MAX_OPEN, writable: stateWritable, brief: (tid) => { const f = HQ.taskFile(hqDir(), tid, 'brief.md'); return f ? fs.readFileSync(f, 'utf8') : ''; }, dispatch: (args) => hqDispatch(args, { keepRequest: true }) }, id);   // a phone's HQ Retry: the id is a board task
   const r = P.resolvePty(state, id);
@@ -7368,6 +7369,11 @@ function ctlOp(op, id, { text, fresh, askId, answer, late, delivered }) {
   if (!r || (op !== 'answer' && (r.tab || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID))) return 'unknown-project';   // HQ goes only through ctl-hq; a personal workspace is never remote
   if (op !== 'answer' && P.engineOf(r.project) !== 'claude') return 'engine';
   const t = terms.get(id);
+  if (op === 'send' && attachments) {   // a phone's files: saved under the app's folder and mentioned as @paths in the message
+    const paths = PHONE_ATTACH.saveAttachments(path.join(app.getPath('userData'), 'phone-attachments'), attachments);
+    if (!paths) return 'bad-attachment';
+    text = [text, ...paths.map(FM.mention)].join(' ');
+  }
   if (op === 'send') return ctlQueue.submit(id, text, { late, delivered, fresh: fresh === true });   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
   return ctlOpNow(op, id, { askId, answer }, r, t);
 }

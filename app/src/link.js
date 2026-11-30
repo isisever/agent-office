@@ -7,6 +7,7 @@ const { renameRetry } = require('./sealed.js');
 const path = require('path');
 const { EventEmitter } = require('events');
 const C = require('./link-core.js');
+const PA = require('./phone-attach.js');
 const W = require('./link-wire.js');
 
 const OWED_MS = 4 * 3600 * 1000 + 30 * 60 * 1000;
@@ -1128,7 +1129,8 @@ class Link extends EventEmitter {
       if (m.t === 'ctl-send') {
         const s = C.sanitizeCommand(m.text);
         if (!s.ok) return ack('rejected', W.CTL_ACK_REASONS.includes(s.reason) ? s.reason : 'failed');
-        arg = { text: s.text, ...(m.fresh === true ? { fresh: true } : {}) };
+        if (m.attachments !== undefined && !PA.cleanAttachments(m.attachments)) return ack('rejected', 'bad-attachment');
+        arg = { text: s.text, ...(m.fresh === true ? { fresh: true } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) };
       } else if (m.t === 'ctl-answer') arg = { askId: m.askId, answer: m.answer };
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       // the host replies 'ok' or a refusal reason; send is only queued into the session, answer and stop are done

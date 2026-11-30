@@ -158,6 +158,18 @@ struct SendIssue: Equatable {
   var text: String
   var reason: String
   var fresh: Bool = false
+  var attachments: [Attachment] = []
+}
+
+/// A file or photo attached to a message: sent inline (base64) in the ctl-send, so the total is small (see Attachment.maxBytes).
+struct Attachment: Equatable, Identifiable {
+  let id = UUID()
+  var name: String
+  var data: Data
+  /// The desktop accepts 44 KB of base64 for all files of one message (a wire line is 64 KB); this is the raw share of it.
+  static let maxTotalBytes = 32 * 1024
+  static let maxCount = 3
+  var wire: [String: String] { ["name": name, "data": data.base64EncodedString()] }
 }
 
 private struct PendingAck {
@@ -166,6 +178,7 @@ private struct PendingAck {
   var text: String?
   var askId: String?
   var fresh: Bool = false
+  var attachments: [Attachment] = []
 }
 
 // MARK: - Model
@@ -558,18 +571,20 @@ final class WorkletModel: ObservableObject {
     try? await Task.sleep(nanoseconds: 700_000_000)
   }
 
-  func sendToProject(_ project: String, _ text: String, fresh: Bool = false) {
-    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+  func sendToProject(_ project: String, _ text: String, fresh: Bool = false, attachments: [Attachment] = []) {
+    var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if t.isEmpty && !attachments.isEmpty { t = String(localized: "See the attached file.") }   // the desktop refuses an empty text
     guard !t.isEmpty else { return }
-    guard isOnline else { sendIssue[project] = SendIssue(text: t, reason: "offline", fresh: fresh); return }
+    guard isOnline else { sendIssue[project] = SendIssue(text: t, reason: "offline", fresh: fresh, attachments: attachments); return }
     sendIssue[project] = nil
     var body: [String: Any] = ["t": "ctl-send", "project": project, "text": t]
+    if !attachments.isEmpty { body["attachments"] = attachments.map { $0.wire } }
     if fresh { body["fresh"] = true }   // the "New message to this project" card: start a new session, not the main one
-    request(PendingAck(op: "send", project: project, text: t, fresh: fresh), body, busyKey: "send:\(project)")
+    request(PendingAck(op: "send", project: project, text: t, fresh: fresh, attachments: attachments), body, busyKey: "send:\(project)")
   }
 
   func resetFreshStarted(_ project: String) { freshStarted[project] = nil }
-  func retrySend(_ project: String) { if let i = sendIssue[project] { sendToProject(project, i.text, fresh: i.fresh) } }
+  func retrySend(_ project: String) { if let i = sendIssue[project] { sendToProject(project, i.text, fresh: i.fresh, attachments: i.attachments) } }
   func dismissIssue(_ project: String) { sendIssue[project] = nil }
 
   func answer(_ ask: Ask, _ answer: [String: Any]) {
@@ -629,7 +644,7 @@ final class WorkletModel: ObservableObject {
         if streams[a.project]?.ended != nil && openIds[a.project] == nil { open(a.project) }
       }
       if a.fresh { freshStarted[a.project] = status != "rejected" }
-      if status == "rejected" { sendIssue[a.project] = SendIssue(text: a.text ?? "", reason: reason ?? "failed", fresh: a.fresh) }
+      if status == "rejected" { sendIssue[a.project] = SendIssue(text: a.text ?? "", reason: reason ?? "failed", fresh: a.fresh, attachments: a.attachments) }
     case "answer":
       if let askId = a.askId {
         busy.remove("answer:\(askId)")
