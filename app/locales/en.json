@@ -2552,6 +2552,7 @@
     "touchIdYes": "Touch ID is available on this Mac.",
     "touchIdNo": "Touch ID is not available on this Mac.",
     "needAccessibility": "Allow Agent Office in System Settings > Privacy & Security > Accessibility, or Away mode cannot lock this Mac if the cover fails.",
+    "needPin": "Set an unlock PIN first",
     "needUnlock": "Set an unlock PIN first (no Touch ID here), or Away mode cannot be turned on.",
     "setPin": "Set unlock PIN",
     "changePin": "Change PIN",

@@ -4033,7 +4033,8 @@ const phonePush = PP.createPhonePush({
 const awayPinFile = () => path.join(app.getPath('userData'), 'away-pin.json');
 const readAwayPin = () => { try { const r = JSON.parse(fs.readFileSync(awayPinFile(), 'utf8')).record; return typeof r === 'string' ? r : null; } catch { return null; } };
 let awaySink = null;   // the link host's setAway
-const away = AM.createAway({ BrowserWindow, screen, systemPreferences, app, ipcMain }, {
+try { require('./src/away-failsafe.js').clearStale(); } catch { /* none */ }   // Away never persists across restarts: disarm any leftover watchdog
+const away = AM.createAway({ BrowserWindow, screen, systemPreferences, app, ipcMain, globalShortcut: require('electron').globalShortcut, powerSaveBlocker: require('electron').powerSaveBlocker }, {
   getPinRecord: readAwayPin,
   onChange: (on) => { try { awaySink?.(on); } catch { /* best effort */ } send('away:state', { on }); },
   onFailSafe: (why) => console.error('away mode fail-safe lock:', why),

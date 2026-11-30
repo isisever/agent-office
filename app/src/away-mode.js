@@ -31,6 +31,7 @@ function verifyPin(pin, record, crypto = nodeCrypto) {
   return crypto.timingSafeEqual(got, Buffer.from(hashHex, 'hex'));
 }
 
+const ESCAPE_KEY = 'CommandOrControl+Alt+Control+U';   // emergency local unlock prompt (Touch ID or PIN box)
 const PAGE = path.join(__dirname, 'away.html');
 const PRELOAD = path.join(__dirname, 'away-preload.js');
 
@@ -42,7 +43,7 @@ const PRELOAD = path.join(__dirname, 'away-preload.js');
 function pauseFor(n) { return Math.min(PAUSE_MS * 2 ** n, 3_600_000); }
 
 function createAway(electron, opts = {}) {
-  const { BrowserWindow, screen, systemPreferences, app, ipcMain } = electron;
+  const { BrowserWindow, screen, systemPreferences, app, ipcMain, globalShortcut, powerSaveBlocker } = electron;
   const platform = electron.platform || process.platform;
   const now = electron.now || Date.now;
   const getPinRecord = opts.getPinRecord || (() => null);
@@ -54,6 +55,9 @@ function createAway(electron, opts = {}) {
   let listening = false;
   let watchdog = null;
   let lockouts = 0;      // pauses served since the last unlock: each doubles the next one
+  let healthy = false;   // a cover finished loading once: only then is the watchdog armed and a failure a respawn instead of an abort
+  let respawns = [];     // timestamps of recent cover respawns (max 3 per minute)
+  let blockers = [];     // powerSaveBlocker ids held while Away is on
   let tripped = false;   // the fail-safe lock already fired for this activation
   const lockNow = opts.lockNow || (() => require('./away-failsafe.js').realLock());
   const startWatchdog = opts.startWatchdog || (() => require('./away-failsafe.js').startWatchdog());
@@ -62,10 +66,45 @@ function createAway(electron, opts = {}) {
   function failSafe(why) {
     if (!active || tripped) return false;
     tripped = true;
+    teardown();   // covers first: they must never outlive Away, whatever the lock does next
     try { Promise.resolve(lockNow(why)).catch(() => {}); } catch { /* best effort */ }
     opts.onFailSafe?.(why);
-    teardown();
     return true;
+  }
+
+  /** A cover died or never loaded. Before any cover ever loaded: abort without a lock. After: respawn (3 per minute), then the real lock. */
+  function coverFailed(display, win, why, alreadyGone = false) {
+    if (!active || covers.get(display.id) !== win) return;
+    covers.delete(display.id);
+    if (!alreadyGone) destroyCover(win);
+    if (!healthy) return void abort(why);
+    const t = now();
+    respawns = respawns.filter((x) => t - x < 60_000);
+    if (respawns.length >= 3) return void failSafe(why);
+    respawns.push(t);
+    try { cover(display); } catch { failSafe(why); }
+  }
+
+  /** First loaded cover: only now does the detached watchdog arm (it never runs against a cover that never worked). */
+  function heartbeat() {
+    if (!active || healthy) return;
+    healthy = true;
+    try { watchdog = startWatchdog(); } catch { abort('no-watchdog'); }
+  }
+
+  /** The cover itself is broken: end Away without a real lock (nothing was hidden behind it that needs protecting). */
+  function abort(why) {
+    if (!active) return false;
+    tripped = true;
+    teardown();
+    opts.onFailSafe?.(why);
+    return true;
+  }
+
+  /** Releases a cover completely (kiosk presentation options, level, listeners) and destroys it; its 'closed' is expected. */
+  function destroyCover(win) {
+    try { win.removeAllListeners?.('closed'); win.removeAllListeners?.('hide'); win.removeAllListeners?.('minimize'); win.removeAllListeners?.('close'); } catch { /* gone */ }
+    for (const fn of [() => win.setKiosk?.(false), () => win.setFullScreen?.(false), () => win.setAlwaysOnTop?.(false), () => win.hide?.(), () => win.destroy()]) { try { fn(); } catch { /* gone */ } }
   }
 
   const touchIdOk = () => { try { return platform === 'darwin' && !!systemPreferences?.canPromptTouchID?.(); } catch { return false; } };
@@ -89,10 +128,17 @@ function createAway(electron, opts = {}) {
     try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch { /* best effort */ }
     try { win.setBounds(b); } catch { /* best effort */ }
     win.on('close', (e) => { if (active) e.preventDefault(); });   // Cmd+W and friends
-    win.on('closed', () => { if (covers.get(display.id) === win) covers.delete(display.id); failSafe('overlay-closed'); });
-    win.on('hide', () => failSafe('overlay-hidden'));
-    win.on('minimize', () => failSafe('overlay-hidden'));
-    win.webContents?.on?.('render-process-gone', () => failSafe('overlay-crashed'));
+    // Only a genuine death of an expected-alive cover counts (expected destroys remove 'closed' first).
+    win.on('closed', () => { if (covers.get(display.id) === win) coverFailed(display, win, 'overlay-closed', true); });
+    // hide / minimize / blur / display sleep / lock events are NOT failures: bring the cover back instead.
+    const reshow = () => { if (active && covers.get(display.id) === win && win.isVisible?.() !== true) { try { win.show(); } catch { /* gone */ } } };
+    win.on('hide', reshow);
+    win.on('minimize', reshow);
+    win.webContents?.on?.('render-process-gone', () => coverFailed(display, win, 'overlay-crashed'));
+    win.webContents?.on?.('did-finish-load', () => heartbeat());
+    // A cover that could not be shown (page or preload failed) has no unlock UI: abort cleanly, state off, and never lock.
+    win.webContents?.on?.('did-fail-load', (_e, _code, _d, _u, isMainFrame) => { if (isMainFrame !== false) coverFailed(display, win, 'overlay-load-failed'); });
+    win.webContents?.on?.('preload-error', () => coverFailed(display, win, 'overlay-load-failed'));
     win.webContents?.on?.('before-input-event', (e, input) => {   // swallow keys that would leave the cover
       if (active && input && (input.meta || input.alt || input.control) && /^(q|w|h|m|tab)$/i.test(input.key || '')) e.preventDefault();
     });
@@ -107,7 +153,7 @@ function createAway(electron, opts = {}) {
   }
   function reconcileNow() {
     const ids = new Set(screen.getAllDisplays().map((d) => d.id));
-    for (const [id, win] of [...covers]) if (!ids.has(id)) { covers.delete(id); try { win.removeAllListeners?.('closed'); win.destroy(); } catch { /* gone */ } }   // expected destroy: its 'closed' must not trip the fail-safe
+    for (const [id, win] of [...covers]) if (!ids.has(id)) { covers.delete(id); destroyCover(win); }   // expected destroy: its 'closed' must not trip the fail-safe
     for (const d of screen.getAllDisplays()) {
       if (covers.has(d.id)) { try { covers.get(d.id).setBounds(d.bounds); } catch { /* gone */ } } else cover(d);
     }
@@ -116,16 +162,20 @@ function createAway(electron, opts = {}) {
 
   function enable() {
     if (active) return { ok: true, on: true };
-    if (!hasLocalUnlock()) return { ok: false, reason: 'no-unlock' };   // never lock the person out of their own Mac
+    if (!getPinRecord()) return { ok: false, reason: 'no-pin' };   // a PIN is mandatory (Touch ID alone is not enough): never lock the person out of their own Mac
     if (!accessibilityOk()) return { ok: false, reason: 'no-accessibility' };   // the real lock is an osascript keystroke
-    try { watchdog = startWatchdog(); } catch { return { ok: false, reason: 'no-watchdog' }; }   // no fail-safe, no cover
-    active = true; tripped = false;
+    active = true; tripped = false; healthy = false; respawns = [];
     fails = 0; lockouts = 0; pausedUntil = 0;
     if (!listening) {
       listening = true;
       for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, onDisplay);
     }
-    reconcile();
+    try { globalShortcut?.register?.(ESCAPE_KEY, () => { if (active) tryUnlock(''); }); } catch { /* best effort */ }   // emergency local escape
+    try {   // keep macOS awake (no display sleep, so no screensaver or password-after-sleep lock) while the covers are up
+      blockers = ['prevent-display-sleep', 'prevent-app-suspension'].map((k) => powerSaveBlocker?.start?.(k)).filter((x) => x !== undefined);
+    } catch { /* best effort */ }
+    try { reconcileNow(); } catch { teardown(); return { ok: false, reason: 'failed' }; }   // a cover that cannot even be created: no lock
+    if (!active) return { ok: false, reason: 'failed' };
     opts.onChange?.(true);
     return { ok: true, on: true };
   }
@@ -139,15 +189,28 @@ function createAway(electron, opts = {}) {
       listening = false;
       for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.removeListener?.(ev, onDisplay);
     }
-    for (const win of [...covers.values()]) { try { win.destroy(); } catch { /* gone */ } }
+    try { globalShortcut?.unregister?.(ESCAPE_KEY); } catch { /* gone */ }
+    for (const id of blockers) { try { powerSaveBlocker?.stop?.(id); } catch { /* gone */ } }
+    blockers = [];
+    const leftover = covers.size > 0;
+    for (const win of [...covers.values()]) destroyCover(win);
     covers.clear();
-    if (was) opts.onChange?.(false);
+    if (was || leftover) opts.onChange?.(false);
   }
 
+  /** Always ends Away: even when the state diverged (not active, covers left), covers go and the true state is pushed. */
   function disable() {
-    if (!active) return { ok: true, on: false };
+    const was = active;
     teardown();
+    if (!was) opts.onChange?.(false);
     return { ok: true, on: false };
+  }
+
+  /** Touch ID dialogs sit below a screen-saver-level kiosk cover: lower every cover while the prompt is up. */
+  function setCoverLevel(high) {
+    for (const win of covers.values()) {
+      for (const fn of [() => win.setKiosk?.(high), () => (high ? win.setAlwaysOnTop(true, 'screen-saver') : win.setAlwaysOnTop(false))]) { try { fn(); } catch { /* gone */ } }
+    }
   }
 
   /** Local unlock attempt from a cover window: Touch ID first, else the PIN. */
@@ -155,8 +218,10 @@ function createAway(electron, opts = {}) {
     if (!active) return { ok: true };
     // Touch ID is not subject to the PIN lockout: wrong PINs must not lock the owner out.
     if (!pin && touchIdOk()) {
-      try { await systemPreferences.promptTouchID('unlock Agent Office'); disable(); return { ok: true }; } catch { return { ok: false, reason: 'cancelled' }; }
+      setCoverLevel(false);
+      try { await systemPreferences.promptTouchID('unlock Agent Office'); disable(); return { ok: true }; } catch { if (active) setCoverLevel(true); return { ok: false, reason: 'cancelled' }; }
     }
+    if (!pin && !touchIdOk()) { for (const w of covers.values()) { try { w.show(); w.focus(); w.webContents.send?.('away:focus-pin'); } catch { /* gone */ } } return { ok: false, reason: 'no-pin-given' }; }
     if (now() < pausedUntil) return { ok: false, reason: 'paused', retryMs: pausedUntil - now() };
     const rec = getPinRecord();
     if (!rec) return { ok: false, reason: 'no-pin' };
@@ -180,7 +245,7 @@ function createAway(electron, opts = {}) {
     ipcMain?.handle('away:info', () => ({ touchId: touchIdOk(), pin: !!getPinRecord() }));
   }
 
-  return { enable, disable, onAppExit, failSafe, isActive: () => active, tryUnlock, blockQuit, register, hasLocalUnlock, coverCount: () => covers.size, app };
+  return { abort, enable, disable, onAppExit, failSafe, isActive: () => active, tryUnlock, blockQuit, register, hasLocalUnlock, coverCount: () => covers.size, app };
 }
 
 /**
@@ -192,10 +257,10 @@ function handleAwayCommand(away, { authed, on }) {
   if (authed !== true) return 'not-allowed';
   if (typeof on !== 'boolean') return 'failed';
   const r = on ? away.enable() : away.disable();
-  return r.ok ? 'ok' : r.reason === 'no-unlock' ? 'no-unlock' : r.reason === 'no-accessibility' ? 'no-accessibility' : 'failed';
+  return r.ok ? 'ok' : r.reason === 'no-pin' ? 'no-pin' : r.reason === 'no-unlock' ? 'no-unlock' : r.reason === 'no-accessibility' ? 'no-accessibility' : 'failed';
 }
 
 /** away:set from the app window: it may turn Away on, never off (off needs Touch ID / PIN / phone). */
 function rendererSet(away, on) { return on ? away.enable() : away.isActive() ? { ok: false, reason: 'not-allowed' } : { ok: true, on: false }; }
 
-module.exports = { createAway, rendererSet, pauseFor, handleAwayCommand, hashPin, verifyPin, validPin, PIN_MIN, PIN_MAX, MAX_FAILS, PAUSE_MS };
+module.exports = { ESCAPE_KEY, createAway, rendererSet, pauseFor, handleAwayCommand, hashPin, verifyPin, validPin, PIN_MIN, PIN_MAX, MAX_FAILS, PAUSE_MS };

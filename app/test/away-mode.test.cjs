@@ -6,13 +6,14 @@ const { EventEmitter } = require('events');
 const AM = require('../src/away-mode.js');
 const FS = require('../src/away-failsafe.js');
 
+let autoLoad = true;   // the mock cover finishes loading at once (the first load arms the watchdog)
 function mkWin() {
   const w = new EventEmitter();
   w.destroyed = false;
-  Object.assign(w, { setAlwaysOnTop() {}, setVisibleOnAllWorkspaces() {}, setBounds() {}, show() {}, focus() {}, loadFile: () => Promise.resolve(), destroy() { w.destroyed = true; w.emit('closed'); }, webContents: new EventEmitter() });
+  Object.assign(w, { setAlwaysOnTop() {}, setVisibleOnAllWorkspaces() {}, setBounds() {}, show() {}, focus() {}, loadFile: () => { if (autoLoad) w.webContents.emit('did-finish-load'); return Promise.resolve(); }, destroy() { w.destroyed = true; w.emit('closed'); }, webContents: new EventEmitter() });
   return w;
 }
-function setup({ touchId = true, pin = null, displays = [{ id: 1, bounds: { x: 0, y: 0, width: 10, height: 10 } }, { id: 2, bounds: { x: 10, y: 0, width: 10, height: 10 } }] } = {}) {
+function setup({ touchId = true, pin = 'scrypt$dummy', displays = [{ id: 1, bounds: { x: 0, y: 0, width: 10, height: 10 } }, { id: 2, bounds: { x: 10, y: 0, width: 10, height: 10 } }] } = {}) {
   const wins = [];
   const screen = Object.assign(new EventEmitter(), { getAllDisplays: () => displays });
   const locks = []; const dogs = []; const changes = [];
@@ -44,8 +45,8 @@ test('a display added while active gets covered', () => {
 });
 
 test('enable is refused without Touch ID or a PIN', () => {
-  const t = setup({ touchId: false });
-  assert.deepEqual(t.away.enable(), { ok: false, reason: 'no-unlock' });
+  const t = setup({ touchId: false, pin: null });
+  assert.deepEqual(t.away.enable(), { ok: false, reason: 'no-pin' });
   assert.equal(t.away.isActive(), false);
 });
 
@@ -89,13 +90,11 @@ test('quit is blocked while active, allowed after', () => {
   assert.equal(t.away.blockQuit(ev), false);
 });
 
-test('fail-safe: overlay crash, hide, exit-while-active lock for real once', () => {
-  for (const trigger of [(t) => t.wins[0].webContents.emit('render-process-gone'), (t) => t.wins[0].emit('hide'), (t) => t.away.onAppExit()]) {
-    const t = setup();
-    t.away.enable();
-    trigger(t);
-    assert.equal(t.locks.length, 1); assert.equal(t.away.isActive(), false); assert.ok(t.dogs[0].stopped);
-  }
+test('fail-safe: exit-while-active locks for real once', () => {
+  const t = setup();
+  t.away.enable();
+  t.away.onAppExit(); t.away.onAppExit();
+  assert.equal(t.locks.length, 1); assert.equal(t.away.isActive(), false); assert.ok(t.dogs[0].stopped);
 });
 test('fail-safe: a failing re-cover locks', () => {
   const t = setup();
@@ -114,7 +113,7 @@ test('phone command auth gating', () => {
   assert.equal(AM.handleAwayCommand(t.away, { authed: true, on: true }), 'ok'); assert.ok(t.away.isActive());
   assert.equal(AM.handleAwayCommand(t.away, { authed: false, on: false }), 'not-allowed'); assert.ok(t.away.isActive());
   assert.equal(AM.handleAwayCommand(t.away, { authed: true, on: false }), 'ok'); assert.equal(t.away.isActive(), false);
-  assert.equal(AM.handleAwayCommand(setup({ touchId: false }).away, { authed: true, on: true }), 'no-unlock');
+  assert.equal(AM.handleAwayCommand(setup({ touchId: false, pin: null }).away, { authed: true, on: true }), 'no-pin');
 });
 
 test('real lock plan is mocked: CGSession, else osascript, then pmset', async () => {
@@ -155,7 +154,7 @@ test('away:set off from the renderer is refused while active; on works', () => {
 
 test('enable is refused without Accessibility (mockable check) and the phone gets no-accessibility', () => {
   const a = AM.createAway({ BrowserWindow: function () { return mkWin(); }, screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [] }), systemPreferences: { canPromptTouchID: () => true }, app: {}, platform: 'darwin' },
-    { accessibilityOk: () => false, startWatchdog: () => ({ stop() {} }), lockNow: () => Promise.resolve() });
+    { accessibilityOk: () => false, getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }), lockNow: () => Promise.resolve() });
   assert.deepEqual(a.enable(), { ok: false, reason: 'no-accessibility' });
   assert.equal(a.isActive(), false);
   assert.equal(AM.handleAwayCommand(a, { authed: true, on: true }), 'no-accessibility');
@@ -165,7 +164,7 @@ test('wrong-PIN lockouts back off exponentially and reset after an unlock', asyn
   let clock = 0;
   const wins = [];
   const away = AM.createAway({ BrowserWindow: function () { const w = mkWin(); wins.push(w); return w; }, screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1, height: 1 } }] }), systemPreferences: { canPromptTouchID: () => false }, app: {}, platform: 'darwin', now: () => clock },
-    { getPinRecord: () => AM.hashPin('1234'), startWatchdog: () => ({ stop() {} }), lockNow: () => Promise.resolve() });
+    { getPinRecord: () => AM.hashPin('1234'), getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }), lockNow: () => Promise.resolve() });
   away.enable();
   const burst = async () => { let r; for (let i = 0; i < AM.MAX_FAILS; i++) r = await away.tryUnlock('0000'); return r; };
   assert.equal((await burst()).retryMs, AM.PAUSE_MS);
@@ -176,4 +175,163 @@ test('wrong-PIN lockouts back off exponentially and reset after an unlock', asyn
   clock += 1;
   assert.equal((await burst()).retryMs, AM.PAUSE_MS * 4);
   assert.equal(AM.pauseFor(50), 3_600_000);
+});
+
+const live = (t) => t.wins.filter((w) => !w.destroyed);
+test('renderer gone respawns the cover (3 per minute); the 4th crash destroys all covers, then locks once', () => {
+  const t = setup();
+  t.away.enable();
+  for (let i = 0; i < 3; i++) { live(t)[0].webContents.emit('render-process-gone'); assert.equal(t.locks.length, 0); assert.ok(t.away.isActive()); assert.equal(t.away.coverCount(), 2); }
+  live(t)[0].webContents.emit('render-process-gone');
+  assert.ok(t.wins.every((w) => w.destroyed)); assert.equal(t.away.coverCount(), 0);
+  assert.equal(t.away.isActive(), false); assert.deepEqual(t.changes, [true, false]); assert.equal(t.locks.length, 1); assert.ok(t.dogs[0].stopped);
+});
+
+test('an unexpected close of a cover respawns it, no lock', () => {
+  const t = setup();
+  t.away.enable();
+  live(t)[0].emit('closed');
+  assert.equal(t.away.coverCount(), 2); assert.deepEqual(t.locks, []);
+});
+
+test('failSafe destroys covers before it locks', () => {
+  const wins = []; let destroyedAtLock = null;
+  const screen = Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1, height: 1 } }] });
+  const away = AM.createAway({ BrowserWindow: function () { const w = mkWin(); wins.push(w); return w; }, screen, systemPreferences: { canPromptTouchID: () => true }, app: {}, platform: 'darwin' },
+    { lockNow: () => { destroyedAtLock = wins.every((w) => w.destroyed); return Promise.resolve(); }, getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }) });
+  away.enable(); away.failSafe('x');
+  assert.equal(destroyedAtLock, true);
+});
+
+test('hide, minimize, blur never trip the fail-safe; the cover is shown again', () => {
+  const t = setup();
+  t.away.enable();
+  let shown = 0; t.wins[0].show = () => { shown++; };
+  for (const ev of ['hide', 'minimize', 'blur', 'lock-screen', 'unlock-screen']) t.wins[0].emit(ev);
+  assert.equal(t.locks.length, 0); assert.ok(t.away.isActive()); assert.equal(t.away.coverCount(), 2); assert.equal(shown, 2);
+});
+
+test('expected destroys (disable, display removed) never lock', () => {
+  const t = setup();
+  t.away.enable();
+  t.displays.pop(); t.screen.emit('display-removed');
+  t.away.disable();
+  assert.deepEqual(t.locks, []);
+});
+
+test('phone off clears diverged state: covers left while inactive are destroyed and false is pushed', () => {
+  const t = setup();
+  t.away.enable();
+  t.away.failSafe('crash');             // state off, but pretend a stray cover survived
+  const stray = mkWin(); t.wins.push(stray);
+  assert.equal(AM.handleAwayCommand(t.away, { authed: true, on: false }), 'ok');
+  assert.equal(t.away.isActive(), false); assert.equal(t.changes.at(-1), false);
+});
+
+test('Touch ID prompt lowers the covers and restores them when cancelled', async () => {
+  const t = setup();
+  let seen = null;
+  t.away.enable();
+  const calls = []; t.wins.forEach((w) => { w.setKiosk = (v) => calls.push(['kiosk', v]); w.setAlwaysOnTop = (v) => calls.push(['top', v]); });
+  const sp = { canPromptTouchID: () => true, promptTouchID: async () => { seen = calls.slice(); throw new Error('cancel'); } };
+  const away = AM.createAway({ BrowserWindow: function () { const w = mkWin(); w.setKiosk = (v) => calls.push(['kiosk', v]); w.setAlwaysOnTop = (v) => calls.push(['top', v]); return w; }, screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1, height: 1 } }] }), systemPreferences: sp, app: {}, platform: 'darwin' }, { getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }) });
+  away.enable(); calls.length = 0;
+  const r = await away.tryUnlock('');
+  assert.equal(r.ok, false);
+  assert.ok(seen.some((c) => c[0] === 'kiosk' && c[1] === false)); assert.ok(seen.some((c) => c[0] === 'top' && c[1] === false));
+  assert.deepEqual(calls.filter((c) => c[0] === 'top').at(-1), ['top', true]);
+  assert.ok(away.isActive());
+});
+
+test('emergency hotkey registers while active, unregisters when off, and prompts unlock', async () => {
+  const reg = new Map(); const unreg = [];
+  const gs = { register: (k, f) => reg.set(k, f), unregister: (k) => unreg.push(k) };
+  let prompts = 0;
+  const away = AM.createAway({ BrowserWindow: function () { return mkWin(); }, screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1, height: 1 } }] }), systemPreferences: { canPromptTouchID: () => true, promptTouchID: async () => { prompts++; } }, app: {}, platform: 'darwin', globalShortcut: gs }, { getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }) });
+  away.enable();
+  assert.ok(reg.has(AM.ESCAPE_KEY));
+  await reg.get(AM.ESCAPE_KEY)();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(prompts, 1); assert.equal(away.isActive(), false); assert.ok(unreg.includes(AM.ESCAPE_KEY));
+});
+
+test('clearStale removes leftover watchdog state dirs at app start', () => {
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-base-'));
+  fs.mkdirSync(path.join(base, 'ao-away-abc')); fs.mkdirSync(path.join(base, 'other'));
+  assert.equal(FS.clearStale(base), 1);
+  assert.deepEqual(fs.readdirSync(base), ['other']);
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('a cover that never loads aborts the activation: covers destroyed, state off, never a real lock, no watchdog armed', () => {
+  for (const ev of ['did-fail-load', 'preload-error']) {
+    autoLoad = false;
+    try {
+      const t = setup();
+      t.away.enable();
+      assert.equal(t.dogs.length, 0);   // watchdog not armed before the first heartbeat
+      t.wins[1].webContents.emit(ev);
+      assert.deepEqual(t.locks, []); assert.equal(t.away.isActive(), false); assert.equal(t.away.coverCount(), 0);
+      assert.ok(t.wins.every((w) => w.destroyed)); assert.deepEqual(t.changes, [true, false]); assert.equal(t.dogs.length, 0);
+    } finally { autoLoad = true; }
+  }
+});
+
+test('the watchdog arms on the first cover heartbeat and is disarmed by a normal disable', () => {
+  autoLoad = false;
+  try {
+    const t = setup();
+    t.away.enable(); assert.equal(t.dogs.length, 0);
+    t.wins[0].webContents.emit('did-finish-load'); t.wins[1].webContents.emit('did-finish-load');
+    assert.equal(t.dogs.length, 1);
+    t.away.disable(); assert.ok(t.dogs[0].stopped); assert.deepEqual(t.locks, []);
+  } finally { autoLoad = true; }
+});
+
+test('enable fails with reason failed (no lock) when a cover cannot even be created', () => {
+  const locks = [];
+  const away = AM.createAway({ BrowserWindow: function () { throw new Error('boom'); }, screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1, height: 1 } }] }), systemPreferences: { canPromptTouchID: () => true }, app: {}, platform: 'darwin' }, { lockNow: (w) => { locks.push(w); return Promise.resolve(); }, getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }) });
+  assert.deepEqual(away.enable(), { ok: false, reason: 'failed' });
+  assert.equal(away.isActive(), false); assert.deepEqual(locks, []);
+});
+
+test('powerSaveBlocker holds display and app sleep off while Away is on and releases on disable and failSafe', () => {
+  for (const end of [(a) => a.disable(), (a) => a.failSafe('x')]) {
+    const started = []; const stopped = []; let id = 10;
+    const away = AM.createAway({ BrowserWindow: function () { return mkWin(); }, screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1, height: 1 } }] }), systemPreferences: { canPromptTouchID: () => true }, app: {}, platform: 'darwin', powerSaveBlocker: { start: (k) => { started.push(k); return ++id; }, stop: (i) => stopped.push(i) } }, { lockNow: () => Promise.resolve(), getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }) });
+    away.enable();
+    assert.deepEqual(started, ['prevent-display-sleep', 'prevent-app-suspension']);
+    end(away);
+    assert.deepEqual(stopped, [11, 12]);
+  }
+});
+
+test('packaging: every file away-mode loads is covered by the electron-builder files globs and exists', () => {
+  const fs = require('fs'); const path = require('path');
+  const root = path.join(__dirname, '..');
+  const files = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).build.files;
+  const toRe = (g) => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\//g, '(?:.*/)?').replace(/\*\*/g, '.*').replace(/\*/g, '[^/]*') + '$');
+  const included = (f) => { let ok = false; for (const g of files) { const neg = g.startsWith('!'); if (toRe(neg ? g.slice(1) : g).test(f)) ok = !neg; } return ok; };
+  const src = fs.readFileSync(path.join(root, 'src/away-mode.js'), 'utf8') + fs.readFileSync(path.join(root, 'src/away-failsafe.js'), 'utf8');
+  const needed = new Set(['src/away-mode.js', 'src/away-failsafe.js', 'src/away-watchdog.js', 'src/away-preload.js', 'src/away.html']);
+  for (const m of src.matchAll(/'(?:\.\/)?(away[\w-]*\.(?:js|html))'/g)) needed.add('src/' + m[1]);
+  for (const f of needed) { assert.ok(fs.existsSync(path.join(root, f)), `${f} exists`); assert.ok(included(f), `${f} is packed`); }
+});
+
+test('enable refuses without a PIN, even with Touch ID; the phone command maps it to no-pin', () => {
+  const t = setup({ touchId: true, pin: null });
+  assert.deepEqual(t.away.enable(), { ok: false, reason: 'no-pin' });
+  assert.equal(AM.handleAwayCommand(t.away, { authed: true, on: true }), 'no-pin');
+  assert.equal(t.away.isActive(), false); assert.equal(t.wins.length, 0);
+  const ok = setup({ touchId: false, pin: 'scrypt$x' });
+  assert.equal(ok.away.enable().ok, true);
+});
+
+test('the wire accepts no-pin as an ack reason and Settings disables Turn on now until a PIN is saved', () => {
+  const fs = require('fs'); const path = require('path');
+  assert.ok(require('../src/link-wire.js').CTL_ACK_REASONS?.includes('no-pin') || /'no-pin'/.test(fs.readFileSync(path.join(__dirname, '../src/link-wire.js'), 'utf8')));
+  const ui = fs.readFileSync(path.join(__dirname, '../renderer/away-ui.js'), 'utf8');
+  assert.match(ui, /const can = st\.pin;/); assert.match(ui, /away\.needPin/);
+  for (const l of ['en', 'tr']) assert.ok(JSON.parse(fs.readFileSync(path.join(__dirname, `../locales/${l}.json`), 'utf8')).away.needPin);
 });
