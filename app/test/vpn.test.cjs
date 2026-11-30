@@ -427,3 +427,26 @@ test('forticlient: every osascript call runs with a UTF-8 locale and utf8 decodi
   for (const o of seen) assert.deepEqual([o.env.LANG, o.env.LC_ALL, o.encoding], ['en_US.UTF-8', 'en_US.UTF-8', 'utf8']);
   assert.match(V.FORTI_UI_SCRIPT, /on error\n\s+set out to out & linefeed\n/);
 });
+
+test('forticlient: findTitleIndex matches NFD vs NFC, trims, and folds Turkish casing', () => {
+  const nfd = 'Tavuk Dünyası';
+  const nfc = 'Tavuk Dünyası';
+  assert.notEqual(nfd, nfc);
+  assert.equal(V.findTitleIndex(['Almanya', nfd], nfc), 1);
+  assert.equal(V.findTitleIndex(['Almanya', nfc], nfd), 1);
+  assert.equal(V.findTitleIndex(['', '  Tavuk Dünyası '], nfc), 1);
+  assert.equal(V.findTitleIndex(['x', 'TAVUK DÜNYASI'], nfc), 1);
+  assert.equal(V.findTitleIndex(['ISPARTA'], 'ısparta'), 0);            // I vs dotless i via the tr locale
+  assert.equal(V.findTitleIndex(['Almanya'], 'Protalya'), -1);
+  assert.equal(V.findTitleIndex([], 'Protalya'), -1);
+});
+
+test('forticlient: the UI script keeps the menu open until the click and has a close action', () => {
+  const s = V.FORTI_UI_SCRIPT;
+  assert.match(s, /act is "close"/);
+  assert.match(s, /set isOpen to/);
+  assert.match(s, /AXComboBox/);
+  assert.ok(!/key code 53',\n\s+'        return out'/.test(s), 'titles must not close the menu before returning');
+  assert.match(s, /repeat 20 times'?,?\s*'?\s*if \(count of windows\) > 0/);
+  assert.ok(!s.includes('Tavuk'));
+});

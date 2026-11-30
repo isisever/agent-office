@@ -99,7 +99,7 @@ const pruneStaleMfa = (o) => Object.fromEntries(Object.entries(o && typeof o ===
 /**
  * System Events script that drives the FortiClient window (its web UI is exposed through AXManualAccessibility).
  * argv: action ('titles' | 'connect' | 'disconnect') and an argument. 'titles' prints the selected title, then every popup item title
- * (one per line). 'connect' takes the 1-based popup index to select (0 keeps the current one). The profile name never reaches the
+ * (one per line) and LEAVES THE MENU OPEN; 'connect' then clicks the item in that same open menu (it only opens the menu itself if it is closed) so the list cannot close in between; 'close' sends Escape. 'connect' takes the 1-based popup index to select (0 keeps the current one). The profile name never reaches the
  * script: names are matched in JS (Unicode-normalized), so the script only ever sees an index.
  * Needs the Accessibility permission for the calling app. No credential is typed: FortiClient uses its saved login.
  */
@@ -120,7 +120,7 @@ const FORTI_UI_SCRIPT = [
   '      try',
   '        set value of attribute "AXManualAccessibility" to true',
   '      end try',
-  '      repeat 10 times',
+  '      repeat 20 times',
   '        if (count of windows) > 0 then exit repeat',
   '        delay 0.5',
   '      end repeat',
@@ -133,6 +133,10 @@ const FORTI_UI_SCRIPT = [
   '        perform action "AXRaise" of window 1',
   '      end try',
   '      delay 1',
+  '      if act is "close" then',
+  '        key code 53',
+  '        return "ok"',
+  '      end if',
   '      set els to entire contents of group 1 of window 1',
   '      if act is "disconnect" then',
   '        repeat with e in els',
@@ -148,7 +152,8 @@ const FORTI_UI_SCRIPT = [
   '      set pop to missing value',
   '      repeat with e in els',
   '        try',
-  '          if role of e is "AXPopUpButton" and name of e is "VPN Name" then',
+  '          set r to role of e',
+  '          if (r is "AXPopUpButton" or r is "AXComboBox" or r is "AXMenuButton") and name of e is "VPN Name" then',
   '            set pop to e',
   '            exit repeat',
   '          end if',
@@ -179,13 +184,24 @@ const FORTI_UI_SCRIPT = [
   '            end try',
   '          end repeat',
   '        end if',
-  '        key code 53',
+  '        if n is 0 then key code 53',
   '        return out',
   '      end if',
   '      set idx to arg as integer',
+  '      if idx is 0 then',
+  '        try',
+  '          if (count of menu items of menu 1 of pop) > 0 then key code 53',
+  '        end try',
+  '      end if',
   '      if idx > 0 then',
-  '        click pop',
-  '        delay 0.5',
+  '        set isOpen to false',
+  '        try',
+  '          set isOpen to (count of menu items of menu 1 of pop) > 0',
+  '        end try',
+  '        if not isOpen then',
+  '          click pop',
+  '          delay 0.5',
+  '        end if',
   '        click menu item idx of menu 1 of pop',
   '        delay 1',
   '        set els to entire contents of group 1 of window 1',
@@ -275,8 +291,10 @@ function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTi
           if (i) await sleep(settleMs);
           [current, ...titles] = String((await ui('titles', '0')).stdout).split('\n').map((l) => l.replace(/\r$/, ''));
         }
+        if (!titles.map(normName).some(Boolean)) await ui('close', '0').catch(() => {});
         if (!titles.map(normName).some(Boolean)) throw new Error('FortiClient window did not list profiles; open FortiClient once (VPN page, window visible on this Space) and retry once. Do not retry in a loop');
         const at = findTitleIndex(titles, name);
+        if (at < 0) await ui('close', '0').catch(() => {});
         if (at < 0) throw new Error(`FortiClient profile not found in the selector: ${name}; available: ${titles.map(normName).filter(Boolean).join(', ')}; check the name with ao-vpn list`);
         await ui('connect', sameName(current, titles[at]) ? '0' : String(at + 1));
         lastUp = name;
@@ -675,6 +693,6 @@ async function runCommand({ action, profile } = /** @type {{ action?: string, pr
 
 module.exports = {
   run, parseScutilList, parseScutilStatus, parseRasList, parseRasdialStatus, parseTailscaleStatus, whichIn,
-  scutilAdapter, forticlientAdapter, parseFortiProfiles, parseFortiServers, activeFortiProfile, pruneStaleConsent, pruneStaleMfa, FORTI_UI_SCRIPT, globalprotectAdapter, gpLoginKind, GP_FILL_SCRIPT, parseGpPortals, parseGpState, gpNeedsLogin, GP_UI_SCRIPT, rasdialAdapter, wgAdapter, tailscaleAdapter, adaptersFor, createVpn,
+  scutilAdapter, forticlientAdapter, parseFortiProfiles, parseFortiServers, activeFortiProfile, pruneStaleConsent, pruneStaleMfa, FORTI_UI_SCRIPT, findTitleIndex, globalprotectAdapter, gpLoginKind, GP_FILL_SCRIPT, parseGpPortals, parseGpState, gpNeedsLogin, GP_UI_SCRIPT, rasdialAdapter, wgAdapter, tailscaleAdapter, adaptersFor, createVpn,
   normalizeConsent, consentIds, idOf, decide, grant, revoke, runCommand, ACTIONS,
 };
