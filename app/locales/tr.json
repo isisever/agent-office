@@ -853,7 +853,12 @@
       "pending": "bekliyor",
       "disabled": "kapalı",
       "unknown": "bilinmiyor"
-    }
+    },
+    "subagentPacks": "Alt ajan beceri paketleri",
+    "subagentInherit": "Uygulama varsayılanı",
+    "subagentBoss": "Patronla aynı",
+    "subagentCustom": "Seçilen paketler",
+    "subagentPacksHint": "Patronun alt ajanlarının hangi beceri paketlerini kullanabileceği (yönetici modu, yalnız Claude Code). Patronla aynı: oturumda yüklü olanı devralırlar. Seçilen paketler: genel amaçlı alt ajandan Skill aracı kaldırılır ve yalnız işaretli paketlerin becerileri önceden yüklenir. Diğer alt ajan türleri değişmez."
   },
   "panel": {
     "types": {
