@@ -92,6 +92,7 @@ const AUTHN = require('./src/authenticator.js');
 const QR = require('./src/qr.js');
 const HQ = require('./src/hq.js');
 const { ctlRetry } = require('./src/ctl-retry.js');
+const { stopTargets } = require('./src/ctl-stop.js');
 const HQA = require('./src/hq-answer.js');
 const TMA = require('./src/teammate-actions.js');
 const HO = require('./src/hq-order.js');
@@ -7539,11 +7540,23 @@ function ctlHqNow(text) {
     start: () => { hqMintTyped(); hqWanted = true; startPty(HQ.HQ_ID, { resume: true, prompt: text, forcePrompt: true }); hqRestarter.tick(true); } });
   return r === 'queued' ? 'ok' : r === 'busy' ? 'wait' : r;
 }
+/** A phone's Stop: interrupts the busy GUI turns of the project, or sends Esc to a terminal tab (src/ctl-stop.js). */
+function ctlStop(r, id) {
+  const tabs = P.ptyIdsOf(r.project).map((pid) => { const x = terms.get(pid); return x ? { pid, gui: Boolean(x.gui), busy: Boolean(x.gui && x.live?.().busy) } : null; }).filter(Boolean);
+  if (!tabs.some((x) => x.pid === id)) return 'not-running';
+  let done = false;
+  for (const { pid, how } of stopTargets([...tabs.filter((x) => x.pid === id), ...tabs.filter((x) => x.pid !== id)])) {
+    const x = terms.get(pid);
+    if (how === 'interrupt') { if (x?.interrupt()) done = true; }
+    else if (x?.write) { x.write('\x1b'); noteInput(pid, '\x1b'); done = true; }
+  }
+  return done ? 'ok' : 'not-running';
+}
 function ctlOpNow(op, id, { askId, answer }, r, t) {
   if (t && !t.gui && op === 'answer' && handoffLocked(id)) return 'locked';
   if (t && !t.gui && op === 'answer') return ctlTermAnswer(id, askId, answer, r, t);
+  if (op === 'stop') return ctlStop(r, id);
   if (!t?.gui) return 'not-running';
-  if (op === 'stop') return t.interrupt() ? 'ok' : 'not-running';
   if (handoffLocked(id)) return 'locked';
   const ask = t.asks().find((a) => a.id === askId);
   if (!ask) return 'stale';
