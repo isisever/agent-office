@@ -1,0 +1,17 @@
+{
+  "version": "1.1.23",
+  "items": [
+    {
+      "id": "vpn-code-from-phone",
+      "experience": "both",
+      "title": {
+        "en": "Enter the VPN one-time code from your iPhone",
+        "tr": "VPN tek kullanımlık kodunu iPhone'dan gir"
+      },
+      "body": {
+        "en": "When a VPN asks for a one-time code, the iPhone app now shows a prompt and sends the code to your Mac. Needs the new iOS build. You can also close the phone sheet locally.",
+        "tr": "Bir VPN tek kullanımlık kod istediğinde iPhone uygulaması artık bir istem gösterip kodu Mac'ine gönderiyor. Yeni iOS sürümü gerekir. Telefondaki pencereyi yerel olarak da kapatabilirsin."
+      }
+    }
+  ]
+}
