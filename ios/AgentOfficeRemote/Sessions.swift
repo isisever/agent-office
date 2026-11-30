@@ -257,12 +257,9 @@ struct SessionView: View {
   let sid: String?
   let title: String
   var startsNew = false   // the "New message to this project" card: a send starts a new session
-  @State private var draft = ""
-  @State private var composerReset = ComposerReset()
-  @StateObject private var dictation = Dictation()
+  @State private var composerRequest = ComposerRequest()
   @State private var sentFresh = false   // set from link.freshStarted: the first send of the "New message" screen starts the new session; later ones follow it (the main session)
   @State private var followMain = false   // a send goes to the main tab, so the reply is read from its session
-  @FocusState private var focused: Bool
 
   private var liveSid: String? { followMain ? nil : sid }
   private var stream: Stream { link.streams[WorkletModel.streamKey(projectId, liveSid)] ?? Stream() }
@@ -361,36 +358,13 @@ struct SessionView: View {
   }
 
   private var composer: some View {
-    HStack(alignment: .bottom, spacing: Space.s) {
-      TextField("Message this project", text: $draft, axis: .vertical)
-        .lineLimit(1...5).focused($focused).id(composerReset.token)
-        .onChange(of: draft) { new in ComposerReset.filter($composerReset, draft: $draft, new: new) }
-        .padding(.horizontal, Space.m).padding(.vertical, 10)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous).stroke(Theme.stroke))
-      DictationButton(text: $draft, dictation: dictation)
-      Button {
-        if sid != nil && !followMain {   // an older session is picked: the reply lands in the main session
-          link.unwatch(projectId, sid: sid); followMain = true; link.watch(projectId, sid: nil)
-        }
-        let text = draft
-        dictation.stop(); link.sendToProject(projectId, text, fresh: startsNew && !sentFresh)
-        ComposerReset.clear($composerReset, draft: $draft, focused: $focused, sent: text)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-      } label: {
-        Group {
-          if link.busy.contains("send:\(projectId)") { ProgressView().tint(Theme.onAccent) }
-          else { Image(systemName: "arrow.up").font(.headline.weight(.bold)) }
-        }
-        .foregroundColor(canSend ? Theme.onAccent : Theme.muted)
-        .frame(width: 40, height: 40)
-        .background(canSend ? Theme.accent : Theme.card, in: Circle())
+    ComposerBar(placeholder: "Message this project", canSendExtra: link.isOnline, busy: link.busy.contains("send:\(projectId)"), request: $composerRequest) { text in
+      if sid != nil && !followMain {   // an older session is picked: the reply lands in the main session
+        link.unwatch(projectId, sid: sid); followMain = true; link.watch(projectId, sid: nil)
       }
-      .disabled(!canSend)
+      link.sendToProject(projectId, text, fresh: startsNew && !sentFresh)
     }
   }
-
-  private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && link.isOnline }
 
   static func reason(_ r: String) -> String {
     switch r {

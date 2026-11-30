@@ -233,10 +233,7 @@ struct ProjectCard: View {
 
 struct HQView: View {
   @ObservedObject var link: WorkletModel
-  @State private var draft = ""
-  @State private var composerReset = ComposerReset()
-  @StateObject private var dictation = Dictation()
-  @FocusState private var focused: Bool
+  @State private var composerRequest = ComposerRequest()
 
   var body: some View {
     NavigationStack {
@@ -255,10 +252,10 @@ struct HQView: View {
             if link.hqItems.isEmpty && link.outbox.isEmpty && link.sessionEnded == nil {
               EmptyState(icon: "bubble.left.and.bubble.right", title: "Talk to HQ", detail: "Send an order and follow HQ's replies here.")
               VStack(spacing: Space.s) {
-                Button { focused = true } label: { Label("Send first order", systemImage: "paperplane.fill").font(.subheadline.weight(.semibold)) }
+                Button { composerRequest.fill(nil) } label: { Label("Send first order", systemImage: "paperplane.fill").font(.subheadline.weight(.semibold)) }
                   .buttonStyle(.borderedProminent).tint(Theme.accent)
                 ForEach(["Give me a status of every project", "What needs my attention?"], id: \.self) { example in
-                  Button { draft = String(localized: String.LocalizationValue(example)); focused = true } label: {
+                  Button { composerRequest.fill(String(localized: String.LocalizationValue(example))) } label: {
                     Text(String(localized: String.LocalizationValue(example))).font(.footnote).padding(.horizontal, Space.m).padding(.vertical, 6)
                       .background(Theme.card, in: Capsule()).overlay(Capsule().stroke(Theme.stroke))
                   }.buttonStyle(.plain)
@@ -289,8 +286,32 @@ struct HQView: View {
   }
 
   private var composer: some View {
+    ComposerBar(placeholder: "Message HQ", animateSend: true, request: $composerRequest) { link.sendHq($0) }
+      .padding(.horizontal, Space.l).padding(.vertical, Space.s)
+      .background(Theme.background.opacity(0.96))
+  }
+}
+
+/// The message composer with its own draft state. Keeping `draft` here (not in the chat screen) means a keystroke
+/// invalidates only this small view, not the transcript above it, so the chat keeps its scroll position.
+struct ComposerBar: View {
+  let placeholder: LocalizedStringKey
+  var canSendExtra = true
+  var busy = false
+  var animateSend = false
+  /// Set `text` to prefill the field, or just bump `tick` to focus it.
+  @Binding var request: ComposerRequest
+  let onSend: (String) -> Void
+  @State private var draft = ""
+  @State private var composerReset = ComposerReset()
+  @StateObject private var dictation = Dictation()
+  @FocusState private var focused: Bool
+
+  private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && canSendExtra }
+
+  var body: some View {
     HStack(alignment: .bottom, spacing: Space.s) {
-      TextField("Message HQ", text: $draft, axis: .vertical)
+      TextField(placeholder, text: $draft, axis: .vertical)
         .lineLimit(1...5).focused($focused).id(composerReset.token)
         .onChange(of: draft) { new in ComposerReset.filter($composerReset, draft: $draft, new: new) }
         .padding(.horizontal, Space.m).padding(.vertical, 10)
@@ -299,23 +320,32 @@ struct HQView: View {
       DictationButton(text: $draft, dictation: dictation)
       Button {
         let text = draft
-        dictation.stop(); link.sendHq(text)
+        dictation.stop(); onSend(text)
         ComposerReset.clear($composerReset, draft: $draft, focused: $focused, sent: text)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
       } label: {
-        Image(systemName: "arrow.up").font(.headline.weight(.bold))
-          .foregroundColor(canSend ? Theme.onAccent : Theme.muted)
-          .frame(width: 40, height: 40)
-          .background(canSend ? Theme.accent : Theme.card, in: Circle())
+        Group {
+          if busy { ProgressView().tint(Theme.onAccent) }
+          else { Image(systemName: "arrow.up").font(.headline.weight(.bold)) }
+        }
+        .foregroundColor(canSend ? Theme.onAccent : Theme.muted)
+        .frame(width: 40, height: 40)
+        .background(canSend ? Theme.accent : Theme.card, in: Circle())
       }
       .disabled(!canSend)
-      .animation(.easeInOut(duration: 0.15), value: canSend)
+      .animation(animateSend ? .easeInOut(duration: 0.15) : nil, value: canSend)
     }
-    .padding(.horizontal, Space.l).padding(.vertical, Space.s)
-    .background(Theme.background.opacity(0.96))
+    .onChange(of: request) { r in
+      if let t = r.text { draft = t }
+      focused = true
+    }
   }
+}
 
-  private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+struct ComposerRequest: Equatable {
+  var text: String? = nil
+  var tick = 0
+  mutating func fill(_ t: String?) { text = t; tick += 1 }
 }
 
 /// Keeps a message composer clear after sending. Keyboard dictation leaves marked (uncommitted) text in the
