@@ -1,0 +1,29 @@
+{
+  "version": "1.1.17",
+  "items": [
+    {
+      "id": "member-routing",
+      "experience": "both",
+      "title": {
+        "en": "Team member routing",
+        "tr": "Ekip üyesi yönlendirme"
+      },
+      "body": {
+        "en": "If HQ names a member who isn't on the project, the best-matching assigned member takes the order and HQ says so. The boss takes it only when nobody is assigned.",
+        "tr": "HQ projede olmayan bir üyenin adını verirse, en uygun atanmış üye emri alır ve HQ bunu belirtir. Patron yalnızca kimse atanmamışsa devralır."
+      }
+    },
+    {
+      "id": "subagent-skill-packs",
+      "experience": "both",
+      "title": {
+        "en": "Sub-agent skill packs setting",
+        "tr": "Alt ajan beceri paketleri ayarı"
+      },
+      "body": {
+        "en": "New per-project \"Sub-agent skill packs\" setting (Same as boss / No skills / Only selected) controls which packs the boss's sub-agents load.",
+        "tr": "Yeni proje bazlı \"Alt ajan beceri paketleri\" ayarı (Patronla aynı / Beceri yok / Yalnızca seçilenler), patronun alt ajanlarının hangi paketleri yükleyeceğini belirler."
+      }
+    }
+  ]
+}
