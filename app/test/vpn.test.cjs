@@ -441,14 +441,27 @@ test('forticlient: findTitleIndex matches NFD vs NFC, trims, and folds Turkish c
   assert.equal(V.findTitleIndex([], 'Protalya'), -1);
 });
 
-test('forticlient: the UI script keeps the menu open until the click and has a close action', () => {
+test('forticlient: titles closes the menu inside the same script; connect opens it itself', () => {
   const s = V.FORTI_UI_SCRIPT;
   assert.match(s, /act is "close"/);
   assert.match(s, /set isOpen to/);
   assert.match(s, /AXPopUpButton/);
-  assert.ok(!/key code 53',\n\s+' {8}return out'/.test(s), 'titles must not close the menu before returning');
+  const titles = s.slice(s.indexOf('if act is "titles" then\n'), s.indexOf('set idx to arg'));
+  assert.ok(titles.indexOf('AXCancel') > 0 && titles.indexOf('AXCancel') < titles.indexOf('return out'), 'titles must cancel the menu before returning');
+  assert.ok(/if stillOpen then key code 53/.test(titles), 'titles falls back to Escape when the menu is still open');
+  assert.match(s, /if not isOpen then[\s\S]*AXPress" of pop/);
+  assert.match(s, /on error errMsg[\s\S]*key code 53/);
   assert.match(s, /repeat 20 times'?,?\s*'?\s*if \(count of windows\) > 0/);
   assert.ok(!s.includes('Tavuk'));
+});
+
+test('forticlient: up() never relies on an open menu: titles then connect, no close call', async () => {
+  const a = switching();
+  const execFile = (file, args, o, cb) => (args[1] === 'status' && a.calls.some((c) => c.endsWith('connect|2')) ? cb(null, 'Connected\n', '') : a.execFile(file, args, o, cb));
+  await V.forticlientAdapter(execFile, opts).up('Protalya');
+  const ui = a.calls.filter((c) => c.includes('osascript')).map((c) => c.replace('/usr/bin/osascript ', '').split('|')[0]);
+  assert.ok(ui.indexOf('titles') < ui.indexOf('connect'));
+  assert.ok(!ui.includes('close'));
 });
 
 test('forticlient UI script reads item titles from value when the AX title is empty', () => {

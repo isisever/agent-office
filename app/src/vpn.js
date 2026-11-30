@@ -99,7 +99,7 @@ const pruneStaleMfa = (o) => Object.fromEntries(Object.entries(o && typeof o ===
 /**
  * System Events script that drives the FortiClient window (its web UI is exposed through AXManualAccessibility).
  * argv: action ('titles' | 'connect' | 'disconnect') and an argument. 'titles' prints the selected title, then every popup item title
- * (one per line) and LEAVES THE MENU OPEN; 'connect' then AXPresses the item in that same open menu (it only opens the menu itself if it is closed) so the list cannot close in between; 'close' sends Escape. 'connect' takes the 1-based popup index to select (0 keeps the current one). The profile name never reaches the
+ * (one per line) and CLOSES THE MENU again before returning (a menu left open makes the next osascript invocation hang ~45 s); 'connect' opens the menu itself, AXPresses the item and presses Connect; 'close' sends Escape. 'connect' takes the 1-based popup index to select (0 keeps the current one). The profile name never reaches the
  * script: names are matched in JS (Unicode-normalized), so the script only ever sees an index.
  * Needs the Accessibility permission for the calling app. No credential is typed: FortiClient uses its saved login.
  */
@@ -184,6 +184,16 @@ const FORTI_UI_SCRIPT = [
   '              if t is "missing value" then set t to ""',
   '              set out to out & linefeed & t',
   '            end repeat',
+  '            try',
+  '              perform action "AXCancel" of menu 1 of pop',
+  '            end try',
+  '            delay 0.3',
+  '            set stillOpen to false',
+  '            try',
+  '              set stillOpen to (count of menu items of menu 1 of pop) > 0',
+  '            end try',
+  '            if stillOpen then key code 53',
+  '            delay 0.3',
   '            return out',
   '          end if',
   '          set idx to arg as integer',
@@ -320,10 +330,8 @@ function forticlientAdapter(execFile, { sleep = (ms) => new Promise((r) => setTi
           if (i) await sleep(settleMs);
           [current, ...titles] = String((await ui('titles', '0')).stdout).split('\n').map((l) => l.replace(/\r$/, ''));
         }
-        if (!titles.map(normName).some(Boolean)) await ui('close', '0').catch(() => {});
         if (!titles.map(normName).some(Boolean)) throw new Error('FortiClient window did not list profiles; open FortiClient once (VPN page, window visible on this Space) and retry once. Do not retry in a loop');
         const at = findTitleIndex(titles, name);
-        if (at < 0) await ui('close', '0').catch(() => {});
         if (at < 0) throw new Error(`FortiClient profile not found in the selector: ${name}; available: ${titles.map(normName).filter(Boolean).join(', ')}; check the name with ao-vpn list`);
         await ui('connect', sameName(current, titles[at]) ? '0' : String(at + 1));
         lastUp = name;
