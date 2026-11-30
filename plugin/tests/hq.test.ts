@@ -153,5 +153,6 @@ test('vpn section: tells agents to use ao-vpn, absent without the socket env', (
   expect(VPN_SECTION_ID).toBe('agent-office:vpn')
   expect(text).toContain('ao-vpn up <profile>')
   expect(text).toContain('Never open the VPN app')
+  expect(text).toContain('do not retry repeatedly')
   for (const bad of [undefined, '', '  ']) expect(vpnText(bad)).toBe('')
 })

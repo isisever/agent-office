@@ -29,7 +29,7 @@ function call(socketFile, token, payload, createConnection = net.createConnectio
     const conn = createConnection(socketFile);
     let buf = '';
     const done = (v) => { clearTimeout(timer); conn.destroy(); resolve(v); };
-    const timer = setTimeout(() => done({ ok: false, error: 'timeout waiting for the app' }), waitMs);
+    const timer = setTimeout(() => done({ ok: false, error: 'timeout waiting for the app (no answer in 5 min); report this to the person, do not retry in a loop' }), waitMs);
     conn.on('error', () => done({ ok: false, error: 'Agent Office is not reachable' }));
     conn.on('data', (c) => {
       buf += c;
