@@ -230,9 +230,11 @@ test('phone off clears diverged state: covers left while inactive are destroyed 
 
 function touchSetup(promptTouchID, extra = {}) {
   const calls = []; const wins = [];
-  const away = AM.createAway({ BrowserWindow: function () { const w = mkWin(); w.setKiosk = (v) => calls.push(['kiosk', v]); w.setAlwaysOnTop = (v, l) => calls.push(['top', v, l]); wins.push(w); return w; }, screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1, height: 1 } }] }), systemPreferences: { canPromptTouchID: () => true, promptTouchID }, app: {}, platform: 'darwin' }, { getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }), ...extra });
+  const BW = function () { const w = mkWin(); w.setKiosk = (v) => calls.push(['kiosk', v]); w.setAlwaysOnTop = (v, l) => calls.push(['top', v, l]); wins.push(w); return w; };
+  BW.getFocusedWindow = () => BW.focused || null;
+  const away = AM.createAway({ BrowserWindow: BW, screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1, height: 1 } }, { id: 2, bounds: { x: 1, y: 0, width: 1, height: 1 } }] }), systemPreferences: { canPromptTouchID: () => true, promptTouchID }, app: {}, platform: 'darwin' }, { getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }), ...extra });
   away.enable(); calls.length = 0;
-  return { away, calls, wins };
+  return { away, calls, wins, BW };
 }
 
 test('Touch ID prompt drops the covers to floating (kiosk stays) and restores screen-saver when cancelled', async () => {
@@ -240,7 +242,7 @@ test('Touch ID prompt drops the covers to floating (kiosk stays) and restores sc
   t = touchSetup(async () => { seen = t.calls.slice(); throw new Error('cancel'); });
   const r = await t.away.tryUnlock('');
   assert.equal(r.ok, false);
-  assert.deepEqual(seen, [['top', true, 'floating']]);
+  assert.deepEqual(seen, [['top', true, 'floating'], ['top', true, 'floating']]);
   assert.ok(!t.calls.some((c) => c[0] === 'kiosk'));
   assert.deepEqual(t.calls.at(-1), ['top', true, 'screen-saver']);
   assert.ok(t.away.isActive());
@@ -294,6 +296,43 @@ test('disabling with leftover covers pushes the off state once', () => {
   t.changes.length = 0;
   t.away.disable();
   assert.equal(t.changes.filter((c) => c === false).length, 1);
+});
+
+test('blur is ignored while a prompt is open and when focus moved to another cover', async () => {
+  let release;
+  const t = touchSetup(() => new Promise((res) => { release = res; }));
+  let shown = 0; t.wins[0].show = () => { shown++; };
+  t.away.tryUnlock('');
+  t.wins[0].emit('blur'); assert.equal(shown, 0);   // prompt open
+  release(); await new Promise((r) => setImmediate(r));
+});
+
+test('blur to another cover does not refocus; blur elsewhere does', () => {
+  const t = touchSetup(async () => {});
+  let shown = 0; t.wins[0].show = () => { shown++; };
+  t.BW.focused = t.wins[1]; t.wins[0].emit('blur'); assert.equal(shown, 0);
+  t.BW.focused = null; t.wins[0].emit('blur'); assert.equal(shown, 1);
+});
+
+test('a Touch ID result from an older session is ignored', async () => {
+  let release;
+  const t = touchSetup(() => new Promise((res) => { release = res; }));
+  const p = t.away.tryUnlock('');
+  t.away.disable(); t.away.enable();   // new session
+  release();
+  assert.equal((await p).ok, false);
+  assert.ok(t.away.isActive());
+});
+
+test('a hung prompt timeout resets the busy flag', async () => {
+  let n = 0;
+  const t = touchSetup(() => { n++; return new Promise(() => {}); }, { promptTimeoutMs: 20 });
+  t.away.tryUnlock('');
+  assert.equal((await t.away.tryUnlock('')).reason, 'busy');
+  await new Promise((r) => setTimeout(r, 60));
+  t.away.tryUnlock('');
+  assert.equal(n, 2);
+  t.away.disable();
 });
 
 test('emergency hotkey registers while active, unregisters when off, and prompts unlock', async () => {

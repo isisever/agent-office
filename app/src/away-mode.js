@@ -58,6 +58,8 @@ function createAway(electron, opts = {}) {
   let healthy = false;   // a cover finished loading once: only then is the watchdog armed and a failure a respawn instead of an abort
   let respawns = [];     // timestamps of recent cover respawns (max 3 per minute)
   let blockers = [];     // powerSaveBlocker ids held while Away is on
+  let session = 0;       // bumped on enable and teardown: a Touch ID result from an older session is ignored
+  let promptId = 0;
   let prompting = false; // a Touch ID prompt is open (one at a time)
   let promptTimer = null;
   const promptTimeoutMs = opts.promptTimeoutMs ?? 30_000;
@@ -150,7 +152,12 @@ function createAway(electron, opts = {}) {
     const reshow = () => { if (active && covers.get(display.id) === win && win.isVisible?.() !== true) { try { win.show(); } catch { /* gone */ } } };
     win.on('hide', reshow);
     win.on('minimize', reshow);
-    win.on('blur', () => { if (active && !prompting && covers.get(display.id) === win) { try { win.show(); win.focus(); } catch { /* gone */ } } });
+    win.on('blur', () => {
+      if (!active || prompting || covers.get(display.id) !== win) return;
+      let other = null; try { other = BrowserWindow.getFocusedWindow?.() ?? null; } catch { /* none */ }
+      if (other && other !== win && [...covers.values()].includes(other)) return;   // focus moved to another cover: no multi-display fight
+      try { win.show(); win.focus(); } catch { /* gone */ }
+    });
     win.webContents?.on?.('render-process-gone', () => coverFailed(display, win, 'overlay-crashed'));
     win.webContents?.on?.('did-finish-load', () => heartbeat());
     // A cover that could not be shown (page or preload failed) has no unlock UI: abort cleanly, state off, and never lock.
@@ -182,7 +189,7 @@ function createAway(electron, opts = {}) {
     if (active) return { ok: true, on: true };
     if (!getPinRecord()) return { ok: false, reason: 'no-pin' };   // a PIN is mandatory (Touch ID alone is not enough): never lock the person out of their own Mac
     if (!accessibilityOk()) return { ok: false, reason: 'no-accessibility' };   // the real lock is an osascript keystroke
-    active = true; tripped = false; healthy = false; respawns = []; prompting = false;
+    active = true; tripped = false; healthy = false; respawns = []; prompting = false; session++;
     fails = 0; lockouts = 0; pausedUntil = 0;
     if (!listening) {
       listening = true;
@@ -208,7 +215,7 @@ function createAway(electron, opts = {}) {
       for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.removeListener?.(ev, onDisplay);
     }
     try { globalShortcut?.unregister?.(ESCAPE_KEY); } catch { /* gone */ }
-    clearTimeout(promptTimer); promptTimer = null; prompting = false;
+    clearTimeout(promptTimer); promptTimer = null; prompting = false; session++;
     for (const id of blockers) { try { powerSaveBlocker?.stop?.(id); } catch { /* gone */ } }
     blockers = [];
     const leftover = covers.size > 0;
@@ -242,9 +249,13 @@ function createAway(electron, opts = {}) {
     if (!pin && touchIdOk()) {
       if (prompting) return { ok: false, reason: 'busy' };   // one prompt at a time: a second hotkey or click is ignored
       prompting = true;
+      const mySession = session; const myPrompt = ++promptId;
+      const stale = () => session !== mySession || promptId !== myPrompt;
       setCoverLevel('floating');
-      promptTimer = setTimeout(restoreCovers, promptTimeoutMs); promptTimer.unref?.();   // never leave the covers low for long
-      try { await systemPreferences.promptTouchID('unlock Agent Office'); prompting = false; disable(); return { ok: true }; } catch { prompting = false; restoreCovers(); return { ok: false, reason: 'cancelled' }; }
+      promptTimer = setTimeout(() => { if (stale()) return; prompting = false; restoreCovers(); }, promptTimeoutMs); promptTimer.unref?.();   // never leave the covers low (or the prompt flag set) for long
+      try { await systemPreferences.promptTouchID('unlock Agent Office'); } catch { if (!stale()) { prompting = false; restoreCovers(); } return { ok: false, reason: 'cancelled' }; }
+      if (stale()) return { ok: false, reason: 'stale' };   // Away was turned off/on (or the prompt timed out) meanwhile
+      prompting = false; disable(); return { ok: true };
     }
     if (!pin && !touchIdOk()) { for (const w of covers.values()) { try { w.show(); w.focus(); w.webContents.send?.('away:focus-pin'); } catch { /* gone */ } } return { ok: false, reason: 'no-pin-given' }; }
     if (now() < pausedUntil) return { ok: false, reason: 'paused', retryMs: pausedUntil - now() };
