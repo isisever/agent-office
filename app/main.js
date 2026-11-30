@@ -1536,7 +1536,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     if (!settingsArg && guarded.length <= DR.MAX_ARG_CHARS) settingsArg = guarded;
     else if (!settingsArg) console.error('desk starts without the extra account rules: the oversize settings file could not be written');
   }
-  const args = R.claudeArgs([...P.bossModelArgs(project), ...P.skipPermissionsArgs(project), ...hqArgs, ...(dir ? ['--plugin-dir', dir] : []), ...packs, ...shared, ...(mailGuarded || prepared.strict ? ['--strict-mcp-config'] : []), ...(settingsArg ? ['--settings', settingsArg] : [])], resumeArgs, prompt, { always: forcePrompt });
+  const args = R.claudeArgs([...P.bossModelArgs(project), ...P.skipPermissionsArgs(project), ...P.chromeArgs(state, project), ...hqArgs, ...(dir ? ['--plugin-dir', dir] : []), ...packs, ...shared, ...(mailGuarded || prepared.strict ? ['--strict-mcp-config'] : []), ...(settingsArg ? ['--settings', settingsArg] : [])], resumeArgs, prompt, { always: forcePrompt });
   // v3.108 GUI chat: claude on the SDK protocol (no terminal); a start prompt goes in as its first message instead of
   // the positional argument, always the last one claudeArgs adds (stream-json input takes no prompt argument)
   // keepGui: a restart by a backup-account move keeps a running chat a chat (GS.keepsGui), whatever the Office setting
@@ -5756,6 +5756,14 @@ ipcMain.handle('projects:setAccount', (e, id, accountId) => {
 // Per-project manager mode (contract v3.10): true delegates, false does it itself, null follows the global setting.
 // It applies when a tab's claude starts next; a running tab that sits idle (no turn, no prompt typed, no agent or
 // shell of its session still working) restarts at once, resuming its own session. Returns the restarted pty ids.
+ipcMain.handle('projects:setChrome', (_e, id, value) => {   // true | false | null (app-wide setting); idle tabs restart to pick it up
+  const next = P.setProjectChrome(state, id, value);
+  if (next === state) return { restarted: [] };
+  const was = P.chromeOf(state, P.findProject(state, id));
+  commit(next);
+  const p = P.findProject(state, id);
+  return { restarted: p && P.chromeOf(state, p) !== was ? restartIdle(p) : [] };
+});
 ipcMain.handle('projects:setManager', (_e, id, value) => {
   const next = P.setProjectManager(state, id, value);
   if (next === state) return { restarted: [] };
@@ -8085,7 +8093,7 @@ const newProjectOpts = () => (state.fullAccessDefault === true ? { skipPermissio
 // office3d = the office drawn in 3D (contract v3.81); off unless set, and unset is not written
 // teamMode = the TEAM panel (contract v3.83); off unless set, and unset is not written
 const themeSetting = (v) => (TH ? TH.normalizeThemeSetting(v) : 'auto');
-const prefs = () => ({ resume: state.resume !== false, resumeWork: state.resumeWork !== false, theme: themeSetting(state.theme), ...appearance(), manager: state.manager !== false, shareMcp: state.shareMcp === true, reloadMcp: state.reloadMcp !== false, fallback: state.fallback !== false, sleepMinutes: sleepMinutes(), economy: state.economy === true, keepAwake: keepAwakePref(), showAgyAccount: typeof state.showAgyAccount === 'boolean' ? state.showAgyAccount : null, showCmdAccount: typeof state.showCmdAccount === 'boolean' ? state.showCmdAccount : null, showOcAccount: typeof state.showOcAccount === 'boolean' ? state.showOcAccount : null, chatView: state.chatView === true, experience: STU.normalizeExperience(state.experience), termTabs: [...termTabs], office3d: state.office3d === true, teamMode: state.teamMode === true, fullAccessDefault: state.fullAccessDefault === true, pushRelayUrl: PP.normalizeRelayUrl(state.pushRelayUrl), apnsKeyId: state.apnsKeyId || '', apnsTeamId: state.apnsTeamId || '', apnsTopic: state.apnsTopic || '', apnsKeySet: apnsKeySet() });
+const prefs = () => ({ resume: state.resume !== false, resumeWork: state.resumeWork !== false, theme: themeSetting(state.theme), ...appearance(), manager: state.manager !== false, chrome: state.chrome !== false, shareMcp: state.shareMcp === true, reloadMcp: state.reloadMcp !== false, fallback: state.fallback !== false, sleepMinutes: sleepMinutes(), economy: state.economy === true, keepAwake: keepAwakePref(), showAgyAccount: typeof state.showAgyAccount === 'boolean' ? state.showAgyAccount : null, showCmdAccount: typeof state.showCmdAccount === 'boolean' ? state.showCmdAccount : null, showOcAccount: typeof state.showOcAccount === 'boolean' ? state.showOcAccount : null, chatView: state.chatView === true, experience: STU.normalizeExperience(state.experience), termTabs: [...termTabs], office3d: state.office3d === true, teamMode: state.teamMode === true, fullAccessDefault: state.fullAccessDefault === true, pushRelayUrl: PP.normalizeRelayUrl(state.pushRelayUrl), apnsKeyId: state.apnsKeyId || '', apnsTeamId: state.apnsTeamId || '', apnsTopic: state.apnsTopic || '', apnsKeySet: apnsKeySet() });
 // --- voice input (contract v3.119): audio stays in memory in src/voice.js and never leaves the machine
 /** @type {ReturnType<typeof createVoice> | null} */
 let voice = null;
@@ -8469,6 +8477,10 @@ ipcMain.handle('prefs:set', (_e, p) => {
   if (p && typeof p.resume === 'boolean' && p.resume !== prefs().resume) commit({ ...state, resume: p.resume });
   if (p && typeof p.resumeWork === 'boolean' && p.resumeWork !== prefs().resumeWork) commit({ ...state, resumeWork: p.resumeWork });
   if (p && typeof p.manager === 'boolean' && p.manager !== prefs().manager) commit({ ...state, manager: p.manager });
+  if (p && typeof p.chrome === 'boolean' && p.chrome !== prefs().chrome) {   // app-wide Claude in Chrome: idle tabs of projects that inherit it restart
+    commit({ ...state, chrome: p.chrome });
+    for (const x of state.projects) if (typeof x.chrome !== 'boolean') restartIdle(x);
+  }
   if (p && typeof p.economy === 'boolean' && p.economy !== prefs().economy) {   // v3.133 the global economy switch
     const { economy: _e, ...rest } = state;
     commit(p.economy ? { ...rest, economy: true } : rest);

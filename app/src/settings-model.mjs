@@ -42,6 +42,7 @@ export const SETTINGS = Object.freeze([
   { key: 'keepAwake', section: 'sessions', type: 'choice', office: 'keepAwake' },
   { key: 'chatView', section: 'sessions', type: 'switch', office: 'chatView' },
   { key: 'manager', section: 'sessions', type: 'switch', office: 'manager' },
+  { key: 'chrome', section: 'sessions', type: 'switch', office: 'chrome' },   // Claude in Chrome (--chrome)
   // Accounts
   { key: 'accountList', section: 'accounts', type: 'custom', studioOnly: true },
   { key: 'fallback', section: 'accounts', type: 'switch', office: 'fallback' },
@@ -85,7 +86,7 @@ export const SETTINGS = Object.freeze([
 
 /** The Office popup's rows, top to bottom (v3.133 economy after sleep); 'voice' is the voice block, 'skills' the packs. */
 export const OFFICE_ORDER = Object.freeze([
-  'resume', 'resumeWork', 'manager', 'team', 'fullAccessDefault', 'shareMcp', 'reloadMcp', 'fallback', 'sleep', 'economy', 'keepAwake', 'voice',
+  'resume', 'resumeWork', 'manager', 'chrome', 'team', 'fullAccessDefault', 'shareMcp', 'reloadMcp', 'fallback', 'sleep', 'economy', 'keepAwake', 'voice',
   'lang', 'look', 'mode', 'office3d', 'experience', 'chatView', 'theme', 'bot', 'skills',
 ]);
 

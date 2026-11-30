@@ -395,6 +395,24 @@ function setProjectManager(state, id, value) {
   }) };
 }
 
+/** Per-project Claude in Chrome (--chrome): true | false | null (null: back to the app-wide setting). Same state when nothing changes. */
+function setProjectChrome(state, id, value) {
+  const p = findProject(state, id);
+  const v = typeof value === 'boolean' ? value : null;
+  if (!p || (p.chrome ?? null) === v) return state;
+  return { ...state, projects: state.projects.map((x) => {
+    if (x.id !== id) return x;
+    const { chrome: _, ...rest } = x;
+    return v === null ? rest : { ...rest, chrome: v };
+  }) };
+}
+
+/** Do this project's Claude sessions start with Claude in Chrome? Its own setting, else the app-wide one (on by default); Claude engine only. */
+const chromeOf = (state, project) => engineOf(project) === 'claude' && (typeof project?.chrome === 'boolean' ? project.chrome : state.chrome !== false);
+
+/** `--chrome` for every interactive Claude session of the project (terminal, Studio chat, HQ, desk, manager) when on; nothing when off, so the CLI's own default applies. */
+const chromeArgs = (state, project) => (chromeOf(state, project) ? ['--chrome'] : []);
+
 /** Does this project's boss delegate? Its own setting, else the global one (on by default). */
 const managerOf = (state, project) => (typeof project?.manager === 'boolean' ? project.manager : state.manager !== false);
 
@@ -858,7 +876,7 @@ module.exports = {
   newId, projectName, findProject, setHqDir, hqProject, isHqId,
   /** state.hq (v3.46) normalized next to the rest */
   normalizeState: (raw, o) => ({ ...normalizeState(raw, o), hq: HQ.normalizeHq(raw?.hq), routines: ROUT.normalizeRoutines(raw?.routines), routinesCfg: ROUT.normalizeCfg(raw?.routinesCfg) }), findByDir,
-  addProject, removeProject, setActive, setProjectAccount, setProjectManager, managerOf,
+  addProject, removeProject, setActive, setProjectAccount, setProjectManager, managerOf, setProjectChrome, chromeOf, chromeArgs,
   BOSS_MODELS, BOSS_MODELS_BY_ENGINE, bossModelValue, setProjectBossModel, bossModelOf, bossModelArgs,
   AGENT_MODELS, setProjectAgentModel, agentModelOf, MODEL_ORDER, limitModelOf, fallbackModelOf, setProjectLimitModel, CUSTOM_MODEL_RE, customModelValue,
   CONTEXT_CAPS, CONTEXT_CAP_DEFAULT, setProjectContextCap, contextCapOf, effectiveContextCap, AGENT_MODEL_DEFAULT, effectiveAgentModel,

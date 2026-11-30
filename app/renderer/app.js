@@ -762,6 +762,15 @@ async function setProjectManager(projectId, value) {
   } catch (e) { console.error(e); }
 }
 
+/** Per-project Claude in Chrome: true | false | null (app-wide setting); main restarts the idle tabs. */
+async function setProjectChrome(projectId, value) {
+  try {
+    const r = await api.projects.setChrome?.(projectId, value);
+    for (const id of r?.restarted || []) panes.get(id)?.term.reset({ restarting: true });
+    applyProjects(await api.projects.list());
+  } catch (e) { console.error(e); }
+}
+
 /** Per-project boss model (v3.27): 'sonnet' | 'opus' | 'haiku' | null (Auto); main restarts the idle tabs. */
 async function setBossModel(projectId, value) {
   try {
@@ -991,6 +1000,7 @@ sidebar = mountSidebar($('sidebar'), {
   renameProject: (id, name) => api.projects.rename?.(id, name).then((r) => { if (r?.error === 'duplicate') window.alert(t('studio.renameTaken')); }).catch((e) => console.error(e)),   // v3.200
   setAccount,
   setProjectManager,
+  setProjectChrome,
   setBossModel,
   runningModel: (id) => Promise.resolve(api.projects.runningModel?.(id)).catch(() => ''),
   effectiveModel: (id) => Promise.resolve(api.projects.effectiveModel?.(id)).catch((e) => { console.error(e); return null; }),
@@ -1035,6 +1045,7 @@ sidebar = mountSidebar($('sidebar'), {
   setResume: (on) => api.prefs?.set({ resume: on }).then((p) => sidebar.setResume(p?.resume)).catch((e) => console.error(e)),
   resumeUnfinished,
   setResumeWork: (on) => api.prefs?.set({ resumeWork: on }).then((p) => sidebar.setResumeWork(p?.resumeWork)).catch((e) => console.error(e)),
+  setChrome: (on) => api.prefs?.set({ chrome: on }).then((p) => sidebar.setChrome(p?.chrome)).catch((e) => console.error(e)),
   setManager: (on) => api.prefs?.set({ manager: on }).then((p) => sidebar.setManager(p?.manager)).catch((e) => console.error(e)),
   setShareMcp: (on) => api.prefs?.set({ shareMcp: on }).then((p) => sidebar.setShareMcp(p?.shareMcp)).catch((e) => console.error(e)),
   setFullAccessDefault: async (on) => {
@@ -1242,6 +1253,7 @@ const prefsReady = api.prefs?.get().then((p) => {
   sidebar.setResume(p?.resume);
   sidebar.setResumeWork(p?.resumeWork);
   sidebar.setManager(p?.manager);
+  sidebar.setChrome(p?.chrome);
   sidebar.setShareMcp(p?.shareMcp);
   sidebar.setReloadMcp(p?.reloadMcp);
   applyFullAccessDefault(p);
