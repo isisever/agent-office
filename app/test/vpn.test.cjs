@@ -425,7 +425,7 @@ test('forticlient: every osascript call runs with a UTF-8 locale and utf8 decodi
   await V.forticlientAdapter(spy, opts).up('Protalya');
   assert.equal(seen.length, 2);
   for (const o of seen) assert.deepEqual([o.env.LANG, o.env.LC_ALL, o.encoding], ['en_US.UTF-8', 'en_US.UTF-8', 'utf8']);
-  assert.match(V.FORTI_UI_SCRIPT, /on error\n\s+set out to out & linefeed\n/);
+  assert.match(V.FORTI_UI_SCRIPT, /set out to out & linefeed & t/);
 });
 
 test('forticlient: findTitleIndex matches NFD vs NFC, trims, and folds Turkish casing', () => {
