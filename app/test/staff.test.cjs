@@ -221,7 +221,6 @@ test('machineStaff / findMember: HQ sees roles, allowed projects and desks; memb
 });
 
 test('main.js: HQ dispatch to staff — checks, the desk, the lock, the member’s env', () => {
-  const fs = require('fs');
   const src = require('fs').readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const fn = (name) => src.slice(src.indexOf(`function ${name}(`), src.indexOf('\n}\n', src.indexOf(`function ${name}(`)));
   const hs = fn('hqStaffDesk');
@@ -529,7 +528,6 @@ test('v3.94 appMadeWorktree: only the folder the app makes for that desk (userDa
 });
 
 test('v3.94 main trusts that worktree on every start, in the desk\'s account, only when the project itself is trusted', () => {
-  const fs = require('fs');
   const src = require('fs').readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(src, /function startPty\([^\n]*\n[^\n]*\n {2}trustPersonalDesk\(id\);\n {2}trustDeskWorktree\(id\);/);
   const fn = src.slice(src.indexOf('function trustDeskWorktree('), src.indexOf("ipcMain.handle('staff:personal'"));
