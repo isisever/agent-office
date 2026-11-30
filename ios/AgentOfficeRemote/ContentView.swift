@@ -5,6 +5,20 @@ import PhotosUI
 struct ContentView: View {
   @ObservedObject var link: WorkletModel
   @State private var tab = UserDefaults.standard.integer(forKey: "uiTab")
+  @State private var dismissedVpn: String?
+
+  /// The newest open VPN request that was not dismissed on this phone. Expiry is the Mac's call (it removes the request).
+  private var vpnItem: VpnRequest? {
+    guard link.hasPairing else { return nil }
+    let open = link.vpnRequests.filter { $0.id != dismissedVpn }
+    return open.max { $0.expiresAt < $1.expiresAt }
+  }
+
+  private var vpnSheetItem: Binding<VpnRequest?> {
+    Binding<VpnRequest?>(
+      get: { vpnItem },
+      set: { newValue in if newValue == nil, let id = vpnItem?.id { dismissedVpn = id } })
+  }
 
   var body: some View {
     Group {
@@ -24,10 +38,60 @@ struct ContentView: View {
       }
     }
     .animation(.easeInOut(duration: 0.35), value: link.hasPairing)
+    .sheet(item: vpnSheetItem) { req in
+      VpnCodeSheet(link: link, request: req, onClose: { dismissedVpn = req.id })
+    }
     .onChange(of: link.openProjectId) { id in if id != nil { tab = 0 } }
     .onChange(of: link.hasPairing) { paired in
       if paired { UINotificationFeedbackGenerator().notificationOccurred(.success) }
     }
+  }
+}
+
+// MARK: - VPN code
+
+/// Asks for the one-time code (or password) a VPN login on the Mac is waiting for. The field is cleared as soon as the
+/// code is sent and the secret is never stored.
+struct VpnCodeSheet: View {
+  @ObservedObject var link: WorkletModel
+  let request: VpnRequest
+  let onClose: () -> Void
+  @State private var code = ""
+
+  private var busy: Bool { link.busy.contains("vpn:\(request.id)") }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section {
+          SecureField(request.isPassword ? "Password" : "One-time code", text: $code)
+            .textContentType(request.isPassword ? .password : .oneTimeCode)
+            .keyboardType(request.isPassword ? .default : .numberPad)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .onChange(of: code) { v in if v.count > 256 { code = String(v.prefix(256)) } }
+          if let issue = link.vpnIssue { Text(issue).font(.footnote).foregroundColor(.red) }
+        } header: { Text(request.profile) } footer: {
+          Text(request.isPassword ? "Agent Office on your Mac is waiting for the VPN password." : "Agent Office on your Mac is waiting for the VPN code.")
+        }
+        Section {
+          Button {
+            let c = code
+            code = ""
+            link.submitVpnCode(request, code: c)
+          } label: {
+            HStack { Text("Connect").fontWeight(.semibold); Spacer(); if busy { ProgressView() } }
+          }
+          .disabled(!link.isOnline || busy || code.isEmpty)
+          Button("Cancel", role: .cancel) { link.cancelVpn(request); onClose() }
+            .disabled(!link.isOnline || busy)
+          Button("Close") { onClose() }   // local only: the request stays open on the Mac
+        }
+      }
+      .navigationTitle("VPN")
+      .navigationBarTitleDisplayMode(.inline)
+    }
+    .presentationDetents([.medium])
   }
 }
 

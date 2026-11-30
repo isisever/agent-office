@@ -1107,6 +1107,7 @@ class Link extends EventEmitter {
       if (again && cc && (cc.refreshAt === undefined || this.now() - cc.refreshAt >= 2000)) { cc.refreshAt = this.now(); cc.sentJson = ''; this.flushCtl(); return; }
       if (cc && this.ctl2(d.pub)) this.write(conn, { t: 'ctl-away-state', on: this.awayOn, at: this.now() });
       this.flushCtlAsks();   // a ctl2 phone that has just said hello gets the asks that are open now
+      if (cc && this.ctl2(d.pub)) this.write(conn, { t: 'ctl-vpn-state', at: this.now(), reqs: this.vpnAsks || [] });   // always, even empty: a reconnecting phone drops stale requests
       return;
     }
     if (raw?.t === 'sess-open' || raw?.t === 'sess-keep' || raw?.t === 'sess-close') {
@@ -1161,6 +1162,18 @@ class Link extends EventEmitter {
       if (!this.listenerCount('ctl-attach')) return ack('rejected', 'failed');
       // chunks are not acked while they succeed (the phone counts what it wrote); a refusal ends the upload
       this.emit('ctl-attach', { device: d, msg: m, reply: (r) => { if (r !== 'ok') ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed'); else if (m.t !== 'ctl-attach-chunk') ack('done'); } });
+    } else if (m.t === 'ctl-vpn-code') {   // cap 'ctl2': the code for a VPN request; never logged, stored or echoed
+      if (!this.ctl2(d.pub)) return onInvalid();
+      const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op: 'vpn-code', status, ...(reason ? { reason } : {}) }); };
+      if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');
+      if (!this.listenerCount('ctl-vpn-code')) return ack('rejected', 'failed');
+      this.emit('ctl-vpn-code', { device: d, req: m.req, code: m.code, reply: (r) => (r === 'ok' ? ack('done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
+    } else if (m.t === 'ctl-vpn-cancel') {   // cap 'ctl2': the phone dismisses a VPN request
+      if (!this.ctl2(d.pub)) return onInvalid();
+      const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op: 'vpn-cancel', status, ...(reason ? { reason } : {}) }); };
+      if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');
+      if (!this.listenerCount('ctl-vpn-cancel')) return ack('rejected', 'failed');
+      this.emit('ctl-vpn-cancel', { device: d, req: m.req, reply: (r) => (r === 'ok' ? ack('done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
     } else if (m.t === 'ctl-away') {   // cap 'ctl2', paired controller channel only (ctlSession checked isController before any message)
       if (!this.ctl2(d.pub)) return onInvalid();
       const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op: 'away', status, ...(reason ? { reason } : {}) }); };
@@ -1203,6 +1216,19 @@ class Link extends EventEmitter {
     if (on === this.awayOn) return;
     this.awayOn = on;
     for (const c of this.ctlConns.values()) this.write(c.conn, { t: 'ctl-away-state', on, at: this.now() });
+  }
+  /** The host tells the open VPN code requests ([{ id, profile, kind, expiresAt }], no secrets); ctl2 phones get the whole list on every change. */
+  setVpnAsks(list) {
+    // validate each entry on its own so one bad entry does not hide the good ones; cap after filtering
+    const reqs = [];
+    for (const r of Array.isArray(list) ? list : []) {
+      const v = W.validateCtl({ t: 'ctl-vpn-state', at: 0, reqs: [r] });
+      if (v) reqs.push(v.reqs[0]);
+      if (reqs.length >= 8) break;
+    }
+    if (JSON.stringify(reqs) === JSON.stringify(this.vpnAsks || [])) return;
+    this.vpnAsks = reqs;
+    for (const [pub, c] of this.ctlConns) if (this.ctl2(pub)) this.write(c.conn, { t: 'ctl-vpn-state', at: this.now(), reqs });
   }
   /** The host tells the HQ's status ('working' | 'idle' | 'approval'); controllers get it with the view. */
   setCtlHq(status) {

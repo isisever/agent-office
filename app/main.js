@@ -2292,8 +2292,10 @@ const mfaNow = () => VMFA.syncLink(sealedMfa(), authMeta());
 // asked in the chat card of the session that ran the command (renderer -> vpn:codeSubmit -> broker -> adapter) or, when no chat
 // shows it, in a small native window. It never reaches the agent, a log, the transcript or settings.
 let vpnCodeWin = null;
+let ctlVpnSink = null;
 const vpnBroker = VMFA.createCodeBroker({
   send,
+  onChange: () => ctlVpnSink?.(VMFA.phoneVpnAsks(vpnBroker.open())),   // the paired phone shows the open requests (no secrets)
   closeNative: () => { if (vpnCodeWin && !vpnCodeWin.isDestroyed()) vpnCodeWin.close(); },
   native: async (req) => {
     if (vpnCodeWin && !vpnCodeWin.isDestroyed()) vpnCodeWin.close();
@@ -4150,6 +4152,9 @@ function startLink() {
     ctlAttach,
     ctlAttachDrop: (device) => phoneUploads.drop(device),
     ctlOp,   // v3.178 ctl2: a phone sends, answers or stops
+    ctlVpn: (sink) => { ctlVpnSink = sink; sink(VMFA.phoneVpnAsks(vpnBroker.open())); },
+    ctlVpnCancel: (req) => VMFA.cancelFromPhone(vpnBroker, req),
+    ctlVpnCode: (req, code) => VMFA.submitFromPhone(vpnBroker, req, code),   // a phone's code: same path as vpn:codeSubmit, never logged
     ctlAway: ({ authed, on }) => AM.handleAwayCommand(away, { authed, on }),   // a phone's away.set: only the paired controller channel passes authed
     awayState: (sink) => { awaySink = sink; sink(away.isActive()); },
     ctlAsks: (sink) => { ctlAsksSink = sink; ctlAsksKey = ''; pushCtlAsks(); },

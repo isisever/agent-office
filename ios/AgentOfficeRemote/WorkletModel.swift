@@ -168,6 +168,15 @@ private struct PendingAck {
   var fresh: Bool = false
 }
 
+/// One VPN request waiting for a one-time code or password on the Mac (ctl-vpn-state). It never holds the secret.
+struct VpnRequest: Identifiable, Equatable {
+  let id: String
+  let profile: String
+  let kind: String          // code | password
+  let expiresAt: Double     // ms since 1970 on the Mac
+  var isPassword: Bool { kind == "password" }
+}
+
 // MARK: - Model
 
 /// Owns the Bare worklet (the P2P link stack) and its IPC: newline-delimited JSON both ways, and turns the
@@ -181,6 +190,8 @@ final class WorkletModel: ObservableObject {
   @Published private(set) var groups: [ProjectGroup] = []              // desktop group order with colors; empty on an older desktop
   @Published private(set) var hasView = false
   @Published private(set) var awayOn = false                           // Away mode on the Mac (ctl-away-state)
+  @Published private(set) var vpnRequests: [VpnRequest] = []          // open VPN code requests on the Mac (ctl-vpn-state)
+  @Published private(set) var vpnIssue: String?                        // localized reason the last code was refused
   @Published private(set) var awayIssue: String?                       // localized reason the last Away request was refused
   @Published private(set) var macOutdated = false                       // the Mac has no ctl2: project screens cannot work
   @Published private(set) var hqStatus: String?
@@ -608,6 +619,29 @@ final class WorkletModel: ObservableObject {
     request(PendingAck(op: "away", project: ""), ["t": "ctl-away", "on": on], busyKey: "away")
   }
 
+  /// Sends the one-time code (or password) for a VPN request. The secret goes only into this one message: it is not
+  /// stored, logged or kept in any state, and the caller clears its field right after.
+  func submitVpnCode(_ req: VpnRequest, code: String) {
+    guard isOnline, !code.isEmpty, !busy.contains("vpn:\(req.id)") else { return }
+    vpnIssue = nil
+    request(PendingAck(op: "vpn-code", project: req.id), ["t": "ctl-vpn-code", "req": req.id, "code": code], busyKey: "vpn:\(req.id)")
+  }
+
+  /// Dismisses a VPN request on the Mac too.
+  func cancelVpn(_ req: VpnRequest) {
+    guard isOnline else { return }
+    request(PendingAck(op: "vpn-cancel", project: req.id), ["t": "ctl-vpn-cancel", "req": req.id], busyKey: "vpn:\(req.id)")
+  }
+
+  static func vpnRefusal(_ reason: String?) -> String {
+    switch reason {
+    case "request-gone": return String(localized: "This request is no longer open on the Mac")
+    case "rate-limited": return String(localized: "Too many requests, slow down")
+    case "offline": return String(localized: "Could not reach the Mac. Try again.")
+    default: return String(localized: "The code was not accepted")
+    }
+  }
+
   static func awayRefusal(_ reason: String?) -> String {
     switch reason {
     case "no-unlock": return String(localized: "Touch ID or a PIN is not set up on this Mac")
@@ -652,6 +686,10 @@ final class WorkletModel: ObservableObject {
     case "retry":
       busy.remove("retry:\(a.project)")
       if status == "rejected" { retryIssue[a.project] = WorkletModel.retryRefusal(reason) } else { rememberDismissed(a.project) }
+    case "vpn-code", "vpn-cancel":
+      busy.remove("vpn:\(a.project)")
+      vpnIssue = status == "rejected" && a.op == "vpn-code" ? WorkletModel.vpnRefusal(reason) : nil
+      if status != "rejected" { vpnRequests.removeAll { $0.id == a.project } }
     case "away":
       busy.remove("away")
       awayIssue = status == "rejected" ? WorkletModel.awayRefusal(reason) : nil
@@ -828,6 +866,14 @@ final class WorkletModel: ObservableObject {
       asks[project] = list
     case "ctl-ask-clear":
       if let project = msg["project"] as? String, let askId = msg["askId"] as? String { removeAsk(project, askId) }
+    case "ctl-vpn-state":
+      let list = (msg["reqs"] as? [[String: Any]] ?? []).compactMap { r -> VpnRequest? in
+        guard let id = r["id"] as? String, let profile = r["profile"] as? String, let kind = r["kind"] as? String,
+              let at = r["expiresAt"] as? Double else { return nil }
+        return VpnRequest(id: id, profile: profile, kind: kind, expiresAt: at)
+      }
+      vpnRequests = list
+      if list.isEmpty { vpnIssue = nil }
     case "ctl-away-state":
       awayOn = msg["on"] as? Bool ?? false
     case "ctl-ack":
@@ -889,6 +935,7 @@ final class WorkletModel: ObservableObject {
 
   private func resetData() {
     projects = []; groups = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; queuedSend = [:]; queuedById = [:]; waitingAcks = [:]; busy = []
+    vpnRequests = []; vpnIssue = nil
     outbox = []; reports = []; reportsLoaded = false; openIds = [:]; wanted = [:]; watched = [:]; pendingAcks = [:]
     keepTask?.cancel(); keepTask = nil
   }

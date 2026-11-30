@@ -220,6 +220,9 @@ function setupLink(d) {
       });
       if (d.ctlAttach) link.on('ctl-attach', ({ device, msg, reply }) => { Promise.resolve().then(() => d.ctlAttach(device.pub, msg)).then((r) => reply(r), () => reply('failed')); });
       if (d.ctlOp) link.on('ctl-op', ({ device, op, project, text, fresh, sid, attachments, askId, answer, late, delivered, reply }) => { Promise.resolve().then(() => d.ctlOp(op, project, { text, fresh, sid, attachments, device: device?.pub, askId, answer, late, delivered })).then((r) => reply(r), () => reply('failed')); });
+      if (d.ctlVpnCode) link.on('ctl-vpn-code', ({ req, code, reply }) => { Promise.resolve().then(() => d.ctlVpnCode(req, code)).then((r) => reply(r), () => reply('failed')); });
+      if (d.ctlVpn) d.ctlVpn((list) => link.setVpnAsks(list));   // the app calls this with its open VPN code requests whenever they change
+      if (d.ctlVpnCancel) link.on('ctl-vpn-cancel', ({ req, reply }) => { Promise.resolve().then(() => d.ctlVpnCancel(req)).then((r) => reply(r), () => reply('failed')); });
       if (d.ctlAway) link.on('ctl-away', ({ authed, on, reply }) => { Promise.resolve().then(() => d.ctlAway({ authed, on })).then((r) => reply(r), () => reply('failed')); });
       if (d.awayState) d.awayState((on) => link.setAway(on));   // the app calls this whenever Away mode changes
       if (d.ctlAsks) d.ctlAsks((list) => link.setCtlAsks(list));   // the app calls this with its open asks whenever they change
