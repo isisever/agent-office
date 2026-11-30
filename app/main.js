@@ -1516,9 +1516,12 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   const print = mcpFingerprintOf(account, project, cwd);
   // v3.45 one --plugin-dir per skill pack this project gets (global setting, or the project's own on/off), minus
   // manager-off packs in a manager-mode boss tab and what the account already has (after sharedConfig's links)
+  const isBoss = id === project.id && P.managerOf(state, project);
+  const { ids: subagentIds, args: subagent } = SP.subagentFor({ state, project, packs: skillPacks(), boss: isBoss });
   const packs = project.hq ? [] : SP.sessionPacks({
-    state, project, packs: skillPacks(), boss: id === project.id && P.managerOf(state, project), desk: Boolean(tab?.staffId), explicitOn: project.staffPacksOn || [], owned: ownedOf(account), dirFor: skillPackDir,
+    state, project, packs: skillPacks(), boss: isBoss, desk: Boolean(tab?.staffId), explicitOn: project.staffPacksOn || [], owned: ownedOf(account), forceOn: subagentIds || [], dirFor: skillPackDir,
   }).args;
+  // the boss's sub-agents get only the chosen packs (--agents replaces general-purpose; null = same as boss, no argument)
   // v3.46 HQ: only the Agent Office plugin, strict MCP (agent-office only), --tools Read, Read auto-allowed in its folder
   // shared MCP on: HQ is not strict, so the account's claude.ai connectors load too
   const hqArgs = project.hq ? [...HQ.launchArgs({ dir: cwd, mcpConfig: prepared.mcpConfig || '', strict: HQ.normalizeHq(state.hq).shareMcp === false }), ...HQ.fallbackArgs(project)] : [];
@@ -1537,7 +1540,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     if (!settingsArg && guarded.length <= DR.MAX_ARG_CHARS) settingsArg = guarded;
     else if (!settingsArg) console.error('desk starts without the extra account rules: the oversize settings file could not be written');
   }
-  const args = R.claudeArgs([...P.bossModelArgs(project), ...P.skipPermissionsArgs(project), ...P.chromeArgs(state, project), ...hqArgs, ...(dir ? ['--plugin-dir', dir] : []), ...packs, ...shared, ...(mailGuarded || prepared.strict ? ['--strict-mcp-config'] : []), ...(settingsArg ? ['--settings', settingsArg] : [])], resumeArgs, prompt, { always: forcePrompt });
+  const args = R.claudeArgs([...P.bossModelArgs(project), ...P.skipPermissionsArgs(project), ...P.chromeArgs(state, project), ...hqArgs, ...(dir ? ['--plugin-dir', dir] : []), ...packs, ...subagent, ...shared, ...(mailGuarded || prepared.strict ? ['--strict-mcp-config'] : []), ...(settingsArg ? ['--settings', settingsArg] : [])], resumeArgs, prompt, { always: forcePrompt });
   // v3.108 GUI chat: claude on the SDK protocol (no terminal); a start prompt goes in as its first message instead of
   // the positional argument, always the last one claudeArgs adds (stream-json input takes no prompt argument)
   // keepGui: a restart by a backup-account move keeps a running chat a chat (GS.keepsGui), whatever the Office setting
@@ -4919,7 +4922,9 @@ const restartFor = (...scopes) => state.projects.filter((p) => P.engineOf(p) ===
 ipcMain.handle('skillPacks:list', (_e, projectId) => {
   const p = projectId ? P.findProject(state, projectId) : null;
   const owned = ownedOf(p ? A.accountOf(state, p) : null);
-  return { packs: SP.listing(state, p, skillPacks(), owned).map(({ repo, sha, ...rest }) => ({ ...rest, repo, sha: sha.slice(0, 12) })) };
+  // subagent: the boss's sub-agent packs; app = the app-wide list (null: same as boss), own = this project's (null inherit, 'boss', list)
+  const subagent = { app: SP.cleanIds(state.subagentPacks), own: p ? (p.subagentPacks === 'boss' ? 'boss' : SP.cleanIds(p.subagentPacks)) : null };
+  return { subagent, packs: SP.listing(state, p, skillPacks(), owned).map(({ repo, sha, ...rest }) => ({ ...rest, repo, sha: sha.slice(0, 12) })) };
 });
 // global on/off: only projects whose effective pack set changed restart (a project overriding the pack does not)
 ipcMain.handle('skillPacks:set', (_e, id, on) => {
@@ -4938,6 +4943,14 @@ ipcMain.handle('projects:setSkillPacks', (_e, projectId, values) => {
   commit(next);
   const p = P.findProject(state, projectId);
   return { restarted: p && SP.changedProjects(before, state, skillPacks(), P.engineOf).includes(p.id) ? restartIdle(p) : [] };
+});
+// the boss's sub-agent skill packs: per project (projectId) or app-wide (null); value null | 'boss' | [pack ids]
+ipcMain.handle('projects:setSubagentPacks', (_e, projectId, value) => {
+  const scope = projectId === null || projectId === undefined ? null : String(projectId);
+  const next = SP.setSubagentPacks(state, scope, value, skillPacks());
+  if (next === state) return { restarted: [] };
+  commit(next);
+  return { restarted: restartFor(scope === null ? 'all' : scope) };
 });
 /** The add / edit form as sent by the renderer → the fields mcp-servers.js takes (the token is handled apart). */
 function mcpForm(f) {
@@ -8612,7 +8625,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   // in Agent Office for that project, and its token moves to the new store (the old file goes once the new one is saved)
   const mig = MS.migrateConnections(raw.projects, raw.mcpServers);
   const base = P.normalizeState({ ...raw, projects: mig.projects });
-  state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}), ...(VPN.normalizeConsent(raw.vpnConsent).length ? { vpnConsent: VPN.normalizeConsent(raw.vpnConsent), ...(typeof raw.vpnConsentMac === 'string' ? { vpnConsentMac: raw.vpnConsentMac.slice(0, 80) } : {}) } : {}), ...(AUTHN.normalizeMeta(raw.authenticator).length ? { authenticator: AUTHN.normalizeMeta(raw.authenticator), ...(typeof raw.authenticatorMac === 'string' ? { authenticatorMac: raw.authenticatorMac.slice(0, 80) } : {}) } : {}), ...(Object.keys(VMFA.normalizeMfa(raw.vpnMfa)).length ? { vpnMfa: VMFA.normalizeMfa(raw.vpnMfa), ...(typeof raw.vpnMfaMac === 'string' ? { vpnMfaMac: raw.vpnMfaMac.slice(0, 80) } : {}) } : {}) };
+  state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(SP.cleanIds(raw.subagentPacks) ? { subagentPacks: SP.cleanIds(raw.subagentPacks) } : {}), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}), ...(VPN.normalizeConsent(raw.vpnConsent).length ? { vpnConsent: VPN.normalizeConsent(raw.vpnConsent), ...(typeof raw.vpnConsentMac === 'string' ? { vpnConsentMac: raw.vpnConsentMac.slice(0, 80) } : {}) } : {}), ...(AUTHN.normalizeMeta(raw.authenticator).length ? { authenticator: AUTHN.normalizeMeta(raw.authenticator), ...(typeof raw.authenticatorMac === 'string' ? { authenticatorMac: raw.authenticatorMac.slice(0, 80) } : {}) } : {}), ...(Object.keys(VMFA.normalizeMfa(raw.vpnMfa)).length ? { vpnMfa: VMFA.normalizeMfa(raw.vpnMfa), ...(typeof raw.vpnMfaMac === 'string' ? { vpnMfaMac: raw.vpnMfaMac.slice(0, 80) } : {}) } : {}) };
   state = { ...state, depsAttempt: DEPS.normalizeAttempt(raw.depsAttempt) || undefined };   // first-run setup: a failed attempt turns auto-install off
   state = { ...state, voice: VC.normalizeSettings(raw.voice) };   // v3.119 voice input settings
   for (const id of GS.cleanTermTabs(raw.termTabs, state.projects.flatMap((p) => P.ptyIdsOf(p)))) termTabs.add(id);   // v3.110

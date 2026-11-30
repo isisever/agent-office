@@ -342,3 +342,65 @@ test('skill packs: a desk drops manager-off packs unless its member turned the p
   const opted = SP.sessionPacks({ state, project: a, packs, desk: true, explicitOn: ['superpowers'], dirFor });
   assert.ok(opted.ids.includes('superpowers'));
 });
+
+// Sub-agent skill packs: the boss's sub-agents (--agents)
+const SUB = [{ id: 'a', name: 'plug-a', skillNames: ['one', 'two'] }, { id: 'b', name: 'plug-b', skillNames: ['x'] }];
+const projOf = (extra = {}) => ({ id: 'p1', ...extra });
+
+test('sub-agent packs: same as boss is the default and builds no arguments', () => {
+  assert.equal(SP.subagentPacksOf({}, projOf(), SUB), null);
+  assert.deepEqual(SP.subagentArgs(null, SUB), []);
+  assert.equal(SP.subagentAgents(null, SUB), null);
+});
+
+test('sub-agent packs: no skills = Skill tool removed, nothing preloaded', () => {
+  const ids = SP.subagentPacksOf({}, projOf({ subagentPacks: [] }), SUB);
+  assert.deepEqual(ids, []);
+  const gp = SP.subagentAgents(ids, SUB)['general-purpose'];
+  assert.deepEqual(gp.disallowedTools, ['Skill']);
+  assert.equal('skills' in gp, false);
+});
+
+test('sub-agent packs: selected packs preload qualified skill names; unknown ids drop out', () => {
+  const ids = SP.subagentPacksOf({}, projOf({ subagentPacks: ['b', 'a', 'zzz'] }), SUB);
+  assert.deepEqual(ids, ['b', 'a']);
+  assert.deepEqual(SP.subagentAgents(ids, SUB)['general-purpose'].skills, ['plug-b:x', 'plug-a:one', 'plug-a:two']);
+});
+
+test('sub-agent packs: app default vs project override', () => {
+  const state = { subagentPacks: ['a'] };
+  assert.deepEqual(SP.subagentPacksOf(state, projOf(), SUB), ['a']);
+  assert.deepEqual(SP.subagentPacksOf(state, projOf({ subagentPacks: ['b'] }), SUB), ['b']);
+  assert.equal(SP.subagentPacksOf(state, projOf({ subagentPacks: 'boss' }), SUB), null);
+  assert.deepEqual(SP.subagentPacksOf(state, projOf({ subagentPacks: [] }), SUB), []);
+});
+
+test('sub-agent packs: the --agents argument is valid JSON with a solid prompt', () => {
+  const args = SP.subagentArgs(['a'], SUB);
+  assert.equal(args[0], '--agents');
+  const gp = JSON.parse(args[1])['general-purpose'];
+  assert.ok(gp.description && gp.prompt.length > 400);
+  for (const w of ['Research', 'edit', 'Report back']) assert.match(gp.prompt, new RegExp(w));
+});
+
+test('sub-agent packs: only a manager-mode boss tab is limited', () => {
+  const state = { subagentPacks: ['a'] };
+  const p = projOf();
+  const boss = SP.subagentFor({ state, project: p, packs: SUB, boss: true });
+  assert.deepEqual(boss.ids, ['a']);
+  assert.equal(boss.args[0], '--agents');
+  assert.deepEqual(SP.subagentFor({ state, project: p, packs: SUB, boss: false }), { ids: null, args: [] });   // desk, or boss of a non-manager project
+  assert.deepEqual(SP.subagentFor({ state, project: { ...p, hq: true }, packs: SUB, boss: true }), { ids: null, args: [] });
+});
+
+test('sub-agent packs: setters keep project and app-wide values apart and ignore bad input', () => {
+  const st = { projects: [projOf()] };
+  const a = SP.setSubagentPacks(st, 'p1', ['a', 'nope'], SUB);
+  assert.deepEqual(a.projects[0].subagentPacks, ['a']);
+  assert.equal(SP.setSubagentPacks(a, 'p1', ['a'], SUB), a);
+  assert.equal(SP.setSubagentPacks(a, 'p1', null, SUB).projects[0].subagentPacks, undefined);
+  assert.equal(SP.setSubagentPacks(st, 'p1', 'boss', SUB).projects[0].subagentPacks, 'boss');
+  assert.deepEqual(SP.setSubagentPacks(st, null, ['b'], SUB).subagentPacks, ['b']);
+  assert.equal(SP.setSubagentPacks(st, null, 'boss', SUB), st);   // 'boss' is a project-only value
+  assert.equal(SP.setSubagentPacks(st, 'p1', 'junk', SUB), st);
+});

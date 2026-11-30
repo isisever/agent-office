@@ -30,6 +30,10 @@ function cleanMap(raw) {
  * @param {unknown} raw
  * @returns {{ skillPacks?: Record<string, boolean> }}
  */
+/** Pack ids of a sub-agent selection (unique strings in the id shape); null when it is not a list ("same as boss"). */
+const cleanIds = (raw) => (Array.isArray(raw) ? [...new Set(raw.filter((x) => typeof x === 'string' && ID_RE.test(x)))] : null);
+/** For projects.js normalizeState: the project's sub-agent pack list only when it is a list (an empty one means no packs). */
+const withSubagentPacks = (raw) => { const l = cleanIds(raw); return l ? { subagentPacks: l } : raw === 'boss' ? { subagentPacks: 'boss' } : {}; };
 const withSkillPacks = (raw) => { const m = cleanMap(raw); return Object.keys(m).length ? { skillPacks: m } : {}; };
 
 /** The packs shipped in `root`: manifest order, only those whose plugin folder is there. */
@@ -207,16 +211,19 @@ function prunePackDirs(base, packs, version) {
  * A Claude Code session's pack arguments: the enabled packs (global / project setting), minus `managerOff` packs in
  * a manager-mode boss tab, minus what the account already has (skipOwned); dirFor(pack, without) makes the copy and
  * returns its folder, or null when the copy failed (that pack is left out). Pure apart from dirFor.
- * @param {{ state: any, project: any, packs: any[], boss?: boolean, desk?: boolean, explicitOn?: string[], owned?: { plugins?: string[], skills?: string[] } | null, dirFor: (pack: any, without: string[]) => string | null }} o
+ * @param {{ state: any, project: any, packs: any[], boss?: boolean, desk?: boolean, explicitOn?: string[], forceOn?: string[], owned?: { plugins?: string[], skills?: string[] } | null, dirFor: (pack: any, without: string[]) => string | null }} o
  * @returns {{ args: string[], ids: string[], skipped: { id: string, reason: string, skills?: string[] }[] }}
  */
-function sessionPacks({ state, project, packs, boss = false, desk = false, explicitOn = [], owned = null, dirFor }) {
+function sessionPacks({ state, project, packs, boss = false, desk = false, explicitOn = [], owned = null, forceOn = [], dirFor }) {
   const skipped = [];
-  const enabled = enabledPacks(state, project, packs).filter((p) => {
+  // forceOn: packs the sub-agents preload; they must be loaded in the session even when the boss would not get them
+  const base = enabledPacks(state, project, packs);
+  const extra = packs.filter((p) => forceOn.includes(p.id) && !base.includes(p));
+  const enabled = [...base.filter((p) => {
     if (desk && p.managerOff && !explicitOn.includes(p.id)) { skipped.push({ id: p.id, reason: 'desk' }); return false; }   // a desk drops them too unless its member turned the pack on itself
     if (boss && p.managerOff) { skipped.push({ id: p.id, reason: 'manager' }); return false; }
     return true;
-  });
+  }), ...extra];
   const dirs = [];
   const ids = [];
   for (const { pack, skip, without } of skipOwned(enabled, owned)) {
@@ -229,6 +236,80 @@ function sessionPacks({ state, project, packs, boss = false, desk = false, expli
     ids.push(pack.id);
   }
   return { args: pluginDirArgs(dirs), ids, skipped };
+}
+
+/**
+ * The sub-agent skill packs of a project's boss: the project's own list, else the app-wide one, else null ("same as
+ * boss": sub-agents inherit whatever the session has loaded, the behavior before this setting). Unknown ids drop out.
+ * @returns {string[] | null}
+ */
+function subagentPacksOf(state, project, packs) {
+  if (project?.subagentPacks === 'boss') return null;   // the project's explicit "same as boss" beats the app-wide list
+  const list = cleanIds(project?.subagentPacks) || cleanIds(state?.subagentPacks);
+  return list ? list.filter((id) => packs.some((p) => p.id === id)) : null;
+}
+
+/**
+ * The `--agents` JSON that limits a boss's sub-agents to the chosen packs (verified with Claude Code 2.1.332): it
+ * replaces the built-in `general-purpose` type with one that has no Skill tool (`disallowedTools`), so it cannot pick up
+ * the session's other skills, and preloads (`skills`) only the chosen packs' skills as `<plugin>:<skill>`. Every other
+ * tool and the model are inherited. Null (same as boss) builds nothing.
+ * @param {string[] | null} ids
+ * @param {any[]} packs
+ * @returns {Record<string, any> | null}
+ */
+const GENERAL_PROMPT = [
+  'You are a general-purpose sub-agent working for a project lead. You are given one task; complete it fully and autonomously.',
+  '',
+  'How you work:',
+  '- Research: search and read the code, docs and configuration that matter before you conclude anything. Try several search strategies and check more than one location; do not guess.',
+  '- Multi-step tasks: break the task into steps, do them in order, and verify each result before moving on.',
+  '- Editing: you may create and edit files and run commands when the task needs it. Prefer editing existing files to creating new ones. Make only the changes the task asks for, and never create documentation files unless asked.',
+  '- Skills: you have only the skills preloaded for you, if any. Use them when they apply; do not look for others.',
+  '- Report back: finish with a concise report of what you did and found, with exact file paths and the key facts. Do not paste large file contents or repeat the task.',
+].join('\n');
+
+function subagentAgents(ids, packs) {
+  if (!Array.isArray(ids)) return null;
+  const skills = [];
+  for (const id of ids) { const pk = packs.find((p) => p.id === id); if (pk) for (const n of pk.skillNames || []) skills.push(`${pk.name}:${n}`); }
+  return {
+    'general-purpose': {
+      description: 'General-purpose agent for researching questions, searching code and executing multi-step tasks. Use it when you are not confident a few direct searches will find the answer.',
+      prompt: GENERAL_PROMPT,
+      disallowedTools: ['Skill'],
+      ...(skills.length ? { skills } : {}),
+    },
+  };
+}
+
+/**
+ * The sub-agent arguments of one session: only a manager-mode boss tab is limited; any other session (a desk, HQ, a
+ * non-manager project) gets none. Returns the pack ids to load too (forceOn) and the claude arguments.
+ */
+function subagentFor({ state, project, packs, boss }) {
+  const ids = boss && project && !project.hq ? subagentPacksOf(state, project, packs) : null;
+  return { ids, args: subagentArgs(ids, packs) };
+}
+
+/** The claude arguments for the above: [] when the boss's sub-agents are not limited. */
+const subagentArgs = (ids, packs) => { const a = subagentAgents(ids, packs); return a ? ['--agents', JSON.stringify(a)] : []; };
+
+/**
+ * Per project or app-wide (projectId null): `ids` is a list of packs, null (project: inherit the app-wide setting;
+ * app-wide: same as boss) or, for a project only, 'boss' (same as boss whatever the app-wide setting is). Same state
+ * when nothing changes or the value is bad.
+ */
+function setSubagentPacks(state, projectId, ids, packs) {
+  const value = ids === null ? null : ids === 'boss' && projectId !== null ? 'boss' : cleanIds(ids)?.filter((id) => packs.some((p) => p.id === id));
+  if (value === undefined) return state;
+  const same = (a, b) => (Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b);
+  const oldOf = (o) => (o?.subagentPacks === 'boss' ? 'boss' : cleanIds(o?.subagentPacks));
+  const put = ({ subagentPacks: _, ...rest }) => (value === null ? rest : { ...rest, subagentPacks: value });
+  if (projectId === null) return same(oldOf(state), value) ? state : put(state);
+  const p = (state.projects || []).find((x) => x.id === projectId);
+  if (!p || same(oldOf(p), value)) return state;
+  return { ...state, projects: state.projects.map((x) => (x.id === projectId ? put(x) : x)) };
 }
 
 /** Per project, several packs at once ({ [id]: 'inherit' | 'on' | 'off' }); same state when nothing changes. */
@@ -264,5 +345,5 @@ const listing = (state, project, packs, owned = null) => {
 module.exports = {
   ID_RE, PROJECT_VALUES, STAMP, cleanMap, withSkillPacks, loadPacks, globalOn, projectValue, packOn, enabledPacks, pluginDirArgs,
   setGlobal, setProjectPack, setProjectPacks, changedProjects, listing, readOwned, skipOwned, copyName, preparePackDir,
-  prunePackDirs, sessionPacks,
+  prunePackDirs, sessionPacks, cleanIds, withSubagentPacks, subagentPacksOf, subagentAgents, subagentArgs, subagentFor, setSubagentPacks,
 };

@@ -897,11 +897,49 @@ export function mountSidebar(el, on) {
     pk.owned ? t('sidebar.skillsOwned') : '', pk.ownedSkills?.length ? t('sidebar.skillsOwnedSome', { list: pk.ownedSkills.join(', ') }) : '']
     .filter(Boolean).join(' · ');
   const packDesc = (pk) => t(`sidebar.skillPack.${pk.id}`);
+  const isManager = (p) => (typeof p.manager === 'boolean' ? p.manager : managerBox.checked);   // as P.managerOf: the project's own switch, else the app's
+  /** Studio's project form: just the sub-agent control (the pack list loads after the form is drawn). */
+  function projectSubagentSection(p) {
+    const box = h('div', { class: 'sb-skills' });
+    if (isManager(p)) on.skillPacks?.list(p.id).then((r) => { if (r) box.append(subagentSection(p, r)); });
+    return box;
+  }
+  /**
+   * The boss's sub-agent skill packs: a mode select (project: app default / same as boss / chosen packs; app-wide: same
+   * as boss / chosen packs) and, for "chosen", one box per pack. Applied at once (main restarts the idle sessions it reaches).
+   * @param {any} p the project, or null for the app-wide setting
+   * @param {any} r the skillPacks:list result
+   */
+  function subagentSection(p, r) {
+    const cur = p ? r.subagent?.own : r.subagent?.app;           // null | 'boss' | string[]
+    const mode0 = Array.isArray(cur) ? (cur.length ? 'custom' : 'none') : cur === 'boss' ? 'boss' : p ? 'inherit' : 'boss';
+    const chosen = new Set(Array.isArray(cur) ? cur : (p && cur == null ? r.subagent?.app : null) || []);
+    const list = h('div', { class: 'sb-subagent-list' });
+    const apply = (mode) => on.skillPacks?.setSubagent(p ? p.id : null, mode === 'custom' ? [...chosen] : mode === 'none' ? [] : mode === 'boss' ? (p ? 'boss' : null) : null);
+    const draw = (mode) => {
+      list.replaceChildren();
+      list.hidden = mode !== 'custom';
+      for (const pk of r.packs || []) {
+        list.append(h('label', { class: 'sb-skill', title: packDesc(pk) }, h('span', { class: 'sb-skill-text' }, h('span', { class: 'sb-skill-name' }, pk.name)),
+          h('input', { type: 'checkbox', class: 'sb-check', checked: chosen.has(pk.id), 'aria-label': pk.name,
+            onchange: (e) => { if (e.target.checked) chosen.add(pk.id); else chosen.delete(pk.id); apply('custom'); } })));
+      }
+    };
+    const opt = (v, label) => h('option', { value: v, selected: mode0 === v }, label);
+    const sel = h('select', {
+      class: 'sb-acct sb-mode', title: t('sidebar.subagentPacksHint'), onclick: (e) => e.stopPropagation(),
+      onchange: (e) => { draw(e.target.value); apply(e.target.value); },
+    }, ...(p ? [opt('inherit', t('sidebar.subagentInherit'))] : []), opt('boss', t('sidebar.subagentBoss')), opt('none', t('sidebar.subagentNone')), opt('custom', t('sidebar.subagentCustom')));
+    draw(mode0);
+    const row = p ? control(p, 'skillPacks', t('sidebar.subagentPacks'), sel) : h('label', { class: 'sb-acct-wrap', title: t('sidebar.subagentPacksHint') }, h('span', null, t('sidebar.subagentPacks')), sel);
+    return h('div', { class: 'sb-subagent' }, row, list);
+  }
   /** The global Skills section: one row per pack (name, description, licence, skill count) with its on/off box. */
   function skillsSection() {
     const box = h('div', { class: 'sb-skills' }, h('div', { class: 'sb-skills-head' }, t('sidebar.skills')),
       h('div', { class: 'sb-skills-hint' }, t('sidebar.skillsHint')));
     on.skillPacks?.list(null).then((r) => {
+      if (r) box.append(subagentSection(null, r));
       for (const pk of r?.packs || []) {
         const check = h('input', {
           type: 'checkbox', class: 'sb-check', checked: pk.on, 'aria-label': pk.name,
@@ -920,6 +958,7 @@ export function mountSidebar(el, on) {
     const box = h('div', { class: 'sb-skills' }, h('div', { class: 'sb-skills-head' }, t('sidebar.skills')));
     const picks = {}; // every changed pack of this popup, applied by Save in one call (one restart)
     on.skillPacks?.list(p.id).then((r) => {
+      if (r && isManager(p)) box.append(subagentSection(p, r));
       for (const pk of r?.packs || []) {
         const opt = (v, label) => h('option', { value: v, selected: pk.project === v }, label);
         const sel = h('select', {
@@ -1685,7 +1724,8 @@ export function mountSidebar(el, on) {
         group(t('studio.set.pgAccount'), accountSelect(p), economySelect(p), contextCapSelect(p), backupSelect(p), limitModelSelect(p), delegatesControl(p)),
         group(t('studio.set.pgBudget'), budgetControl(p)),
         group(t('studio.set.pgPermissions'), autoApproveToggle(p), skipPermissionsToggle(p), autoDevelopToggle(p)),
-        group(t('studio.set.pgMcp'), shareMcpToggle(p)));
+        group(t('studio.set.pgMcp'), shareMcpToggle(p)),
+        group(t('sidebar.subagentPacks'), projectSubagentSection(p)));
       // the controls queue into `draft`: point it at this map before their own change handlers run (capture phase)
       for (const type of ['change', 'input']) body.addEventListener(type, () => { draft = map; }, true);
       return {
