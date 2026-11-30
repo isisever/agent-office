@@ -21,7 +21,7 @@ test('main.js derives running from the turn, not from the tab existing', () => {
   const src = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const fn = src.slice(src.indexOf('function ctlProjSessions'), src.indexOf("ipcMain.handle('chat:sessions'"));
   assert.ok(!/running:\s*Boolean\(t\)/.test(fn), 'running must not be Boolean(t)');
-  assert.ok(/CTLS\.sessionRows\(/.test(fn) && /isTurnBusy|guiTurn/.test(fn));
+  assert.ok(/CTLS\.openSessionRows\(/.test(fn) && /isTurnBusy|guiTurn/.test(fn));
 });
 
 test('a fresh phone message starts a new session; without the flag it is typed into the current one', () => {
