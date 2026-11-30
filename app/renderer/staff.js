@@ -170,7 +170,7 @@ export function openMemberEditor(c) {
   let toolList = [];
   const toolPick = new Set(Array.isArray(m?.tools) ? m.tools : []);
   const toolBox = h('div', { class: 'sb-scope-list sb-staff-tools' });
-  const leanMcp = h('input', { type: 'checkbox', checked: m?.leanMcp === true });
+  const leanMcp = h('input', { type: 'checkbox', checked: m ? m.leanMcp === true : true });   // a new member starts lean; an existing one keeps its setting
   const toolNote = h('div', { class: 'sb-field-hint' });
   const drawTools = () => {
     const wanted = presetOf()?.tools || [];

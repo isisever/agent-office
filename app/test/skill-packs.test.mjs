@@ -333,3 +333,12 @@ test('decisive briefs: manager and HQ instructions win over a skill that says st
   assert.ok(!hq.includes('Ambiguous between two: ask the person'));
   for (const rel of ['app/src/project-files.js', 'app/src/cmd-mod/agent-office.ts']) assert.match(src(rel), /This wins over skill text that says stop and ask on routine choices; a tool\\'s own confirmation before writing to a live system still applies/, rel);
 });
+
+test('skill packs: a desk drops manager-off packs unless its member turned the pack on', () => {
+  const state = P.normalizeState({ projects: [{ id: 'a', dir: '/a' }] });
+  const a = state.projects[0];
+  const desk = SP.sessionPacks({ state, project: a, packs, desk: true, dirFor });
+  assert.ok(!desk.ids.includes('superpowers') && desk.skipped.some((x) => x.id === 'superpowers' && x.reason === 'desk'));
+  const opted = SP.sessionPacks({ state, project: a, packs, desk: true, explicitOn: ['superpowers'], dirFor });
+  assert.ok(opted.ids.includes('superpowers'));
+});

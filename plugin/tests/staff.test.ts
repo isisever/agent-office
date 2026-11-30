@@ -31,6 +31,8 @@ test('memberText: who, the role, the project and its rules, the brief, the rest 
 
 test('team text: staff by role, desks and the folder lock, developer → QA → DevOps', () => {
   expect(TEAM_TEXT).toContain('office_dispatch with staff')
+  expect(TEAM_TEXT).toContain('ALWAYS pass project when the work concerns a project')
+  expect(TEAM_TEXT).toContain('never send project work there')
   expect(TEAM_TEXT).toContain('one project folder has one desk at work at a time')
   expect(TEAM_TEXT).toContain('its test is a separate task for QA after the developer reports')
   expect(TEAM_TEXT).toContain('Deployment belongs to the DevOps member, never to a developer')

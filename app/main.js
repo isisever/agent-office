@@ -1483,7 +1483,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     const saved = (tab ? tab.sessionId : project.sessionId) || '';
     const savedOf = (x) => (x === P.MAIN_TAB ? project.sessionId : P.tabsOf(project).find((t) => t.n === x)?.sessionId);
     const claimed = RP.claimedFor({ live: liveSids(), order: [P.MAIN_TAB, ...P.tabsOf(project).map((t) => t.n)], selfN: tab?.n ?? P.MAIN_TAB, savedOf, main: kind === 'main' });
-    const pick = RP.pickResume({ kind, resume, savedSid: saved, savedTranscript: Boolean(saved) && Boolean(TIO.findTranscriptIn(cwd, saved, configDir, app.getPath('home'))), claimed, hasHistory: kind !== 'plain' && hasHistory(cwd, configDir), worktree: Boolean(tab?.worktree), newestFirst: () => TIO.sessionsNewestFirst(cwd, configDir, app.getPath('home')) });
+    const pick = RP.pickResume({ kind, resume, savedSid: saved, savedTranscript: Boolean(saved) && Boolean(TIO.findTranscriptIn(cwd, saved, configDir, app.getPath('home'))), claimed, hasHistory: kind !== 'plain' && hasHistory(cwd, configDir), worktree: Boolean(tab?.worktree), fresh: kind === 'desk' && freshDesks.delete(id), newestFirst: () => TIO.sessionsNewestFirst(cwd, configDir, app.getPath('home')) });
     resumeArgs = pick.args;
     isResume = pick.args.length > 0;
     if (pick.clear && kind !== 'desk') { state = P.setDeskSession(state, project.id, tab ? tab.n : P.MAIN_TAB, ''); saveState(); }
@@ -1514,7 +1514,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // v3.45 one --plugin-dir per skill pack this project gets (global setting, or the project's own on/off), minus
   // manager-off packs in a manager-mode boss tab and what the account already has (after sharedConfig's links)
   const packs = project.hq ? [] : SP.sessionPacks({
-    state, project, packs: skillPacks(), boss: id === project.id && P.managerOf(state, project), owned: ownedOf(account), dirFor: skillPackDir,
+    state, project, packs: skillPacks(), boss: id === project.id && P.managerOf(state, project), desk: Boolean(tab?.staffId), explicitOn: project.staffPacksOn || [], owned: ownedOf(account), dirFor: skillPackDir,
   }).args;
   // v3.46 HQ: only the Agent Office plugin, strict MCP (agent-office only), --tools Read, Read auto-allowed in its folder
   // shared MCP on: HQ is not strict, so the account's claude.ai connectors load too
@@ -2202,6 +2202,8 @@ const startedWith = new Map();
 /** v3.126 desks HQ started (not running when its task was dispatched): one left 'starting' with no prompt is restarted
  *  with the task at once, not after the queue's STARTING_MS (link-host startingAction). */
 const hqDesks = new Set();
+/** Desks HQ starts for an order: the next start of each begins a new conversation instead of resuming (src/resume-pick.js fresh). */
+const freshDesks = new Set();
 /** The queue's way into a tab that takes no typing: starts it (gone) or restarts it (running, but never had a prompt and
  *  the person is not typing in it) with `text` as its first prompt. Claude Code tabs of a project or desk only, never
  *  HQ; → false when refused (the queue keeps waiting). */
@@ -3049,6 +3051,11 @@ async function hqDispatch(args, { approved = false, excludeId = '', waitingId = 
     for (const d of dropped) if (d.qid) hqStatus(d.qid, 'rejected', 'budget-cap');
     return { id: qid, status: 'queued', reason: 'budget', request };
   }
+  // a member not assigned to the named project: the project's boss takes the task (never a personal workspace)
+  if (args.staff && target && !remote && teamOn()) {
+    const mm = ST.findMember(state.staff, args.staff);
+    if (mm && !ST.mayWork(mm, target)) { const { staff: _s, ...rest } = args; args = rest; }
+  }
   // v3.83 team: a task for a staff member goes to the member's desk in that project. Before consent only the checks
   // run (nothing is created): the member is known and may work there; the dialog names the member and the target.
   if (args.staff) {
@@ -3147,7 +3154,7 @@ async function hqDispatch(args, { approved = false, excludeId = '', waitingId = 
     const startId = args.desk || p?.id;   // v3.83 a staff member's desk, else the project's boss tab
     // v3.126 a desk is never started here: the queue starts it once with the task as its first prompt (no 'starting'
     // spell, no restart). A desk HQ starts is marked, so a start without a prompt is restarted with it at once.
-    if (args.desk) { if (terms.has(args.desk)) hqDesks.delete(args.desk); else hqDesks.add(args.desk); }
+    if (args.desk) { if (terms.has(args.desk)) hqDesks.delete(args.desk); else { hqDesks.add(args.desk); freshDesks.add(args.desk); } }
     if (startId && HQ.preStartTarget({ running: terms.has(startId), desk: Boolean(args.desk) })) projectOp('start', startId);   // a stopped or sleeping boss starts first; pump waits for 'starting'
     const r = officeDispatch(HQ.HQ_ID, { ...args, task }, { ttl: HQ.HQ_TTL_MS, revive: true });   // pump wakes/starts it again if it went away
     // v3.130 the project's queue is full: an open order's task waits in the order queue instead of being refused
@@ -7168,7 +7175,7 @@ ipcMain.handle('studio:models', (_e, projectId) => {
   probeModels(configDir);   // only when a list is missing and no probe runs or failed lately (ML.probeDue)
   const gui = guiTab('', { project: p, tab: null }, { studio: true });
   const modeLock = STU.modeLock({ skip: P.skipPermissionsArgs(p).length > 0 });
-  return { ...ML.startModels(readModelCache(), key, modelProbes.has(key)), gui, modeLock, modes: modesOf(p), autoApprove: !p.hq && P.autoApproveOf(p), noFullAccessDefault: Boolean(p.staffOwner || p.mailMcp) };   // member workspaces and mail-guarded projects never get the app-wide Full access default
+  return { ...ML.startModels(readModelCache(), key, modelProbes.has(key)), gui, modeLock, modes: modesOf(p), autoApprove: !p.hq && P.autoApproveOf(p), noFullAccessDefault: Boolean(p.mailMcp) };   // mail-guarded projects never get the app-wide Full access default; member workspaces do (the order is the consent)
 });
 function guiInfo(id) {
   const t = terms.get(id);

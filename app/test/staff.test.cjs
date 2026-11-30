@@ -714,3 +714,12 @@ test('leanMcp survives normalizeMember only when exactly true, and a change rest
   for (const v of [false, 'true', 1, undefined]) assert.equal('leanMcp' in ST.normalizeMember({ ...base, leanMcp: v }), false);
   assert.equal(ST.deskRestartNeeded({ ...base }, { ...base, leanMcp: true }), true);
 });
+
+test('leanMcp: absent stays absent (existing members keep their setting); true is kept; mayWork gates desk vs boss routing', () => {
+  const k = { projectIds: ['p1', 'p2'] };
+  assert.equal(ST.normalizeMember({ ...ayse }, k).leanMcp, undefined);
+  assert.equal(ST.normalizeMember({ ...ayse, leanMcp: true }, k).leanMcp, true);
+  const m = ST.normalizeMember({ ...ayse }, k);
+  assert.equal(ST.mayWork(m, { id: 'p1' }), true);
+  assert.equal(ST.mayWork(m, { id: 'p9' }), false);   // not assigned: main routes the task to the project's boss
+});
