@@ -46,6 +46,7 @@ function createController(o) {
   function onEvent(e) {
     if (e.t === 'online') { status('online'); pushSync().catch(() => {}); return; }
     if (e.t === 'offline') return status('offline');
+    if (e.t === 'diag') return log(e.line);
     emit({ t: 'recv', msg: e });
   }
   async function start() {
@@ -55,7 +56,7 @@ function createController(o) {
     const keyPair = o.DHT.keyPair(seed);
     client = new CtlClient({ Hyperswarm: o.Hyperswarm, crypto: o.crypto, keyPair, name: state.name, bootstrap: o.bootstrap, paired: state.paired, onEvent });
     emit({ t: 'ready', pub: W.hex(keyPair.publicKey), seed: state.seed });
-    if (state.paired) { status('connecting'); client.connect(); } else status('unpaired');
+    if (state.paired) { status('connecting'); client.connect(); log(client.diagLine('start')); } else status('unpaired');
   }
 
   async function command(m) {
@@ -128,7 +129,7 @@ function createController(o) {
       await client.swarm.suspend?.().catch?.(() => {});
       status('suspended');
     } else if (m.t === 'resume') {
-      await client.swarm.resume?.().catch?.(() => {});
+      await client.resume();
       push.appState = 'foreground';
       pushWrite({ t: 'app-state', state: 'foreground' }).catch(() => {});
       status(client.conn ? 'online' : 'connecting');

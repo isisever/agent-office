@@ -122,6 +122,7 @@ class Link extends EventEmitter {
     });
     this.swarm.on('connection', (conn) => this.onConnection(conn));
     for (const d of this.devices) if (this.secrets[d.pub]) this.swarm.join(C.pairTopic(this.secrets[d.pub]), { server: true, client: true });
+    this.startOfflineRefresh();
     return this.swarm;
   }
   /** After a wake or an unlock: look every paired topic up again so a peer (the phone) that moved networks while the
@@ -135,8 +136,25 @@ class Link extends EventEmitter {
     }
     return n;
   }
+  /** A known controller that is offline may have moved networks: announce its topic again every minute (cheap: one
+   *  refresh per offline controller), not only after a wake or an unlock. */
+  startOfflineRefresh(ms = 60000) {
+    if (this.offlineTimer || this.destroyed) return;
+    this.offlineTimer = setInterval(() => this.refreshOffline(), ms);
+    this.offlineTimer.unref?.();
+  }
+  refreshOffline() {
+    if (!this.swarm || this.destroyed) return 0;
+    let n = 0;
+    for (const d of this.devices) {
+      if (!this.secrets[d.pub] || !C.isController(this.devices, this.secrets, d.pub) || this.ctlConns.has(d.pub)) continue;
+      try { const disc = this.swarm.join(C.pairTopic(this.secrets[d.pub]), { server: true, client: true }); disc?.refresh?.()?.catch?.(() => {}); n++; } catch { /* the next round retries */ }
+    }
+    return n;
+  }
   async maybeStopSwarm() {
     if (!this.swarm || this.devices.length || this.pairing) return;
+    clearInterval(this.offlineTimer); this.offlineTimer = null;
     const s = this.swarm;
     this.swarm = null;
     await s.destroy().catch(() => {});
@@ -1498,6 +1516,7 @@ class Link extends EventEmitter {
 
   async destroy() {
     clearInterval(this.sessSweep);
+    clearInterval(this.offlineTimer);
     for (const key of [...this.sessOut.keys()]) this.endSess(key, null, 'offline');
     this.destroyed = true;
     this.flushTasks();

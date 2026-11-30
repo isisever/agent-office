@@ -130,6 +130,10 @@ struct OfficeView: View {
               }
             }
           } else if link.isOnline || link.state == "connecting" || link.state == "starting" {
+            if link.connectingLong && !link.isOnline {
+              Text("Still trying… check the Mac is awake and online; VPNs can block the connection.")
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.vertical, Space.s)
+            }
             Skeleton(height: 64); Skeleton(); Skeleton()
           } else {
             EmptyState(icon: "wifi.slash", title: "Can't reach your Mac", detail: "Make sure Agent Office is running on your Mac. This screen updates by itself.")

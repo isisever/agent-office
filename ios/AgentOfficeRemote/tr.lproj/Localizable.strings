@@ -149,3 +149,5 @@
 "This phone is not allowed to do that" = "Bu telefonun buna izni yok";
 "Could not reach the Mac. Try again." = "Mac'e ulaşılamadı. Tekrar dene.";
 "Away mode could not be changed" = "Uzak mod değiştirilemedi";
+
+"Still trying… check the Mac is awake and online; VPNs can block the connection." = "Hâlâ deneniyor… Mac'in uyanık ve çevrimiçi olduğunu kontrol et; VPN'ler bağlantıyı engelleyebilir.";
