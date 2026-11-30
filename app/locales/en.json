@@ -858,8 +858,9 @@
     "subagentPacks": "Sub-agent skill packs",
     "subagentInherit": "App default",
     "subagentBoss": "Same as boss",
-    "subagentCustom": "Chosen packs",
-    "subagentPacksHint": "Which skill packs the boss's sub-agents may use (manager mode, Claude Code only). Same as boss: they inherit what the session has loaded. Chosen packs: the Skill tool is removed from the general-purpose sub-agent and only the ticked packs' skills are preloaded. Other sub-agent types are not changed."
+    "subagentCustom": "Only selected packs",
+    "subagentPacksHint": "Same as boss: sub-agents inherit what the session has loaded. No skills: the general-purpose sub-agent gets no Skill tool and nothing preloaded (cheapest). Only selected packs: the Skill tool is removed and every selected pack is loaded in full into EVERY sub-agent, so keep the list short. Manager mode, Claude Code only; other sub-agent types are not changed.",
+    "subagentNone": "No skills"
   },
   "panel": {
     "types": {

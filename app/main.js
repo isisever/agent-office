@@ -1517,12 +1517,11 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // v3.45 one --plugin-dir per skill pack this project gets (global setting, or the project's own on/off), minus
   // manager-off packs in a manager-mode boss tab and what the account already has (after sharedConfig's links)
   const isBoss = id === project.id && P.managerOf(state, project);
-  const subagentIds = project.hq || !isBoss ? null : SP.subagentPacksOf(state, project, skillPacks());
+  const { ids: subagentIds, args: subagent } = SP.subagentFor({ state, project, packs: skillPacks(), boss: isBoss });
   const packs = project.hq ? [] : SP.sessionPacks({
     state, project, packs: skillPacks(), boss: isBoss, desk: Boolean(tab?.staffId), explicitOn: project.staffPacksOn || [], owned: ownedOf(account), forceOn: subagentIds || [], dirFor: skillPackDir,
   }).args;
   // the boss's sub-agents get only the chosen packs (--agents replaces general-purpose; null = same as boss, no argument)
-  const subagent = SP.subagentArgs(subagentIds, skillPacks());
   // v3.46 HQ: only the Agent Office plugin, strict MCP (agent-office only), --tools Read, Read auto-allowed in its folder
   // shared MCP on: HQ is not strict, so the account's claude.ai connectors load too
   const hqArgs = project.hq ? [...HQ.launchArgs({ dir: cwd, mcpConfig: prepared.mcpConfig || '', strict: HQ.normalizeHq(state.hq).shareMcp === false }), ...HQ.fallbackArgs(project)] : [];

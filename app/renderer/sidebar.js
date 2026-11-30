@@ -897,6 +897,13 @@ export function mountSidebar(el, on) {
     pk.owned ? t('sidebar.skillsOwned') : '', pk.ownedSkills?.length ? t('sidebar.skillsOwnedSome', { list: pk.ownedSkills.join(', ') }) : '']
     .filter(Boolean).join(' · ');
   const packDesc = (pk) => t(`sidebar.skillPack.${pk.id}`);
+  const isManager = (p) => (typeof p.manager === 'boolean' ? p.manager : managerBox.checked);   // as P.managerOf: the project's own switch, else the app's
+  /** Studio's project form: just the sub-agent control (the pack list loads after the form is drawn). */
+  function projectSubagentSection(p) {
+    const box = h('div', { class: 'sb-skills' });
+    if (isManager(p)) on.skillPacks?.list(p.id).then((r) => { if (r) box.append(subagentSection(p, r)); });
+    return box;
+  }
   /**
    * The boss's sub-agent skill packs: a mode select (project: app default / same as boss / chosen packs; app-wide: same
    * as boss / chosen packs) and, for "chosen", one box per pack. Applied at once (main restarts the idle sessions it reaches).
@@ -905,10 +912,10 @@ export function mountSidebar(el, on) {
    */
   function subagentSection(p, r) {
     const cur = p ? r.subagent?.own : r.subagent?.app;           // null | 'boss' | string[]
-    const mode0 = Array.isArray(cur) ? 'custom' : cur === 'boss' ? 'boss' : p ? 'inherit' : 'boss';
+    const mode0 = Array.isArray(cur) ? (cur.length ? 'custom' : 'none') : cur === 'boss' ? 'boss' : p ? 'inherit' : 'boss';
     const chosen = new Set(Array.isArray(cur) ? cur : (p && cur == null ? r.subagent?.app : null) || []);
     const list = h('div', { class: 'sb-subagent-list' });
-    const apply = (mode) => on.skillPacks?.setSubagent(p ? p.id : null, mode === 'custom' ? [...chosen] : mode === 'boss' ? (p ? 'boss' : null) : null);
+    const apply = (mode) => on.skillPacks?.setSubagent(p ? p.id : null, mode === 'custom' ? [...chosen] : mode === 'none' ? [] : mode === 'boss' ? (p ? 'boss' : null) : null);
     const draw = (mode) => {
       list.replaceChildren();
       list.hidden = mode !== 'custom';
@@ -922,7 +929,7 @@ export function mountSidebar(el, on) {
     const sel = h('select', {
       class: 'sb-acct sb-mode', title: t('sidebar.subagentPacksHint'), onclick: (e) => e.stopPropagation(),
       onchange: (e) => { draw(e.target.value); apply(e.target.value); },
-    }, ...(p ? [opt('inherit', t('sidebar.subagentInherit'))] : []), opt('boss', t('sidebar.subagentBoss')), opt('custom', t('sidebar.subagentCustom')));
+    }, ...(p ? [opt('inherit', t('sidebar.subagentInherit'))] : []), opt('boss', t('sidebar.subagentBoss')), opt('none', t('sidebar.subagentNone')), opt('custom', t('sidebar.subagentCustom')));
     draw(mode0);
     const row = p ? control(p, 'skillPacks', t('sidebar.subagentPacks'), sel) : h('label', { class: 'sb-acct-wrap', title: t('sidebar.subagentPacksHint') }, h('span', null, t('sidebar.subagentPacks')), sel);
     return h('div', { class: 'sb-subagent' }, row, list);
@@ -951,7 +958,7 @@ export function mountSidebar(el, on) {
     const box = h('div', { class: 'sb-skills' }, h('div', { class: 'sb-skills-head' }, t('sidebar.skills')));
     const picks = {}; // every changed pack of this popup, applied by Save in one call (one restart)
     on.skillPacks?.list(p.id).then((r) => {
-      if (r && p.manager !== false) box.append(subagentSection(p, r));
+      if (r && isManager(p)) box.append(subagentSection(p, r));
       for (const pk of r?.packs || []) {
         const opt = (v, label) => h('option', { value: v, selected: pk.project === v }, label);
         const sel = h('select', {
@@ -1717,7 +1724,8 @@ export function mountSidebar(el, on) {
         group(t('studio.set.pgAccount'), accountSelect(p), economySelect(p), contextCapSelect(p), backupSelect(p), limitModelSelect(p), delegatesControl(p)),
         group(t('studio.set.pgBudget'), budgetControl(p)),
         group(t('studio.set.pgPermissions'), autoApproveToggle(p), skipPermissionsToggle(p), autoDevelopToggle(p)),
-        group(t('studio.set.pgMcp'), shareMcpToggle(p)));
+        group(t('studio.set.pgMcp'), shareMcpToggle(p)),
+        group(t('sidebar.subagentPacks'), projectSubagentSection(p)));
       // the controls queue into `draft`: point it at this map before their own change handlers run (capture phase)
       for (const type of ['change', 'input']) body.addEventListener(type, () => { draft = map; }, true);
       return {

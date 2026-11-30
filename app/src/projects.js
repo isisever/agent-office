@@ -74,7 +74,7 @@ function normalizeState(raw, { id = newId } = {}) {
       ...withSkipPermissions(p.skipPermissions),
       ...(typeof p.autoDevelop === 'boolean' ? { autoDevelop: p.autoDevelop } : {}),   // teammate action items: an explicit choice only
       ...withSkillPacks(p.skillPacks), // v3.45 per-project skill pack overrides
-      ...withSubagentPacks(p.subagentPacks), // sub-agent skill packs of the boss (absent = same as boss)
+      ...(/** @type {any} */ (withSubagentPacks(p.subagentPacks))), // sub-agent skill packs of the boss (absent = same as boss)
       ...withBackup(p.backupAccount, known),
       ...withHome(p.homeAccount, known, accountId),
       ...limitFields,   // v3.111

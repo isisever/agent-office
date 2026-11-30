@@ -258,6 +258,17 @@ function subagentPacksOf(state, project, packs) {
  * @param {any[]} packs
  * @returns {Record<string, any> | null}
  */
+const GENERAL_PROMPT = [
+  'You are a general-purpose sub-agent working for a project lead. You are given one task; complete it fully and autonomously.',
+  '',
+  'How you work:',
+  '- Research: search and read the code, docs and configuration that matter before you conclude anything. Try several search strategies and check more than one location; do not guess.',
+  '- Multi-step tasks: break the task into steps, do them in order, and verify each result before moving on.',
+  '- Editing: you may create and edit files and run commands when the task needs it. Prefer editing existing files to creating new ones. Make only the changes the task asks for, and never create documentation files unless asked.',
+  '- Skills: you have only the skills preloaded for you, if any. Use them when they apply; do not look for others.',
+  '- Report back: finish with a concise report of what you did and found, with exact file paths and the key facts. Do not paste large file contents or repeat the task.',
+].join('\n');
+
 function subagentAgents(ids, packs) {
   if (!Array.isArray(ids)) return null;
   const skills = [];
@@ -265,11 +276,20 @@ function subagentAgents(ids, packs) {
   return {
     'general-purpose': {
       description: 'General-purpose agent for researching questions, searching code and executing multi-step tasks. Use it when you are not confident a few direct searches will find the answer.',
-      prompt: 'You are a general-purpose sub-agent. Complete the task you were given fully, using the tools you have, and finish with a concise report of what you did and found. Use only the skills preloaded for you.',
+      prompt: GENERAL_PROMPT,
       disallowedTools: ['Skill'],
       ...(skills.length ? { skills } : {}),
     },
   };
+}
+
+/**
+ * The sub-agent arguments of one session: only a manager-mode boss tab is limited; any other session (a desk, HQ, a
+ * non-manager project) gets none. Returns the pack ids to load too (forceOn) and the claude arguments.
+ */
+function subagentFor({ state, project, packs, boss }) {
+  const ids = boss && project && !project.hq ? subagentPacksOf(state, project, packs) : null;
+  return { ids, args: subagentArgs(ids, packs) };
 }
 
 /** The claude arguments for the above: [] when the boss's sub-agents are not limited. */
@@ -325,5 +345,5 @@ const listing = (state, project, packs, owned = null) => {
 module.exports = {
   ID_RE, PROJECT_VALUES, STAMP, cleanMap, withSkillPacks, loadPacks, globalOn, projectValue, packOn, enabledPacks, pluginDirArgs,
   setGlobal, setProjectPack, setProjectPacks, changedProjects, listing, readOwned, skipOwned, copyName, preparePackDir,
-  prunePackDirs, sessionPacks, cleanIds, withSubagentPacks, subagentPacksOf, subagentAgents, subagentArgs, setSubagentPacks,
+  prunePackDirs, sessionPacks, cleanIds, withSubagentPacks, subagentPacksOf, subagentAgents, subagentArgs, subagentFor, setSubagentPacks,
 };
