@@ -524,3 +524,25 @@ test('the kiosk holder dying hands the options to a surviving cover', () => {
   assert.deepEqual(k[0], [1, 'kiosk', true]); assert.deepEqual(k[1], [1, 'kiosk', false]); assert.equal(k[2][2], true); assert.notEqual(k[2][0], 1);
   t.away.disable();
 });
+
+test('first enable with the app inactive: level, Spaces, activation and focus are re-applied after show and again later', async () => {
+  const t = stackSetup();
+  t.away.enable();
+  t.BW.focused = null; t.log.length = 0;   // another app is frontmost: nothing focused yet
+  t.wins[0].emit('ready-to-show');
+  t.wins[0].emit('show');
+  const afterShow = t.log.slice();
+  assert.ok(afterShow.some((c) => c[0] === 1 && c[1] === 'top' && c[3] === 'screen-saver' && c[4] === 1));
+  assert.ok(afterShow.some((c) => c[0] === 1 && c[1] === 'spaces' && c[3].skipTransformProcessType === true));
+  assert.ok(afterShow.some((c) => c[1] === 'app-focus' && c[2].steal === true));
+  assert.ok(afterShow.some((c) => c[0] === 1 && c[1] === 'moveTop'));
+  const i = afterShow.findIndex((c) => c[1] === 'app-focus');
+  assert.ok(afterShow.findIndex((c, k) => k > i && c[1] === 'focus') > i);   // the app is activated before a cover takes focus
+  t.BW.focused = null; t.log.length = 0;
+  await new Promise((r) => setTimeout(r, 350));   // next-tick and ~300 ms re-asserts
+  assert.ok(t.log.filter((c) => c[1] === 'app-focus').length >= 2);
+  assert.ok(t.log.some((c) => c[1] === 'focus'));
+  t.away.disable(); t.log.length = 0;
+  await new Promise((r) => setTimeout(r, 350));
+  assert.deepEqual(t.log.filter((c) => c[1] === 'app-focus' || c[1] === 'focus'), []);   // timers cleared on disable
+});

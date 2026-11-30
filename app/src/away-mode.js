@@ -65,6 +65,8 @@ function createAway(electron, opts = {}) {
   const promptTimeoutMs = opts.promptTimeoutMs ?? 30_000;
   let tripped = false;   // the fail-safe lock already fired for this activation
   const mac = platform === 'darwin';
+  let settleTimers = [];  // delayed re-asserts after enable / first show
+  const settleMs = opts.settleMs ?? [0, 300];
   let kioskHolder = null; // macOS: the one cover that owns the kiosk presentation options (they are app-global)
   const lockNow = opts.lockNow || (() => require('./away-failsafe.js').realLock());
   const startWatchdog = opts.startWatchdog || (() => require('./away-failsafe.js').startWatchdog());
@@ -137,7 +139,10 @@ function createAway(electron, opts = {}) {
   const hasLocalUnlock = () => touchIdOk() || !!getPinRecord();
 
   /** Topmost level for a cover: above every app window, the Dock and the menu bar. */
-  function raise(win) { try { win.setAlwaysOnTop(true, 'screen-saver', 1); } catch { /* gone */ } }
+  function raise(win) {
+    try { win.setAlwaysOnTop(true, 'screen-saver', 1); } catch { /* gone */ }
+    try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); } catch { /* best effort */ }
+  }
 
   /**
    * macOS: kiosk presentation options (hide Dock and menu bar, no Cmd+Tab, no force quit, no log out) without native
@@ -171,6 +176,18 @@ function createAway(electron, opts = {}) {
     try { w.show(); w.moveTop?.(); w.focus(); } catch { /* gone */ }
   }
   const onResignActive = () => reassert(primaryCover());
+
+  /**
+   * First enable after app start: the app is often not active (turned on from the phone while another app is
+   * frontmost) and a window's first show does not raise it above other apps. Level, Spaces, activation and focus are
+   * applied again after the window really is on screen: on the next tick and once more a little later.
+   */
+  function settle() {
+    for (const ms of settleMs) {
+      const t = setTimeout(() => { settleTimers = settleTimers.filter((x) => x !== t); reassert(primaryCover()); }, ms);
+      t.unref?.(); settleTimers.push(t);
+    }
+  }
 
   function cover(display) {
     if (covers.has(display.id) || !active) return;
@@ -220,7 +237,8 @@ function createAway(electron, opts = {}) {
     win.webContents?.on?.('before-input-event', (e, input) => {   // swallow keys that would leave the cover
       if (active && input && (input.meta || input.alt || input.control) && /^(q|w|h|m|tab)$/i.test(input.key || '')) e.preventDefault();
     });
-    win.once('ready-to-show', () => { if (prompting) { try { win.show(); } catch { /* gone */ } } else reassert(win); });
+    win.once('ready-to-show', () => { if (prompting) { try { win.show(); } catch { /* gone */ } } else { reassert(win); settle(); } });
+    win.on('show', () => { if (!prompting && covers.get(display.id) === win) { raise(win); try { win.moveTop?.(); } catch { /* gone */ } } });
     win.loadFile(PAGE, { query: { touchId: touchIdOk() ? '1' : '0', pin: getPinRecord() ? '1' : '0' } }).catch?.(() => {});
     try { win.show(); } catch { /* shown on ready-to-show */ }
   }
@@ -257,6 +275,7 @@ function createAway(electron, opts = {}) {
     if (!active) return { ok: false, reason: 'failed' };
     if (mac) { try { app?.on?.('did-resign-active', onResignActive); } catch { /* best effort */ } }   // another app came forward: take it back
     reassert(primaryCover());
+    settle();
     opts.onChange?.(true);
     return { ok: true, on: true };
   }
@@ -273,6 +292,8 @@ function createAway(electron, opts = {}) {
     try { globalShortcut?.unregister?.(ESCAPE_KEY); } catch { /* gone */ }
     try { app?.removeListener?.('did-resign-active', onResignActive); } catch { /* gone */ }
     clearTimeout(promptTimer); promptTimer = null; prompting = false; session++;
+    for (const t of settleTimers) clearTimeout(t);
+    settleTimers = [];
     for (const id of blockers) { try { powerSaveBlocker?.stop?.(id); } catch { /* gone */ } }
     blockers = [];
     const leftover = covers.size > 0;
