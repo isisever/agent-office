@@ -1,0 +1,17 @@
+{
+  "version": "1.1.21",
+  "items": [
+    {
+      "id": "vpn-forti-profile-menu-fix",
+      "experience": "both",
+      "title": {
+        "en": "FortiClient VPN connects without hanging",
+        "tr": "FortiClient VPN takılmadan bağlanıyor"
+      },
+      "body": {
+        "en": "ao-vpn now reads profile names reliably, closes the profile menu after listing so connecting no longer waits ~40 seconds, and handles an already-connected VPN.",
+        "tr": "ao-vpn artık profil adlarını güvenilir okuyor, listeledikten sonra profil menüsünü kapatıyor (bağlanma ~40 saniye beklemiyor) ve zaten bağlı VPN'i doğru ele alıyor."
+      }
+    }
+  ]
+}
