@@ -729,3 +729,8 @@ test('routesToBoss: an unassigned member\'s task (single or staged) goes to the 
   assert.equal(ST.routesToBoss(m, { id: 'p1' }), false);
   assert.equal(ST.routesToBoss(m, { id: 'p9' }), true);
 });
+
+test('routesToBoss: never into another member\'s personal workspace (it stays refused)', () => {
+  const m = ST.normalizeMember({ ...ayse }, { projectIds: ['p1', 'p2'] });
+  assert.equal(ST.routesToBoss(m, { id: 'personal-x', staffOwner: 's-zzzzzz' }), false);
+});

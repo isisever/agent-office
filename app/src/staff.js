@@ -517,8 +517,8 @@ function findMember(staff, key) {
   return (Array.isArray(staff) ? staff : []).find((m) => m.id === key || m.name.toLocaleLowerCase('tr') === k) || null;
 }
 
-/** A task for `member` on `project` goes to the project's boss when the member is not assigned to it (never refused, never personal). */
-const routesToBoss = (member, project) => !mayWork(member, project);
+/** A task for `member` on `project` goes to the project's boss when the member is not assigned to it (never refused, never personal); another member's personal workspace (staffOwner) is not a project to fall back to: it stays refused. */
+const routesToBoss = (member, project) => !project?.staffOwner && !mayWork(member, project);
 
 module.exports = {
   routesToBoss,

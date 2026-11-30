@@ -1428,7 +1428,8 @@ function guiWaits() {
 function startPty(id, { resume = false, sessionId = null, imported = false, prompt = '', forcePrompt = false, keepGui = false } = {}) {
   // every start of a personal desk (open, restore, wake, restart on another account): its folder is trusted in the account it runs on
   trustPersonalDesk(id);
-  trustDeskWorktree(id);   // v3.94 the same for a desk's worktree the app made
+  trustDeskWorktree(id);
+  const freshStart = freshDesks.delete(id) && Boolean(prompt);   // the flag is consumed by any start; only a start that carries HQ's order begins a new conversation   // v3.94 the same for a desk's worktree the app made
   diedBusyTabs.delete(id);   // v3.205 a start of any kind settles the died-mid-turn note
   trustDeskProjectFolder(id);   // and the project's own folder, for a desk on its member's own account
   stoppedHere.delete(id);   // v3.99 started again: the person's earlier stop no longer holds
@@ -1483,7 +1484,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     const saved = (tab ? tab.sessionId : project.sessionId) || '';
     const savedOf = (x) => (x === P.MAIN_TAB ? project.sessionId : P.tabsOf(project).find((t) => t.n === x)?.sessionId);
     const claimed = RP.claimedFor({ live: liveSids(), order: [P.MAIN_TAB, ...P.tabsOf(project).map((t) => t.n)], selfN: tab?.n ?? P.MAIN_TAB, savedOf, main: kind === 'main' });
-    const pick = RP.pickResume({ kind, resume, savedSid: saved, savedTranscript: Boolean(saved) && Boolean(TIO.findTranscriptIn(cwd, saved, configDir, app.getPath('home'))), claimed, hasHistory: kind !== 'plain' && hasHistory(cwd, configDir), worktree: Boolean(tab?.worktree), fresh: kind === 'desk' && freshDesks.delete(id), newestFirst: () => TIO.sessionsNewestFirst(cwd, configDir, app.getPath('home')) });
+    const pick = RP.pickResume({ kind, resume, savedSid: saved, savedTranscript: Boolean(saved) && Boolean(TIO.findTranscriptIn(cwd, saved, configDir, app.getPath('home'))), claimed, hasHistory: kind !== 'plain' && hasHistory(cwd, configDir), worktree: Boolean(tab?.worktree), fresh: kind === 'desk' && freshStart, newestFirst: () => TIO.sessionsNewestFirst(cwd, configDir, app.getPath('home')) });
     resumeArgs = pick.args;
     isResume = pick.args.length > 0;
     if (pick.clear && kind !== 'desk') { state = P.setDeskSession(state, project.id, tab ? tab.n : P.MAIN_TAB, ''); saveState(); }
@@ -2523,7 +2524,7 @@ function officeTool(tab, tool, args) {
   args = OM.modelArgs(tool, args);   // a model's call never carries the app's own `desk` / `staffName` (v3.83 fix)
   if (tool === 'office_machines') return officeMachines();
   if (tool === 'office_project') return officeProject(tab, args);
-  if (tool === 'office_dispatch') return tab === HQ.HQ_ID ? (args.targets !== undefined ? hqFanOut(args) : hqDispatch(args)) : officeDispatch(tab, args);
+  if (tool === 'office_dispatch') return tab === HQ.HQ_ID ? (args.targets !== undefined ? hqFanOut(args) : hqDispatchRouted(args)) : officeDispatch(tab, args);
   if (tool === 'office_board' || tool === 'office_summary' || tool === 'office_task') {   // v3.46 HQ only (the socket refuses them from other tabs too)
     if (tab !== HQ.HQ_ID) return { error: 'unknown-tool' };
     return tool === 'office_board' ? hqBoardTool(args) : tool === 'office_task' ? hqTaskOp(args) : hqSummary(args);
@@ -2989,9 +2990,9 @@ async function hqFanOut(args) {
       if (!('member' in pick)) { results.push({ ...where, status: 'rejected', reason: pick.reason, roles: pick.roles }); continue; }
       one.staff = pick.member.name;
     }
-    /** @type {any} */ const r = await hqDispatch(one);
+    /** @type {any} */ const r = await hqDispatchRouted(one);
     if (!request && typeof r?.request === 'string' && r.request) request = r.request;   // later targets join the same request
-    results.push({ ...where, ...(one.staff ? { member: one.staff } : {}), ...r });
+    results.push({ ...where, ...(one.staff && !r?.routedToBoss ? { member: one.staff } : {}), ...r });
   }
   return { status: 'fanout', ...(request ? { request } : {}), results };
 }
@@ -3001,6 +3002,14 @@ async function hqFanOut(args) {
 // v3.91 consentGiven: an approved call whose consent is known (a first stage of a consented chain, a held card the
 // person allowed); its row is stamped `consented`
 // v3.99 noDialog: a stage for a paired machine that went without a dialog (the chain's rule decided): the person is told when it is sent
+/** HQ's office_dispatch; a task for a member not assigned to the named project goes to the project's boss: the result says so (routedToBoss) so HQ does not claim the member does it. */
+async function hqDispatchRouted(args, opts = {}) {
+  const m0 = args?.staff && !args.targets && teamOn() ? ST.findMember(state.staff, args.staff) : null;
+  const t0 = m0 && !String(args.machine || '').trim() && !HQ.parseRemoteKey(args.project) ? byName(state.projects, args.project) : null;
+  const toBoss = Boolean(m0 && t0 && ST.routesToBoss(m0, t0));
+  const r = await hqDispatch(args, opts);
+  return toBoss && r && typeof r === 'object' ? { ...r, routedToBoss: true } : r;
+}
 async function hqDispatch(args, { approved = false, excludeId = '', waitingId = '', sentByInitiative = false, consentGiven = false, noDialog = false, keepRequest = false, fromQueue = /** @type {any} */ (null) } = {}) {
   if (args?.targets !== undefined) return hqFanOut(args);   // v3.132 never a fan-out past its per-target path
   const capBoard = () => { const b = loadHqBoard(); return excludeId ? { ...b, tasks: b.tasks.filter((t) => t.id !== excludeId) } : b; };
@@ -7177,7 +7186,7 @@ ipcMain.handle('studio:models', (_e, projectId) => {
   probeModels(configDir);   // only when a list is missing and no probe runs or failed lately (ML.probeDue)
   const gui = guiTab('', { project: p, tab: null }, { studio: true });
   const modeLock = STU.modeLock({ skip: P.skipPermissionsArgs(p).length > 0 });
-  return { ...ML.startModels(readModelCache(), key, modelProbes.has(key)), gui, modeLock, modes: modesOf(p), autoApprove: !p.hq && P.autoApproveOf(p), noFullAccessDefault: Boolean(p.mailMcp) };   // mail-guarded projects never get the app-wide Full access default; member workspaces do (the order is the consent)
+  return { ...ML.startModels(readModelCache(), key, modelProbes.has(key)), gui, modeLock, modes: modesOf(p), autoApprove: !p.hq && P.autoApproveOf(p), noFullAccessDefault: Boolean(p.staffOwner) && mailIdsOf(memberById(p.staffOwner)).length > 0 };   // a personal workspace whose owner reads mail never gets the app-wide Full access default (the mail guard asks per action); other workspaces do
 });
 function guiInfo(id) {
   const t = terms.get(id);
