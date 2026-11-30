@@ -427,3 +427,12 @@ test('the wire accepts no-pin as an ack reason and Settings disables Turn on now
   assert.match(ui, /const can = st\.pin;/); assert.match(ui, /away\.needPin/);
   for (const l of ['en', 'tr']) assert.ok(JSON.parse(fs.readFileSync(path.join(__dirname, `../locales/${l}.json`), 'utf8')).away.needPin);
 });
+
+test('onCover lets the platform harden every cover it creates (Windows: src/away-win.js)', () => {
+  const seen = [];
+  const away = AM.createAway({ BrowserWindow: function () { return mkWin(); }, screen: Object.assign(new EventEmitter(), { getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1, height: 1 } }, { id: 2, bounds: { x: 1, y: 0, width: 1, height: 1 } }] }), systemPreferences: {}, app: {}, platform: 'win32' },
+    { getPinRecord: () => 'scrypt$dummy', startWatchdog: () => ({ stop() {} }), lockNow: () => Promise.resolve(), onCover: (w) => { seen.push(w); throw new Error('hardening failure is not fatal'); } });
+  assert.equal(away.enable().ok, true);
+  assert.equal(seen.length, 2); assert.equal(away.coverCount(), 2);
+  away.disable();
+});

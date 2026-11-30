@@ -4033,9 +4033,21 @@ const phonePush = PP.createPhonePush({
 const awayPinFile = () => path.join(app.getPath('userData'), 'away-pin.json');
 const readAwayPin = () => { try { const r = JSON.parse(fs.readFileSync(awayPinFile(), 'utf8')).record; return typeof r === 'string' ? r : null; } catch { return null; } };
 let awaySink = null;   // the link host's setAway
+// Windows (src/away-win.js): Ctrl+Alt+Del cannot be blocked, so a detached watchdog relaunches the app with Away restored
+// (or calls LockWorkStation) when it is killed, and the covers keep re-asserting topmost. awayResume = a fresh handoff.
+const AWIN = require('./src/away-win.js');
+const awayWin = process.platform === 'win32';
+/** @type {{ nonce: string } | null} */
+let awayResume = null;
+const awayWinDir = () => AWIN.stateDir(app.getPath('userData'));
 const away = AM.createAway({ BrowserWindow, screen, systemPreferences, app, ipcMain, globalShortcut: require('electron').globalShortcut, powerSaveBlocker: require('electron').powerSaveBlocker }, {
   getPinRecord: readAwayPin,
-  onChange: (on) => { try { awaySink?.(on); } catch { /* best effort */ } send('away:state', { on }); },
+  onChange: (on) => { if (awayWin) { try { AWIN.blockKeys(require('electron').globalShortcut, on); } catch { /* best effort */ } } try { awaySink?.(on); } catch { /* best effort */ } send('away:state', { on }); },
+  ...(awayWin ? {
+    lockNow: () => AWIN.lockWorkstation(),
+    startWatchdog: () => { const adopt = awayResume; awayResume = null; return AWIN.startWinWatchdog({ dir: awayWinDir(), exe: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()], getCovers: () => away.coverCount(), adopt, lockNow: () => AWIN.lockWorkstation() }); },
+    onCover: (/** @type {any} */ w) => AWIN.hardenCover(w, { isActive: () => away.isActive(), getFocused: () => BrowserWindow.getFocusedWindow() }),
+  } : {}),
   onFailSafe: (why) => console.error('away mode fail-safe lock:', why),
 });
 /** Exposed for other modules (power code) that only need to know whether Away mode is on. */
@@ -8430,7 +8442,11 @@ ipcMain.handle('language:set', (_e, setting) => {
 // launch passes its folder or .agentoffice file to this one. macOS opens files with open-file, also at launch.
 const isSecondInstance = app.isPackaged && !app.requestSingleInstanceLock();
 if (isSecondInstance) app.exit(0);
-else { try { require('./src/away-failsafe.js').clearStale(); } catch { /* none */ } }   // Away never persists across restarts: disarm leftover watchdogs (never from a second launch: it would wipe a live instance's)
+else {
+  try { require('./src/away-failsafe.js').clearStale(); } catch { /* none */ }
+  // Windows: a watchdog relaunched us after the app was killed in Away mode: restore Away (only a fresh handoff from a live watchdog counts; anything else is removed)
+  if (awayWin) { try { awayResume = AWIN.takeHandoff(awayWinDir()); } catch { awayResume = null; } }
+}   // Away never persists across restarts: disarm leftover watchdogs (never from a second launch: it would wipe a live instance's)
 app.on('second-instance', (_e, argv, cwd) => {
   if (!state) return;
   const files = sessionFileArgs(argv.slice(1), cwd);
@@ -8465,6 +8481,10 @@ function updateClaudeCode() {
   } catch (e) { console.log('claude update:', e && e.message); }
 }
 if (!isSecondInstance) app.whenReady().then(async () => {
+  if (awayResume) {   // covers first, before any window: the watchdog locks for real if they are not back in time
+    const r = away.enable();
+    if (!r.ok) { awayResume = null; AWIN.disarm(awayWinDir()); AWIN.lockWorkstation(); }
+  }
   await loadI18n();
   await loadThemesLib();
   const read = SF.readState(statePath());

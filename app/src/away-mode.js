@@ -142,6 +142,7 @@ function createAway(electron, opts = {}) {
       webPreferences: { preload: PRELOAD, contextIsolation: true, nodeIntegration: false, sandbox: false },
     });
     covers.set(display.id, win);
+    try { opts.onCover?.(win); } catch { /* best effort */ }   // platform hardening (Windows: src/away-win.js)
     try { win.setAlwaysOnTop(true, 'screen-saver'); } catch { /* best effort */ }
     try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch { /* best effort */ }
     try { win.setBounds(b); } catch { /* best effort */ }
