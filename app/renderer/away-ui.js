@@ -7,6 +7,15 @@ import { icon } from './studio-icons.js';
 const PIN_RE = /^\d{4,8}$/;
 
 /** @returns {any} the preload's away namespace, or null when this build has none (plain browser) */
+/** The refusal text for a failed away.set result.
+ * @param {(key: string) => string} t
+ * @param {{ reason?: string }} r */
+function refusalText(t, r) {
+  if (r.reason === 'no-unlock' || r.reason === 'no-pin') return t('away.needPin');
+  if (r.reason === 'no-accessibility') return t('away.needAccessibility');
+  return t('away.failed');
+}
+
 const awayApi = () => /** @type {any} */ (window).agentOffice?.away || null;
 
 /**
@@ -30,12 +39,12 @@ export function awayRow({ el, t, variant }) {
   const removePin = el('button', { class: studio ? 'st-set-btn' : 'sb-btn', type: 'button' }, t('away.removePin'));
 
   function draw() {
-    const can = st.pin || st.touchId;
+    const can = st.pin;   // Away mode needs a saved PIN (Touch ID alone is not enough)
     stateLine.textContent = t(st.on ? 'away.stateOn' : 'away.stateOff');
-    note.textContent = t(st.touchId ? 'away.touchIdYes' : 'away.touchIdNo') + (can ? '' : ' ' + t('away.needUnlock'));
+    note.textContent = t(st.touchId ? 'away.touchIdYes' : 'away.touchIdNo') + (can ? '' : ' ' + t('away.needPin'));
     enable.textContent = t(st.on ? 'away.disableNow' : 'away.enableNow');
     enable.disabled = !st.on && !can;
-    enable.title = enable.disabled ? t('away.needUnlock') : '';
+    enable.title = enable.disabled ? t('away.needPin') : '';
     savePin.textContent = t(st.pin ? 'away.changePin' : 'away.setPin');
     pin1.placeholder = t('away.pinNew');
     pin2.placeholder = t('away.pinAgain');
@@ -48,7 +57,7 @@ export function awayRow({ el, t, variant }) {
   enable.addEventListener('click', async () => {
     msg.textContent = '';
     const r = await api.set(!st.on).catch(() => null);
-    if (r && r.ok === false) msg.textContent = t(r.reason === 'no-unlock' ? 'away.needUnlock' : r.reason === 'no-accessibility' ? 'away.needAccessibility' : 'away.failed');
+    if (r && r.ok === false) msg.textContent = refusalText(t, r);
     await refresh();
   });
   savePin.addEventListener('click', async () => {
@@ -101,7 +110,7 @@ export function mountAwayButton({ button, t }) {
   };
   button.addEventListener('click', async () => {
     const r = await api.set(!on).catch(() => null);
-    if (r && r.ok === false) button.title = t(r.reason === 'no-unlock' ? 'away.needUnlock' : r.reason === 'no-accessibility' ? 'away.needAccessibility' : 'away.failed');
+    if (r && r.ok === false) button.title = refusalText(t, r);
     else if (r && typeof r.on === 'boolean') { on = r.on; paint(); }
   });
   api.onState?.((/** @type {any} */ s) => { if (s && typeof s.on === 'boolean') { on = s.on; paint(); } });

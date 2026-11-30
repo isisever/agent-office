@@ -51,4 +51,11 @@ function startWatchdog({ pid = process.pid, spawnFn = spawn, execPath = process.
   };
 }
 
-module.exports = { lockPlan, realLock, startWatchdog, CGSESSION };
+/** App start: Away never persists. Removing every leftover watchdog state dir makes any old watchdog exit without locking. */
+function clearStale(baseDir = os.tmpdir()) {
+  let n = 0;
+  try { for (const e of fs.readdirSync(baseDir)) if (e.startsWith('ao-away-')) { fs.rmSync(path.join(baseDir, e), { recursive: true, force: true }); n++; } } catch { /* none */ }
+  return n;
+}
+
+module.exports = { clearStale, lockPlan, realLock, startWatchdog, CGSESSION };

@@ -59,6 +59,8 @@ jobs:
         run: node --test app/test/hq.test.cjs app/test/hq-link.test.cjs
       - name: Routines (scheduler, held approvals)
         run: node --test app/test/routines.test.cjs
+      - name: Away mode (covers, fail-safe, unlock prompt)
+        run: node --test app/test/away-mode.test.cjs
       - name: Keep computer awake (when the sleep block is held)
         run: node --test app/test/keep-awake.test.cjs
       - name: Staged HQ requests (then / after)
