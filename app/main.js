@@ -4104,6 +4104,7 @@ function startLink() {
     // v3.121 a phone controller's HQ turn. Only with HQ on; refused while HQ is busy or an approval prompt is open. It is
     // the owner's own typed turn: a live request id is minted (hqMintTyped) so HQ orders need no Mac consent dialog.
     ctlHq: (text, o) => { const r = ctlQueue.submit(HQ.HQ_ID, text, { late: o?.late }); return r === 'ok' || r === 'queued' ? 'queued' : r; },   // v3.179 a busy HQ queues the turn
+    ctlAttach,
     ctlOp,   // v3.178 ctl2: a phone sends, answers or stops
     ctlAway: ({ authed, on }) => AM.handleAwayCommand(away, { authed, on }),   // a phone's away.set: only the paired controller channel passes authed
     awayState: (sink) => { awaySink = sink; sink(away.isActive()); },
@@ -7360,8 +7361,15 @@ function pushCtlAsks() {
     ctlAsksSink(list);
   } catch (e) { console.error('ctl asks:', e.message); }
 }
+const phoneUploads = PHONE_ATTACH.createUploadStore({ dir: path.join(app.getPath('userData'), 'phone-attachments') });
+setInterval(() => phoneUploads.sweep(), 30000).unref();
+/** A phone's file upload frame (ctl-attach-begin / -chunk / -end) → 'ok' or an ack reason. */
+function ctlAttach(device, m) {
+  if (m.t === 'ctl-attach-begin') return phoneUploads.begin(device, m);
+  return m.t === 'ctl-attach-chunk' ? phoneUploads.chunk(device, m) : phoneUploads.end(device, m);
+}
 /** v3.178 a phone's ctl-send / ctl-answer / ctl-stop → 'ok' or an ack refusal reason. */
-function ctlOp(op, id, { text, fresh, attachments, askId, answer, late, delivered }) {
+function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, delivered }) {
   id = String(id);
   if (op === 'retry') return ctlRetry({ load: loadHqBoard, save: saveHqBoard, maxOpen: HQ.MAX_OPEN, writable: stateWritable, brief: (tid) => { const f = HQ.taskFile(hqDir(), tid, 'brief.md'); return f ? fs.readFileSync(f, 'utf8') : ''; }, dispatch: (args) => hqDispatch(args, { keepRequest: true }) }, id);   // a phone's HQ Retry: the id is a board task
   const r = P.resolvePty(state, id);
@@ -7370,7 +7378,7 @@ function ctlOp(op, id, { text, fresh, attachments, askId, answer, late, delivere
   if (op !== 'answer' && P.engineOf(r.project) !== 'claude') return 'engine';
   const t = terms.get(id);
   if (op === 'send' && attachments) {   // a phone's files: saved under the app's folder and mentioned as @paths in the message
-    const paths = PHONE_ATTACH.saveAttachments(path.join(app.getPath('userData'), 'phone-attachments'), attachments);
+    const paths = phoneUploads.take(device, attachments);
     if (!paths) return 'bad-attachment';
     text = [text, ...paths.map(FM.mention)].join(' ');
   }
