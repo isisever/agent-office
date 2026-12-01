@@ -1,0 +1,17 @@
+{
+  "version": "1.1.24",
+  "items": [
+    {
+      "id": "phone-all-tab-sessions",
+      "experience": "both",
+      "title": {
+        "en": "Pick any terminal tab's session from your iPhone",
+        "tr": "iPhone'dan her terminal sekmesinin oturumunu seç"
+      },
+      "body": {
+        "en": "The phone now lists the session of every terminal tab of a project, so you can pick any of them and message it. Showing \"just now\" instead of \"0 s from now\" needs the new iPhone build.",
+        "tr": "Telefon artık bir projenin her terminal sekmesinin oturumunu listeliyor; istediğini seçip ona mesaj gönderebilirsin. \"0 sn. sonra\" yerine \"şimdi\" gösterilmesi yeni iPhone sürümünü gerektirir."
+      }
+    }
+  ]
+}
