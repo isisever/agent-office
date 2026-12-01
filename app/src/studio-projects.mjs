@@ -101,3 +101,23 @@ export function projectClickTarget(g) {
   if (recent.length && typeof recent[0]?.sessionId === 'string' && recent[0].sessionId) return { sessionId: recent[0].sessionId };
   return null;
 }
+
+/** How many recent sessions a project lists before "Show more", and how many more each click reveals. */
+export const RECENT_PAGE = 10;
+
+/**
+ * Which recent sessions an expanded project lists. Main sends up to RECENT_LISTED (src/studio.js) per project; the sidebar
+ * shows the first `shown` of them and a "Show more (rest)" row for the others. While a filter is typed every match is
+ * listed, so a search never hides an older session behind the button.
+ * @template T
+ * @param {T[]} list the project's recent sessions, newest first
+ * @param {number} [shown] how many the person has revealed (at least RECENT_PAGE)
+ * @param {string} [query] the sidebar filter
+ * @returns {{ rows: T[], rest: number, canLess: boolean }} `canLess` = more than one page is open (offer "Show less")
+ */
+export function recentPage(list, shown = RECENT_PAGE, query = '') {
+  const all = Array.isArray(list) ? list : [];
+  if (String(query).trim()) return { rows: all, rest: 0, canLess: false };
+  const n = Math.max(RECENT_PAGE, Math.floor(Number(shown)) || 0);
+  return { rows: all.slice(0, n), rest: Math.max(0, all.length - n), canLess: n > RECENT_PAGE && all.length > RECENT_PAGE };
+}

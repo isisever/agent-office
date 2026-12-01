@@ -1,7 +1,7 @@
 // Contract v3.150: the flat Projects list's pure logic (account tag rule, row view, Esc in the filter, account search).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { showAccountTags, projectRowView, escClearsFilter, projectHeadState, sessionRowState, newlyNeedingYou } from '../src/studio-projects.mjs';
+import { showAccountTags, projectRowView, escClearsFilter, projectHeadState, sessionRowState, newlyNeedingYou, recentPage, RECENT_PAGE } from '../src/studio-projects.mjs';
 import { studioGroups } from '../src/studio-view.mjs';
 
 test('account tags show only when more than one account is in use', () => {
@@ -71,4 +71,21 @@ test('session row state priority: needs > working > asleep > nothing', () => {
 test('newlyNeedingYou announces only false -> true changes', () => {
   assert.deepEqual(newlyNeedingYou(new Set(['a']), new Set(['a', 'b'])), ['b']);
   assert.deepEqual(newlyNeedingYou(new Set(['a']), new Set(['a'])), []);
+});
+
+test('recent sessions are paged: a page at first, "Show more" reveals the rest, a filter lists every match', () => {
+  const list = Array.from({ length: 23 }, (_, i) => ({ sessionId: `s${i}` }));
+  const first = recentPage(list);
+  assert.deepEqual([first.rows.length, first.rest, first.canLess], [RECENT_PAGE, 13, false]);
+  assert.equal(first.rows[0].sessionId, 's0');   // newest first is kept
+  const second = recentPage(list, 2 * RECENT_PAGE);
+  assert.deepEqual([second.rows.length, second.rest, second.canLess], [20, 3, true]);
+  const all = recentPage(list, 3 * RECENT_PAGE);
+  assert.deepEqual([all.rows.length, all.rest, all.canLess], [23, 0, true]);
+  assert.deepEqual([recentPage(list, 0).rows.length, recentPage(list, NaN).rows.length], [RECENT_PAGE, RECENT_PAGE]);   // never less than a page
+  const searched = recentPage(list, RECENT_PAGE, 'foo');
+  assert.deepEqual([searched.rows.length, searched.rest, searched.canLess], [23, 0, false]);
+  const few = recentPage(list.slice(0, 4), 2 * RECENT_PAGE);
+  assert.deepEqual([few.rows.length, few.rest, few.canLess], [4, 0, false]);
+  assert.deepEqual(recentPage(null), { rows: [], rest: 0, canLess: false });
 });

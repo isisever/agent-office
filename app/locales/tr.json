@@ -41,6 +41,8 @@
     "running": "Çalışan",
     "recent": "Son",
     "closedSessions": "Kapalı",
+    "showMore": "Daha fazla göster ({n})",
+    "showLess": "Daha az göster",
     "noProjectsTitle": "Henüz proje yok",
     "noProjectsHint": "Ajanlarla çalışmaya başlamak için bir proje klasörü ekleyin.",
     "noProjectsAdd": "Proje ekle",

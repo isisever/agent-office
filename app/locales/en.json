@@ -41,6 +41,8 @@
     "running": "Running",
     "recent": "Recent",
     "closedSessions": "Closed",
+    "showMore": "Show more ({n})",
+    "showLess": "Show less",
     "noProjectsTitle": "No projects yet",
     "noProjectsHint": "Add a project folder to start working with agents.",
     "noProjectsAdd": "Add a project",

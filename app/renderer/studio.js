@@ -6,7 +6,7 @@
 // Every text from main (project, session, device and account names) is put in with textContent.
 
 import { studioGroups, currentProjectId, filterPalette, expandProject, sessionNames, canCloseSession } from '../src/studio-view.mjs';
-import { showAccountTags, projectRowView, projectHeadState, sessionRowState, newlyNeedingYou, escClearsFilter, projectClickTarget } from '../src/studio-projects.mjs';
+import { showAccountTags, projectRowView, projectHeadState, sessionRowState, newlyNeedingYou, escClearsFilter, projectClickTarget, recentPage, RECENT_PAGE } from '../src/studio-projects.mjs';
 import { trackNeedsFade } from '../src/project-groups.mjs';
 import { GROUP_COLORS, groupCss } from '../src/project-groups.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
@@ -413,6 +413,22 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     `${open ? '▾' : '▸'} ${t('studio.closedSessions')} (${list.length})`);
     return [head, ...(open ? list.map((/** @type {any} */ r) => recentRow(g, r)) : [])];
   }
+  // Recent sessions are paged: a project lists RECENT_PAGE of them and "Show more" reveals the next page (kept for this window only)
+  /** @type {Map<string, number>} */
+  const recentShown = new Map();
+  function recentBlock(/** @type {any} */ g) {
+    const page = recentPage(g.recent, recentShown.get(g.id), query);
+    const shown = page.rows.length;
+    const more = (/** @type {number} */ n) => { if (n > RECENT_PAGE) recentShown.set(g.id, n); else recentShown.delete(g.id); draw(); };
+    const pager = (/** @type {string} */ text, /** @type {() => void} */ go) => el('div', { class: 'st-sub st-more', role: 'button', tabindex: '0', onclick: go,
+      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } }, text);
+    return [
+      el('div', { class: 'st-sub' }, t('studio.recent')),
+      ...page.rows.map((/** @type {any} */ r) => recentRow(g, r)),
+      ...(page.rest ? [pager(`▸ ${t('studio.showMore', { n: String(page.rest) })}`, () => more(shown + RECENT_PAGE))] : []),
+      ...(page.canLess ? [pager(`▴ ${t('studio.showLess')}`, () => more(RECENT_PAGE))] : []),
+    ];
+  }
   function recentRow(/** @type {any} */ g, /** @type {any} */ r) {
     const key = `rec:${r.sessionId}`;
     return el('div', { class: 'st-row st-session st-recent', title: `${r.title || ''}\n${new Date(r.at).toLocaleString()}`.trim(), onclick: () => { if (renaming?.key !== key) open(g.id, { sessionId: r.sessionId }); },
@@ -447,7 +463,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       el('button', { class: 'st-add', title: `${t('studio.newSession')} · ${g.name}`, 'aria-label': `${t('studio.newSession')} · ${g.name}`, onclick: () => newSession({ projectId: g.id }) }, icon('plus', 14)));
     const kids = !v.expanded ? [] : [
       ...(() => { const names = sessionNames(g.running, t('studio.untitled')); return g.running.map((/** @type {any} */ s, /** @type {number} */ i) => sessionRow(g, s, i, names[i])); })(),
-      ...(g.recent.length ? [el('div', { class: 'st-sub' }, t('studio.recent')), ...g.recent.map((/** @type {any} */ r) => recentRow(g, r))] : []),
+      ...(g.recent.length ? recentBlock(g) : []),
       ...(closedSessions(g).length ? closedBlock(g) : []),
     ];
     return el('div', { class: `st-group${g.current ? ' current' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: ${groupCss(color)}` } : {}) }, ...(color ? [el('span', { class: 'st-grp-rail', 'aria-hidden': 'true' })] : []), head, budgetBar(g.id), ...kids);
