@@ -137,8 +137,10 @@ test('today rows: sessions whose workers delivered today follow the open and sle
     { sessionId: 'd1', doneAt: 100, isOk: true }, { sessionId: 'd1', doneAt: 300, isOk: false }, { sessionId: 'd2', doneAt: 200, isOk: true },
     { sessionId: 'a', doneAt: 400, isOk: true }, { sessionId: 'gone', doneAt: 500, isOk: true }];
   const rows = CTLS.projectRows(open, [], info, true, deliveries);
-  assert.deepEqual(rows.map((r) => [r.sid, r.today === true, r.workers, r.failed]), [['a', false, undefined, undefined], ['d1', true, 2, 1], ['d2', true, 1, 0]]);
-  assert.equal(rows[2].title, 'second');
+  assert.deepEqual(rows.map((r) => [r.sid, r.today === true, r.workers, r.failed]), [['a', false, 1, 0], ['gone', true, 1, 0], ['d1', true, 2, 1], ['d2', true, 1, 0]]);
+  assert.equal(rows[3].title, 'second');
+  assert.equal(rows[1].canOpen, false);   // v3.209 not in the history: kept, titled 'Session', not openable
+  assert.equal(rows[0].canOpen, undefined);
   assert.ok(rows.every((r) => r.running === false || r.sid === 'a'));
   assert.deepEqual(CTLS.projectRows(open, [], info, true, null).map((r) => r.sid), ['a']);
   assert.ok(W.CTL_CAPS.includes('workers-today'));
@@ -158,7 +160,7 @@ test('today rows carry a capped per-worker list incl. running workers; the wire 
   const dl = [{ sessionId: 'd1', type: 'Explore', description: 'find\nit', doneAt: 1, isOk: true }, { sessionId: 'd1', type: 'general', description: 'x', doneAt: 300, isOk: false }];
   for (let i = 0; i < 20; i++) dl.push({ sessionId: 'd1', type: 't', description: 'n', doneAt: 10 + i, isOk: true });
   const rows = CTLS.projectRows([], [], info, false, dl, [{ sessionId: 'd1', type: 'run', description: 'busy', spawnAt: 50 }, { sessionId: 'zz', type: 'run', spawnAt: 1 }]);
-  assert.equal(rows.length, 1);
+  assert.equal(rows.length, 2);   // v3.209 'zz' (not in history) is kept
   assert.equal(rows[0].workers, 23); assert.equal(rows[0].list.length, 12);
   assert.deepEqual([rows[0].list[0].state, rows[0].list[0].name, rows[0].list[1].state], ['running', 'run', 'failed']);
   assert.equal(rows[0].list.find((w) => w.name === 'Explore'), undefined);   // cut by the cap, oldest last
@@ -174,4 +176,27 @@ test('worst case 30 today rows x 12 long-named workers stays under the frame bud
   assert.equal(rows.length, 30);
   assert.ok(JSON.stringify(rows).length < 48000);
   assert.ok(rows[0].list.length === 12 && rows[29].list === undefined && rows[29].workers === 12);
+});
+
+test('v3.209 closed workers: unknown session kept with a description title, open-session workers ride its row, true closedCount', () => {
+  const info = new Map([['o', { title: 'open', at: 1 }]]);
+  const dl = [{ sessionId: 'x', type: 'Explore', description: 'map the repo', doneAt: 5, isOk: true }, { sessionId: 'o', type: 'general', description: '', doneAt: 9, isOk: false }];
+  const rows = CTLS.projectRows([{ sid: 'o', main: true }], [], info, false, dl, []);
+  assert.deepEqual(rows.map((r) => r.sid), ['o', 'x']);
+  assert.deepEqual([rows[0].today, rows[0].workers, rows[0].failed, rows[0].list[0].name], [undefined, 1, 1, 'general']);
+  assert.deepEqual([rows[1].title, rows[1].canOpen, rows[1].today], ['map the repo', false, true]);
+  assert.equal(CTLS.todayRows([{ sessionId: 'y', doneAt: 1 }], new Map())[0].title, 'Session');
+  const many = [];
+  for (let i = 0; i < 40; i++) for (let j = 0; j < 15; j++) many.push({ sessionId: 's' + i, type: 't', doneAt: j, isOk: true });
+  assert.equal(CTLS.projectRows([], [], new Map(), false, many, []).length, 30);
+  assert.equal(CTLS.closedCount(many), 600);
+  assert.ok(W.CTL_CAPS.includes('workers-closed'));
+});
+
+test('v3.209 the wire keeps closedCount, canOpen and workers on open rows; main.js sends the count', () => {
+  const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', closedCount: 600, proj: { id: 'p1', name: 'P', engine: 'claude', status: 'idle', closedCount: 600, sessions: [
+    { sid: 'o', title: 't', at: 1, workers: 2, failed: 1, list: [{ name: 'n', desc: 'd', state: 'done', at: 1 }] }, { sid: 'x', title: 't', at: 1, today: true, workers: 1, canOpen: false }] } });
+  assert.equal(ok.closedCount, 600); assert.equal(ok.proj.closedCount, 600);
+  assert.deepEqual([ok.proj.sessions[0].workers, ok.proj.sessions[0].list.length, ok.proj.sessions[1].canOpen], [2, 1, false]);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8'), /closedCount: CTLS\.closedCount\(today/);
 });

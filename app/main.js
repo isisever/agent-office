@@ -7663,7 +7663,7 @@ function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = fa
   if (workersToday) {
     try { today = (office()?.readToday([r.project.name], undefined, undefined, sessionAliases(), [...agyEnded]) || { deliveries: [] }).deliveries; running = office()?.readRunning?.([r.project.name], undefined, undefined, sessionAliases()) || []; } catch { today = today || []; }
   }
-  return { sessions: CTLS.projectRows(rows, sleepers, info, withSleeping, today, running), pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask) };
+  return { sessions: CTLS.projectRows(rows, sleepers, info, withSleeping, today, running), pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask), ...(workersToday ? { closedCount: CTLS.closedCount(today || []) } : {}) };
 }
 ipcMain.handle('chat:sessions', (_e, id) => chatSessionsOf(String(id), terms.get(String(id))) || []);
 ipcMain.handle('chat:resume', (_e, id, sid) => {

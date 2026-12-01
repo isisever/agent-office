@@ -49,17 +49,16 @@ function sleepingRows(asleep = [], info = new Map(), taken = new Set()) {
 }
 
 /**
- * v3.208 Sessions whose workers (subagents) delivered today, as phone rows: `today: true`, `workers` (deliveries), `failed`
- * (deliveries that did not end ok), never running or main. Newest delivery first; a session already listed is skipped, and
- * so is one the project's history does not hold (the phone could not open its transcript).
+ * v3.209 Groups today's workers by session: delivered ones (`deliveries`, the persisted today log) and running ones.
+ * Each group: `workers` (count), `failed`, `last` (newest timestamp), `list` ({ name, desc, state, at }, sorted, uncapped).
  * @param {{ sessionId: string, doneAt: number, isOk?: boolean }[]} deliveries today's deliveries of ONE project
  */
-function todayRows(deliveries = [], info = new Map(), taken = new Set(), running = []) {
+function groupWorkers(deliveries = [], running = []) {
   const bySid = new Map();
-  const group = (sid) => bySid.get(sid) || bySid.set(sid, { workers: 0, failed: 0, last: 0, list: [] }).get(sid);
+  const group = (sid) => bySid.get(sid) || bySid.set(sid, { workers: 0, failed: 0, last: 0, list: [], first: '' }).get(sid);
   const item = (d, state, at) => ({ name: String(d.type || 'worker').slice(0, 40), desc: String(d.description || '').replace(/\s+/g, ' ').slice(0, 80), state, at: Number(at) || 0 });
   for (const d of deliveries) {
-    if (!d || !d.sessionId || taken.has(d.sessionId) || !info.has(d.sessionId)) continue;
+    if (!d || !d.sessionId) continue;
     const g = group(d.sessionId);
     g.workers += 1;
     if (d.isOk === false) g.failed += 1;
@@ -67,23 +66,53 @@ function todayRows(deliveries = [], info = new Map(), taken = new Set(), running
     g.list.push(item(d, d.isOk === false ? 'failed' : 'done', d.doneAt));
   }
   for (const d of running) {
-    if (!d || !d.sessionId || taken.has(d.sessionId) || !info.has(d.sessionId)) continue;
+    if (!d || !d.sessionId) continue;
     const g = group(d.sessionId);
     g.workers += 1;
     g.last = Math.max(g.last, Number(d.spawnAt) || 0);
     g.list.push(item(d, 'running', d.spawnAt));
   }
-  return [...bySid].sort((a, b) => b[1].last - a[1].last).map(([sid, g]) => {
+  for (const g of bySid.values()) {
+    g.list.sort((a, b) => (a.state === 'running' ? 0 : 1) - (b.state === 'running' ? 0 : 1) || b.at - a.at);
+    g.first = (g.list.find((w) => w.desc) || {}).desc || '';
+  }
+  return bySid;
+}
+
+const workerFields = (g) => ({ workers: Math.min(g.workers, 999), failed: Math.min(g.failed, 999), list: g.list.slice(0, 12) });
+
+/**
+ * v3.208 Sessions whose workers delivered today, as phone rows: `today: true`, `workers` (deliveries), `failed`
+ * (deliveries that did not end ok), never running or main. Newest delivery first; a session already listed (`taken`) is
+ * skipped here (projectRows attaches its workers to the listed row instead).
+ * v3.209 A session the project's history does not hold is no longer dropped: its title falls back to the first delivery's
+ * description, then 'Session', and the row carries `canOpen: false` (its transcript cannot be opened).
+ * @param {{ sessionId: string, doneAt: number, isOk?: boolean }[]} deliveries today's deliveries of ONE project
+ */
+function todayRows(deliveries = [], info = new Map(), taken = new Set(), running = []) {
+  const groups = groupWorkers(deliveries, running);
+  return [...groups].filter(([sid]) => !taken.has(sid)).sort((a, b) => b[1].last - a[1].last).map(([sid, g]) => {
     const row = info.get(sid);
-    return { sid, title: String(row.title || row.prompt || 'Session').slice(0, 80), at: g.last, running: false, main: false, today: true, workers: Math.min(g.workers, 999), failed: Math.min(g.failed, 999), list: g.list.sort((a, b) => (a.state === 'running' ? 0 : 1) - (b.state === 'running' ? 0 : 1) || b.at - a.at).slice(0, 12) };
+    const title = row ? (row.title || row.prompt || 'Session') : (g.first || 'Session');
+    return { sid, title: String(title).slice(0, 80), at: g.last, running: false, main: false, today: true, ...(row ? {} : { canOpen: false }), ...workerFields(g) };
   });
 }
 
-/** The phone's full list: open rows, then (cap 'sleep') the sleeping ones, then (cap 'workers-today') today's worker sessions, within the 30-row cap. */
+/** v3.209 The true number of today's ended (delivered) workers of a project: not capped by the 12-item list or the 30-row cap. */
+function closedCount(deliveries = []) {
+  let n = 0;
+  for (const d of deliveries) if (d && d.sessionId) n += 1;
+  return n;
+}
+
+/** The phone's full list: open rows, then (cap 'sleep') the sleeping ones, then (cap 'workers-today') today's worker sessions, within the 30-row cap. Workers of an open or sleeping session ride on its own row. */
 function projectRows(open = [], asleep = [], info = new Map(), withSleeping = false, today = null, running = []) {
   const openRows = openSessionRows(open);
-  const rows = withSleeping ? openRows.concat(sleepingRows(asleep, info, new Set(openRows.map((x) => x.sid)))) : openRows;
-  return capBytes((Array.isArray(today) ? rows.concat(todayRows(today, info, new Set(rows.map((x) => x.sid)), running)) : rows).slice(0, 30));
+  let rows = withSleeping ? openRows.concat(sleepingRows(asleep, info, new Set(openRows.map((x) => x.sid)))) : openRows;
+  if (!Array.isArray(today)) return capBytes(rows.slice(0, 30));
+  const groups = groupWorkers(today, running);
+  rows = rows.map((r) => (groups.has(r.sid) ? { ...r, ...workerFields(groups.get(r.sid)) } : r));
+  return capBytes(rows.concat(todayRows(today, info, new Set(rows.map((x) => x.sid)), running)).slice(0, 30));
 }
 
 const ROWS_BYTES = 40000;   // a link frame holds 64 KB: past this budget the later rows keep their counts but lose their worker lists
@@ -139,4 +168,4 @@ function tabIdle({ gui = false, asks = 0, busy = false, pidIdle = false } = {}) 
   return gui ? !(asks > 0 || busy) : Boolean(pidIdle);
 }
 
-module.exports = { projectRows, sleepingRows, todayRows, collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };
+module.exports = { projectRows, sleepingRows, todayRows, closedCount, collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };

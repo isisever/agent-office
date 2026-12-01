@@ -111,7 +111,7 @@ function validatePair(m) {
 
 const CTL_STATUS = ['working', 'idle', 'approval'];
 /** v3.121 the caps a phone controller and the desktop exchange in their hello: 'sess' = it reads the HQ session (sess-end). */
-const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach', 'sleep', 'sess-older', 'workers-today'];   // 'push': the desktop accepts push-token / push-off / app-state; v3.207 'sess-older': the desktop pages a session's older messages (sess-older → sess-older-items)
+const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach', 'sleep', 'sess-older', 'workers-today', 'workers-closed'];   // 'push': the desktop accepts push-token / push-off / app-state; v3.207 'sess-older': the desktop pages a session's older messages (sess-older → sess-older-items)
 const CTL_HQ_STATUS = ['queued', 'delivered', 'rejected'];
 const CTL_REASONS = ['not-allowed', 'rate-limited', 'empty', 'too-large', 'not-text', 'no-hq', 'busy', 'offline', 'failed'];
 const CTL_PROJECTS = 50;
@@ -258,7 +258,8 @@ function cleanWorkerList(l) {
 }
 function cleanCtlSession(s) {
   if (!s || !isId(s.sid) || !isInt(s.at)) return null;
-  return { sid: s.sid, title: cleanLine(s.title, 80), at: s.at, running: s.running === true, main: s.main === true, ...(s.sleeping === true && s.running !== true ? { sleeping: true } : {}), ...(s.today === true && s.running !== true && isInt(s.workers, 999) ? { today: true, workers: s.workers, failed: isInt(s.failed, 999) ? s.failed : 0, list: cleanWorkerList(s.list) } : {}) };
+  return { sid: s.sid, title: cleanLine(s.title, 80), at: s.at, running: s.running === true, main: s.main === true, ...(s.sleeping === true && s.running !== true ? { sleeping: true } : {}), ...(s.today === true && s.running !== true && isInt(s.workers, 999) ? { today: true, workers: s.workers, failed: isInt(s.failed, 999) ? s.failed : 0, list: cleanWorkerList(s.list), ...(s.canOpen === false ? { canOpen: false } : {}) } : {}),
+    ...(s.today !== true && s.running !== true && isInt(s.workers, 999) && s.workers > 0 ? { workers: s.workers, failed: isInt(s.failed, 999) ? s.failed : 0, list: cleanWorkerList(s.list) } : {}) };
 }
 function cleanCtlProj(p) {
   const base = cleanCtlProject({ ...p, sessions: 0, working: 0 });
@@ -267,7 +268,8 @@ function cleanCtlProj(p) {
   return { id: base.id, name: base.name, engine: base.engine, status: base.status, attention: base.attention,
     ...(base.tool ? { tool: base.tool } : {}),
     sessions: p.sessions.slice(0, CTL_SESSIONS).map(cleanCtlSession).filter(Boolean),
-    ...(pending.length ? { pending } : {}) };
+    ...(pending.length ? { pending } : {}),
+    ...(isInt(p.closedCount, 99999) ? { closedCount: p.closedCount } : {}) };
 }
 
 /** Phone push frames (phone → desktop, key `t`; an extra `type` key from iOS is ignored). Whitelist: push-token, push-off, app-state. null when malformed. */
@@ -315,7 +317,7 @@ function validateCtl(m) {
     // --- cap 'ctl2'. The caller must drop these from a peer whose hello lacks 'ctl2'.
     case 'ctl-proj': {      // phone → desktop: request {id, project}; desktop → phone: {id, project, proj} or {id, project, error}
       if (!isId(m.id) || !isId(m.project)) return null;
-      if (m.proj != null) { const proj = cleanCtlProj(m.proj); return proj ? { t: 'ctl-proj', id: m.id, project: m.project, proj } : null; }
+      if (m.proj != null) { const proj = cleanCtlProj(m.proj); return proj ? { t: 'ctl-proj', id: m.id, project: m.project, proj, ...(isInt(m.closedCount, 99999) ? { closedCount: m.closedCount } : {}) } : null; }
       if (m.error != null) return CTL_PROJ_ERRORS.includes(m.error) ? { t: 'ctl-proj', id: m.id, project: m.project, error: m.error } : null;
       return { t: 'ctl-proj', id: m.id, project: m.project };
     }

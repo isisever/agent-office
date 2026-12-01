@@ -227,7 +227,7 @@ function setupLink(d) {
       if (d.ctlAway) link.on('ctl-away', ({ authed, on, reply }) => { Promise.resolve().then(() => d.ctlAway({ authed, on })).then((r) => reply(r), () => reply('failed')); });
       if (d.awayState) d.awayState((on) => link.setAway(on));   // the app calls this whenever Away mode changes
       if (d.ctlAsks) d.ctlAsks((list) => link.setCtlAsks(list));   // the app calls this with its open asks whenever they change
-      if (d.ctlProj) link.on('ctl-proj', ({ project, sleeping, workersToday, reply }) => { Promise.resolve().then(() => d.ctlProj(project, { sleeping: sleeping === true, workersToday: workersToday === true })).then((r) => reply(r?.sessions, r?.pending), () => reply([])); });
+      if (d.ctlProj) link.on('ctl-proj', ({ project, sleeping, workersToday, reply }) => { Promise.resolve().then(() => d.ctlProj(project, { sleeping: sleeping === true, workersToday: workersToday === true })).then((r) => reply(r?.sessions, r?.pending, r?.closedCount), () => reply([])); });
       if (d.ctlBoard) link.on('ctl-board', ({ limit, reply }) => { Promise.resolve().then(() => d.ctlBoard?.(limit)).then(reply, () => reply([])); });   // v3.181
       if (d.ctlReports) link.on('ctl-reports', ({ limit, reply }) => { Promise.resolve().then(() => d.ctlReports?.(limit)).then(reply, () => reply([])); });
       link.on('report', ({ device, id, report }) => d.onReport?.({ id, machine: device.name, pub: device.pub, report }));

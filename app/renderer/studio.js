@@ -407,11 +407,31 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const closedSessions = (/** @type {any} */ g) => (Array.isArray(g.closed) ? g.closed : []);
   function closedBlock(/** @type {any} */ g) {
     const list = closedSessions(g);
+    const wk = closedWorkers(g);
     const open = closedOpen.has(g.id);
     const head = el('div', { class: 'st-sub st-closed-head', role: 'button', tabindex: '0', 'aria-expanded': String(open),
       onclick: () => { if (open) closedOpen.delete(g.id); else closedOpen.add(g.id); try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...closedOpen])); } catch { /* storage off */ } refresh(); } },
-    `${open ? '▾' : '▸'} ${t('studio.closedSessions')} (${list.length})`);
-    return [head, ...(open ? list.map((/** @type {any} */ r) => recentRow(g, r)) : [])];
+    `${open ? '▾' : '▸'} ${t('studio.closedSessions')} (${list.length + wk.length})`);
+    return [head, ...(open ? [...list.map((/** @type {any} */ r) => recentRow(g, r)), ...wk.map(workerRow)] : [])];
+  }
+  // v3.209 today's ended workers of a project (the persisted today log), listed in the same collapsed group
+  /** @type {any[]} */
+  let todayDeliveries = [];
+  let todayLoadedAt = 0;
+  const closedWorkers = (/** @type {any} */ g) => todayDeliveries.filter((d) => d.project === g.name);
+  async function loadToday() {
+    if (!api.office?.today || Date.now() - todayLoadedAt < 15000) return;
+    todayLoadedAt = Date.now();
+    const r = await api.office.today().catch(() => null);
+    const next = Array.isArray(r?.deliveries) ? r.deliveries : [];
+    if (JSON.stringify(next.map((d) => d.id + d.doneAt)) !== JSON.stringify(todayDeliveries.map((d) => d.id + d.doneAt))) { todayDeliveries = next; draw(); }
+  }
+  function workerRow(/** @type {any} */ d) {
+    const label = String(d.description || '').replace(/\s+/g, ' ').trim() || d.type || t('studio.untitled');
+    const ok = d.isOk !== false;
+    return el('div', { class: 'st-row st-session st-recent st-worker', title: `${label}\n${new Date(d.doneAt).toLocaleString()}` },
+      el('span', { class: ok ? 'st-check' : 'st-worker-failed', role: 'img', 'aria-label': t(ok ? 'studio.workerDone' : 'studio.workerFailed') }, ok ? icon('check', 11) : '!'),
+      el('span', { class: 'st-title' }, label), el('span', { class: 'st-time' }, rel(d.doneAt)));
   }
   function recentRow(/** @type {any} */ g, /** @type {any} */ r) {
     const key = `rec:${r.sessionId}`;
@@ -448,7 +468,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const kids = !v.expanded ? [] : [
       ...(() => { const names = sessionNames(g.running, t('studio.untitled')); return g.running.map((/** @type {any} */ s, /** @type {number} */ i) => sessionRow(g, s, i, names[i])); })(),
       ...(g.recent.length ? [el('div', { class: 'st-sub' }, t('studio.recent')), ...g.recent.map((/** @type {any} */ r) => recentRow(g, r))] : []),
-      ...(closedSessions(g).length ? closedBlock(g) : []),
+      ...(closedSessions(g).length || closedWorkers(g).length ? closedBlock(g) : []),
     ];
     return el('div', { class: `st-group${g.current ? ' current' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: ${groupCss(color)}` } : {}) }, ...(color ? [el('span', { class: 'st-grp-rail', 'aria-hidden': 'true' })] : []), head, budgetBar(g.id), ...kids);
   }
@@ -1123,6 +1143,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const [v, link] = await Promise.all([api.studio.sessions().catch(() => null), api.link?.get?.().catch(() => null)]);
     if (v) view = v;
     remoteLink = link || null;
+    loadToday();
     devices = Array.isArray(link?.devices) ? link.devices.filter((/** @type {any} */ d) => d && typeof d.name === 'string') : [];
     draw();
   }
