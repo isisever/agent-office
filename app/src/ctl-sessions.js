@@ -42,9 +42,16 @@ function sleepingRows(asleep = [], info = new Map(), taken = new Set()) {
     if (!a || !a.sid || seen.has(a.sid)) continue;
     seen.add(a.sid);
     const row = info.get(a.sid);
-    out.push({ sid: a.sid, title: String(row?.title || row?.prompt || 'Session').slice(0, 80), at: Number(row?.at) || 0, running: false, main: false, sleeping: true });
+    if (!row) continue;   // a tab in another folder or account: this project's history does not hold it, so the phone could not open it
+    out.push({ sid: a.sid, title: String(row.title || row.prompt || 'Session').slice(0, 80), at: Number(row.at) || 0, running: false, main: false, sleeping: true });
   }
   return out;
+}
+
+/** The phone's full list: open rows, then (for a phone with cap 'sleep') the sleeping ones, within the 30-row cap. */
+function projectRows(open = [], asleep = [], info = new Map(), withSleeping = false) {
+  const openRows = openSessionRows(open);
+  return withSleeping ? openRows.concat(sleepingRows(asleep, info, new Set(openRows.map((x) => x.sid)))).slice(0, 30) : openRows;
 }
 
 /**
@@ -86,4 +93,4 @@ function tabIdle({ gui = false, asks = 0, busy = false, pidIdle = false } = {}) 
   return gui ? !(asks > 0 || busy) : Boolean(pidIdle);
 }
 
-module.exports = { sleepingRows, collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };
+module.exports = { projectRows, sleepingRows, collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };

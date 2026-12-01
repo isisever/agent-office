@@ -1188,7 +1188,7 @@ class Link extends EventEmitter {
       if (!row) return reply({ error: 'unknown-project' });
       if (row.engine !== 'claude') return reply({ error: 'engine' });
       if (!this.listenerCount('ctl-proj')) return reply({ proj: { ...row, sessions: [] } });
-      this.emit('ctl-proj', { device: d, id: m.id, project: m.project, reply: (sessions, pending) => reply({ proj: { ...row, sessions: sessions || [], ...(pending?.length ? { pending } : {}) } }) });
+      this.emit('ctl-proj', { device: d, id: m.id, project: m.project, sleeping: this.peerHas(d.pub, 'sleep'), reply: (sessions, pending) => reply({ proj: { ...row, sessions: sessions || [], ...(pending?.length ? { pending } : {}) } }) });
     } else onInvalid();   // ctl-view, ctl-event, ctl-hq-status and answers only go to the phone
   }
   /** A controller reads the HQ session only (project 'hq'), with the same limits as a device reading a session. */

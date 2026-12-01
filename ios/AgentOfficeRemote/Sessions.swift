@@ -65,7 +65,7 @@ struct ProjectView: View {
     .navigationTitle(project?.name ?? "")
     .navigationBarTitleDisplayMode(.inline)
     .navigationDestination(isPresented: $showFirst) {
-      if let s = running.first ?? detail.sessions.first { SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title) }
+      if let s = running.first ?? detail.sessions.first(where: { !$0.sleeping }) { SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title) }
     }
     .onAppear { link.requestProject(projectId) }
     .onAppear { link.projectVisible(projectId, true) }
@@ -92,7 +92,7 @@ struct ProjectView: View {
     Button { withAnimation(.easeInOut(duration: 0.2)) { showInactive.toggle() } } label: {
       HStack(spacing: Space.m) {
         Image(systemName: "moon.zzz").font(.subheadline).foregroundColor(Theme.muted)
-        Text("\(inactive.count) inactive sessions").font(.subheadline.weight(.medium)).foregroundColor(Theme.text)
+        Text(inactive.count == 1 ? "1 inactive session" : "\(inactive.count) inactive sessions").font(.subheadline.weight(.medium)).foregroundColor(Theme.text)
         Spacer(minLength: 0)
         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted)
           .rotationEffect(.degrees(showInactive ? 90 : 0))
