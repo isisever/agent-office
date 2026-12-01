@@ -281,9 +281,10 @@ struct SessionView: View {
   @State private var composerRequest = ComposerRequest()
   @State private var sentFresh = false   // set from link.freshStarted: the first send of the "New message" screen starts the new session; later ones follow it (the main session)
   @State private var followMain = false   // a send goes to the main tab, so the reply is read from its session
-  @State private var olderAnchor: String?   // the row that was first before older messages were loaded: scrolled back to so the view does not jump
-  @State private var lastOlderCount = 0
-  @State private var autoOlder = false      // set shortly after the screen appears, so the first jump to the end does not load older messages
+  @State private var olderAnchor: String?   // the item that was first before older messages were loaded (an item key, mapped to its row afterwards: step rows change id when they merge)
+  @State private var lastPrependTick = 0
+  @State private var reachedEnd = false     // the first jump to the end happened with messages shown
+  @State private var userScrolled = false   // the reader dragged the transcript: only then does reaching the top load older messages by itself
 
   private var liveSid: String? { followMain ? nil : sid }
   private var stream: Stream { link.streams[WorkletModel.streamKey(projectId, liveSid)] ?? Stream() }
@@ -292,8 +293,18 @@ struct SessionView: View {
 
   private func requestOlder() {
     guard !stream.olderLoading else { return }
-    olderAnchor = rows.first?.id
+    olderAnchor = stream.items.first?.id
     link.loadOlder(projectId, sid: liveSid)
+  }
+
+  /// The row now showing an item (a run of tool steps is one row).
+  private func rowId(of itemId: String) -> String? {
+    rows.first { row in
+      switch row {
+      case .item(let i): return i.id == itemId
+      case .steps(let list): return list.contains { $0.id == itemId }
+      }
+    }?.id
   }
 
   private var canStop: Bool { project?.status == "working" || project?.status == "approval" }
@@ -325,7 +336,7 @@ struct SessionView: View {
               .frame(maxWidth: .infinity).padding(.vertical, Space.s)
             }
             .buttonStyle(.plain).foregroundColor(Theme.accent).disabled(stream.olderLoading)
-            .onAppear { if autoOlder { requestOlder() } }
+            .onAppear { if reachedEnd && userScrolled { requestOlder() } }
           }
           if stream.items.isEmpty {
             if stream.ended != nil && link.isOnline {
@@ -348,18 +359,21 @@ struct SessionView: View {
       }
       .dismissKeyboardOnTapOutside()
             .onChange(of: stream.items.count) { _ in
-        if stream.olderCount != lastOlderCount {   // older messages were prepended: keep the reader where they were
-          lastOlderCount = stream.olderCount
-          if let a = olderAnchor { proxy.scrollTo(a, anchor: .top); olderAnchor = nil }
+        if stream.prependTick != lastPrependTick {   // older messages were prepended: keep the reader where they were
+          lastPrependTick = stream.prependTick
+          if let a = olderAnchor, let row = rowId(of: a) { proxy.scrollTo(row, anchor: .top) }
+          olderAnchor = nil
           return
         }
         withAnimation { proxy.scrollTo("end") }
+        if !stream.items.isEmpty { reachedEnd = true }
       }
       .onChange(of: link.asksFor(projectId).count) { _ in withAnimation { proxy.scrollTo("end") } }
       .onAppear {
         proxy.scrollTo("end")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { autoOlder = true }
+        if !stream.items.isEmpty { reachedEnd = true }
       }
+      .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in userScrolled = true })
     }
     .background(Theme.background)
     .navigationTitle(title.isEmpty ? (project?.name ?? "") : title)

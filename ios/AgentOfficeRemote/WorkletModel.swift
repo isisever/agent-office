@@ -156,6 +156,7 @@ struct Stream: Equatable {
   var olderHead: Int?        // v3.207: the desktop's cursor into this session's older history (nil until the first page)
   var olderDone = false      // no older messages are left (or the desktop cannot page)
   var olderLoading = false
+  var prependTick = 0        // +1 for every older page that added items (the screen keeps its scroll position on it)
   var olderCount = 0         // items prepended from older pages: they do not count against the live cap
 }
 
@@ -854,12 +855,16 @@ final class WorkletModel: ObservableObject {
       var st = streams[key] ?? Stream()
       let seq = msg["seq"] as? Int ?? 0
       if msg["reset"] as? Bool == true { st.items = []; st.toolResults = [:]; st.olderHead = nil; st.olderDone = false; st.olderLoading = false; st.olderCount = 0; olderBuf[key] = nil }
-      else if seq > st.lastSeq + 1 && st.received { openIds[key] = nil; streams[key] = st; open(key); return }   // missed a batch: start over
+      else if seq > st.lastSeq + 1 && st.received { openIds[key] = nil; olderBuf[key] = nil; st.olderLoading = false; streams[key] = st; open(key); return }   // missed a batch: start over
       st.lastSeq = seq; st.received = true; st.ended = nil
       attempts[key] = 0
       for it in items { Self.apply(it, to: &st) }
       let cap = 400 + st.olderCount   // loaded older pages do not count against the live cap
-      if st.items.count > cap { let extra = st.items.count - cap; st.items.removeFirst(extra); st.olderCount = max(0, st.olderCount - extra) }
+      if st.items.count > cap {
+        let extra = st.items.count - cap
+        st.items.removeFirst(extra)
+        if st.olderCount > 0 { st.olderCount = max(0, st.olderCount - extra); st.olderHead = nil; st.olderDone = false }   // older items were trimmed: the next page is derived from the oldest one left, so they can be fetched again
+      }
       streams[key] = st
     case "sess-older-items":
       guard let id = msg["id"] as? String, let rid = msg["rid"] as? String, let key = openIds.first(where: { $0.value == id })?.key,
@@ -872,9 +877,18 @@ final class WorkletModel: ObservableObject {
       let fresh = buf.st.items.filter { !have.contains($0.id) }
       st.items.insert(contentsOf: fresh, at: 0)
       st.olderCount += fresh.count
+      if !fresh.isEmpty { st.prependTick += 1 }
       for (k, v) in buf.st.toolResults where st.toolResults[k] == nil { st.toolResults[k] = v }
-      if let head = msg["head"] as? Int { st.olderHead = head }
-      if msg["done"] as? Bool == true || msg["reason"] as? String == "outdated" { st.olderDone = true }
+      if let reason = msg["reason"] as? String {   // refused: nothing was paged, so no cursor or done flag is taken from the reply
+        if reason == "outdated" { st.olderDone = true }
+      } else if msg["done"] as? Bool == true {
+        st.olderDone = true
+      } else if let head = msg["head"] as? Int, head > 0 {
+        st.olderHead = head
+      } else {   // head 0 and not done: the page was cut to fit; the next request names the oldest item again (empty: stop, so a tap cannot loop)
+        st.olderHead = nil
+        if fresh.isEmpty { st.olderDone = true }
+      }
       st.olderLoading = false
       streams[key] = st
     case "peer-caps":
@@ -882,6 +896,8 @@ final class WorkletModel: ObservableObject {
     case "sess-end":
       guard let id = msg["id"] as? String, let key = openIds.first(where: { $0.value == id })?.key else { return }
       openIds[key] = nil
+      olderBuf[key] = nil
+      streams[key, default: Stream()].olderLoading = false
       streams[key, default: Stream()].ended = msg["reason"] as? String ?? "ended"
       streams[key]?.received = false
       scheduleReopen(key)

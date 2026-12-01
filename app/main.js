@@ -7461,6 +7461,7 @@ function ctlAttach(device, m) {
 function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, delivered, sid }) {
   id = String(id);
   let viaSid = false;
+  let wakePid = null;   // a sleeping tab to wake, only once the message has passed every check
   if (op === 'retry') return ctlRetry({ load: loadHqBoard, save: saveHqBoard, maxOpen: HQ.MAX_OPEN, writable: stateWritable, brief: (tid) => { const f = HQ.taskFile(hqDir(), tid, 'brief.md'); return f ? fs.readFileSync(f, 'utf8') : ''; }, dispatch: (args) => hqDispatch(args, { keepRequest: true }) }, id);   // a phone's HQ Retry: the id is a board task
   // a send names the open session it is for: it goes to the tab running that session, never to the project's first one
   if (op === 'send' && sid) {
@@ -7470,7 +7471,7 @@ function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, 
       const rr = P.resolvePty(state, id);
       const pid = rr && !rr.tab ? P.ptyIdsOf(rr.project).find((x) => !terms.has(x) && validSid(asleep.get(x)?.sessionId) === sid) : null;
       if (!pid) return 'stale';
-      wake(pid);
+      wakePid = pid;
       id = pid; viaSid = true;
     }
   }
@@ -7488,6 +7489,7 @@ function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, 
     // the phone's files are only consumed once the message is really delivered (now, or later from the queue)
     const files = attachments || null;
     const settle = (used) => { if (files) phoneUploads.settle(device, files, used); };
+    if (wakePid) wake(wakePid);
     const res = ctlQueue.submit(id, text, { late, delivered: files ? () => { settle(true); delivered?.(); } : delivered, fresh: fresh === true });
     if (res === 'ok') settle(true); else if (res !== 'queued') settle(false);
     return res;

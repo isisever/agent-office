@@ -1197,7 +1197,11 @@ class Link extends EventEmitter {
   /** v3.207 (cap 'sess-older') a phone asks for one page of older messages of a session it has open: the host reads it
    *  (emit 'sess-older'), the page goes back in sess-older-items frames. At most SESS_OLDER_PER_MIN requests a minute. */
   ctlSessOlder(conn, d, m) {
-    const reply = (frames) => { for (const f of frames) if (!conn.destroyed) this.write(conn, f); };
+    // frames go out one per sessGapMs like a backfill, so a big page does not flood the link
+    const reply = (frames) => {
+      const next = () => { const f = frames.shift(); if (f && !conn.destroyed) this.write(conn, f); if (frames.length && !conn.destroyed) setTimeout(next, this.sessGapMs).unref?.(); };
+      next();
+    };
     const refuse = (reason) => reply([C.sessOlderRefused(m.id, m.rid, reason)]);
     const s = this.sessOut.get(`${d.pub}/${m.id}`);
     if (!s) return refuse('unknown-session');
