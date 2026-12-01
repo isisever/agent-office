@@ -149,13 +149,17 @@ export function mountBoardView({ api, t, renderTasks, openChat, onBack }) {
           e.preventDefault();
           const ok = dropAction(c, col.id) === 'done';
           if (e.dataTransfer) e.dataTransfer.dropEffect = ok ? 'move' : 'none';
-          e.currentTarget.classList.toggle('bv-drop-ok', ok);
-          e.currentTarget.classList.toggle('bv-drop-no', !ok && dropAction(c, col.id) !== 'same');
+          const t = /** @type {HTMLElement} */ (e.currentTarget);
+          t.classList.toggle('bv-drop-ok', ok);
+          t.classList.toggle('bv-drop-no', !ok && dropAction(c, col.id) !== 'same');
         },
-        ondragleave: (/** @type {DragEvent} */ e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('bv-drop-ok', 'bv-drop-no'); },
+        ondragleave: (/** @type {DragEvent} */ e) => {
+          const t = /** @type {HTMLElement} */ (e.currentTarget);
+          if (!t.contains(/** @type {Node | null} */ (e.relatedTarget))) t.classList.remove('bv-drop-ok', 'bv-drop-no');
+        },
         ondrop: async (/** @type {DragEvent} */ e) => {
           e.preventDefault();
-          e.currentTarget.classList.remove('bv-drop-ok', 'bv-drop-no');
+          /** @type {HTMLElement} */ (e.currentTarget).classList.remove('bv-drop-ok', 'bv-drop-no');
           const c = dragged(); dragId = '';
           if (!c) return;
           const act = dropAction(c, col.id);

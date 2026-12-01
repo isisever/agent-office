@@ -1,0 +1,29 @@
+{
+  "version": "1.1.26",
+  "items": [
+    {
+      "id": "board-card-actions",
+      "experience": "both",
+      "title": {
+        "en": "Board status buttons work on project-chat cards again",
+        "tr": "Pano durum düğmeleri proje sohbeti kartlarında yeniden çalışıyor"
+      },
+      "body": {
+        "en": "The type menu and the Done and Close buttons now work on cards created from project-chat requests.",
+        "tr": "Tür menüsü ile Bitti ve Kapat düğmeleri, proje sohbeti isteklerinden oluşan kartlarda yeniden çalışıyor."
+      }
+    },
+    {
+      "id": "board-drag-done",
+      "experience": "both",
+      "title": {
+        "en": "Drag board cards to Done",
+        "tr": "Pano kartlarını Bitti'ye sürükle"
+      },
+      "body": {
+        "en": "You can now drag a card into the Done column to finish it.",
+        "tr": "Bir kartı bitirmek için artık Bitti sütununa sürükleyebilirsin."
+      }
+    }
+  ]
+}
