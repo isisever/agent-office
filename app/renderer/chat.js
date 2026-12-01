@@ -416,6 +416,8 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   /** keys of the user messages already drawn from the transcript (a re-delivered batch must not draw them twice) */
   const seenUserKeys = new Set();
   function dropPending(n) { const i = pending.indexOf(n); if (i >= 0) { pending.splice(i, 1); pendingMeta.splice(i, 1); } }
+  let termBusy = false;   // a terminal tab's screen shows a running turn
+  const isBusy = () => Boolean(gui ? gui.live.busy : termBusy);
   function echo(text, imgs = []) {
     const n = h('div', { class: 'chat-msg user pending' }, userBody(text, imgs));
     pending.push(n);
@@ -423,7 +425,12 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     list.append(n);
     empty.hidden = true;
     list.scrollTop = list.scrollHeight;
-    setTimeout(() => { if (pending.includes(n) && !gui?.live.busy) { dropPending(n); n.remove(); } }, 120000);   // a long tool run keeps it queued
+    const expire = () => {   // a long tool run keeps it queued: checked again while the turn runs (GUI or terminal tab)
+      if (!pending.includes(n)) return;
+      if (isBusy()) { setTimeout(expire, 30000); return; }
+      dropPending(n); n.remove();
+    };
+    setTimeout(expire, 120000);
   }
   /** safety net: a turn ended, so anything sent during it that the transcript never echoed is dropped (no ghosts) */
   let turnEndedAt = 0;
@@ -431,7 +438,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   function sweepPending() {
     clearTimeout(sweepTimer);
     sweepTimer = setTimeout(() => {
-      for (const i of staleAfterTurn(pendingMeta, turnEndedAt, Date.now(), 3000, Boolean(gui?.live.busy)).reverse()) { const n = pending[i]; dropPending(n); n.remove(); }
+      for (const i of staleAfterTurn(pendingMeta, turnEndedAt, Date.now(), 3000, isBusy()).reverse()) { const n = pending[i]; dropPending(n); n.remove(); }
     }, 3100);
   }
   // ---- a message's own buttons (shown on hover): copy its text, reply to it
@@ -776,6 +783,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     drawMenu();
     let s = { busy: false, text: '' };
     try { s = liveStatus(screen()); } catch (e) { console.error(e); }
+    termBusy = Boolean(s.busy);
     live.hidden = !s.busy || Boolean(menu);
     const txt = s.text || t('chat.working');
     if (live.textContent !== txt) live.textContent = txt;

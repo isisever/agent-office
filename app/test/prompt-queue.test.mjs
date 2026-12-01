@@ -69,3 +69,30 @@ test('queued_command attachment lines become user items in order, once, string o
   const users = chatItems(text).filter((i) => i.kind === 'user').map((i) => i.text);
   assert.deepEqual(users, ['first', 'second prompt', 'third prompt']);
 });
+
+test('an identical prompt after an assistant reply is a new prompt, not a duplicate of an absorbed one', () => {
+  const { chatItems } = createRequire(import.meta.url)('../src/chat.js');
+  const L = (o) => JSON.stringify(o);
+  const text = [
+    L({ type: 'attachment', uuid: 'a1', timestamp: '2026-01-01T00:00:01Z', attachment: { type: 'queued_command', prompt: 'yes' } }),
+    L({ type: 'assistant', uuid: 's1', timestamp: '2026-01-01T00:00:02Z', message: { content: [{ type: 'text', text: 'ok' }] } }),
+    L({ type: 'user', uuid: 'u2', timestamp: '2026-01-01T00:00:03Z', message: { role: 'user', content: 'yes' } }),
+  ].join('\n');
+  assert.deepEqual(chatItems(text).filter((i) => i.kind === 'user').map((i) => i.text), ['yes', 'yes']);
+});
+
+test('queued agent messages and task notifications are notes, not person bubbles', () => {
+  const { chatItems } = createRequire(import.meta.url)('../src/chat.js');
+  const q = (prompt, n) => JSON.stringify({ type: 'attachment', uuid: `q${n}`, timestamp: '2026-01-01T00:00:01Z', attachment: { type: 'queued_command', prompt } });
+  const items = chatItems([q('<agent-message from="x">hi</agent-message>', 1), q('<task-notification>done</task-notification>', 2)].join('\n'));
+  assert.deepEqual(items.map((i) => [i.kind, i.note]), [['note', 'message'], ['note', 'task']]);
+});
+
+test('terminal tabs keep a queued bubble while busy and the HQ gate is released only by the current typer', async () => {
+  const fs = await import('node:fs');
+  const chat = fs.readFileSync(new URL('../renderer/chat.js', import.meta.url), 'utf8');
+  assert.match(chat, /if \(isBusy\(\)\) \{ setTimeout\(expire, 30000\); return; \}/);
+  assert.match(chat, /termBusy = Boolean\(s\.busy\)/);
+  const main = fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  assert.match(main, /onIdle: \(\) => \{ if \(typers\.get\(id\)\?\.t !== t\) return;/);
+});

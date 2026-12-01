@@ -56,7 +56,7 @@ function userText(s, base) {
   if (/^\s*<task-notification>/.test(text)) return { ...base, kind: 'note', note: 'task' };
   if (/^\[Request interrupted by user/.test(text)) return { ...base, kind: 'note', note: 'interrupted' };
   if (/^\[Image: source: /.test(text)) return null;   // the path Claude Code adds after a pasted image
-  if (/^Another Claude session sent a message:/.test(text)) return { ...base, kind: 'note', note: 'message' };
+  if (/^\s*<agent-message\b/.test(text) || /^Another Claude session sent a message:/.test(text)) return { ...base, kind: 'note', note: 'message' };
   return { ...base, kind: 'user', text: cut(text.trim(), TEXT_MAX) };
 }
 
@@ -105,6 +105,7 @@ function chatItems(text, { sidechain = false } = {}) {
         if (it) out.push(it);
       }
     } else if (j.type === 'assistant' && Array.isArray(content)) {
+      absorbed.length = 0;   // a reply came: a later identical prompt is a new one
       content.forEach((b, n) => {
         const k = `${key}:${n}`;
         if (b?.type === 'text' && String(b.text || '').trim()) out.push({ key: k, at, kind: j.isApiErrorMessage ? 'error' : 'assistant', text: cut(String(b.text).trim(), TEXT_MAX) });

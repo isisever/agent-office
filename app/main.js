@@ -2189,7 +2189,7 @@ function typerOf(id, t) {
         if (a) { a.at = Date.now(); a.inputAt = a.at; }
       },
       enter: () => { t.write('\r'); noteInput(id, '\r'); },
-      onIdle: () => { if (P.isHqId(id)) for (const d of hqGate.release()) hqWriteTyped(id, d); },   // held keys go through the same mint/draft logic, only once no prompt is left
+      onIdle: () => { if (typers.get(id)?.t !== t) return; if (P.isHqId(id)) for (const d of hqGate.release()) hqWriteTyped(id, d); },   // held keys go through the same mint/draft logic, only once no prompt is left
       onDrop: (texts) => console.error(`prompt typer: ${texts.length} prompt(s) not typed, tab ${id} ended`),
       delayMs: ENTER_DELAY_MS,
     }) };
