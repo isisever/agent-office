@@ -11,10 +11,11 @@ struct ProjectView: View {
   private var project: Project? { link.projects.first { $0.id == projectId } }
   private var detail: ProjectDetail { link.details[projectId] ?? ProjectDetail() }
   private var running: [ProjectSession] { detail.sessions.filter { $0.running } }
-  private var recent: [ProjectSession] { detail.sessions.filter { !$0.running && !$0.sleeping } }
+  /// Worker-only rows (no transcript) stay out of the list unless a worker is still running; their ended workers live under "Closed sessions".
+  private var recent: [ProjectSession] { detail.sessions.filter { !$0.running && !$0.sleeping && ($0.canOpen || $0.workerList.contains { $0.state == "running" }) } }
   private var inactive: [ProjectSession] { detail.sessions.filter { $0.sleeping && !$0.running } }
   @State private var showInactive = false
-  @State private var openWorkers: Set<String> = []
+  @State private var showClosed = false
 
   var body: some View {
     ScrollView {
@@ -55,6 +56,7 @@ struct ProjectView: View {
           if !running.isEmpty { sectionTitle("Running now"); ForEach(running) { row($0) } }
           if !recent.isEmpty || !inactive.isEmpty { sectionTitle("Recent"); ForEach(recent) { row($0) } }
           if !inactive.isEmpty { inactiveGroup }
+          if detail.closedTotal > 0 { closedGroup }
         }
         }
       }
@@ -68,6 +70,8 @@ struct ProjectView: View {
     .navigationDestination(isPresented: $showFirst) {
       if let s = running.first ?? detail.sessions.first(where: { !$0.sleeping }) { SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title) }
     }
+    .onAppear { showClosed = UserDefaults.standard.bool(forKey: "closedOpen." + projectId) }
+    .onChange(of: showClosed) { UserDefaults.standard.set($0, forKey: "closedOpen." + projectId) }
     .onAppear { link.requestProject(projectId) }
     .onAppear { link.projectVisible(projectId, true) }
     .onDisappear { link.projectVisible(projectId, false) }
@@ -105,10 +109,52 @@ struct ProjectView: View {
     if showInactive { ForEach(inactive) { row($0) } }
   }
 
+  /// One collapsed header "Closed sessions (N)"; collapsed by default, state remembered per project.
+  @ViewBuilder private var closedGroup: some View {
+    Button { withAnimation(.easeInOut(duration: 0.2)) { showClosed.toggle() } } label: {
+      HStack(spacing: Space.m) {
+        Image(systemName: "checkmark.circle").font(.subheadline).foregroundColor(Theme.muted)
+        Text("Closed sessions (\(detail.closedTotal))").font(.subheadline.weight(.medium)).foregroundColor(Theme.text)
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted)
+          .rotationEffect(.degrees(showClosed ? 90 : 0))
+      }
+      .card()
+    }
+    .buttonStyle(.plain)
+    .accessibilityValue(showClosed ? Text("Expanded") : Text("Collapsed"))
+    if showClosed {
+      ForEach(detail.closedWorkers) { w in
+        HStack(spacing: Space.s) {
+          Image(systemName: w.failed ? "xmark.circle.fill" : "checkmark.circle.fill").font(.caption).foregroundColor(w.failed ? Theme.danger : Theme.idle.opacity(0.7))
+          Text(w.label).font(.caption.weight(.medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+          Spacer(minLength: 0)
+          Text(relativeTime(w.date)).font(.caption2).foregroundColor(Theme.muted)
+        }.padding(.leading, Space.l)
+      }
+    }
+  }
+
   @ViewBuilder private func row(_ s: ProjectSession) -> some View {
-    NavigationLink {
-      SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title)
-    } label: {
+    if s.canOpen {
+      NavigationLink {
+        SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title)
+      } label: { rowLabel(s) }
+      .buttonStyle(.plain)
+    } else {
+      rowLabel(s)
+    }
+    ForEach(s.workerList.filter { $0.state == "running" }) { w in
+      HStack(spacing: Space.s) {
+        Circle().fill(Theme.working).frame(width: 7, height: 7)
+        Text(w.label).font(.caption.weight(.medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+        Spacer(minLength: 0)
+        Text("Running").font(.caption2).foregroundColor(Theme.working)
+      }.padding(.leading, Space.l)
+    }
+  }
+
+  private func rowLabel(_ s: ProjectSession) -> some View {
       HStack(spacing: Space.m) {
         if s.sleeping { Image(systemName: "moon.zzz").font(.caption).foregroundColor(Theme.muted).frame(width: 9) }
         else { Circle().fill(s.running ? Theme.working : Theme.idle.opacity(0.5)).frame(width: 9, height: 9) }
@@ -116,34 +162,11 @@ struct ProjectView: View {
           Text(s.title.isEmpty ? String(localized: "Untitled session") : s.title)
             .font(.subheadline.weight(.medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
           Text(s.running ? String(localized: "Running") : relativeTime(s.date)).font(.caption).foregroundColor(s.running ? Theme.working : Theme.muted)
-          if s.workers > 0 {
-            Text(s.failedWorkers > 0 ? "\(s.workers) workers today, \(s.failedWorkers) failed" : "\(s.workers) workers today").font(.caption2).foregroundColor(s.failedWorkers > 0 ? Theme.danger : Theme.muted)
-          }
         }
         Spacer(minLength: 0)
-        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted)
+        if s.canOpen { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted) }
       }
       .card()
-    }
-    .buttonStyle(.plain)
-    if !s.workerList.isEmpty {
-      Button { withAnimation(.easeInOut(duration: 0.2)) { if openWorkers.contains(s.id) { openWorkers.remove(s.id) } else { openWorkers.insert(s.id) } } } label: {
-        Label(openWorkers.contains(s.id) ? "Hide workers" : "Show workers", systemImage: openWorkers.contains(s.id) ? "chevron.up" : "chevron.down").font(.caption).foregroundColor(Theme.muted)
-      }.buttonStyle(.plain)
-      if openWorkers.contains(s.id) {
-        ForEach(s.workerList) { w in
-          HStack(spacing: Space.s) {
-            Circle().fill(w.state == "running" ? Theme.working : (w.state == "failed" ? Theme.danger : Theme.idle.opacity(0.5))).frame(width: 7, height: 7)
-            VStack(alignment: .leading, spacing: 1) {
-              Text(w.name).font(.caption.weight(.medium)).foregroundColor(Theme.text)
-              if !w.desc.isEmpty { Text(w.desc).font(.caption2).foregroundColor(Theme.muted).lineLimit(2) }
-            }
-            Spacer(minLength: 0)
-            Text(w.state == "running" ? String(localized: "Running") : relativeTime(w.date)).font(.caption2).foregroundColor(Theme.muted)
-          }.padding(.leading, Space.l)
-        }
-      }
-    }
   }
 }
 

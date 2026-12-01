@@ -163,6 +163,7 @@
 "The code was not accepted" = "Kod kabul edilmedi";
 "1 inactive session" = "1 etkin olmayan oturum";
 "%lld inactive sessions" = "%lld etkin olmayan oturum";
+"Closed sessions (%lld)" = "Kapanan oturumlar (%lld)";
 "Expanded" = "Açık";
 "Collapsed" = "Kapalı";
 "Load older messages" = "Eski mesajları yükle";
