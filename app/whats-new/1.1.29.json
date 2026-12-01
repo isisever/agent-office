@@ -1,0 +1,29 @@
+{
+  "version": "1.1.29",
+  "items": [
+    {
+      "id": "sidebar-pin-projects",
+      "experience": "both",
+      "title": {
+        "en": "Pin projects to the top",
+        "tr": "Projeleri en üste sabitle"
+      },
+      "body": {
+        "en": "Right-click a project in the Studio sidebar and choose Pin to keep it at the top. Unpin puts it back.",
+        "tr": "Studio kenar çubuğunda bir projeye sağ tıklayıp Sabitle'yi seçin; proje en üstte kalır. Sabitlemeyi kaldır onu geri koyar."
+      }
+    },
+    {
+      "id": "queued-prompts-not-skipped",
+      "experience": "both",
+      "title": {
+        "en": "Queued prompts are no longer skipped",
+        "tr": "Sıraya alınan istemler artık atlanmıyor"
+      },
+      "body": {
+        "en": "Prompts sent while the manager is busy are now delivered in order instead of being dropped.",
+        "tr": "Yönetici meşgulken gönderilen istemler artık atlanmadan sırayla iletiliyor."
+      }
+    }
+  ]
+}
