@@ -216,5 +216,5 @@ test('canOpen:false rows go only to a phone with cap workers-closed', () => {
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'link-host.js'), 'utf8'), /workersClosed: workersClosed === true/);
   const rows = CTLS.projectRows([], [], new Map(), false, [{ sessionId: 'x', doneAt: 5, isOk: true }], []);
   assert.equal(rows[0].canOpen, false);
-  assert.equal(rows.filter((x) => false || x.canOpen !== false).length, 0);
+  assert.equal(rows.filter((x) => x.canOpen !== false).length, 0);
 });
