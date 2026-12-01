@@ -157,6 +157,30 @@ function draftWarnings(draft, own, source = null) {
 // every built-in tool that changes something or reaches outside: Claude Code asks the person, whatever allow rules,
 // auto-approve or the project's settings say (ask rules win over allow rules; tested with Claude Code 2.1.286)
 const ASK_TOOLS = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Monitor', 'KillShell', 'TaskStop'];
+// Mail clients and send paths a desk must never drive: a draft goes through mail_draft and the person's click only.
+// Pure and conservative: only a command that names a mail client or a mail send path matches (tested in mail.test.cjs).
+const CLIENT_NAME = '(?:microsoft[ _-]?outlook|outlook|mail|thunderbird|airmail|spark|com\\.microsoft\\.outlook|com\\.apple\\.mail)';
+const MAIL_CLIENT_RE = new RegExp([
+  `\\bopen\\b[^\\n;|&]*?\\s-[ab]\\s+["']?${CLIENT_NAME}(?:\\.app)?["']?(?=\\s|$|["';|&])`,   // open -a "Microsoft Outlook" / -b com.apple.mail
+  `\\bopen\\b[^\\n;|&]*?mailto:`,
+  `\\bosascript\\b[\\s\\S]*?(?:outlook|application\\s+["']?mail["']?\\b|mail\\.app)`,
+  `\\b(?:xdg-open|start|explorer(?:\\.exe)?)\\b[^\\n;|&]*?(?:mailto:|\\boutlook\\b)`,
+  `\\boutlook(?:\\.exe)?["']?\\s+/(?:c\\s+ipm|m\\b)`,
+  `Outlook\\.Application`,
+  `(?:^|[;&|(]\\s*)(?:sendmail|swaks|mailx?\\s+-s)\\b`,
+].join('|'), 'i');
+/** True when a shell command would open a mail client or send mail outside the Agent Office outbox. @param {unknown} command */
+function launchesMailClient(command) {
+  return typeof command === 'string' && command.length < 20000 && MAIL_CLIENT_RE.test(command);
+}
+/** Deny rules for the commands launchesMailClient names (Claude Code enforces them before any ask or allow rule). */
+const MAIL_CLIENT_DENY = [
+  'Bash(open -a *Outlook*)', 'Bash(open -a *Mail*)', 'Bash(open -a Mail)', 'Bash(open -b com.microsoft.Outlook*)', 'Bash(open -b com.apple.mail*)',
+  'Bash(open mailto:*)', 'Bash(open *mailto:*)', 'Bash(osascript*Outlook*)', 'Bash(osascript*application "Mail"*)',
+  'Bash(start *outlook*)', 'Bash(start *mailto:*)', 'Bash(*Outlook.Application*)', 'Bash(xdg-open mailto:*)',
+  'Bash(sendmail*)', 'Bash(swaks*)',
+];
+
 /**
  * A mail session's --settings JSON: the given settings plus ask rules for ASK_TOOLS and every other MCP server it has
  * (`mcp__<name>`), bypass and auto mode disabled, the default mode. This is the guard Claude Code enforces itself;
@@ -167,10 +191,11 @@ function guardSettings(json, otherServers = []) {
   let obj = {};
   try { obj = json ? JSON.parse(json) : {}; } catch { obj = {}; }
   const perms = obj.permissions && typeof obj.permissions === 'object' ? obj.permissions : {};
+  const deny = [...new Set([...(Array.isArray(perms.deny) ? perms.deny : []), ...MAIL_CLIENT_DENY])];
   const ask = [...new Set([...(Array.isArray(perms.ask) ? perms.ask : []), ...ASK_TOOLS, ...otherServers.filter((n) => /^[\w-]{1,64}$/.test(n)).map((n) => `mcp__${n}`)])];
   return JSON.stringify({
     ...obj,
-    permissions: { ...perms, ask, defaultMode: 'default', disableBypassPermissionsMode: 'disable', disableAutoMode: 'disable' },
+    permissions: { ...perms, ask, deny, defaultMode: 'default', disableBypassPermissionsMode: 'disable', disableAutoMode: 'disable' },
   });
 }
 
@@ -200,7 +225,7 @@ function withMcpDeny(json, dir, home = require('os').homedir()) {
 }
 
 module.exports = {
-  ASK_TOOLS, guardSettings, withMcpDeny,
+  ASK_TOOLS, MAIL_CLIENT_DENY, launchesMailClient, guardSettings, withMcpDeny,
   BODY_MAX, SUBJECT_MAX, DRAFT_BODY_MAX, DRAFT_RECIPIENTS_MAX, INJECTION_PATTERNS,
   cleanText, cleanLine, flagsOf, wrapForModel, addressOf, checkDraft, draftWarnings,
 };

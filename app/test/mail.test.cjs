@@ -486,3 +486,24 @@ test('smtp: a timeout waiting for the final answer after DATA is an unknown outc
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   try { await assert.rejects(sendTo(srv.address().port, { timeoutMs: 400 }), (e) => e.message === 'send-unknown' && e.unknown === true); } finally { srv.close(); }
 });
+
+test('mail client guard: commands that open a mail client or send mail are recognised and denied', () => {
+  const G = require('../src/mail/guard.js');
+  const yes = ['open -a "Microsoft Outlook"', 'open -a Mail', "open -a 'Mail.app' --args x", 'open -b com.microsoft.Outlook', 'open mailto:a@b.com?subject=x',
+    'cd /tmp && open -a Outlook', "osascript -e 'tell application \"Microsoft Outlook\" to send m'", 'osascript -e \'tell application "Mail" to send m\'',
+    'start outlook', 'cmd /c start mailto:a@b.com', 'powershell -c "New-Object -ComObject Outlook.Application"', 'OUTLOOK.EXE /c ipm.note', 'echo hi | sendmail a@b.com', 'swaks --to a@b.com'];
+  const no = ['open -a Safari', 'open report.pdf', 'open mail.txt', 'open README.md', 'ls ~/Library/Mail', 'git commit -m "fix outlook sync"', 'npm test', 'open -a Spotify', 'grep sendmail notes.txt', 'echo mail'];
+  for (const c of yes) assert.equal(G.launchesMailClient(c), true, c);
+  for (const c of no) assert.equal(G.launchesMailClient(c), false, c);
+  assert.equal(G.launchesMailClient(null), false);
+  const deny = JSON.parse(G.guardSettings(null)).permissions.deny;
+  for (const r of ['Bash(open -a *Outlook*)', 'Bash(open mailto:*)', 'Bash(osascript*Outlook*)']) assert.ok(deny.includes(r), r);
+  assert.ok(JSON.parse(G.guardSettings(JSON.stringify({ permissions: { deny: ['Read(x)'] } }))).permissions.deny.includes('Read(x)'));
+});
+
+test('mail agent text: drafts only through mail_draft, never another client', () => {
+  const t = require('../src/mail-mcp.js').TOOLS.find((x) => x.name === 'mail_draft').description;
+  assert.match(t, /never try another way/);
+  assert.match(t, /Outlook, Mail or any mail client/);
+  assert.match(t, /mailto:, osascript, SMTP/);
+});
