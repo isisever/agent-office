@@ -491,7 +491,8 @@ test('mail client guard: the deny globs block mail-client launches and send path
   // Claude Code Bash rule semantics: the whole command must match, `*` is any characters (spaces included)
   const globToRe = (g) => new RegExp(`^${g.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
   const rules = G.MAIL_CLIENT_DENY.map((r) => r.match(/^Bash\((.*)\)$/)[1]).map(globToRe);
-  const denied = (cmd) => rules.some((re) => re.test(cmd));
+  // Claude Code checks each part of a compound command (|, ;, &&, ||) on its own
+  const denied = (cmd) => cmd.split(/\s*(?:\|\||&&|[|;])\s*/).some((part) => rules.some((re) => re.test(part)));
   const yes = ['open -a "Microsoft Outlook"', 'open -a Mail', "open -a 'Mail.app'", 'open -a Outlook', 'open -a "Microsoft Outlook" --args x',
     'open -a "/Applications/Microsoft Outlook.app"', 'open -b com.microsoft.Outlook', 'open -b com.apple.mail', 'open -b com.apple.Mail',
     'open mailto:a@b.com?subject=x', 'open -u mailto:a@b.com', 'xdg-open mailto:a@b.com', "osascript -e 'tell application \"Microsoft Outlook\" to send m'",
