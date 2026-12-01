@@ -19,15 +19,16 @@ export function showAccountTags(groups) {
  * `needsYou` = the manager's permission prompt or any waiting session; `busy` = a turn runs and nothing waits;
  * `doneUnseen` = the manager finished and the person has not looked yet.
  * @param {{ id: string, running?: any[], recent?: any[], attention?: string | null }} g a studioGroups() entry
- * @param {{ closed?: Set<string>, query?: string }} [o]
+ * @param {{ closed?: Set<string>, query?: string, closedCount?: number }} [o] closedCount = closed tabs + today's ended workers
  * @returns {{ expanded: boolean, expandable: boolean, count: number, live: boolean, busy: boolean, needsYou: boolean,
  *   waitingCount: number, doneUnseen: boolean }}
  */
-export function projectRowView(g, { closed = new Set(), query = '' } = {}) {
+export function projectRowView(g, { closed = new Set(), query = '', closedCount = 0 } = {}) {
   const running = Array.isArray(g.running) ? g.running : [];
   const recent = Array.isArray(g.recent) ? g.recent : [];
   const count = running.length + recent.length;
-  const expandable = count > 0;
+  // a project with only closed tabs / ended workers is still expandable: its collapsed "Closed sessions" group lives inside
+  const expandable = count + (Number.isFinite(closedCount) && closedCount > 0 ? closedCount : 0) > 0;
   const expanded = expandable && (Boolean(String(query).trim()) || !closed.has(g.id));
   const waitingCount = running.filter((s) => s && s.waiting).length;
   const needsYou = g.attention === 'permission' || waitingCount > 0;

@@ -446,7 +446,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   }
   /** v3.150 One flat project row: caret, name (wraps), small account tag, state, session count, hover "+". Sessions only while expanded. */
   function groupEl(/** @type {any} */ g, /** @type {boolean} */ tags, /** @type {string} */ color = '') {
-    const v = projectRowView(g, { closed, query });
+    const v = projectRowView(g, { closed, query, closedCount: closedSessions(g).length + closedWorkers(g).length });
     const toggle = () => { if (closed.has(g.id)) closed.delete(g.id); else closed.add(g.id); saveClosed(); draw(); };
     const hs = projectHeadState(v, g);
     const stateText = hs === 'needs' || hs === 'needs-child' ? (v.waitingCount > 1 ? t('studio.waitingCount', { n: String(v.waitingCount) }) : t('studio.waitingShort')) : hs === 'working' ? t('studio.working') : hs === 'done' ? t('studio.doneUnseen') : '';

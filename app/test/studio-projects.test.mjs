@@ -19,6 +19,10 @@ test('sessions are listed only for an expanded project', () => {
   assert.equal(projectRowView(g, { closed: new Set(['a']), query: 'x' }).expanded, true);   // filtering opens matches
   const none = projectRowView({ id: 'b', running: [], recent: [] });
   assert.deepEqual([none.expanded, none.expandable, none.count], [false, false, 0]);
+  // only closed tabs / ended workers: the project must still expand to reach its "Closed sessions" group
+  const onlyClosed = projectRowView({ id: 'd', running: [], recent: [] }, { closedCount: 13 });
+  assert.deepEqual([onlyClosed.expanded, onlyClosed.expandable, onlyClosed.count], [true, true, 0]);
+  assert.equal(projectRowView({ id: 'd', running: [], recent: [] }, { closedCount: 13, closed: new Set(['d']) }).expanded, false);
   assert.equal(projectRowView({ id: 'c', running: [{ n: 1, busy: true }] }).busy, true);
   assert.equal(projectRowView({ id: 'c', running: [{ n: 1, waiting: true }] }).busy, false);   // waiting is not "working"
 });
