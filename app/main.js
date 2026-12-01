@@ -4349,7 +4349,6 @@ function moveLimitedAtStart(ids) {
     if (!to) continue;
     const allowed = FB.switchAllowed(switches.get(p.id), now);   // the same loop guard as a live move
     switches.set(p.id, allowed.history);
-    if (!allowed.ok) continue;
     const next = P.fallbackTo(state, p.id, to.id, plan.model ? { model: plan.model } : {});
     if (next === state) continue;
     switches.set(p.id, [...allowed.history, now]);
@@ -4751,14 +4750,6 @@ function onLimit(p, account, hits, now, hitAt = 0) {
   }
   const allowed = FB.switchAllowed(switches.get(p.id), now);
   switches.set(p.id, allowed.history);
-  if (!allowed.ok) {
-    const key = `${p.id}|${account.id}|${allowed.reason}|${now - (now % 60000)}`;
-    if (!stuckSaid.has(key)) {
-      stuckSaid.add(key);
-      fallbackNotice(p, 'stuck', T('main.fallbackLoop', { from: accountName(account) }), { reason: allowed.reason });
-    }
-    return; // looked at again every 1.5 s
-  }
   const to = accountById(plan.id);
   if (!to) return;
   done();

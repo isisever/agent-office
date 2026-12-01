@@ -55,10 +55,15 @@ test('a no-backup plan is not redone for the same limit window', () => {
   assert.equal(FB.retryGate(undefined, { hitAt: 1, now: NOW }), true);
 });
 
-test('the startup move honors the loop guard', () => {
-  const recent = [NOW - 1000];
-  assert.equal(FB.switchAllowed(recent, NOW).ok, false);
-  assert.equal(FB.switchAllowed([], NOW).ok, true);
+test('no count or time limit on moves; only a limited target is refused', () => {
+  const recent = Array.from({ length: 10 }, (_, i) => NOW - 1000 * (i + 1));
+  assert.equal(FB.switchAllowed(recent, NOW).ok, true);
+  const acc = (id, pct, resetsAt) => ({ id, auth: { state: 'in' }, usage: { updatedAt: NOW - 1000, fiveHour: { pct, resetsAt } } });
+  const marks = {};
+  // current is limited, b has quota: switch, however many recent moves
+  assert.equal(FB.pickBackup({ choice: 'auto', current: 'a', accounts: [acc('a', 100, NOW + 3600e3), acc('b', 10, NOW + 3600e3)], marks, now: NOW }).id, 'b');
+  // the only other account is limited: no switch
+  assert.equal(FB.pickBackup({ choice: 'auto', current: 'a', accounts: [acc('a', 100, NOW + 7200e3), acc('b', 100, NOW + 3600e3)], marks, now: NOW }).reason, 'allLimited');
 });
 
 test('an idle hit is marked so the retry gate can ignore its moving timestamp', () => {

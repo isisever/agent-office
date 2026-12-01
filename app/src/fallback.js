@@ -30,8 +30,7 @@ const LEGACY = /^Claude (?:AI )?usage limit reached\|?(\d{9,11})?/;
 
 const DEFAULT_LIMIT_MS = 5 * 3600e3; // a limit without a known reset time: the 5-hour window
 const MIN_STAY_MS = 2 * 60e3;        // a project stays at least this long on an account before it moves again
-const LOOP_WINDOW_MS = 3600e3;       // at most MAX_SWITCHES automatic moves of one project in this window
-const MAX_SWITCHES = 4;
+const LOOP_WINDOW_MS = 3600e3;       // how long a project's automatic moves are remembered
 const PTY_GRACE_MS = 10000;          // terminal text in the first seconds of a start is the resumed conversation redrawn
 const COMPACT_SETTLE_MS = 3000;      // a compaction failure on screen is acted on after this long (the transcript catches up)
 const COMPACT_QUOTE_MS = 60000;      // an entry this long before the sighting that holds the words explains the sighting
@@ -352,16 +351,13 @@ function pickBackup({ choice = null, current, home = null, accounts = [], marks 
 }
 
 /**
- * May the project move automatically now? history: the times of its earlier automatic moves.
- * Not within MIN_STAY_MS of the last one, and fewer than MAX_SWITCHES in the last hour (no ping-pong).
- * → { ok, reason?: 'soon' | 'loop', history: the times still inside the window }
+ * The times of a project's earlier automatic moves still inside LOOP_WINDOW_MS (kept as history for the return rule).
+ * There is no count or time limit on moving: a limited account always hands over to one with quota. The only loop
+ * guard is pickBackup/planLimitMove never choosing an account that is itself limited (known reset time).
+ * Always { ok: true, history }.
  */
 function switchAllowed(history = [], now = Date.now()) {
-  const recent = history.filter((t) => Number.isFinite(t) && now - t < LOOP_WINDOW_MS);
-  const last = recent.length ? Math.max(...recent) : 0;
-  if (last && now - last < MIN_STAY_MS) return { ok: false, reason: 'soon', history: recent };
-  if (recent.length >= MAX_SWITCHES) return { ok: false, reason: 'loop', history: recent };
-  return { ok: true, history: recent };
+  return { ok: true, history: history.filter((t) => Number.isFinite(t) && now - t < LOOP_WINDOW_MS) };
 }
 
 /**
@@ -615,7 +611,7 @@ function subagentLimits(tail, { since = 0 } = {}) {
 }
 
 module.exports = {
-  LIMIT_PREFIXES, DEFAULT_LIMIT_MS, MIN_STAY_MS, MAX_SWITCHES, PTY_GRACE_MS, TAIL_BYTES,
+  LIMIT_PREFIXES, DEFAULT_LIMIT_MS, MIN_STAY_MS, PTY_GRACE_MS, TAIL_BYTES,
   COMPACT_SETTLE_MS, COMPACT_QUOTE_MS, COMPACT_SUBMIT_MS, COMPACT_BUSY_MS, COMPACT_ECHO_MS,
   isUsageLimitText, isCompactionLimitText, parseResetText, limitFromTranscript, plainText, scanPty,
   inputAfter, startInput, compactionSighting, compactionContradicted, compactionVerdict, compactionHit, limitMark, mergeMarks,
