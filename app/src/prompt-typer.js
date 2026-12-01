@@ -6,18 +6,27 @@
 
 /**
  * @param {{ paste: (text: string) => void, enter: () => void, alive?: () => boolean, delayMs?: number,
+ *           onIdle?: () => void, onDrop?: (texts: string[]) => void,
  *           setTimer?: (fn: () => void, ms: number) => any }} o
+ *   onIdle runs when nothing is left to type (held keys may be released); onDrop is told which prompts were never
+ *   typed because the tab ended (onIdle runs then too).
  */
-function createPromptTyper({ paste, enter, alive = () => true, delayMs = 300, setTimer = setTimeout }) {
+function createPromptTyper({ paste, enter, alive = () => true, delayMs = 300, onIdle = () => {}, onDrop = () => {}, setTimer = setTimeout }) {
   const queue = [];
   let typing = false;
+  function stop() {
+    typing = false;
+    if (queue.length) onDrop(queue.splice(0));
+    onIdle();
+  }
   function next() {
-    if (!queue.length) { typing = false; return; }
-    if (!alive()) { queue.length = 0; typing = false; return; }
+    if (!queue.length) { typing = false; onIdle(); return; }
+    if (!alive()) { stop(); return; }
     typing = true;
     paste(queue.shift());
     setTimer(() => {
-      if (alive()) enter();
+      if (!alive()) { stop(); return; }
+      enter();
       next();
     }, delayMs);
   }

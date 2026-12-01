@@ -36,3 +36,36 @@ test('a queued bubble is not swept while the next turn already runs (turn-end ra
   assert.deepEqual(staleAfterTurn(meta, 1000, 5000, 3000, true), []);          // turn 2 runs: both still queued/handled
   assert.deepEqual(staleAfterTurn(meta, 1000, 5000, 3000, false), [0, 1]);     // really idle: ghosts go
 });
+
+test('a dead tab drops the queued prompts, reports them and still releases held keys', () => {
+  const log = []; const timers = []; let alive = true; let dropped = [];
+  const typer = createPromptTyper({
+    paste: (t) => log.push(`paste:${t}`), enter: () => log.push('enter'), alive: () => alive,
+    onIdle: () => log.push('idle'), onDrop: (t) => { dropped = t; }, setTimer: (fn) => timers.push(fn),
+  });
+  typer.type('one'); typer.type('two');
+  alive = false; timers.shift()();
+  assert.deepEqual(log, ['paste:one', 'idle']);
+  assert.deepEqual(dropped, ['two']);
+});
+
+test('held keys are released only once the typer queue is empty', () => {
+  const log = []; const timers = [];
+  const typer = createPromptTyper({ paste: (t) => log.push(`paste:${t}`), enter: () => log.push('enter'), onIdle: () => log.push('idle'), setTimer: (fn) => timers.push(fn) });
+  typer.type('a'); typer.type('b');
+  timers.shift()(); assert.ok(!log.includes('idle'));
+  timers.shift()(); assert.deepEqual(log.slice(-2), ['enter', 'idle']);
+});
+
+test('queued_command attachment lines become user items in order, once, string or content-array prompts', () => {
+  const { chatItems } = createRequire(import.meta.url)('../src/chat.js');
+  const L = (o) => JSON.stringify(o);
+  const text = [
+    L({ type: 'user', uuid: 'u1', timestamp: '2026-01-01T00:00:00Z', message: { role: 'user', content: 'first' } }),
+    L({ type: 'attachment', uuid: 'a1', timestamp: '2026-01-01T00:00:01Z', attachment: { type: 'queued_command', prompt: 'second prompt', reason: 'absorbed_mid_turn' } }),
+    L({ type: 'attachment', uuid: 'a2', timestamp: '2026-01-01T00:00:02Z', attachment: { type: 'queued_command', prompt: [{ type: 'text', text: 'third prompt' }] } }),
+    L({ type: 'user', uuid: 'u2', timestamp: '2026-01-01T00:00:03Z', message: { role: 'user', content: 'second prompt' } }),
+  ].join('\n');
+  const users = chatItems(text).filter((i) => i.kind === 'user').map((i) => i.text);
+  assert.deepEqual(users, ['first', 'second prompt', 'third prompt']);
+});

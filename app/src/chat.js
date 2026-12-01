@@ -42,6 +42,8 @@ const OUTPUT_RE = /^\s*<local-command-stdout>([\s\S]*?)(?:<\/local-command-stdou
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
 /** A command's printed text without terminal colours, trailing spaces or blank lines around it. */
 const plainOutput = (s) => String(s || '').replace(ANSI_RE, '').replace(/[ \t]+$/gm, '').replace(/^\n+|\n+$/g, '');
+/** True (and consumes it) when `text` was already drawn from a queued_command line. */
+function dupAbsorbed(list, text) { const i = list.indexOf(text); if (i < 0) return false; list.splice(i, 1); return true; }
 /** One "user" text → an item, or null when it is not something to show. */
 function userText(s, base) {
   const text = String(s || '');
@@ -67,6 +69,7 @@ function userText(s, base) {
  */
 function chatItems(text, { sidechain = false } = {}) {
   const out = [];
+  const absorbed = [];   // texts of queued_command lines still waiting for a later user line with the same text (not drawn twice)
   for (const line of String(text || '').split('\n')) {
     if (!line.trim()) continue;
     let j;
@@ -76,9 +79,17 @@ function chatItems(text, { sidechain = false } = {}) {
     const at = Date.parse(j.timestamp) || 0;
     const key = String(j.uuid || `${at}-${out.length}`);
     const content = j.message?.content;
+    if (j.type === 'attachment' && j.attachment?.type === 'queued_command') {
+      // a prompt absorbed mid-turn is written only as this attachment, never as a user line
+      const pr = j.attachment.prompt;
+      const ptext = typeof pr === 'string' ? pr : Array.isArray(pr) ? pr.filter((b) => b?.type === 'text').map((b) => String(b.text || '')).join('\n') : '';
+      const it = userText(ptext, { key, at });
+      if (it) { out.push(it); if (it.kind === 'user') absorbed.push(it.text); }
+      continue;
+    }
     if (j.type === 'user') {
       if (j.isCompactSummary) { out.push({ key, at, kind: 'note', note: 'compact' }); continue; }
-      if (typeof content === 'string') { const it = userText(content, { key, at }); if (it) out.push(it); continue; }
+      if (typeof content === 'string') { const it = userText(content, { key, at }); if (it && !(it.kind === 'user' && dupAbsorbed(absorbed, it.text))) out.push(it); continue; }
       if (!Array.isArray(content)) continue;
       const texts = [];
       let images = 0;
@@ -90,6 +101,7 @@ function chatItems(text, { sidechain = false } = {}) {
       if (texts.length || images) {
         const it = texts.length ? userText(texts.join('\n'), { key, at }) : { key, at, kind: 'user', text: '' };
         if (it && it.kind === 'user' && images) it.images = images;
+        if (it && it.kind === 'user' && dupAbsorbed(absorbed, it.text)) continue;
         if (it) out.push(it);
       }
     } else if (j.type === 'assistant' && Array.isArray(content)) {
