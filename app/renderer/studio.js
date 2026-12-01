@@ -675,7 +675,11 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       x, y, focusFirst: byKey, onClose: () => { if (byKey) focusProjectHead(g.id); },
       items: [
         { label: t('studio.renameProject'), onSelect: () => { renamingProject = g.id; projectDraft = {}; draw(); } },
-        { label: isPinned ? t('studio.unpin') : t('studio.pin'), onSelect: () => { api.projects?.setPinned?.(g.id, !isPinned)?.then?.(refresh)?.then?.(() => focusProjectHead(g.id)); } },
+        { label: isPinned ? t('studio.unpin') : t('studio.pin'), onSelect: () => { Promise.resolve(api.projects?.setPinned?.(g.id, !isPinned)).then((/** @type {any} */ r) => { if (r && r.ok === false) throw new Error('refused'); }).catch(() => {
+          const note = el('div', { class: 'st-ctx st-sleep-note', role: 'status', style: 'left:16px;bottom:16px;top:auto;padding:8px 12px' }, t('studio.pinFailed'));
+          document.body.append(note);
+          setTimeout(() => note.remove(), 4000);
+        }).then(refresh).then(() => focusProjectHead(g.id)); } },
         { label: t('studio.moveToGroup'), submenu: groupItems },
         ...(accountItems.length ? [{ label: t('studio.changeAccount'), submenu: accountItems }] : []),
         ...(canSleep ? [{ label: main?.isAsleep ? t('studio.wakeNow') : t('studio.sleepNow'), onSelect: () => sleepNow(g.id, main?.isAsleep ? 'wake' : 'sleep') }] : []),
@@ -732,11 +736,12 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       r.state === 'working' ? el('span', { class: 'st-spin', 'aria-hidden': 'true' }) : null, el('span', { class: 'st-rollup-n' }, String(r.count)));
   }
   /** A group heading: collapse, rename (double click), color + ungroup (right click); a project dropped on it goes to the end of the group. */
-  function sectionHead(/** @type {{ name: string, items: any[], color: string }} */ sec) {
+  function sectionHead(/** @type {{ name: string, items: any[], color: string, total?: number }} */ sec) {
+    const count = sec.total ?? sec.items.length;
     const shut = !query && Boolean(sec.name) && closedSect.has(sec.name);
     const colorName = sec.color ? (GROUP_COLORS.includes(sec.color) ? t(`studio.groupColor_${sec.color}`) : sec.color) : '';
     const caret = sec.name ? el('button', { class: 'st-caret', 'aria-expanded': String(!shut), 'aria-haspopup': 'menu',
-      'aria-label': t('studio.groupHeadAria', { name: sec.name, n: String(sec.items.length), color: colorName ? t('studio.groupHeadColor', { color: colorName }) : '' }),
+      'aria-label': t('studio.groupHeadAria', { name: sec.name, n: String(count), color: colorName ? t('studio.groupHeadColor', { color: colorName }) : '' }),
       title: t('sidebar.groupToggle'), onclick: () => { if (closedSect.has(sec.name)) closedSect.delete(sec.name); else closedSect.add(sec.name); saveClosedSect(); draw(); } }, icon('chevron', 12)) : null;
     const head = el('div', { class: 'st-sect-head', 'data-group': sec.name, ...(sec.color ? { style: `--grp: ${groupCss(sec.color)}` } : {}) },
       caret,
@@ -744,7 +749,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       editing && editing.name === sec.name && sec.name
         ? nameInput(sec.name, sec.name, (v) => { if (closedSect.delete(sec.name)) { closedSect.add(v); saveClosedSect(); } api.projects?.renameGroup?.(sec.name, v)?.then?.(refresh); })
         : el('span', { class: 'st-sect-name', title: sec.name ? t('studio.renameGroup') : '', ondblclick: () => { if (sec.name) { editing = { name: sec.name }; draw(); } } }, sec.name || t('studio.ungrouped')),
-      sec.items.length ? el('span', { class: 'st-sect-count', ...(sec.name ? { title: t('studio.groupCountTitle', { n: String(sec.items.length) }) } : {}) }, String(sec.items.length)) : null,
+      count ? el('span', { class: 'st-sect-count', ...(sec.name ? { title: t('studio.groupCountTitle', { n: String(count) }) } : {}) }, String(count)) : null,
       shut ? rollupBadge(sec) : null,
       sec.name ? el('button', { class: 'st-add st-ungroup', title: t('studio.ungroup'), onclick: () => { closedSect.delete(sec.name); api.projects?.renameGroup?.(sec.name, '')?.then?.(refresh); } }, icon('plus', 14)) : null);
     if (sec.name) {

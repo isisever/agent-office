@@ -32,13 +32,16 @@ export function studioSections(items, colors = {}) {
  * @template {{ id: string, group?: string, remote?: boolean }} T
  * @param {T[]} items every project item @param {string[]} pinned project ids in pin order
  * @param {Record<string, string>} [colors]
- * @returns {{ name: string, items: T[], color: string, pinned?: boolean }[]}
+ * @returns {{ name: string, items: T[], color: string, pinned?: boolean, total?: number }[]} `total` = the group's full
+ *   membership including pinned members; a named group whose members are all pinned stays, with no items
  */
 export function pinSections(items, pinned, colors = {}) {
   const list = Array.isArray(items) ? items : [];
   const byId = new Map(list.filter((it) => it && !it.remote).map((it) => [it.id, it]));
   const top = (Array.isArray(pinned) ? pinned : []).map((id) => byId.get(id)).filter(Boolean);
-  const rest = studioSections(list.filter((it) => !top.includes(it)), colors);
+  const rest = studioSections(list, colors)
+    .map((sec) => ({ ...sec, items: sec.items.filter((it) => !top.includes(it)), total: sec.items.length }))
+    .filter((sec) => sec.name || sec.items.length);
   return top.length ? [{ name: '', items: /** @type {T[]} */ (top), color: '', pinned: true }, ...rest] : rest;
 }
 

@@ -5,6 +5,7 @@
     "sleepNow": "Uyut",
     "pin": "Sabitle",
     "unpin": "Sabitlemeyi kaldır",
+    "pinFailed": "Sabitleme değiştirilemedi.",
     "pinned": "Sabitlenenler",
     "wakeNow": "Uyandır",
     "sleepRefused": "Şu an uyutulamaz: {reason}",

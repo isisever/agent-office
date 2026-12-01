@@ -5,6 +5,7 @@
     "sleepNow": "Sleep",
     "pin": "Pin",
     "unpin": "Unpin",
+    "pinFailed": "Could not change the pin.",
     "pinned": "Pinned",
     "wakeNow": "Wake",
     "sleepRefused": "Cannot sleep now: {reason}",

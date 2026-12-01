@@ -58,3 +58,23 @@ test('a pinned project is shown once, in a leading section, out of its group', (
   assert.deepEqual(sec.slice(1).map((x) => [x.name, x.items.map((i) => i.id)]), [['MY', ['b']]]);
   assert.deepEqual(pinSections(items, []).map((x) => x.name), ['MY', 'TAVUK']);
 });
+
+test('a fully pinned group keeps its heading, empty body, full count', () => {
+  const items = mk().projects.slice(0, 3);
+  const sec = pinSections(items, ['c']);   // TAVUK has only c
+  const g = sec.find((x) => x.name === 'TAVUK');
+  assert.deepEqual([g.items.length, g.total], [0, 1]);
+  const my = sec.find((x) => x.name === 'MY');
+  assert.deepEqual([my.items.length, my.total], [2, 2]);
+  assert.equal(pinSections(items, ['a', 'b']).find((x) => x.name === 'MY').total, 2);
+});
+
+test('stateFile: last unpin removes pinned from the saved file and it does not return on reload', () => {
+  const prevFile = { ...mk(), pinned: ['a'] };
+  let s = P.normalizeState(prevFile);
+  assert.deepEqual(s.pinned, ['a']);
+  s = PIN.setPinned(s, 'a', false);
+  const saved = JSON.parse(JSON.stringify(P.stateFile(prevFile, s)));   // JSON drops undefined, like the file write
+  assert.equal('pinned' in saved, false);
+  assert.equal('pinned' in P.normalizeState(saved), false);
+});
