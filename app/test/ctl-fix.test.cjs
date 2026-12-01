@@ -56,7 +56,7 @@ test('link: hello with ctl2 flushes the open asks to that phone; main dedupe doe
 
 test('asks clear promptly: result, withdrawn request, exit and a superseding send push the asks', () => {
   assert.match(MAIN, /m\.type === 'result' \|\| m\.type === 'control_cancel_request'\)\) setImmediate\(pushCtlAsks\)/);
-  assert.match(MAIN, /terms\.delete\(id\);\n\s+setImmediate\(pushCtlAsks\)/);
+  assert.match(MAIN, /terms\.delete\(id\);(?: typers\.delete\(id\);)?\n\s+setImmediate\(pushCtlAsks\)/);
   assert.match(MAIN, /if \(supersede\) setImmediate\(pushCtlAsks\)/);
 });
 
