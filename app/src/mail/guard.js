@@ -157,6 +157,20 @@ function draftWarnings(draft, own, source = null) {
 // every built-in tool that changes something or reaches outside: Claude Code asks the person, whatever allow rules,
 // auto-approve or the project's settings say (ask rules win over allow rules; tested with Claude Code 2.1.286)
 const ASK_TOOLS = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Monitor', 'KillShell', 'TaskStop'];
+// Mail clients and send paths a desk must never drive: a draft goes through mail_draft and the person's click only.
+// These Bash deny rules are the single mechanism (Claude Code enforces deny before any ask or allow rule; `*` matches
+// any characters). Apps are named exactly so `open -a Preview Mailing.pdf` stays allowed. Tested in mail.test.cjs.
+const q = (name) => [`open -a ${name}*`, `open -a "${name}"*`, `open -a '${name}'*`, `open -a "${name}.app"*`, `open -a '${name}.app'*`];
+const MAIL_CLIENT_DENY = [
+  ...['Mail', 'Microsoft Outlook', 'Outlook', 'Thunderbird', 'Airmail', 'Spark'].flatMap(q).map((r) => `Bash(${r})`),
+  'Bash(open -a */Microsoft Outlook.app*)', 'Bash(open -a */Mail.app*)', 'Bash(open -a /System/Applications/Mail.app*)',
+  ...['com.apple.mail', 'com.apple.Mail', 'com.microsoft.Outlook', 'com.microsoft.outlook'].map((b) => `Bash(open -b ${b}*)`),
+  'Bash(open mailto:*)', 'Bash(open *mailto:*)', 'Bash(xdg-open mailto:*)', 'Bash(*start *mailto:*)', 'Bash(*start *outlook*)', 'Bash(*start *Outlook*)',
+  'Bash(osascript*Outlook*)', 'Bash(osascript*outlook*)', 'Bash(osascript*application "Mail"*)', 'Bash(osascript*application \\"Mail\\"*)',
+  'Bash(*Outlook.Application*)', 'Bash(*OUTLOOK.EXE*)', 'Bash(*outlook.exe*)',
+  'Bash(mail -s*)', 'Bash(mail *)', 'Bash(mailx*)', 'Bash(sendmail*)', 'Bash(*/sendmail*)', 'Bash(swaks*)', 'Bash(*smtp://*)', 'Bash(*smtps://*)', 'Bash(*smtplib*)',
+];
+
 /**
  * A mail session's --settings JSON: the given settings plus ask rules for ASK_TOOLS and every other MCP server it has
  * (`mcp__<name>`), bypass and auto mode disabled, the default mode. This is the guard Claude Code enforces itself;
@@ -167,10 +181,11 @@ function guardSettings(json, otherServers = []) {
   let obj = {};
   try { obj = json ? JSON.parse(json) : {}; } catch { obj = {}; }
   const perms = obj.permissions && typeof obj.permissions === 'object' ? obj.permissions : {};
+  const deny = [...new Set([...(Array.isArray(perms.deny) ? perms.deny : []), ...MAIL_CLIENT_DENY])];
   const ask = [...new Set([...(Array.isArray(perms.ask) ? perms.ask : []), ...ASK_TOOLS, ...otherServers.filter((n) => /^[\w-]{1,64}$/.test(n)).map((n) => `mcp__${n}`)])];
   return JSON.stringify({
     ...obj,
-    permissions: { ...perms, ask, defaultMode: 'default', disableBypassPermissionsMode: 'disable', disableAutoMode: 'disable' },
+    permissions: { ...perms, ask, deny, defaultMode: 'default', disableBypassPermissionsMode: 'disable', disableAutoMode: 'disable' },
   });
 }
 
@@ -200,7 +215,7 @@ function withMcpDeny(json, dir, home = require('os').homedir()) {
 }
 
 module.exports = {
-  ASK_TOOLS, guardSettings, withMcpDeny,
+  ASK_TOOLS, MAIL_CLIENT_DENY, guardSettings, withMcpDeny,
   BODY_MAX, SUBJECT_MAX, DRAFT_BODY_MAX, DRAFT_RECIPIENTS_MAX, INJECTION_PATTERNS,
   cleanText, cleanLine, flagsOf, wrapForModel, addressOf, checkDraft, draftWarnings,
 };
