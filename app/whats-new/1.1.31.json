@@ -1,0 +1,17 @@
+{
+  "version": "1.1.31",
+  "items": [
+    {
+      "id": "closed-sessions-group",
+      "experience": "both",
+      "title": {
+        "en": "Closed sessions in one group",
+        "tr": "Kapanan oturumlar tek grupta"
+      },
+      "body": {
+        "en": "Workers that finished today while the phone was closed now show on the phone and in desktop Studio under one collapsed \"Closed sessions (N)\" header, with their names and the true count. Projects that only have closed sessions can now expand.",
+        "tr": "Telefon kapalıyken bugün işini bitiren çalışanlar artık telefonda ve masaüstü Studio'da, adları ve gerçek sayıyla birlikte tek bir daraltılmış \"Kapanan oturumlar (N)\" başlığı altında görünüyor. Yalnızca kapanmış oturumu olan projeler artık açılabiliyor."
+      }
+    }
+  ]
+}
