@@ -2177,13 +2177,13 @@ function hqWriteTyped(id, d) {
   ptyOf(id)?.write(d);
 }
 const typers = new Map();   // pty id -> { t, typer }
-function typerOf(id, t) {
+function typerOf(id, t, releaseHeld) {
   let e = typers.get(id);
   if (!e || e.t !== t) {
     e = { t, typer: PT.createPromptTyper({
       alive: () => terms.get(id) === t,
-      paste: (text) => { if (P.isHqId(id)) hqGate.hold(); t.write(R.typedPrompt(text)); },   // v3.47 the person's HQ keystrokes wait until the pasted prompt's Enter
-      enter: () => { t.write('\r'); noteInput(id, '\r'); if (P.isHqId(id)) for (const d of hqGate.release()) hqWriteTyped(id, d); },   // held keys go through the same mint/draft logic
+      paste: (text) => { t.write(R.typedPrompt(text)); },
+      enter: () => { t.write('\r'); noteInput(id, '\r'); releaseHeld(); },
       delayMs: ENTER_DELAY_MS,
     }) };
     typers.set(id, e);
@@ -2213,7 +2213,8 @@ function typePrompt(id, text, { taskId = '', images = [], supersede = false } = 
   }
   // a terminal tab: prompts are typed one after the other (src/prompt-typer.js), so a second prompt never lands in the
   // input box before the first one's Enter and is merged into it
-  typerOf(id, t).type(text);
+  if (P.isHqId(id)) hqGate.hold();   // v3.47 the person's HQ keystrokes wait until the pasted prompt's Enter
+  typerOf(id, t, () => { if (P.isHqId(id)) for (const d of hqGate.release()) hqWriteTyped(id, d); }).type(text);   // held keys go through the same mint/draft logic
   const a = activity.get(id);
   if (a) { a.at = Date.now(); a.draft = false; a.inputAt = a.at; }
   return true;
