@@ -27,6 +27,22 @@ export function studioSections(items, colors = {}) {
 }
 
 /**
+ * Splits the pinned items off the sections: they form one leading section (`pinned: true`, in pin order, whatever group
+ * they are in) and leave their own group, so a pinned project is shown once. Empty pinned list = sections unchanged.
+ * @template {{ id: string, group?: string }} T
+ * @param {T[]} items every project item @param {string[]} pinned project ids in pin order
+ * @param {Record<string, string>} [colors]
+ * @returns {{ name: string, items: T[], color: string, pinned?: boolean }[]}
+ */
+export function pinSections(items, pinned, colors = {}) {
+  const list = Array.isArray(items) ? items : [];
+  const byId = new Map(list.filter((it) => it && !it.remote).map((it) => [it.id, it]));
+  const top = (Array.isArray(pinned) ? pinned : []).map((id) => byId.get(id)).filter(Boolean);
+  const rest = studioSections(list.filter((it) => !top.includes(it)), colors);
+  return top.length ? [{ name: '', items: /** @type {T[]} */ (top), color: '', pinned: true }, ...rest] : rest;
+}
+
+/**
  * Where a drop puts the project.
  * @param {{ id: string, group?: string, hq?: boolean }[]} projects state.projects in their stored order
  * @param {string} id the dragged project
