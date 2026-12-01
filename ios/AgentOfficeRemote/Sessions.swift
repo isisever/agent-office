@@ -14,6 +14,7 @@ struct ProjectView: View {
   private var recent: [ProjectSession] { detail.sessions.filter { !$0.running && !$0.sleeping } }
   private var inactive: [ProjectSession] { detail.sessions.filter { $0.sleeping && !$0.running } }
   @State private var showInactive = false
+  @State private var openWorkers: Set<String> = []
 
   var body: some View {
     ScrollView {
@@ -104,7 +105,7 @@ struct ProjectView: View {
     if showInactive { ForEach(inactive) { row($0) } }
   }
 
-  private func row(_ s: ProjectSession) -> some View {
+  @ViewBuilder private func row(_ s: ProjectSession) -> some View {
     NavigationLink {
       SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title)
     } label: {
@@ -115,6 +116,9 @@ struct ProjectView: View {
           Text(s.title.isEmpty ? String(localized: "Untitled session") : s.title)
             .font(.subheadline.weight(.medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
           Text(s.running ? String(localized: "Running") : relativeTime(s.date)).font(.caption).foregroundColor(s.running ? Theme.working : Theme.muted)
+          if s.workers > 0 {
+            Text(s.failedWorkers > 0 ? "\(s.workers) workers today, \(s.failedWorkers) failed" : "\(s.workers) workers today").font(.caption2).foregroundColor(s.failedWorkers > 0 ? Theme.danger : Theme.muted)
+          }
         }
         Spacer(minLength: 0)
         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted)
@@ -122,6 +126,24 @@ struct ProjectView: View {
       .card()
     }
     .buttonStyle(.plain)
+    if !s.workerList.isEmpty {
+      Button { withAnimation(.easeInOut(duration: 0.2)) { if openWorkers.contains(s.id) { openWorkers.remove(s.id) } else { openWorkers.insert(s.id) } } } label: {
+        Label(openWorkers.contains(s.id) ? "Hide workers" : "Show workers", systemImage: openWorkers.contains(s.id) ? "chevron.up" : "chevron.down").font(.caption).foregroundColor(Theme.muted)
+      }.buttonStyle(.plain)
+      if openWorkers.contains(s.id) {
+        ForEach(s.workerList) { w in
+          HStack(spacing: Space.s) {
+            Circle().fill(w.state == "running" ? Theme.working : (w.state == "failed" ? Theme.danger : Theme.idle.opacity(0.5))).frame(width: 7, height: 7)
+            VStack(alignment: .leading, spacing: 1) {
+              Text(w.name).font(.caption.weight(.medium)).foregroundColor(Theme.text)
+              if !w.desc.isEmpty { Text(w.desc).font(.caption2).foregroundColor(Theme.muted).lineLimit(2) }
+            }
+            Spacer(minLength: 0)
+            Text(w.state == "running" ? String(localized: "Running") : relativeTime(w.date)).font(.caption2).foregroundColor(Theme.muted)
+          }.padding(.leading, Space.l)
+        }
+      }
+    }
   }
 }
 

@@ -129,3 +129,49 @@ test('a send naming a sleeping session wakes its tab instead of answering stale'
   const fn = src.slice(src.indexOf('function ctlOp('), src.indexOf('function ctlOp(') + 3000);
   assert.match(fn, /asleep\.get\(x\)\?\.sessionId\) === sid[\s\S]{0,400}wakePid = pid[\s\S]{0,2000}wake\(wakePid\)[\s\S]{0,80}ctlQueue\.submit/);
 });
+
+test('today rows: sessions whose workers delivered today follow the open and sleeping ones, gated by cap workers-today', () => {
+  const info = new Map([['a', { title: 'open', at: 1 }], ['d1', { title: 'ended one', at: 5 }], ['d2', { prompt: 'second', at: 6 }]]);
+  const open = [{ sid: 'a', title: 'open', main: true }];
+  const deliveries = [
+    { sessionId: 'd1', doneAt: 100, isOk: true }, { sessionId: 'd1', doneAt: 300, isOk: false }, { sessionId: 'd2', doneAt: 200, isOk: true },
+    { sessionId: 'a', doneAt: 400, isOk: true }, { sessionId: 'gone', doneAt: 500, isOk: true }];
+  const rows = CTLS.projectRows(open, [], info, true, deliveries);
+  assert.deepEqual(rows.map((r) => [r.sid, r.today === true, r.workers, r.failed]), [['a', false, undefined, undefined], ['d1', true, 2, 1], ['d2', true, 1, 0]]);
+  assert.equal(rows[2].title, 'second');
+  assert.ok(rows.every((r) => r.running === false || r.sid === 'a'));
+  assert.deepEqual(CTLS.projectRows(open, [], info, true, null).map((r) => r.sid), ['a']);
+  assert.ok(W.CTL_CAPS.includes('workers-today'));
+});
+
+test('the wire keeps today rows and the link asks main.js with workersToday', () => {
+  const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', proj: { id: 'p1', name: 'P', engine: 'claude', status: 'idle', sessions: [
+    { sid: 'd1', title: 't', at: 5, today: true, workers: 2, failed: 1 }, { sid: 'd2', title: 't', at: 5, today: true }] } });
+  const s = ok.proj.sessions;
+  assert.deepEqual([s[0].today, s[0].workers, s[0].failed], [true, 2, 1]);
+  assert.equal(s[1].today, undefined);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'link.js'), 'utf8'), /workersToday: this\.peerHas\(d\.pub, 'workers-today'\)/);
+});
+
+test('today rows carry a capped per-worker list incl. running workers; the wire cleans it', () => {
+  const info = new Map([['d1', { title: 'ended', at: 5 }]]);
+  const dl = [{ sessionId: 'd1', type: 'Explore', description: 'find\nit', doneAt: 1, isOk: true }, { sessionId: 'd1', type: 'general', description: 'x', doneAt: 300, isOk: false }];
+  for (let i = 0; i < 20; i++) dl.push({ sessionId: 'd1', type: 't', description: 'n', doneAt: 10 + i, isOk: true });
+  const rows = CTLS.projectRows([], [], info, false, dl, [{ sessionId: 'd1', type: 'run', description: 'busy', spawnAt: 50 }, { sessionId: 'zz', type: 'run', spawnAt: 1 }]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].workers, 23); assert.equal(rows[0].list.length, 12);
+  assert.deepEqual([rows[0].list[0].state, rows[0].list[0].name, rows[0].list[1].state], ['running', 'run', 'failed']);
+  assert.equal(rows[0].list.find((w) => w.name === 'Explore'), undefined);   // cut by the cap, oldest last
+  const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', proj: { id: 'p1', name: 'P', engine: 'claude', status: 'idle', sessions: [{ ...rows[0], list: [...rows[0].list, { state: 'bogus', at: 1 }] }] } });
+  assert.equal(ok.proj.sessions[0].list.length, 12);
+  assert.deepEqual(Object.keys(ok.proj.sessions[0].list[0]).sort(), ['at', 'desc', 'name', 'state']);
+});
+
+test('worst case 30 today rows x 12 long-named workers stays under the frame budget', () => {
+  const info = new Map(); const dl = [];
+  for (let i = 0; i < 30; i++) { info.set('s' + i, { title: 'T'.repeat(80), at: 1 }); for (let j = 0; j < 12; j++) dl.push({ sessionId: 's' + i, type: 'x'.repeat(40), description: 'd'.repeat(80), doneAt: 1000 + j, isOk: true }); }
+  const rows = CTLS.projectRows([], [], info, false, dl, []);
+  assert.equal(rows.length, 30);
+  assert.ok(JSON.stringify(rows).length < 48000);
+  assert.ok(rows[0].list.length === 12 && rows[29].list === undefined && rows[29].workers === 12);
+});

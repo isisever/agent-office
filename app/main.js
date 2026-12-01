@@ -7639,7 +7639,7 @@ function ctlOpenSessions(projectId) {
   }, projectId);
 }
 /** v3.178 the sessions of one project for a phone: exactly the tabs open on the desktop (a closed tab or an ended session is not listed), the main one first. */
-function ctlProjSessions(id, { sleeping: withSleeping = false } = {}) {
+function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = false } = {}) {
   id = String(id);
   const r = P.resolvePty(state, id);
   if (!r || r.tab) return { sessions: [] };
@@ -7657,7 +7657,13 @@ function ctlProjSessions(id, { sleeping: withSleeping = false } = {}) {
   // v3.206 sleeping tabs (put to sleep by the idle sleeper, session id saved) are listed too, flagged `sleeping`
   const info = new Map(all.map((x) => [x.id, x]));
   const sleepers = P.ptyIdsOf(r.project).filter((pid) => !terms.has(pid) && asleep.has(pid)).map((pid) => ({ sid: validSid(asleep.get(pid)?.sessionId) || '' }));
-  return { sessions: CTLS.projectRows(rows, sleepers, info, withSleeping), pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask) };
+  // v3.208 sessions whose workers delivered today (also forgotten workers and ended sessions), for a phone with cap workers-today
+  let today = null;
+  let running = [];
+  if (workersToday) {
+    try { today = (office()?.readToday([r.project.name], undefined, undefined, sessionAliases(), [...agyEnded]) || { deliveries: [] }).deliveries; running = office()?.readRunning?.([r.project.name], undefined, undefined, sessionAliases()) || []; } catch { today = today || []; }
+  }
+  return { sessions: CTLS.projectRows(rows, sleepers, info, withSleeping, today, running), pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask) };
 }
 ipcMain.handle('chat:sessions', (_e, id) => chatSessionsOf(String(id), terms.get(String(id))) || []);
 ipcMain.handle('chat:resume', (_e, id, sid) => {

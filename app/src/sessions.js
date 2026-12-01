@@ -365,4 +365,29 @@ function readToday(projects, now = Date.now(), root = rootDir(), aliases = null,
   return out
 }
 
-module.exports = { _cacheSize, _parseCount: () => parseCount, readOffice, readToday, normPath, placeFinder, readSession, readThemes, themesError, dayKey, forgetMs, LIVE_MS, FORMAT }
+// Workers running right now (doneAt null) of live session files, with their session: the phone's per-worker list (v3.208).
+function readRunning(projects, now = Date.now(), root = rootDir(), aliases = null) {
+  const only = projects == null ? null : new Set(projects.map(slugOf))
+  const projectOf = aliasOf(aliases)
+  const sessions = join(root, 'sessions')
+  const out = []
+  let files = []
+  try { files = readdirSync(sessions).filter(f => f.endsWith('.json')) } catch { files = [] }
+  for (const f of files) {
+    let s
+    try {
+      if (statSync(join(sessions, f)).mtimeMs < now - LIVE_MS) continue
+      s = readSessionFile(join(sessions, f))
+    } catch { continue }
+    if (!s || typeof s !== 'object' || (Number.isFinite(s.format) && s.format > FORMAT)) continue
+    const project = String(projectOf(s.project) ?? '')
+    if (only && !only.has(slugOf(project))) continue
+    for (const w of Array.isArray(s.workers) ? s.workers : []) {
+      if (!w || typeof w !== 'object' || w.doneAt != null) continue
+      out.push({ id: String(w.id ?? ''), sessionId: f.replace(/\.json$/, ''), project, type: String(w.type ?? ''), description: String(w.description ?? ''), spawnAt: Number.isFinite(w.spawnAt) ? w.spawnAt : now })
+    }
+  }
+  return out
+}
+
+module.exports = { readRunning, _cacheSize, _parseCount: () => parseCount, readOffice, readToday, normPath, placeFinder, readSession, readThemes, themesError, dayKey, forgetMs, LIVE_MS, FORMAT }
