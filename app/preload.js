@@ -160,6 +160,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     reveal: (path) => ipcRenderer.invoke('file:reveal', path),   // Show in Finder → 'ok' | 'gone' | 'denied'
   },
   chat: {
+    older: (id, head) => ipcRenderer.invoke('chat:older', id, head),   // → { items, head, done }: the page before `head`
     read: (id, cursor) => ipcRenderer.invoke('chat:read', id, cursor),   // → { unsupported } | { sid, cursor, items, reset, more }
     send: (id, text, images) => ipcRenderer.invoke('chat:send', id, text, images),   // → 'ok' | why not ('empty', 'not-running', 'permission', 'draft', 'locked', …); v3.109 images: [{ type, data (base64) }] ≤ 5, ≤ 5 MB each ('too-many-images', 'image-type', 'image-size', 'image-save')
     bash: (id, command, runId) => ipcRenderer.invoke('chat:bash', id, command, runId),   // v3.154 run a "!" / Run-button command in the project folder → 'ok' | 'refused' | 'busy' | 'bad' | 'no-folder' | 'not-running'

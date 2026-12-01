@@ -123,8 +123,42 @@ function readChat(file, cursor, fsm = fs, opts = {}) {
   for (let tail = TAIL * 2; r.reset && r.cursor && r.cursor.size > 0 && !r.items.some(hasText) && tail <= TAIL_MAX && r.start > 0; tail *= 2) {
     r = readChatFrom(file, cursor, fsm, opts, tail);
   }
-  delete r.start;
+  // head: where the loaded window starts (a line start); readChatOlder pages back from there
+  if (r.reset && r.cursor) r.head = r.start + r.skip;
+  delete r.start; delete r.skip;
   return r;
+}
+
+const PAGE = 1024 * 1024;               // bytes of older history per page
+const PAGE_LINE_MAX = 64 * 1024 * 1024; // a single line longer than this is skipped by paging
+
+/**
+ * Older history: the whole lines in [head - PAGE, head) → { items, head, done }. `head` is a line start (what readChat
+ * returned as head, or the head of the previous page); the new head is the start of the first whole line read, so pages
+ * neither overlap nor leave gaps. A line longer than the page widens the window until its start is found. done: head is 0.
+ * Reads only that window, never the whole file.
+ */
+function readChatOlder(file, head, fsm = fs, opts = {}, page = PAGE) {
+  if (!Number.isInteger(head) || head <= 0) return { items: [], head: 0, done: true };
+  let fd;
+  try {
+    fd = fsm.openSync(file, 'r');
+    const size = fsm.fstatSync(fd).size;
+    head = Math.min(head, size);
+    for (let span = page; ; span *= 2) {
+      const lo = Math.max(0, head - span);
+      let buf = Buffer.alloc(head - lo);
+      const n = fsm.readSync(fd, buf, 0, buf.length, lo);
+      buf = buf.subarray(0, n);
+      let start = 0;
+      // the window's own last newline ends its last line; only an earlier one proves the first line is whole
+      if (lo > 0) { const nl = buf.subarray(0, Math.max(0, buf.length - 1)).indexOf(10); if (nl < 0 && span < PAGE_LINE_MAX && lo > 0) continue; start = nl < 0 ? buf.length : nl + 1; }
+      const end = buf.lastIndexOf(10) + 1;   // head is a line start: the window ends on a newline
+      const items = end > start ? chatItems(buf.subarray(start, end).toString('utf8'), opts) : [];
+      const newHead = lo + start;
+      return { items, head: newHead, done: newHead <= 0 };
+    }
+  } catch { return { items: [], head, done: false }; } finally { if (fd !== undefined) try { fsm.closeSync(fd); } catch {} }
 }
 const hasText = (it) => it.kind === 'user' || it.kind === 'assistant';
 
@@ -150,7 +184,7 @@ function readChatFrom(file, cursor, fsm, opts, tailBytes) {
   // a line longer than STEP_MAX: skipped (its pieces are not JSON), so the reading never stalls on it
   const used = end > start ? end : to < st.size && buf.length ? buf.length : start;
   const items = end > start ? chatItems(buf.subarray(start, end).toString('utf8'), opts) : [];
-  return { cursor: { file, ino: st.ino, size: from + used }, items, reset: !same, more: to < st.size, start: from };
+  return { cursor: { file, ino: st.ino, size: from + used }, items, reset: !same, more: to < st.size, start: from, skip: start };
 }
 
 // v3.115 sub-agents in the chat. Claude Code keeps each sub-agent's conversation beside the session's transcript:
@@ -446,4 +480,4 @@ function chatFileCurrent(known, { sid, configDir = null, exists = (f) => fs.exis
   return Boolean(exists(known.file));
 }
 
-module.exports = { chatFileCurrent, stripHeading, sessionList, sessionInfo, sessionNames, AGENT_TOOLS, agentFile, chatAgents, IMAGES_MAX, IMAGE_MAX, cleanImages, TAIL, STEP_MAX, TEXT_MAX, LINK_TOOL_DETAIL, linkItems, chatItems, readChat, lastAnswer, toolDetail, toolName, sendRefused, menuKeys };
+module.exports = { chatFileCurrent, stripHeading, sessionList, sessionInfo, sessionNames, AGENT_TOOLS, agentFile, chatAgents, IMAGES_MAX, IMAGE_MAX, cleanImages, TAIL, TAIL_MAX, PAGE, STEP_MAX, readChatOlder, TEXT_MAX, LINK_TOOL_DETAIL, linkItems, chatItems, readChat, lastAnswer, toolDetail, toolName, sendRefused, menuKeys };

@@ -6843,6 +6843,12 @@ ipcMain.handle('chat:read', (_e, id, cursor) => {
   }
   return { sid, ...CHAT.readChat(known.file, cursor && typeof cursor === 'object' ? cursor : null), gui: guiInfo(id) };
 });
+// Older history of a long transcript, one page back from `head` (from chat:read's first answer or the previous page).
+ipcMain.handle('chat:older', (_e, id, head) => {
+  const known = chatFiles.get(String(id));
+  if (!known?.file) return { items: [], head: 0, done: true };
+  return CHAT.readChatOlder(known.file, Number(head));
+});
 // v3.115 the tab's sub-agents and one sub-agent's own conversation, read-only, beside the transcript chat:read found
 // for the tab (the chat reads that first, every 400 ms). Never offered to a paired device: linkSessionOf gives the
 // boss's file only.
