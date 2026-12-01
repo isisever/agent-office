@@ -195,6 +195,10 @@ body.studio #studio-sidebar .st-badge {
 }
 body.studio #studio-sidebar .st-session { padding-left: 30px; min-height: 30px; margin-bottom: 2px; font-size: 13px; }
 body.studio #studio-sidebar .st-recent { color: var(--st-muted); }
+/* pinned sessions above the projects (renderer/studio.js pinnedBlock): not nested, so no project indent */
+body.studio #studio-sidebar .st-pinned { padding-left: 8px; gap: 8px; }
+body.studio #studio-sidebar .st-pinned .st-pin-mark { flex: 0 0 auto; display: grid; place-items: center; color: var(--st-faint); }
+body.studio #studio-sidebar .st-pinned .st-acct { flex: 0 1 auto; max-width: 35%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.studio #studio-sidebar .st-group.current .st-session.active { font-weight: 500; }
 body.studio #studio-sidebar .st-sub {
   padding: 6px 0 2px 30px; font: 500 10.5px/1 var(--st-font); text-transform: none; letter-spacing: 0; color: var(--st-faint); opacity: 1;

@@ -8,6 +8,7 @@
 import { studioGroups, currentProjectId, filterPalette, expandProject, sessionNames, canCloseSession } from '../src/studio-view.mjs';
 import { showAccountTags, projectRowView, projectHeadState, sessionRowState, newlyNeedingYou, escClearsFilter, projectClickTarget } from '../src/studio-projects.mjs';
 import { trackNeedsFade } from '../src/project-groups.mjs';
+import { readPins, isPinned, togglePin, pinnedRows } from '../src/studio-pins.mjs';
 import { GROUP_COLORS, groupCss } from '../src/project-groups.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
 import { groupRollup, groupToReveal } from '../src/studio-rollup.mjs';
@@ -346,11 +347,22 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const ctx = el('div', { class: 'st-menu st-ctx', role: 'menu', hidden: true });
   document.body.append(ctx);
   const closeCtx = () => { ctx.hidden = true; };
-  function sessionMenu(/** @type {MouseEvent} */ e, /** @type {string} */ key, /** @type {string} */ name, /** @type {string} */ sid, /** @type {string} */ pty) {
+  // Pinned sessions: listed above the projects, kept on this computer (src/studio-pins.mjs is the pure part)
+  const PINS_KEY = 'ao.studio.pinned';
+  let pinned = (() => { try { return readPins(JSON.parse(localStorage.getItem(PINS_KEY) || '[]')); } catch { return readPins([]); } })();
+  function flipPin(/** @type {string} */ sid, /** @type {string} */ projectId, /** @type {string} */ title) {
+    pinned = togglePin(pinned, { sessionId: sid, projectId, title });
+    try { localStorage.setItem(PINS_KEY, JSON.stringify(pinned)); } catch { /* storage off */ }
+    draw();
+  }
+  function sessionMenu(/** @type {MouseEvent} */ e, /** @type {string} */ key, /** @type {string} */ name, /** @type {string} */ sid, /** @type {string} */ pty, /** @type {string} */ projectId = '') {
     e.preventDefault();
     e.stopPropagation();
+    const pin = sid && projectId ? isPinned(pinned, sid) : null;   // a tab whose session has not started can't be pinned
     ctx.replaceChildren(el('button', { class: 'st-menu-item', role: 'menuitem', type: 'button',
-      onclick: () => { closeCtx(); renaming = { key, value: name, focus: true }; draw(); } }, icon('edit', 14), el('span', { class: 'st-title' }, t('studio.renameSession'))));
+      onclick: () => { closeCtx(); renaming = { key, value: name, focus: true }; draw(); } }, icon('edit', 14), el('span', { class: 'st-title' }, t('studio.renameSession'))),
+    ...(pin === null ? [] : [el('button', { class: 'st-menu-item', role: 'menuitem', type: 'button',
+      onclick: () => { closeCtx(); flipPin(sid, projectId, name); } }, icon('pin', 14), el('span', { class: 'st-title' }, t(pin ? 'studio.unpinSession' : 'studio.pinSession')))]));
     ctx.hidden = false;
     ctx.dataset.sid = sid;
     ctx.dataset.pty = pty;
@@ -392,7 +404,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     return el('div', { class: `st-row st-session${active ? ' active' : ''}${rs === 'needs' ? ' st-needs' : ''}${rs === 'asleep' ? ' st-asleep' : ''}`, title: [name, s.label, s.branch, rs === 'asleep' ? t('studio.asleep') : ''].filter(Boolean).join(' · '),
       ...(stateText ? { 'aria-label': rowAria(name, stateText) } : {}),
       onclick: () => { if (renaming?.key !== key) open(g.id, { n: s.n }); },
-      oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, s.title || '', s.sessionId || '', s.ptyId) },
+      oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, s.title || '', s.sessionId || '', s.ptyId, g.id) },
       rs === 'working' ? live : null,
       rs === 'asleep' ? el('span', { class: 'st-moon', 'aria-hidden': 'true' }, icon('moon', 11)) : null,
       titleEl(key, name, s.sessionId || '', s.ptyId),
@@ -413,10 +425,26 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     `${open ? '▾' : '▸'} ${t('studio.closedSessions')} (${list.length})`);
     return [head, ...(open ? list.map((/** @type {any} */ r) => recentRow(g, r)) : [])];
   }
+  /** The "Pinned" block above the projects: one row per pin, with its project's name; a click opens it like a session row. */
+  function pinnedBlock() {
+    const rows = pinnedRows(pinned, view.projects, { query, untitled: t('studio.untitled') });
+    if (!rows.length) return [];
+    return [el('div', { class: 'st-head' }, t('studio.pinned')), ...rows.map((p) => {
+      const key = `pin:${p.pin.sessionId}`;
+      const active = p.running && Boolean(p.ptyId) && hooks.activePty() === p.ptyId;
+      return el('div', { class: `st-row st-session st-pinned${active ? ' active' : ''}`, title: [p.title, p.projectName].filter(Boolean).join(' · '),
+        onclick: () => { if (renaming?.key !== key) open(p.projectId, p.ref); },
+        oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, p.title, p.pin.sessionId, p.ptyId, p.projectId) },
+      el('span', { class: 'st-pin-mark', 'aria-hidden': 'true' }, icon('pin', 12)),
+      titleEl(key, p.title, p.pin.sessionId, p.ptyId),
+      p.projectName ? el('span', { class: 'st-acct' }, p.projectName) : null,
+      p.at ? el('span', { class: 'st-time' }, rel(p.at)) : null);
+    })];
+  }
   function recentRow(/** @type {any} */ g, /** @type {any} */ r) {
     const key = `rec:${r.sessionId}`;
     return el('div', { class: 'st-row st-session st-recent', title: `${r.title || ''}\n${new Date(r.at).toLocaleString()}`.trim(), onclick: () => { if (renaming?.key !== key) open(g.id, { sessionId: r.sessionId }); },
-      oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, r.title || '', r.sessionId, '') },
+      oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, r.title || '', r.sessionId, '', g.id) },
       titleEl(key, r.title || t('studio.untitled'), r.sessionId, ''), r.at ? el('span', { class: 'st-time' }, rel(r.at)) : null);
   }
   /** v3.150 One flat project row: caret, name (wraps), small account tag, state, session count, hover "+". Sessions only while expanded. */
@@ -847,7 +875,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       el('div', { class: 'st-row st-pin', title: t('studio.mailTitle'), onclick: () => hooks.showPanel('#sb-panel-mail') }, icon('mail'), el('span', { class: 'st-title' }, t('studio.mail'))),
       el('div', { class: 'st-row st-pin', onclick: () => openBoard('routines') }, icon('clock'), el('span', { class: 'st-title' }, t('studio.routines'))),
       el('div', { class: 'st-row st-pin', title: `${modLabel}K`, onclick: () => openPalette() }, icon('command'), el('span', { class: 'st-title' }, t('studio.commands')), el('span', { class: 'st-key' }, `${modLabel}K`)));
-    lists.replaceChildren(...projectsList(studioGroups(view.projects, { query, currentId: rview?.active() ? '' : currentId(), ordered: true })));
+    lists.replaceChildren(...pinnedBlock(), ...projectsList(studioGroups(view.projects, { query, currentId: rview?.active() ? '' : currentId(), ordered: true })));
     if (revealScroll) { const row = lists.querySelector(`[data-project-id="${attrEsc(revealScroll)}"]`); if (row) { revealScroll = ''; /** @type {any} */ (row).scrollIntoView?.({ block: 'nearest' }); } }
     // paired machines: read-only (a remote target is send-as-task plus a read-only view, from HQ's board)
     machines.replaceChildren(...(devices.length ? [el('div', { class: 'st-head' }, t('studio.machines')),
