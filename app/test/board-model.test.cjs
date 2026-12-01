@@ -330,3 +330,11 @@ test('an order type is raised by a later explicit type or prefix, never lowered'
   const card = BM.boardCards(b, { ...BM.emptyStore(), orders: { r1: { type: 'feature' } } }).cards.find((c) => c.id === 'o:r1');
   assert.equal(card.type, 'feature'); assert.equal(card.typeBy, 'person');
 });
+
+test('typed-request cards (q:<id>) are known to the board, so setType and markDone are not rejected as gone', () => {
+  const store = { ...BM.emptyStore(), reqs: [{ id: 'q0123456789ab', state: 'running', at: 1 }] };
+  assert.equal(BM.cardKnown({ requests: [], tasks: [] }, store, 'q:q0123456789ab'), true);
+  assert.equal(BM.cardKnown({ requests: [], tasks: [] }, store, 'q:qffffffffffff'), false);
+  assert.equal(BM.setType(store, 'q:q0123456789ab', 'bugfix').ok, true);
+  assert.equal(BM.markDone(store, 'q:q0123456789ab').ok, true);
+});

@@ -300,6 +300,7 @@ function setType(store, id, type) {
 /** A card id the board shows now: an order or ad-hoc task of the HQ board (o:<request> | o:adhoc:<task>), or a stored chat. */
 function cardKnown(board, store, id) {
   if (!isStr(id)) return false;
+  if (id.startsWith('q:')) return (store?.reqs || []).some((r) => `q:${r.id}` === id);
   if (!id.startsWith('o:')) return (store?.chats || []).some((c) => c.id === id);
   const k = id.slice(2);
   if (k.startsWith('adhoc:')) { const tid = k.slice(6); return (board?.tasks || []).some((t) => t.id === tid && t.request === ADHOC_REQUEST); }

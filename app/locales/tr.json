@@ -2418,6 +2418,7 @@
       "done": "Henüz biten yok"
     },
     "gone": "Bu kart artık panoda değil.",
+    "cantMove": "Kartlar bu sütuna taşınamaz; yalnızca Bitti elle ayarlanabilir.",
     "orderTip": "Bu emrin görevlerini göster",
     "openChat": "Sohbeti aç",
     "progressTip": "Biten görevler",

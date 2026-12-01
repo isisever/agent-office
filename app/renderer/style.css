@@ -2067,3 +2067,5 @@ body.studio.studio-board .hq-orders { display: none; }
 .sd-btn { font: inherit; padding: 4px 12px; cursor: pointer; }
 
 .chat-vpn-code .chat-cancel { cursor: pointer; font: inherit; font-size: 12px; padding: 5px 10px; border-radius: var(--radius); border: 1px solid var(--border); color: var(--text); background: transparent; }
+.bv-col.bv-drop-ok { outline: 2px dashed var(--accent, #4f8cff); outline-offset: 2px; }
+.bv-col.bv-drop-no { outline: 2px dashed #c2410c; outline-offset: 2px; cursor: no-drop; }

@@ -5,7 +5,7 @@
 import { meterView, amountText } from '../src/economy-view.mjs';
 import { saveFromOrder } from './templates-ui.js';
 import { icon } from './studio-icons.js';
-import { orderTag, whyOf, stateCounts, TYPES, GROUPS, RANGES, projectsOf, membersOf, columnsOf, filterOptions, fmtDuration, fmtCost, fmtTokens, rangeOf, typeCounts, reportRows } from '../src/board-view.mjs';
+import { orderTag, whyOf, stateCounts, TYPES, GROUPS, RANGES, projectsOf, membersOf, columnsOf, dropAction, filterOptions, fmtDuration, fmtCost, fmtTokens, rangeOf, typeCounts, reportRows } from '../src/board-view.mjs';
 
 const POLL_MS = 30000;   // a fallback only: main pushes board:cards whenever the store changes
 
@@ -107,7 +107,9 @@ export function mountBoardView({ api, t, renderTasks, openChat, onBack }) {
     const click = () => {
       if (isOrder) { if (open) expanded.delete(c.id); else expanded.add(c.id); draw(); } else openChat(c);
     };
-    return el('div', { class: `bv-card bv-k-${c.kind}${open ? ' open' : ''}`, 'data-id': c.id, tabindex: '0', role: 'button', 'aria-expanded': isOrder ? String(open) : null,
+    return el('div', { class: `bv-card bv-k-${c.kind}${open ? ' open' : ''}`, 'data-id': c.id, draggable: 'true', tabindex: '0',
+      ondragstart: (/** @type {DragEvent} */ e) => { dragId = c.id; if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.id); } },
+      ondragend: () => { dragId = ''; }, role: 'button', 'aria-expanded': isOrder ? String(open) : null,
       title: isOrder ? t('board.orderTip') : t('board.openChat'),
       onclick: click, onkeydown: (/** @type {KeyboardEvent} */ e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); click(); } } },
     el('div', { class: 'bv-card-top' }, typeChip(c), el('span', { class: `bv-source bv-src-${sourceOf(c)}` }, t(`board.source.${sourceOf(c)}`)),
@@ -126,6 +128,8 @@ export function mountBoardView({ api, t, renderTasks, openChat, onBack }) {
       } }, t(c.column === 'review' ? 'board.done' : 'board.closeCard')) : null),
     open ? el('div', { class: 'bv-tasks', onclick: (/** @type {Event} */ e) => e.stopPropagation() }, ...renderTasks(c)) : null);
   }
+  let dragId = '';
+  const dragged = () => (dragId ? view.cards.find((/** @type {any} */ x) => x.id === dragId) : null);
   function drawBoard() {
     const opts = filterOptions(view.cards);
     fill(projectSel, 'project', opts.projects, (v) => v);
@@ -138,7 +142,29 @@ export function mountBoardView({ api, t, renderTasks, openChat, onBack }) {
     const nIdx = cols.findIndex((x) => x.id === 'needs-you');
     if (nIdx > 0 && cols[nIdx].cards.length) cols.unshift(...cols.splice(nIdx, 1));
     body.replaceChildren(...(note ? [el('p', { class: 'bv-note', role: 'status' }, note)] : []),
-      el('div', { class: 'bv-cols' }, ...cols.map((col) => el('section', { class: `bv-col bv-col-${col.id}` },
+      el('div', { class: 'bv-cols' }, ...cols.map((col) => el('section', { class: `bv-col bv-col-${col.id}`,
+        ondragover: (/** @type {DragEvent} */ e) => {
+          const c = dragged();
+          if (!c) return;
+          e.preventDefault();
+          const ok = dropAction(c, col.id) === 'done';
+          if (e.dataTransfer) e.dataTransfer.dropEffect = ok ? 'move' : 'none';
+          e.currentTarget.classList.toggle('bv-drop-ok', ok);
+          e.currentTarget.classList.toggle('bv-drop-no', !ok && dropAction(c, col.id) !== 'same');
+        },
+        ondragleave: (/** @type {DragEvent} */ e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('bv-drop-ok', 'bv-drop-no'); },
+        ondrop: async (/** @type {DragEvent} */ e) => {
+          e.preventDefault();
+          e.currentTarget.classList.remove('bv-drop-ok', 'bv-drop-no');
+          const c = dragged(); dragId = '';
+          if (!c) return;
+          const act = dropAction(c, col.id);
+          if (act === 'same') return;
+          if (act === 'none') { note = t('board.cantMove'); draw(); setTimeout(() => { if (note === t('board.cantMove')) { note = ''; draw(); } }, 2500); return; }
+          const r = await api.board.done(c.id).catch(() => null);
+          if (r?.ok) { view = r; note = ''; } else note = t('board.gone');
+          draw();
+        } },
         el('h3', {}, t(`board.col.${col.id}`), el('span', { class: 'bv-count' }, String(col.cards.length))),
         ...(col.cards.length ? col.cards.map(card) : [el('p', { class: 'bv-empty' }, t(`board.emptyCol.${col.id}`))])))));
   }

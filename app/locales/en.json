@@ -2446,6 +2446,7 @@
       "done": "Nothing finished yet"
     },
     "gone": "That card is no longer on the board.",
+    "cantMove": "Cards cannot be moved to that column; only Done can be set by hand.",
     "orderTip": "Show this order's tasks",
     "openChat": "Open the conversation",
     "progressTip": "Tasks finished",

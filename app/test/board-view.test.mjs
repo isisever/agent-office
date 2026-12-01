@@ -131,3 +131,15 @@ test('tags are deduplicated and an ad-hoc card has no order tag', () => {
   assert.equal(orderTag({ kind: 'order', request: 'r-abc123', adhoc: true }), '');
   assert.equal(orderTag({ kind: 'order', request: 'r-abc123' }), '#abc123');
 });
+
+import { dropAction } from '../src/board-view.mjs';
+test('dropAction: Done runs board:done for orders and Review cards; everything else snaps back', () => {
+  assert.equal(dropAction(order, 'done'), 'done');
+  assert.equal(dropAction(chat, 'done'), 'done');                       // chat in review
+  assert.equal(dropAction({ ...chat, column: 'working' }, 'done'), 'none');   // no Done button there either
+  assert.equal(dropAction(order, 'working'), 'same');
+  assert.equal(dropAction(order, 'todo'), 'none');
+  assert.equal(dropAction(order, 'needs-you'), 'none');
+  assert.equal(dropAction(chat, 'bogus'), 'none');
+  assert.equal(dropAction(null, 'done'), 'none');
+});
