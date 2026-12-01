@@ -12,7 +12,7 @@ struct ProjectView: View {
   private var detail: ProjectDetail { link.details[projectId] ?? ProjectDetail() }
   private var running: [ProjectSession] { detail.sessions.filter { $0.running } }
   /// Worker-only rows (no transcript) stay out of the list unless a worker is still running; their ended workers live under "Closed sessions".
-  private var recent: [ProjectSession] { detail.sessions.filter { !$0.running && !$0.sleeping && ($0.canOpen || $0.workerList.contains { $0.state == "running" }) } }
+  private var recent: [ProjectSession] { detail.sessions.filter { !$0.running && !$0.sleeping && ($0.workerList.contains { $0.state == "running" } || ($0.canOpen && !$0.today)) } }
   private var inactive: [ProjectSession] { detail.sessions.filter { $0.sleeping && !$0.running } }
   @State private var showInactive = false
   @State private var showClosed = false
@@ -68,7 +68,7 @@ struct ProjectView: View {
     .navigationTitle(project?.name ?? "")
     .navigationBarTitleDisplayMode(.inline)
     .navigationDestination(isPresented: $showFirst) {
-      if let s = running.first ?? detail.sessions.first(where: { !$0.sleeping }) { SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title) }
+      if let s = running.first ?? detail.sessions.first(where: { !$0.sleeping && $0.canOpen }) { SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title) }
     }
     .onAppear { showClosed = UserDefaults.standard.bool(forKey: "closedOpen." + projectId) }
     .onChange(of: showClosed) { UserDefaults.standard.set($0, forKey: "closedOpen." + projectId) }
@@ -131,6 +131,10 @@ struct ProjectView: View {
           Spacer(minLength: 0)
           Text(relativeTime(w.date)).font(.caption2).foregroundColor(Theme.muted)
         }.padding(.leading, Space.l)
+      }
+      let more = detail.closedTotal - detail.closedWorkers.count
+      if more > 0 {
+        Text("+\(more) more").font(.caption).foregroundColor(Theme.muted).padding(.leading, Space.l)
       }
     }
   }

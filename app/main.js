@@ -7639,7 +7639,7 @@ function ctlOpenSessions(projectId) {
   }, projectId);
 }
 /** v3.178 the sessions of one project for a phone: exactly the tabs open on the desktop (a closed tab or an ended session is not listed), the main one first. */
-function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = false } = {}) {
+function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = false, workersClosed = false } = {}) {
   id = String(id);
   const r = P.resolvePty(state, id);
   if (!r || r.tab) return { sessions: [] };
@@ -7663,7 +7663,9 @@ function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = fa
   if (workersToday) {
     try { today = (office()?.readToday([r.project.name], undefined, undefined, sessionAliases(), [...agyEnded]) || { deliveries: [] }).deliveries; running = office()?.readRunning?.([r.project.name], undefined, undefined, sessionAliases()) || []; } catch { today = today || []; }
   }
-  return { sessions: CTLS.projectRows(rows, sleepers, info, withSleeping, today, running), pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask), ...(workersToday ? { closedCount: CTLS.closedCount(today || []) } : {}) };
+  // rows without a transcript (canOpen:false) go only to a phone that advertises 'workers-closed'; older phones keep the old behaviour
+  const shown = CTLS.projectRows(rows, sleepers, info, withSleeping, today, running).filter((x) => workersClosed || x.canOpen !== false);
+  return { sessions: shown, pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask), ...(workersToday && workersClosed ? { closedCount: CTLS.closedCount(today || []) } : {}) };
 }
 ipcMain.handle('chat:sessions', (_e, id) => chatSessionsOf(String(id), terms.get(String(id))) || []);
 ipcMain.handle('chat:resume', (_e, id, sid) => {

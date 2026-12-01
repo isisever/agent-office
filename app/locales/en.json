@@ -45,6 +45,7 @@
     "running": "Running",
     "recent": "Recent",
     "closedSessions": "Closed sessions",
+    "closedMore": "+{n} more",
     "workerDone": "Worker done",
     "workerFailed": "Worker failed",
     "noProjectsTitle": "No projects yet",

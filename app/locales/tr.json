@@ -45,6 +45,7 @@
     "running": "Çalışan",
     "recent": "Son",
     "closedSessions": "Kapanan oturumlar",
+    "closedMore": "+{n} daha",
     "workerDone": "Çalışan bitti",
     "workerFailed": "Çalışan başarısız",
     "noProjectsTitle": "Henüz proje yok",

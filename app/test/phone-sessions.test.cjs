@@ -200,3 +200,21 @@ test('v3.209 the wire keeps closedCount, canOpen and workers on open rows; main.
   assert.deepEqual([ok.proj.sessions[0].workers, ok.proj.sessions[0].list.length, ok.proj.sessions[1].canOpen], [2, 1, false]);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8'), /closedCount: CTLS\.closedCount\(today/);
 });
+
+test('the wire keeps workers and the list on a running row', () => {
+  const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', proj: { id: 'p1', name: 'P', engine: 'claude', status: 'working', sessions: [
+    { sid: 'r1', title: 't', at: 5, running: true, workers: 2, failed: 1, list: [{ name: 'n', desc: 'd', state: 'running', at: 1 }] }] } });
+  const r = ok.proj.sessions[0];
+  assert.deepEqual([r.running, r.workers, r.failed, r.list.length, r.list[0].state], [true, 2, 1, 1, 'running']);
+});
+
+test('canOpen:false rows go only to a phone with cap workers-closed', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(src, /\.filter\(\(x\) => workersClosed \|\| x\.canOpen !== false\)/);
+  assert.match(src, /workersToday && workersClosed \? \{ closedCount/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'link.js'), 'utf8'), /workersClosed: this\.peerHas\(d\.pub, 'workers-closed'\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'link-host.js'), 'utf8'), /workersClosed: workersClosed === true/);
+  const rows = CTLS.projectRows([], [], new Map(), false, [{ sessionId: 'x', doneAt: 5, isOk: true }], []);
+  assert.equal(rows[0].canOpen, false);
+  assert.equal(rows.filter((x) => false || x.canOpen !== false).length, 0);
+});

@@ -259,7 +259,7 @@ function cleanWorkerList(l) {
 function cleanCtlSession(s) {
   if (!s || !isId(s.sid) || !isInt(s.at)) return null;
   return { sid: s.sid, title: cleanLine(s.title, 80), at: s.at, running: s.running === true, main: s.main === true, ...(s.sleeping === true && s.running !== true ? { sleeping: true } : {}), ...(s.today === true && s.running !== true && isInt(s.workers, 999) ? { today: true, workers: s.workers, failed: isInt(s.failed, 999) ? s.failed : 0, list: cleanWorkerList(s.list), ...(s.canOpen === false ? { canOpen: false } : {}) } : {}),
-    ...(s.today !== true && s.running !== true && isInt(s.workers, 999) && s.workers > 0 ? { workers: s.workers, failed: isInt(s.failed, 999) ? s.failed : 0, list: cleanWorkerList(s.list) } : {}) };
+    ...(s.today !== true && isInt(s.workers, 999) && s.workers > 0 ? { workers: s.workers, failed: isInt(s.failed, 999) ? s.failed : 0, list: cleanWorkerList(s.list) } : {}) };
 }
 function cleanCtlProj(p) {
   const base = cleanCtlProject({ ...p, sessions: 0, working: 0 });

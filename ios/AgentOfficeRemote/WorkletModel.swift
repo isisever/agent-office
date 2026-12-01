@@ -113,6 +113,7 @@ struct ProjectSession: Identifiable, Equatable {
   var failedWorkers: Int = 0
   var workerList: [WorkerItem] = []
   var canOpen: Bool = true     // v3.209: false = no transcript on the Mac (worker-only row); never opened from the phone
+  var today: Bool = false      // a session outside the open tabs whose workers delivered today: never in Recent
   var sleeping: Bool = false   // a tab the Mac put to sleep: listed under "inactive sessions", opened read-only
   func withWorkers(_ n: Int, failed: Int, list: [[String: Any]] = []) -> ProjectSession {
     var c = self; c.workers = n; c.failedWorkers = failed
@@ -956,7 +957,7 @@ final class WorkletModel: ObservableObject {
       }
       let list = (proj["sessions"] as? [[String: Any]] ?? []).compactMap { d -> ProjectSession? in
         guard let sid = d["sid"] as? String else { return nil }
-        return ProjectSession(id: sid, title: d["title"] as? String ?? "", at: d["at"] as? Int ?? 0, running: d["running"] as? Bool ?? false, main: d["main"] as? Bool ?? false, canOpen: d["canOpen"] as? Bool ?? true, sleeping: d["sleeping"] as? Bool ?? false)
+        return ProjectSession(id: sid, title: d["title"] as? String ?? "", at: d["at"] as? Int ?? 0, running: d["running"] as? Bool ?? false, main: d["main"] as? Bool ?? false, canOpen: d["canOpen"] as? Bool ?? true, today: d["today"] as? Bool ?? false, sleeping: d["sleeping"] as? Bool ?? false)
           .withWorkers(d["workers"] as? Int ?? 0, failed: d["failed"] as? Int ?? 0, list: d["list"] as? [[String: Any]] ?? [])
       }
       details[project] = ProjectDetail(sessions: list, loaded: true, failed: false, closedCount: (msg["closedCount"] as? Int) ?? (proj["closedCount"] as? Int))

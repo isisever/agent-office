@@ -412,13 +412,18 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const head = el('div', { class: 'st-sub st-closed-head', role: 'button', tabindex: '0', 'aria-expanded': String(open),
       onclick: () => { if (open) closedOpen.delete(g.id); else closedOpen.add(g.id); try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...closedOpen])); } catch { /* storage off */ } refresh(); } },
     `${open ? '▾' : '▸'} ${t('studio.closedSessions')} (${list.length + wk.length})`);
-    return [head, ...(open ? [...list.map((/** @type {any} */ r) => recentRow(g, r)), ...wk.map(workerRow)] : [])];
+    const items = [...list.map((/** @type {any} */ r) => recentRow(g, r)), ...wk.map(workerRow)];
+    const more = items.length - CLOSED_SHOW;
+    return [head, ...(open ? [...items.slice(0, CLOSED_SHOW), ...(more > 0 ? [el('div', { class: 'st-row st-session st-recent st-more' }, el('span', { class: 'st-title' }, t('studio.closedMore', { n: more })))] : [])] : [])];
   }
   // v3.209 today's ended workers of a project (the persisted today log), listed in the same collapsed group
   /** @type {any[]} */
   let todayDeliveries = [];
   let todayLoadedAt = 0;
-  const closedWorkers = (/** @type {any} */ g) => todayDeliveries.filter((d) => d.project === g.name);
+  /** the same project key the server matches deliveries by (sessions.js slugOf) */
+  const slugOf = (/** @type {any} */ n) => String(n ?? '').replace(/[^\w.-]/g, '_');
+  const CLOSED_SHOW = 50;   // ended rows listed in the expanded group; the rest is a "+K more" line
+  const closedWorkers = (/** @type {any} */ g) => todayDeliveries.filter((d) => slugOf(d.project) === slugOf(g.name));
   async function loadToday() {
     if (!api.office?.today || Date.now() - todayLoadedAt < 15000) return;
     todayLoadedAt = Date.now();
