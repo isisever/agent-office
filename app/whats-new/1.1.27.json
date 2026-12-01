@@ -1,0 +1,17 @@
+{
+  "version": "1.1.27",
+  "items": [
+    {
+      "id": "chat-load-older",
+      "experience": "both",
+      "title": {
+        "en": "Very long chats can load older messages",
+        "tr": "Çok uzun sohbetlerde eski mesajlar yüklenebiliyor"
+      },
+      "body": {
+        "en": "In very long chats, press \"Load older messages\" at the top or scroll up to load earlier messages.",
+        "tr": "Çok uzun sohbetlerde, üstteki \"Daha eski mesajları yükle\" düğmesine bas veya yukarı kaydırarak önceki mesajları yükle."
+      }
+    }
+  ]
+}
