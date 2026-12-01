@@ -80,9 +80,21 @@ async function fetchAsset(key, dest) {
   const a = ASSETS[key];
   const url = `${REPO}/releases/download/${WHISPER_TAG}/${a.name}`;
   console.log(`downloading ${url}`);
-  const res = await fetch(url, { redirect: 'follow' });
-  if (!res.ok) throw new Error(`download failed: HTTP ${res.status}`);
-  const buf = Buffer.from(await res.arrayBuffer());
+  // Retry with backoff: GitHub's asset CDN sometimes answers with a transient non-2xx status (seen: HTTP 618).
+  let buf;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(url, { redirect: 'follow' });
+      if (!res.ok) throw new Error(`download failed: HTTP ${res.status}`);
+      buf = Buffer.from(await res.arrayBuffer());
+      break;
+    } catch (e) {
+      if (attempt >= 5) throw e;
+      const wait = 2000 * 2 ** (attempt - 1);
+      console.log(`attempt ${attempt} failed (${e.message}); retrying in ${wait / 1000}s`);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
   const sum = createHash('sha256').update(buf).digest('hex');
   if (sum !== a.sha256) throw new Error(`sha256 mismatch for ${a.name}: ${sum}`);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'whisper-asset-'));
