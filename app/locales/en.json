@@ -3,6 +3,10 @@
   "studio": {
     "changeAccount": "Change account",
     "sleepNow": "Sleep",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "pinFailed": "Could not change the pin.",
+    "pinned": "Pinned",
     "wakeNow": "Wake",
     "sleepRefused": "Cannot sleep now: {reason}",
     "sleepWhy_engine": "only Claude Code projects can sleep",

@@ -11,7 +11,7 @@ import { trackNeedsFade } from '../src/project-groups.mjs';
 import { GROUP_COLORS, groupCss } from '../src/project-groups.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
 import { groupRollup, groupToReveal } from '../src/studio-rollup.mjs';
-import { studioSections, planMove, dropSide, groupNameOf, focusTargetId, GROUP_MAX, dropOnGroup } from '../src/studio-order.mjs';
+import { studioSections, pinSections, planMove, dropSide, groupNameOf, focusTargetId, GROUP_MAX, dropOnGroup } from '../src/studio-order.mjs';
 import { icon } from './studio-icons.js';
 import { openMenu } from './studio-menu.js';
 import { modePicker } from './mode-picker.js';
@@ -656,6 +656,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   }
   function projectMenu(/** @type {any} */ g, /** @type {number} */ x, /** @type {number} */ y, /** @type {boolean} */ byKey = false) {
     const names = allGroupNames();
+    const isPinned = (view.pinned || []).includes(g.id);
     // v3.171 change account (the header picker's path: setProjectAccount) and Sleep / Wake (projects:sleepNow)
     const choices = accountChoices(hooks.accounts?.() || [], g.account || '');
     const accountItems = pickerUseful(choices)
@@ -674,6 +675,11 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       x, y, focusFirst: byKey, onClose: () => { if (byKey) focusProjectHead(g.id); },
       items: [
         { label: t('studio.renameProject'), onSelect: () => { renamingProject = g.id; projectDraft = {}; draw(); } },
+        { label: isPinned ? t('studio.unpin') : t('studio.pin'), onSelect: () => { Promise.resolve(api.projects?.setPinned?.(g.id, !isPinned)).then((/** @type {any} */ r) => { if (r && r.ok === false) throw new Error('refused'); }).catch(() => {
+          const note = el('div', { class: 'st-ctx st-sleep-note', role: 'status', style: 'left:16px;bottom:16px;top:auto;padding:8px 12px' }, t('studio.pinFailed'));
+          document.body.append(note);
+          setTimeout(() => note.remove(), 4000);
+        }).then(refresh).then(() => focusProjectHead(g.id)); } },
         { label: t('studio.moveToGroup'), submenu: groupItems },
         ...(accountItems.length ? [{ label: t('studio.changeAccount'), submenu: accountItems }] : []),
         ...(canSleep ? [{ label: main?.isAsleep ? t('studio.wakeNow') : t('studio.sleepNow'), onSelect: () => sleepNow(g.id, main?.isAsleep ? 'wake' : 'sleep') }] : []),
@@ -730,11 +736,12 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       r.state === 'working' ? el('span', { class: 'st-spin', 'aria-hidden': 'true' }) : null, el('span', { class: 'st-rollup-n' }, String(r.count)));
   }
   /** A group heading: collapse, rename (double click), color + ungroup (right click); a project dropped on it goes to the end of the group. */
-  function sectionHead(/** @type {{ name: string, items: any[], color: string }} */ sec) {
+  function sectionHead(/** @type {{ name: string, items: any[], color: string, total?: number }} */ sec) {
+    const count = sec.total ?? sec.items.length;
     const shut = !query && Boolean(sec.name) && closedSect.has(sec.name);
     const colorName = sec.color ? (GROUP_COLORS.includes(sec.color) ? t(`studio.groupColor_${sec.color}`) : sec.color) : '';
     const caret = sec.name ? el('button', { class: 'st-caret', 'aria-expanded': String(!shut), 'aria-haspopup': 'menu',
-      'aria-label': t('studio.groupHeadAria', { name: sec.name, n: String(sec.items.length), color: colorName ? t('studio.groupHeadColor', { color: colorName }) : '' }),
+      'aria-label': t('studio.groupHeadAria', { name: sec.name, n: String(count), color: colorName ? t('studio.groupHeadColor', { color: colorName }) : '' }),
       title: t('sidebar.groupToggle'), onclick: () => { if (closedSect.has(sec.name)) closedSect.delete(sec.name); else closedSect.add(sec.name); saveClosedSect(); draw(); } }, icon('chevron', 12)) : null;
     const head = el('div', { class: 'st-sect-head', 'data-group': sec.name, ...(sec.color ? { style: `--grp: ${groupCss(sec.color)}` } : {}) },
       caret,
@@ -742,7 +749,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       editing && editing.name === sec.name && sec.name
         ? nameInput(sec.name, sec.name, (v) => { if (closedSect.delete(sec.name)) { closedSect.add(v); saveClosedSect(); } api.projects?.renameGroup?.(sec.name, v)?.then?.(refresh); })
         : el('span', { class: 'st-sect-name', title: sec.name ? t('studio.renameGroup') : '', ondblclick: () => { if (sec.name) { editing = { name: sec.name }; draw(); } } }, sec.name || t('studio.ungrouped')),
-      sec.items.length ? el('span', { class: 'st-sect-count', ...(sec.name ? { title: t('studio.groupCountTitle', { n: String(sec.items.length) }) } : {}) }, String(sec.items.length)) : null,
+      count ? el('span', { class: 'st-sect-count', ...(sec.name ? { title: t('studio.groupCountTitle', { n: String(count) }) } : {}) }, String(count)) : null,
       shut ? rollupBadge(sec) : null,
       sec.name ? el('button', { class: 'st-add st-ungroup', title: t('studio.ungroup'), onclick: () => { closedSect.delete(sec.name); api.projects?.renameGroup?.(sec.name, '')?.then?.(refresh); } }, icon('plus', 14)) : null);
     if (sec.name) {
@@ -790,8 +797,8 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const remote = remoteAll.filter((g) => !g.group).map((g) => remoteEl(g));
     if (!groups.length && !remoteAll.length) return [heading, ...fresh, el('div', { class: 'st-empty' }, el('strong', {}, t('studio.noProjectsTitle')), el('span', {}, t('studio.noProjectsHint')), el('button', { type: 'button', onclick: () => addProjectFlow() }, t('studio.noProjectsAdd')))];
     const tags = showAccountTags(groups);
-    const sections = studioSections([...groups, ...remoteAll.filter((g) => g.group)], view.groupColors);   // v3.183 grouped remote rows sit in their group
-    const flat = sections.length === 1 && !sections[0].name;
+    const sections = pinSections([...groups, ...remoteAll.filter((g) => g.group)], view.pinned || [], view.groupColors);   // v3.183 grouped remote rows sit in their group
+    const flat = sections.length === 1 && !sections[0].name && !sections[0].pinned;
     // a project that became current (a clicked notification selects it) inside a collapsed group opens that group and scrolls to the row
     const curId = groups.find((/** @type {any} */ g) => g.current)?.id || '';
     const forced = revealRequest;   // an explicit request (clicked notification) works even when the project is already current
@@ -804,6 +811,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       if (name || !query) revealScroll = want;
     }
     return [heading, ...fresh, ...sections.flatMap((sec) => {
+      if (sec.pinned) return [el('div', { class: 'st-sect-head st-sect-fixed st-sect-pinned' }, el('span', { class: 'st-sect-name' }, t('studio.pinned'))), ...sec.items.map((g) => groupEl(g, tags, ''))];
       const cards = (!query && sec.name && closedSect.has(sec.name)) ? [] : sec.items.map((g) => (g.remote ? remoteEl(g, sec.color) : withDrag(groupEl(g, tags, sec.color), g)));
       return flat ? cards : [sectionHead(sec), ...cards];
     }), ...(remote.length && !flat ? [el('div', { class: 'st-sect-head st-sect-fixed' }, el('span', { class: 'st-sect-name' }, t('studio.remote.heading')))] : []), ...remote];

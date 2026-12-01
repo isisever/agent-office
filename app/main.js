@@ -6705,6 +6705,11 @@ ipcMain.handle('projects:setGroupColor', (_e, name, colorId) => {
   broadcast();
   return { ok: true };
 });
+ipcMain.handle('projects:setPinned', (_e, id, pin) => {
+  commit(P.setPinned(state, String(id || ''), Boolean(pin)));
+  broadcast();
+  return { ok: true };
+});
 ipcMain.handle('projects:menu', (_e, id) => {
   const p = P.findProject(state, id);
   if (!p || !win) return;
@@ -8306,6 +8311,7 @@ ipcMain.handle('studio:sessions', (e) => {
   if (!fromWin(e)) return null;
   const projects = state.projects.filter((p) => !p.hq).map((p) => ({ id: p.id, name: p.name, group: p.group || '', dir: p.dir, engine: P.engineOf(p), tabs: P.tabsOf(p) }));
   return {
+    pinned: state.pinned || [],   // Studio pinned projects (state.pinned: project ids, pin order)
     groupColors: state.groupColors || {},   // v3.182 per-group color ids (state.groupColors)
     experience: STU.normalizeExperience(state.experience),
     user: studioUser(P.findProject(state, state.activeId)),

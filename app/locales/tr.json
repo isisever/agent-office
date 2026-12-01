@@ -3,6 +3,10 @@
   "studio": {
     "changeAccount": "Hesabı değiştir",
     "sleepNow": "Uyut",
+    "pin": "Sabitle",
+    "unpin": "Sabitlemeyi kaldır",
+    "pinFailed": "Sabitleme değiştirilemedi.",
+    "pinned": "Sabitlenenler",
     "wakeNow": "Uyandır",
     "sleepRefused": "Şu an uyutulamaz: {reason}",
     "sleepWhy_engine": "yalnız Claude Code projeleri uyutulabilir",
