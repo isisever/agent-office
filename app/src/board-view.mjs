@@ -219,3 +219,18 @@ export function actionsFor(task) {
   if (['reported', 'partial', 'failed'].includes(st)) out.push('readReport');
   return out;
 }
+
+/**
+ * What dropping a card on a column does. Only actions that already exist are mapped: the Done column runs board:done, the
+ * same handler as the card's Done / Close button (offered for orders and for cards in Review). Every other column's state
+ * is derived from live task or session state and has no setter, so the card snaps back.
+ * @param {{ kind?: string, column?: string } | null | undefined} card
+ * @param {string} target a column id
+ * @returns {'done' | 'same' | 'none'}
+ */
+export function dropAction(card, target) {
+  if (!card || !COLUMNS.includes(target)) return 'none';
+  if (card.column === target) return 'same';
+  if (target === 'done' && (card.kind === 'order' || card.column === 'review')) return 'done';
+  return 'none';
+}
