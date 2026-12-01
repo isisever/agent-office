@@ -4703,7 +4703,9 @@ function onLimit(p, account, hits, now, hitAt = 0) {
   const stale = resets.length === hits.length && resets.every((t) => t <= now); // the limit seen has reset already
   const families = [...new Set(hits.map((h) => FB.limitFamily(h.hit)).filter(Boolean))];
   if (!stale) {
-    const mark = FB.limitMark({ resets, seenAt: Math.min(...hits.map((h) => h.hit.at)), now });
+    // firm: a real hit keeps the account out of reach until its marked reset, whatever a quota file says (no A->B->A ping-pong)
+    const raw = FB.limitMark({ resets, seenAt: Math.min(...hits.map((h) => h.hit.at)), now });
+    const mark = { ...raw, firmUntil: raw.until };
     if (hits.some((h) => !FB.limitFamily(h.hit))) setLimitMark(account.id, mark);
     for (const f of families) setModelMark(account.id, f, mark);
   }
