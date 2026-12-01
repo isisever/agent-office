@@ -2,6 +2,26 @@ import SwiftUI
 import Combine
 import PhotosUI
 
+/// On iPad the phone layout would stretch across the whole window; keep it a centered readable column there.
+/// iPhone is untouched (the modifier is a no-op unless the idiom is iPad).
+private struct ReadableColumn: ViewModifier {
+  var maxWidth: CGFloat = 760
+  func body(content: Content) -> some View {
+    if UIDevice.current.userInterfaceIdiom == .pad {
+      content
+        .frame(maxWidth: maxWidth)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background.ignoresSafeArea())
+    } else {
+      content
+    }
+  }
+}
+
+extension View {
+  func readableColumn(maxWidth: CGFloat = 760) -> some View { modifier(ReadableColumn(maxWidth: maxWidth)) }
+}
+
 struct ContentView: View {
   @ObservedObject var link: WorkletModel
   @State private var tab = UserDefaults.standard.integer(forKey: "uiTab")
@@ -32,6 +52,7 @@ struct ContentView: View {
           SettingsView(link: link).tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(3)
         }
         .tint(Theme.accent)
+        .readableColumn()
         .transition(.opacity)
       } else {
         OnboardingView(link: link).transition(.opacity)
