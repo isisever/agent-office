@@ -1,0 +1,41 @@
+{
+  "version": "1.1.30",
+  "items": [
+    {
+      "id": "phone-workers-per-project",
+      "experience": "both",
+      "title": {
+        "en": "Today's workers on your phone",
+        "tr": "Bugünün çalışanları telefonda"
+      },
+      "body": {
+        "en": "The phone app now shows today's workers and their sessions for each project.",
+        "tr": "Telefon uygulaması artık her proje için bugünün çalışanlarını ve oturumlarını gösteriyor."
+      }
+    },
+    {
+      "id": "account-switch-no-limit",
+      "experience": "both",
+      "title": {
+        "en": "Account switching no longer refuses",
+        "tr": "Hesap geçişi artık reddetmiyor"
+      },
+      "body": {
+        "en": "When an account hits its limit, Agent Office moves to a free account even after several recent switches, and never goes back to an account that is still limited.",
+        "tr": "Bir hesap limite takıldığında, son zamanlarda birkaç kez geçiş yapılmış olsa bile Agent Office boş bir hesaba geçer ve hâlâ limitli olan bir hesaba geri dönmez."
+      }
+    },
+    {
+      "id": "kanban-cards-close",
+      "experience": "both",
+      "title": {
+        "en": "Kanban cards close properly",
+        "tr": "Kanban kartları doğru kapanıyor"
+      },
+      "body": {
+        "en": "Cards waiting for your reply now close when you reply, interrupted ones close, and stale ones expire.",
+        "tr": "Yanıtınızı bekleyen kartlar siz yanıtlayınca kapanıyor, yarıda kesilenler kapanıyor ve eskiyenlerin süresi doluyor."
+      }
+    }
+  ]
+}
