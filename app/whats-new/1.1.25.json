@@ -1,0 +1,29 @@
+{
+  "version": "1.1.25",
+  "items": [
+    {
+      "id": "mail-no-client-send",
+      "experience": "both",
+      "title": {
+        "en": "Mail desks can no longer send through your mail client",
+        "tr": "Mail masaları artık mail istemcin üzerinden gönderemez"
+      },
+      "body": {
+        "en": "Desks that read mail can no longer send mail through Outlook, Mail or any other client. Drafts always wait in the Mail outbox until you press Send.",
+        "tr": "Mail okuyan masalar artık Outlook, Mail veya başka bir istemci üzerinden mail gönderemez. Taslaklar, sen Gönder'e basana kadar her zaman Mail giden kutusunda bekler."
+      }
+    },
+    {
+      "id": "phone-removed-member",
+      "experience": "both",
+      "title": {
+        "en": "Phone hides removed team members' workspaces",
+        "tr": "Telefon, çıkarılan ekip üyelerinin çalışma alanlarını göstermiyor"
+      },
+      "body": {
+        "en": "The phone no longer lists the personal workspaces of team members who were removed.",
+        "tr": "Telefon artık ekipten çıkarılan üyelerin kişisel çalışma alanlarını listelemiyor."
+      }
+    }
+  ]
+}
