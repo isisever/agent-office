@@ -189,7 +189,7 @@ test('v3.120 modes: main probes only a throwaway session and wires Auto to the p
   assert.ok(GS.PROBE_FLAGS.includes('--strict-mcp-config'));
   assert.match(fnBody('probeModels'), /ML\.probeDue\(/);
   assert.match(fnBody('probeModels'), /if \(!found \|\| !modesFound\) modelProbeFailed\.set/);
-  assert.match(MAIN, /app\.on\('before-quit', \(\) => \{[^\n]*for \(const end of \[\.\.\.modelProbes\.values\(\)\]\) end\(\)/);
+  assert.match(MAIN, /app\.on\('before-quit', \(e\) => \{[^\n]*for \(const end of \[\.\.\.modelProbes\.values\(\)\]\) end\(\)/);
   // a GUI chat starts in auto only from the account's REPORTED modes (never the fallback list)
   assert.match(MAIN, /guiStartModeArgs\(\{[^\n]*modes: reportedModesOf\(project\)/);
   // a GUI chat never gets the plugin's start-time Auto-approve (main's guiAsk reads the live setting)
@@ -198,7 +198,7 @@ test('v3.120 modes: main probes only a throwaway session and wires Auto to the p
   assert.doesNotMatch(fnBody('autoApproveOn'), /false/);
   // a GUI ask reads the project's current Auto-approve and goes through the same rules as the Office (GS.autoAllows)
   assert.match(MAIN, /onAsk: \(ask, input\) => guiAsk\(id, ask, input, \{ autoApprove: !project\.hq && P\.autoApproveOf\(deskView\(P\.findProject\(state, project\.id\) \|\| project\)\)/);
-  assert.match(fnBody('guiAsk'), /GS\.autoAllows\(\{ tool: ask\.tool, input, autoApprove, mailGuard, fullAccess: guiModeLock.get(id) === 'bypass', canAutoApprove: AA \? AA\.canAutoApprove : null \}\)/);
+  assert.match(fnBody('guiAsk'), /GS\.autoAllows\(\{ tool: ask\.tool, input, autoApprove, mailGuard, fullAccess: guiModeLock\.get\(id\) === 'bypass', canAutoApprove: AA \? AA\.canAutoApprove : null \}\)/);
 });
 
 test('v3.120 GUI asks: Auto-approve answers only what the manager\'s rules allow', () => {
