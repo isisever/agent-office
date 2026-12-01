@@ -58,10 +58,11 @@ export function findPending(pending, text, now, windowMs = 6 * 3600 * 1000) {
  * @param {number} turnEndedAt
  * @param {number} now
  * @param {number} [graceMs]
+ * @param {boolean} [busy] a turn runs again now: the next queued message is being handled, so nothing is stale yet
  */
-export function staleAfterTurn(pending, turnEndedAt, now, graceMs = 3000) {
+export function staleAfterTurn(pending, turnEndedAt, now, graceMs = 3000, busy = false) {
   const out = [];
-  if (!turnEndedAt || now - turnEndedAt < graceMs) return out;
+  if (busy || !turnEndedAt || now - turnEndedAt < graceMs) return out;
   for (let i = 0; i < pending.length; i++) if (pending[i].at <= turnEndedAt) out.push(i);
   return out;
 }

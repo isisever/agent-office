@@ -65,6 +65,7 @@ const SLASH = require('./src/slash-commands.js');
 const MR = require('./src/mcp-reload.js');
 const SP = require('./src/skill-packs.js');
 const R = require('./src/resume.js');
+const PT = require('./src/prompt-typer.js');
 const RV = require('./src/revive.js');
 const TU = require('./src/token-usage.js');
 const PD = require('./src/project-data.js');
@@ -1701,7 +1702,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
       send('pty:data', id, d);
     },
     onExit: ({ exitCode, signal }) => {   // killed on purpose (restart/removal): silent (the id guard)
-      terms.delete(id);
+      terms.delete(id); typers.delete(id);
       setImmediate(pushCtlAsks);   // v3.178 its open asks are gone with it
       mcpPrint.delete(id);
       ptyStart.delete(id);
@@ -1787,7 +1788,7 @@ function startAgy(id, { tab, dir: cwd, project }, { resume = false, prompt = '' 
     onData: (d) => observedOnData(id, d),
     onExit: ({ exitCode }) => {   // killed on purpose (restart/removal): silent (the id guard)
       retireAgy(id);
-      terms.delete(id);
+      terms.delete(id); typers.delete(id);
       setMarks(R.clearInterrupted(marks(), [id]));
       removeMcpFile(id);
       // --model did not take: the same start once without it, with a one-line notice
@@ -1914,7 +1915,7 @@ function startCommandCode(id, { project, tab, dir: cwd }, { resume = false, prom
     onData: (d) => observedOnData(id, d),
     onExit: ({ exitCode }) => {   // killed on purpose (restart/removal): silent (the id guard)
       retireAgy(id);
-      terms.delete(id);
+      terms.delete(id); typers.delete(id);
       setMarks(R.clearInterrupted(marks(), [id]));
       removeMcpFile(id);
       cmdSpool.delete(id);
@@ -1961,7 +1962,7 @@ function startShell(id, { dir: cwd }) {
   attachPty(terms, id, t, {
     onData: (d) => send('pty:data', id, d),
     onExit: ({ exitCode }) => {   // killed on purpose: silent (the id guard)
-      terms.delete(id);
+      terms.delete(id); typers.delete(id);
       activity.delete(id);
       send('pty:exit', id, exitCode);
       broadcast();
@@ -2002,7 +2003,7 @@ function startOpenCode(id, { project, tab, dir: cwd }, { resume = false, prompt 
     onData: (d) => observedOnData(id, d),
     onExit: ({ exitCode }) => {   // killed on purpose (restart/removal): silent (the id guard)
       retireAgy(id);
-      terms.delete(id);
+      terms.delete(id); typers.delete(id);
       setMarks(R.clearInterrupted(marks(), [id]));
       removeMcpFile(id);
       // no session to continue: start fresh without showing the exit to the user
@@ -2175,6 +2176,27 @@ function hqWriteTyped(id, d) {
   noteInput(id, d);
   ptyOf(id)?.write(d);
 }
+const typers = new Map();   // pty id -> { t, typer }
+function typerOf(id, t) {
+  let e = typers.get(id);
+  if (!e || e.t !== t) {
+    e = { t, typer: PT.createPromptTyper({
+      alive: () => terms.get(id) === t,
+      paste: (text) => {
+        if (P.isHqId(id)) hqGate.hold();   // v3.47 the person's HQ keystrokes wait until the pasted prompt's Enter (re-armed per paste)
+        t.write(R.typedPrompt(text));
+        const a = activity.get(id);
+        if (a) { a.at = Date.now(); a.inputAt = a.at; }
+      },
+      enter: () => { t.write('\r'); noteInput(id, '\r'); },
+      onIdle: () => { if (typers.get(id)?.t !== t) return; if (P.isHqId(id)) for (const d of hqGate.release()) hqWriteTyped(id, d); },   // held keys go through the same mint/draft logic, only once no prompt is left
+      onDrop: (texts) => console.error(`prompt typer: ${texts.length} prompt(s) not typed, tab ${id} ended`),
+      delayMs: ENTER_DELAY_MS,
+    }) };
+    typers.set(id, e);
+  }
+  return e.typer;
+}
 /** Types the prompt into a running claude's input box and submits it. */
 /** → false when nothing was typed (no tab, or the project is being handed off). taskId (v3.35): the dispatched task's id
  *  is written to ~/.claude/agent-office/tasks/<session>.json first, so the plugin knows it even without the marker. */
@@ -2196,14 +2218,12 @@ function typePrompt(id, text, { taskId = '', images = [], supersede = false } = 
     if (a) { a.at = Date.now(); a.draft = false; a.inputAt = a.at; }
     return true;
   }
+  // a terminal tab: prompts are typed one after the other (src/prompt-typer.js), so a second prompt never lands in the
+  // input box before the first one's Enter and is merged into it
   if (P.isHqId(id)) hqGate.hold();   // v3.47 the person's HQ keystrokes wait until the pasted prompt's Enter
-  t.write(R.typedPrompt(text));
-  setTimeout(() => {
-    if (terms.get(id) === t) { t.write('\r'); noteInput(id, '\r'); }
-    if (P.isHqId(id)) for (const d of hqGate.release()) hqWriteTyped(id, d);   // held keys go through the same mint/draft logic
-  }, ENTER_DELAY_MS);
+  typerOf(id, t).type(text);
   const a = activity.get(id);
-  if (a) { a.at = Date.now(); a.draft = false; a.inputAt = a.at; }
+  if (a) { a.draft = false; }   // inputAt is set when the prompt is actually typed
   return true;
 }
 // --- device link (v3.28, src/link-host.js): remote commands go to the project's main tab, only when it is idle
