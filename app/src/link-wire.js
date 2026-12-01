@@ -111,7 +111,7 @@ function validatePair(m) {
 
 const CTL_STATUS = ['working', 'idle', 'approval'];
 /** v3.121 the caps a phone controller and the desktop exchange in their hello: 'sess' = it reads the HQ session (sess-end). */
-const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach', 'sleep', 'sess-older'];   // 'push': the desktop accepts push-token / push-off / app-state; v3.207 'sess-older': the desktop pages a session's older messages (sess-older → sess-older-items)
+const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach', 'sleep', 'sess-older', 'workers-today'];   // 'push': the desktop accepts push-token / push-off / app-state; v3.207 'sess-older': the desktop pages a session's older messages (sess-older → sess-older-items)
 const CTL_HQ_STATUS = ['queued', 'delivered', 'rejected'];
 const CTL_REASONS = ['not-allowed', 'rate-limited', 'empty', 'too-large', 'not-text', 'no-hq', 'busy', 'offline', 'failed'];
 const CTL_PROJECTS = 50;
@@ -253,7 +253,7 @@ function cleanCtlSelection(list) {
 }
 function cleanCtlSession(s) {
   if (!s || !isId(s.sid) || !isInt(s.at)) return null;
-  return { sid: s.sid, title: cleanLine(s.title, 80), at: s.at, running: s.running === true, main: s.main === true, ...(s.sleeping === true && s.running !== true ? { sleeping: true } : {}) };
+  return { sid: s.sid, title: cleanLine(s.title, 80), at: s.at, running: s.running === true, main: s.main === true, ...(s.sleeping === true && s.running !== true ? { sleeping: true } : {}), ...(s.today === true && s.running !== true && isInt(s.workers, 999) ? { today: true, workers: s.workers, failed: isInt(s.failed, 999) ? s.failed : 0 } : {}) };
 }
 function cleanCtlProj(p) {
   const base = cleanCtlProject({ ...p, sessions: 0, working: 0 });

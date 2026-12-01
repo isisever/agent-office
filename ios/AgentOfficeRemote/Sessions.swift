@@ -115,6 +115,9 @@ struct ProjectView: View {
           Text(s.title.isEmpty ? String(localized: "Untitled session") : s.title)
             .font(.subheadline.weight(.medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
           Text(s.running ? String(localized: "Running") : relativeTime(s.date)).font(.caption).foregroundColor(s.running ? Theme.working : Theme.muted)
+          if s.workers > 0 {
+            Text(s.failedWorkers > 0 ? "\(s.workers) workers today, \(s.failedWorkers) failed" : "\(s.workers) workers today").font(.caption2).foregroundColor(s.failedWorkers > 0 ? Theme.danger : Theme.muted)
+          }
         }
         Spacer(minLength: 0)
         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted)

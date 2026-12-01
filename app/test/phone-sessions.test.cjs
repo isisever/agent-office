@@ -129,3 +129,26 @@ test('a send naming a sleeping session wakes its tab instead of answering stale'
   const fn = src.slice(src.indexOf('function ctlOp('), src.indexOf('function ctlOp(') + 3000);
   assert.match(fn, /asleep\.get\(x\)\?\.sessionId\) === sid[\s\S]{0,400}wakePid = pid[\s\S]{0,2000}wake\(wakePid\)[\s\S]{0,80}ctlQueue\.submit/);
 });
+
+test('today rows: sessions whose workers delivered today follow the open and sleeping ones, gated by cap workers-today', () => {
+  const info = new Map([['a', { title: 'open', at: 1 }], ['d1', { title: 'ended one', at: 5 }], ['d2', { prompt: 'second', at: 6 }]]);
+  const open = [{ sid: 'a', title: 'open', main: true }];
+  const deliveries = [
+    { sessionId: 'd1', doneAt: 100, isOk: true }, { sessionId: 'd1', doneAt: 300, isOk: false }, { sessionId: 'd2', doneAt: 200, isOk: true },
+    { sessionId: 'a', doneAt: 400, isOk: true }, { sessionId: 'gone', doneAt: 500, isOk: true }];
+  const rows = CTLS.projectRows(open, [], info, true, deliveries);
+  assert.deepEqual(rows.map((r) => [r.sid, r.today === true, r.workers, r.failed]), [['a', false, undefined, undefined], ['d1', true, 2, 1], ['d2', true, 1, 0]]);
+  assert.equal(rows[2].title, 'second');
+  assert.ok(rows.every((r) => r.running === false || r.sid === 'a'));
+  assert.deepEqual(CTLS.projectRows(open, [], info, true, null).map((r) => r.sid), ['a']);
+  assert.ok(W.CTL_CAPS.includes('workers-today'));
+});
+
+test('the wire keeps today rows and the link asks main.js with workersToday', () => {
+  const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', proj: { id: 'p1', name: 'P', engine: 'claude', status: 'idle', sessions: [
+    { sid: 'd1', title: 't', at: 5, today: true, workers: 2, failed: 1 }, { sid: 'd2', title: 't', at: 5, today: true }] } });
+  const s = ok.proj.sessions;
+  assert.deepEqual([s[0].today, s[0].workers, s[0].failed], [true, 2, 1]);
+  assert.equal(s[1].today, undefined);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'link.js'), 'utf8'), /workersToday: this\.peerHas\(d\.pub, 'workers-today'\)/);
+});
