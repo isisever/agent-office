@@ -431,7 +431,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   function sweepPending() {
     clearTimeout(sweepTimer);
     sweepTimer = setTimeout(() => {
-      for (const i of staleAfterTurn(pendingMeta, turnEndedAt, Date.now()).reverse()) { const n = pending[i]; dropPending(n); n.remove(); }
+      for (const i of staleAfterTurn(pendingMeta, turnEndedAt, Date.now(), 3000, Boolean(gui?.live.busy)).reverse()) { const n = pending[i]; dropPending(n); n.remove(); }
     }, 3100);
   }
   // ---- a message's own buttons (shown on hover): copy its text, reply to it

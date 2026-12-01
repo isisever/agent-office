@@ -65,6 +65,7 @@ const SLASH = require('./src/slash-commands.js');
 const MR = require('./src/mcp-reload.js');
 const SP = require('./src/skill-packs.js');
 const R = require('./src/resume.js');
+const PT = require('./src/prompt-typer.js');
 const RV = require('./src/revive.js');
 const TU = require('./src/token-usage.js');
 const PD = require('./src/project-data.js');
@@ -2175,6 +2176,20 @@ function hqWriteTyped(id, d) {
   noteInput(id, d);
   ptyOf(id)?.write(d);
 }
+const typers = new Map();   // pty id -> { t, typer }
+function typerOf(id, t) {
+  let e = typers.get(id);
+  if (!e || e.t !== t) {
+    e = { t, typer: PT.createPromptTyper({
+      alive: () => terms.get(id) === t,
+      paste: (text) => { if (P.isHqId(id)) hqGate.hold(); t.write(R.typedPrompt(text)); },   // v3.47 the person's HQ keystrokes wait until the pasted prompt's Enter
+      enter: () => { t.write('\r'); noteInput(id, '\r'); if (P.isHqId(id)) for (const d of hqGate.release()) hqWriteTyped(id, d); },   // held keys go through the same mint/draft logic
+      delayMs: ENTER_DELAY_MS,
+    }) };
+    typers.set(id, e);
+  }
+  return e.typer;
+}
 /** Types the prompt into a running claude's input box and submits it. */
 /** → false when nothing was typed (no tab, or the project is being handed off). taskId (v3.35): the dispatched task's id
  *  is written to ~/.claude/agent-office/tasks/<session>.json first, so the plugin knows it even without the marker. */
@@ -2196,12 +2211,9 @@ function typePrompt(id, text, { taskId = '', images = [], supersede = false } = 
     if (a) { a.at = Date.now(); a.draft = false; a.inputAt = a.at; }
     return true;
   }
-  if (P.isHqId(id)) hqGate.hold();   // v3.47 the person's HQ keystrokes wait until the pasted prompt's Enter
-  t.write(R.typedPrompt(text));
-  setTimeout(() => {
-    if (terms.get(id) === t) { t.write('\r'); noteInput(id, '\r'); }
-    if (P.isHqId(id)) for (const d of hqGate.release()) hqWriteTyped(id, d);   // held keys go through the same mint/draft logic
-  }, ENTER_DELAY_MS);
+  // a terminal tab: prompts are typed one after the other (src/prompt-typer.js), so a second prompt never lands in the
+  // input box before the first one's Enter and is merged into it
+  typerOf(id, t).type(text);
   const a = activity.get(id);
   if (a) { a.at = Date.now(); a.draft = false; a.inputAt = a.at; }
   return true;
