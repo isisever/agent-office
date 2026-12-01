@@ -180,7 +180,7 @@ function loadStore(raw) {
     if (Object.keys(o).length) orders[k] = o;
   }
   const taskSids = [...new Set((Array.isArray(s.taskSids) ? s.taskSids : []).filter((x) => isStr(x) && SID_RE.test(x)))];
-  return capStore({ v: 1, chats, orders, taskSids, reqs: RQ.closeOpen(RQ.cleanList(s.reqs)) });
+  return capStore({ v: 1, chats, orders, taskSids, reqs: RQ.cleanList(s.reqs) });
 }
 /** Keeps the newest MAX_CLOSED closed and MAX_OPEN open chat cards, MAX_ORDER_META order entries and MAX_TASK_SIDS task sessions. */
 function capStore(store) {

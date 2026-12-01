@@ -8,14 +8,29 @@ const BM = require('../src/board-model.js');
 const rec = (over = {}) => ({ id: 'qabcdef01', projectId: 'p1', ptyId: 'pty1', project: 'Proj', account: 'Acct', sessionId: '', title: 'Add a thing', type: 'feature', ...over });
 const columnOf = (l) => RQ.card(l[0]).column;
 
-test('local: a waiting card closes once the transcript moved past the pending ask', () => {
-  let l = RQ.add([], rec(), 1000);
-  l = RQ.observe(l, 'pty1', { busy: false, waiting: true }, 2000);
+test('local: non-user transcript writes keep a waiting card waiting; a user reply closes it', () => {
+  let l = RQ.observe(RQ.add([], rec(), 1000), 'pty1', { waiting: true, assistantAt: 1500 }, 2000);
   assert.equal(columnOf(l), 'needs-you');
-  // the ask is still reported pending, but the session was written to well after the wait began and the tab is idle
-  l = RQ.observe(l, 'pty1', { busy: false, waiting: true, activityAt: 2000 + RQ.GRACE_MS + 1 }, 3000);
+  // subagent progress / hooks / tool results only move the assistant side or mtime, never userAt
+  l = RQ.observe(l, 'pty1', { waiting: true, assistantAt: 2100, userAt: 0 }, 3000);
+  assert.equal(l[0].state, 'waiting');
+  // a second question restarts the wait: an older reply does not close it
+  l = RQ.observe(l, 'pty1', { waiting: true, assistantAt: 3500, userAt: 3200 }, 4000);
+  assert.equal(l[0].state, 'waiting');
+  assert.equal(l[0].waitingAt, 3500);
+  // a real reply after the question, tab idle: closed
+  l = RQ.observe(l, 'pty1', { waiting: true, assistantAt: 3500, userAt: 3800 }, 5000);
   assert.equal(l[0].state, 'done');
   assert.equal(columnOf(l), 'done');
+});
+
+test('userAtFromTail counts typed user text only', () => {
+  const ln = (o) => JSON.stringify(o);
+  const t = [ln({ type: 'user', timestamp: '2026-01-01T00:00:01Z', message: { content: 'hi' } }),
+    ln({ type: 'user', timestamp: '2026-01-01T00:00:09Z', message: { content: [{ type: 'tool_result', content: 'x' }] } }),
+    ln({ type: 'user', isMeta: true, timestamp: '2026-01-01T00:00:10Z', message: { content: 'meta' } }),
+    ln({ type: 'user', isSidechain: true, timestamp: '2026-01-01T00:00:11Z', message: { content: 'sub' } })].join('\n');
+  assert.equal(RQ.userAtFromTail(t), Date.parse('2026-01-01T00:00:01Z'));
 });
 
 test('local: a waiting card stuck for a day with no activity is closed as interrupted', () => {
@@ -41,14 +56,20 @@ test('remote-origin: a card whose tab is not live here (linked machine) closes a
   assert.equal(columnOf(g), 'done');
 });
 
-test('on load: open and waiting cards of a previous run are closed, history is kept', () => {
+test('on load: cards of tabs not resumed close as interrupted, resumed tabs keep theirs; history kept', () => {
+  const now = Date.now();
   const raw = { v: 1, chats: [], orders: {}, taskSids: [], reqs: [
-    { id: 'qabcdef01', ptyId: 'pty1', title: 'a', state: 'waiting', at: Date.now() - 5000, busySeen: true },
-    { id: 'qabcdef02', ptyId: 'pty2', title: 'b', state: 'running', at: Date.now() - 5000 },
-    { id: 'qabcdef03', ptyId: 'pty3', title: 'c', state: 'failed', reason: 'never-started', at: Date.now() - 9000, endedAt: Date.now() - 8000 } ] };
+    { id: 'qabcdef01', ptyId: 'pty1', title: 'a', state: 'waiting', at: now - 5000, busySeen: true },
+    { id: 'qabcdef02', ptyId: 'pty2', title: 'b', state: 'running', at: now - 5000 },
+    { id: 'qabcdef03', ptyId: 'pty3', title: 'c', state: 'failed', reason: 'never-started', at: now - 9000, endedAt: now - 8000 } ] };
   const store = BM.loadStore(raw);
   assert.equal(store.reqs.length, 3);
-  assert.ok(store.reqs.every((r) => !RQ.isOpen(r)));
-  const cols = BM.boardCards({}, store).columns.find((c) => c.id === 'needs-you').cards;
-  assert.equal(cols.length, 0);
+  // before the resume runs nothing is closed (a resumed tab reuses its ptyId)
+  assert.equal(store.reqs.filter(RQ.isOpen).length, 2);
+  // after it, pty2 was resumed and is live; pty1 is gone
+  const after = RQ.detachGone(store.reqs, new Set(['pty2']), now);
+  assert.equal(after.find((r) => r.id === 'qabcdef01').reason, 'interrupted');
+  assert.equal(after.find((r) => r.id === 'qabcdef02').state, 'running');
+  assert.equal(RQ.closeOpen(store.reqs, now, new Set(['pty2'])).filter(RQ.isOpen).length, 1);
+  assert.equal(BM.boardCards({}, { ...store, reqs: after }).columns.find((c) => c.id === 'needs-you').cards.length, 0);
 });

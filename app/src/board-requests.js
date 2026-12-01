@@ -53,6 +53,21 @@ function assistantAtFromTail(text) {
   }
   return at;
 }
+/** The latest timestamp (ms) of a real user entry (typed text, not a tool result, meta or sidechain line) in a transcript tail. */
+function userAtFromTail(text) {
+  let at = 0;
+  for (const l of String(text ?? '').split('\n')) {
+    if (!l.startsWith('{')) continue;
+    try {
+      const j = JSON.parse(l);
+      if (!j || j.type !== 'user' || j.isMeta || j.isSidechain) continue;
+      const c = j.message?.content;
+      const real = typeof c === 'string' ? c.trim() !== '' : Array.isArray(c) && c.some((p) => p && p.type === 'text' && String(p.text || '').trim() !== '');
+      if (real) at = Math.max(at, Date.parse(j.timestamp) || 0);
+    } catch { /* cut or broken line */ }
+  }
+  return at;
+}
 /** Did the request's turn run? An assistant or result entry came after it was sent (deterministic, no sampling). */
 const ran = (/** @type {any} */ r, /** @type {any} */ assistantAt) => num(assistantAt) > r.at;
 /** A request was typed: a new running record; older open ones of the same tab are finished (their turn is over). */
@@ -74,9 +89,11 @@ function observe(list, ptyId, live, now = Date.now()) {
   const out = list.map((r) => {
     if (!isOpen(r) || r.ptyId !== ptyId) return r;
     let n = r;
-    // A pending ask the transcript has moved past (written to after the wait began) was answered or abandoned: not waiting.
-    const waitingAt = r.state === 'waiting' ? num(r.waitingAt) || now : now;
-    const stale = r.state === 'waiting' && num(live.activityAt) > waitingAt + GRACE_MS;
+    // A pending ask is answered by a real user entry after the question; later non-user writes (subagent progress, hooks,
+    // tool results) do not count. A newer question (assistant entry with no reply after it) restarts the wait.
+    let waitingAt = r.state === 'waiting' ? num(r.waitingAt) || now : now;
+    if (r.state === 'waiting' && live.waiting && num(live.assistantAt) > waitingAt && num(live.assistantAt) > num(live.userAt)) waitingAt = live.assistantAt;
+    const stale = r.state === 'waiting' && num(live.userAt) > waitingAt;
     if (live.failed) n = { ...r, state: 'failed', endedAt: now };
     else if (live.waiting && !live.busy && r.state === 'waiting' && now - waitingAt >= WAIT_STALE_MS) n = { ...r, state: 'failed', reason: 'interrupted', endedAt: now };
     else if (live.waiting && !(stale && !live.busy)) n = { ...r, state: 'waiting', busySeen: true, waitingAt };
@@ -95,8 +112,9 @@ function detachGone(list, live, now = Date.now()) {
 }
 /** Records still open when the store is loaded belong to a previous run: their tab is gone, so they close as interrupted
  *  (history kept; a closed card never sits in Needs you). → the list (same array when nothing was open). */
-function closeOpen(list, now = Date.now()) {
-  return list.some(isOpen) ? cap(list.map((r) => (isOpen(r) ? { ...r, state: 'failed', reason: 'interrupted', endedAt: now } : r)), now) : list;
+function closeOpen(list, now = Date.now(), keep = new Set()) {
+  const open = (/** @type {any} */ r) => isOpen(r) && !keep.has(r.ptyId);
+  return list.some(open) ? cap(list.map((r) => (open(r) ? { ...r, state: 'failed', reason: 'interrupted', endedAt: now } : r)), now) : list;
 }
 /** The session a tab's open records belong to, once known (a new chat learns its session id after the first turn). */
 function bindSession(list, ptyId, sid) {
@@ -117,4 +135,4 @@ function summary(list, limit = 30) {
   return [...list].sort((a, b) => b.at - a.at).slice(0, limit).map((r) => ({ id: r.id, project: r.project, account: r.account, title: r.title, state: r.state, type: r.type, at: r.at, ...(r.endedAt ? { endedAt: r.endedAt } : {}) }));
 }
 const validId = (/** @type {any} */ id) => typeof id === 'string' && id.startsWith('q:') && ID_RE.test(id.slice(2));
-module.exports = { WAIT_STALE_MS, MAX_REQS, KEEP_DONE_MS, GRACE_MS, STATES, titleOf, assistantAtFromTail, clean, cleanList, cap, add, observe, bindSession, detachGone, closeOpen, card, summary, validId, isOpen };
+module.exports = { WAIT_STALE_MS, MAX_REQS, KEEP_DONE_MS, GRACE_MS, STATES, titleOf, assistantAtFromTail, userAtFromTail, clean, cleanList, cap, add, observe, bindSession, detachGone, closeOpen, card, summary, validId, isOpen };
