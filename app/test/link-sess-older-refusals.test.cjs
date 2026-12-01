@@ -7,7 +7,6 @@ const os = require('os');
 const path = require('path');
 const { EventEmitter } = require('events');
 const C = require('../src/chat.js');
-const L = require('../src/link-core.js');
 const W = require('../src/link-wire.js');
 const { Link } = require('../src/link.js');
 const { createController } = require('../../ios/core/controller.js');
@@ -53,7 +52,7 @@ test('a multi-frame reply is paced, not written at once', async () => {
   const l = linkWith({ sessGapMs: 20 });
   const conn = mkConn();
   const at = [];
-  l.write = (c, m) => at.push(Date.now());
+  l.write = () => at.push(Date.now());
   l.sessOut.set(`${dev.pub}/s1`, { key: 'k', project: 'p1' });
   const big = Array.from({ length: 150 }, (_, i) => ({ key: `k${i}`, at: 1, kind: 'user', text: 'y'.repeat(2000) }));
   l.on('sess-older', ({ reply }) => reply({ items: big, head: 5, done: false }));
@@ -96,7 +95,7 @@ test('when the part before the phone is too big, the newest part is kept and hea
 
 test('a Mac without cap sess-older gets an "outdated" empty page from the controller, nothing is sent', async () => {
   const pub = 'cc'.repeat(32);
-  const l = linkWith({ devices: [], peers: new Map(), now: () => 1000 });
+  linkWith({ devices: [], peers: new Map(), now: () => 1000 });
   const received = [];
   const dsk = { fromPhone: (chunk) => received.push(String(chunk)) };
   class FakeSwarm extends EventEmitter {
