@@ -480,4 +480,37 @@ function chatFileCurrent(known, { sid, configDir = null, exists = (f) => fs.exis
   return Boolean(exists(known.file));
 }
 
-module.exports = { chatFileCurrent, stripHeading, sessionList, sessionInfo, sessionNames, AGENT_TOOLS, agentFile, chatAgents, IMAGES_MAX, IMAGE_MAX, cleanImages, TAIL, TAIL_MAX, PAGE, STEP_MAX, readChatOlder, TEXT_MAX, LINK_TOOL_DETAIL, linkItems, chatItems, readChat, lastAnswer, toolDetail, toolName, sendRefused, menuKeys };
+/**
+ * v3.207 What a phone gets when it asks for older messages (link op sess-older): { items (link items), head, done }.
+ * Without `head` this is the first request: the window readChat loads is read again, the part of it before the phone's
+ * oldest key `before` (what its backfill left out) is returned, and `head` is where that window starts. With `head` it is
+ * one readChatOlder page. A page without messages moves on to the next one (up to a few) so a tap always shows something.
+ */
+function linkOlder(file, { head, before } = {}, fsm = fs, opts = {}, page = PAGE) {
+  let h = head;
+  let out = [];
+  if (!Number.isInteger(h)) {
+    let cursor = null;
+    let items = [];
+    h = undefined;
+    for (let n = 0; n < 8; n++) {
+      const x = readChat(file, cursor, fsm, opts);
+      if (x.reset) items = [];
+      if (x.head !== undefined && h === undefined) h = x.head;
+      cursor = x.cursor;
+      items.push(...x.items);
+      if (!x.more) break;
+    }
+    const at = before ? items.findIndex((it) => it.key === before) : -1;
+    out = at > 0 ? items.slice(0, at) : [];
+    h = Number.isInteger(h) ? h : 0;
+  }
+  let done = h <= 0;
+  for (let n = 0; !out.length && !done && n < 6; n++) {
+    const o = readChatOlder(file, h, fsm, opts, page);
+    out = o.items; h = o.head; done = o.done;
+  }
+  return { items: linkItems(out), head: h, done };
+}
+
+module.exports = { linkOlder, chatFileCurrent, stripHeading, sessionList, sessionInfo, sessionNames, AGENT_TOOLS, agentFile, chatAgents, IMAGES_MAX, IMAGE_MAX, cleanImages, TAIL, TAIL_MAX, PAGE, STEP_MAX, readChatOlder, TEXT_MAX, LINK_TOOL_DETAIL, linkItems, chatItems, readChat, lastAnswer, toolDetail, toolName, sendRefused, menuKeys };

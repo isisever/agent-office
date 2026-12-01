@@ -206,6 +206,7 @@ function setupLink(d) {
       link.on('proj-op', onProjOp);
       link.on('sess-open', onSessOpen);       // v3.100 a device reads one of our sessions
       link.on('sess-closed', onSessClosed);
+      link.on('sess-older', onSessOlder);     // v3.207 a phone asks for one page of older messages
       link.on('sess-items', (m) => d.send('link:sess', m));               // v3.100 a session this machine reads
       link.on('sess-end', (m) => d.send('link:sess', { ...m, end: true }));
       link.on('task-cancel', onTaskCancel);   // v3.48
@@ -756,6 +757,15 @@ function setupLink(d) {
     if (!reset && !items.length) return;
     const out = CHAT.linkItems(items);
     link?.sessPush(r.key, reset ? C.sessBackfill(out) : out, { reset });
+  }
+  /** v3.207 One page of older messages for an open read: the first request (no head) returns what the phone's backfill left
+   *  out of the loaded window, later ones page back from `head` (src/chat.js linkOlder). Never reads outside the session file. */
+  function onSessOlder({ key, head, before, reply }) {
+    const r = readers.get(key);
+    if (!r) return reply({ reason: 'unknown-session' });
+    const s = sessionOf(r.project, r.sid, r.controller);
+    if (!s.file) return reply({ reason: C.SESS_REASONS.includes(s.reason) ? s.reason : 'no-session' });
+    try { reply(CHAT.linkOlder(s.file, { head, before })); } catch { reply({ reason: 'no-session' }); }
   }
   function onSessClosed({ key, why }) {
     const r = readers.get(key);

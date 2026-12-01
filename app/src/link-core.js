@@ -359,6 +359,15 @@ function sessFrames(id, seq, items, reset = false) {
   if (cur.length || (reset && !out.length)) flush();
   return out;
 }
+/** v3.207 One page of older history → sess-older-items frames (same trimming and frame size as sess-items). Every frame
+ *  carries the page's new head and done; the last has last: true. A page with no items is one empty frame. */
+function sessOlderFrames(id, rid, items, head, done) {
+  const parts = sessFrames(id, 0, items).map((f) => f.items);
+  if (!parts.length) parts.push([]);
+  return parts.map((its, i) => ({ t: 'sess-older-items', id, rid, part: i, last: i === parts.length - 1, items: its, head: Math.max(0, Number(head) || 0), done: done === true }));
+}
+/** v3.207 A refused or failed older-page request: one empty last frame with the reason. */
+const sessOlderRefused = (id, rid, reason) => ({ t: 'sess-older-items', id, rid, part: 0, last: true, items: [], head: 0, done: false, reason: SESS_REASONS.includes(reason) ? reason : 'no-session' });
 /** What a new subscription gets first: the last SESS_BACKFILL_ITEMS items, at most SESS_BACKFILL_BYTES of them. */
 function sessBackfill(items) {
   const out = [];
@@ -448,6 +457,9 @@ function validateMessage(m) {
       return isId(m.id) && isId(m.project) && (m.sid == null || isId(m.sid)) ? { t: 'sess-open', id: m.id, project: m.project, ...(m.sid != null ? { sid: m.sid } : {}) } : null;
     case 'sess-keep':
       return isId(m.id) ? { t: 'sess-keep', id: m.id } : null;
+    case 'sess-older':   // v3.207 (cap 'sess-older'): one page of messages older than what the phone shows
+      return isId(m.id) && isId(m.rid) && (m.head == null || (Number.isSafeInteger(m.head) && m.head >= 0)) && (m.before == null || (typeof m.before === 'string' && m.before.length <= 120))
+        ? { t: 'sess-older', id: m.id, rid: m.rid, ...(m.head != null ? { head: m.head } : {}), ...(m.before ? { before: sessId(m.before, 120) } : {}) } : null;
     case 'sess-close':
       return isId(m.id) ? { t: 'sess-close', id: m.id } : null;
     case 'sess-end':
@@ -618,6 +630,7 @@ function ctlTurn({ enabled = true, busy, approval = false, type, start }) {
 const logEntry = (at, device, project, text, outcome) => ({ at: new Date(at).toISOString(), device, project, firstLine: cleanLine(String(text).split(/\r?\n/)[0], 120), outcome });
 
 module.exports = {
+  sessOlderFrames, sessOlderRefused,
   cleanTabs, sortTabs,
   PROTOCOL, CAPS, OUR_CAPS, HEARTBEAT_MS, HEARTBEAT_MISSES, PAIR_TTL_MS, MAX_FRAME, MAX_COMMAND, WORDS, CODE_WORDS, REASONS,
   MAX_BUNDLE, MAX_PACK, CHUNK, HANDOFF_REASONS, HANDOFF_STATUS, PROJ_OPS, PROJ_OP_REASONS,
