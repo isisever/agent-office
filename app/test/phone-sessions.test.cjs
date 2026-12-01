@@ -21,7 +21,7 @@ test('main.js derives running from the turn, not from the tab existing', () => {
   const src = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const fn = src.slice(src.indexOf('function ctlProjSessions'), src.indexOf("ipcMain.handle('chat:sessions'"));
   assert.ok(!/running:\s*Boolean\(t\)/.test(fn), 'running must not be Boolean(t)');
-  assert.ok(/CTLS\.openSessionRows\(/.test(fn) && /isTurnBusy|guiTurn/.test(fn));
+  assert.ok(/CTLS\.projectRows\(/.test(fn) && /isTurnBusy|guiTurn/.test(fn));
 });
 
 test('a fresh phone message starts a new session; without the flag it is typed into the current one', () => {
@@ -84,7 +84,7 @@ test('the wire keeps the sid of ctl-send and the host passes it on', () => {
 
 test('two open sessions in one project: a send naming the second lands in the second tab', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.match(src, /if \(op === 'send' && sid\) \{\s*const hit = ctlOpenSessions\(id\)\.find\(\(o\) => o\.sid === sid\);\s*if \(!hit\) return 'stale';\s*id = hit\.pid;/);
+  assert.match(src, /if \(op === 'send' && sid\) \{\s*const hit = ctlOpenSessions\(id\)\.find\(\(o\) => o\.sid === sid\);\s*if \(hit\) \{ id = hit\.pid; viaSid = true; \}/);
   assert.match(src, /\(r\.tab && !viaSid\)/);
 });
 
@@ -98,4 +98,34 @@ test('the phone lists exactly the open sessions: main first, no history, no dupl
   assert.deepEqual(CTLS.openSessionRows([]), []);
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.doesNotMatch(src.slice(src.indexOf('function ctlProjSessions')).split('\n}\n')[0], /recent: all/);
+});
+
+test('projectRows: sleeping rows follow the open ones, deduped, capped at 30, gated by the phone cap', () => {
+  const info = new Map([['s2', { title: 'Yeni oturum 2', at: 2000 }], ['s3', { prompt: 'third prompt', at: 3000 }], ['a', { title: 'open one', at: 1 }], ['m', { title: 'main slept', at: 9 }]]);
+  const open = [{ sid: 'b', title: 'second', busy: true }, { sid: 'a', title: 'first', main: true }];
+  const asleep = [{ sid: 's2' }, { sid: 's3' }, { sid: 's2' }, { sid: '' }, { sid: 'a' }, { sid: 'elsewhere' }, { sid: 'm' }];
+  const rows = CTLS.projectRows(open, asleep, info, true);
+  assert.deepEqual(rows.map((r) => [r.sid, r.running, r.main, r.sleeping === true]), [
+    ['a', false, true, false], ['b', true, false, false], ['s2', false, false, true], ['s3', false, false, true], ['m', false, false, true]]);
+  assert.equal(rows[2].title, 'Yeni oturum 2'); assert.equal(rows[2].at, 2000); assert.equal(rows[3].title, 'third prompt');
+  // an old phone (no cap) gets the open sessions only
+  assert.deepEqual(CTLS.projectRows(open, asleep, info, false).map((r) => r.sid), ['a', 'b']);
+  // the cap counts open rows first
+  const many = new Map(Array.from({ length: 40 }, (_, i) => [`x${i}`, { title: `t${i}`, at: i }]));
+  const big = CTLS.projectRows(open, Array.from({ length: 40 }, (_, i) => ({ sid: `x${i}` })), many, true);
+  assert.equal(big.length, 30); assert.deepEqual(big.slice(0, 2).map((r) => r.sid), ['a', 'b']);
+  assert.deepEqual(CTLS.sleepingRows([]), []);
+});
+
+test('the wire keeps the sleeping flag only on a not-running row; phones send cap sleep', () => {
+  const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', proj: { id: 'p1', name: 'P', engine: 'claude', status: 'idle', sessions: [
+    { sid: 'm', title: 'main', at: 5, running: true, main: true }, { sid: 's2', title: 'Yeni oturum 2', at: 2000, sleeping: true }, { sid: 's3', title: 'x', at: 1, running: true, sleeping: true }] } });
+  assert.deepEqual(ok.proj.sessions.map((s) => s.sleeping), [undefined, true, undefined]);
+  assert.ok(W.CTL_CAPS.includes('sleep'));
+});
+
+test('a send naming a sleeping session wakes its tab instead of answering stale', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const fn = src.slice(src.indexOf('function ctlOp('), src.indexOf('function ctlOp(') + 3000);
+  assert.match(fn, /asleep\.get\(x\)\?\.sessionId\) === sid[\s\S]{0,400}wakePid = pid[\s\S]{0,2000}wake\(wakePid\)[\s\S]{0,80}ctlQueue\.submit/);
 });

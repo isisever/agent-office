@@ -129,6 +129,8 @@ function readChat(file, cursor, fsm = fs, opts = {}) {
   return r;
 }
 
+const OLDER_ITEMS_MAX = 200;           // v3.207 messages in one sess-older reply
+const OLDER_BYTES_MAX = 256 * 1024;    // ...and about this many bytes of them
 const PAGE = 1024 * 1024;               // bytes of older history per page
 const PAGE_LINE_MAX = 64 * 1024 * 1024; // a single line longer than this is skipped by paging
 
@@ -480,4 +482,52 @@ function chatFileCurrent(known, { sid, configDir = null, exists = (f) => fs.exis
   return Boolean(exists(known.file));
 }
 
-module.exports = { chatFileCurrent, stripHeading, sessionList, sessionInfo, sessionNames, AGENT_TOOLS, agentFile, chatAgents, IMAGES_MAX, IMAGE_MAX, cleanImages, TAIL, TAIL_MAX, PAGE, STEP_MAX, readChatOlder, TEXT_MAX, LINK_TOOL_DETAIL, linkItems, chatItems, readChat, lastAnswer, toolDetail, toolName, sendRefused, menuKeys };
+/**
+ * v3.207 What a phone gets when it asks for older messages (link op sess-older): { items (link items), head, done }.
+ * Without `head` this is the first request: the window readChat loads is read again, the part of it before the phone's
+ * oldest key `before` (what its backfill left out) is returned, and `head` is where that window starts. With `head` it is
+ * one readChatOlder page. A page without messages moves on to the next one (up to a few) so a tap always shows something.
+ * @param {string} file
+ * @param {{ head?: number, before?: string }} [req]
+ */
+function linkOlder(file, req = {}, fsm = fs, opts = {}, page = PAGE) {
+  const { head, before } = req;
+  const max = opts.maxItems || OLDER_ITEMS_MAX;
+  const maxBytes = opts.maxBytes || OLDER_BYTES_MAX;
+  const fits = (items) => items.length <= max && JSON.stringify(items).length <= maxBytes;
+  let h = head;
+  let out = [];
+  if (!Number.isInteger(h)) {
+    let cursor = null;
+    let items = [];
+    h = undefined;
+    for (let n = 0; n < 8; n++) {
+      const x = readChat(file, cursor, fsm, opts);
+      if (x.reset) items = [];
+      if (x.head !== undefined && h === undefined) h = x.head;
+      cursor = x.cursor;
+      items.push(...x.items);
+      if (!x.more) break;
+    }
+    const at = before ? items.findIndex((it) => it.key === before) : -1;
+    out = linkItems(at > 0 ? items.slice(0, at) : []);
+    h = Number.isInteger(h) ? h : 0;
+    if (!fits(out)) {
+      // too much for one reply: keep the newest part. head 0 with done false tells the phone to ask again from its (new) oldest item
+      while (out.length > 1 && !fits(out)) out = out.slice(Math.ceil(out.length / 2));
+      return { items: out, head: 0, done: false };
+    }
+  }
+  let done = h <= 0;
+  for (let n = 0; !out.length && !done && n < 6; n++) {
+    let pg = page;
+    let o = readChatOlder(file, h, fsm, opts, pg);
+    let li = linkItems(o.items);
+    // a page with too many messages is read again smaller (the newest part of it): the head still continues with no gap
+    while (!fits(li) && pg > 16 * 1024) { pg = Math.floor(pg / 2); o = readChatOlder(file, h, fsm, opts, pg); li = linkItems(o.items); }
+    out = li; h = o.head; done = o.done;
+  }
+  return { items: out, head: h, done };
+}
+
+module.exports = { linkOlder, chatFileCurrent, stripHeading, sessionList, sessionInfo, sessionNames, AGENT_TOOLS, agentFile, chatAgents, IMAGES_MAX, IMAGE_MAX, cleanImages, TAIL, TAIL_MAX, PAGE, STEP_MAX, readChatOlder, TEXT_MAX, LINK_TOOL_DETAIL, linkItems, chatItems, readChat, lastAnswer, toolDetail, toolName, sendRefused, menuKeys };

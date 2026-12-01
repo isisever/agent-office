@@ -223,9 +223,10 @@ class CtlClient {
       this.peerCaps = Array.isArray(raw.caps) ? raw.caps.filter((c) => typeof c === 'string') : [];
       const ws = this.capWaits?.splice(0) || [];
       for (const w of ws) w(this.peerCaps);
+      this.onEvent({ t: 'peer-caps', caps: this.peerCaps });   // the phone shows features by cap (sess-older)
       return;
     }   // what this desktop understands (ctl2 = project screen, send, answer, stop)
-    if (raw?.t === 'sess-items' || raw?.t === 'sess-end') return this.onEvent(raw);   // the HQ session (hqSession)
+    if (raw?.t === 'sess-items' || raw?.t === 'sess-end' || raw?.t === 'sess-older-items') return this.onEvent(raw);   // the HQ session (hqSession)
     const m = W.validateCtl(raw);   // ctl2 answers: the Swift side parses them defensively
     if (!m) return;   // ping and hello are not used here
     if (m.t === 'ctl-view') this.view = m.view;

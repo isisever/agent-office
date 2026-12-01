@@ -161,3 +161,8 @@
 "Agent Office on your Mac is waiting for the VPN code." = "Mac'inizdeki Agent Office VPN kodunu bekliyor.";
 "This request is no longer open on the Mac" = "Bu istek Mac'te artık açık değil";
 "The code was not accepted" = "Kod kabul edilmedi";
+"1 inactive session" = "1 etkin olmayan oturum";
+"%lld inactive sessions" = "%lld etkin olmayan oturum";
+"Expanded" = "Açık";
+"Collapsed" = "Kapalı";
+"Load older messages" = "Eski mesajları yükle";

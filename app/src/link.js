@@ -62,6 +62,7 @@ class Link extends EventEmitter {
     // v3.100 reading a remote project's session (cap 'sess')
     this.sessOut = new Map();     // `${pub}/${id}` → a subscription a device holds on one of our projects
     this.sessIn = new Map();      // id → { pub, project }: sessions on other machines this device reads
+    this.sessOlders = new Map();   // v3.207 pub → times of its recent sess-older requests (rate limit)
     this.sessOpens = new Map();   // pub → times of its recent sess-open messages (rate limit)
     this.sessGapMs = o.sessGapMs || Math.ceil(1000 / C.SESS_FRAMES_PER_SEC);
     this.sessSweep = setInterval(() => this.sweepSess(), 30000);
@@ -1110,9 +1111,10 @@ class Link extends EventEmitter {
       if (cc && this.ctl2(d.pub)) this.write(conn, { t: 'ctl-vpn-state', at: this.now(), reqs: this.vpnAsks || [] });   // always, even empty: a reconnecting phone drops stale requests
       return;
     }
-    if (raw?.t === 'sess-open' || raw?.t === 'sess-keep' || raw?.t === 'sess-close') {
+    if (raw?.t === 'sess-open' || raw?.t === 'sess-keep' || raw?.t === 'sess-close' || raw?.t === 'sess-older') {
       const m = C.validateMessage(raw);
       if (!m) return onInvalid();
+      if (m.t === 'sess-older') return this.ctlSessOlder(conn, d, m);
       if (m.t === 'sess-open') return this.ctlSessOpen(conn, d, m);
       const s = this.sessOut.get(`${d.pub}/${m.id}`);
       if (!s) return;
@@ -1188,10 +1190,30 @@ class Link extends EventEmitter {
       if (!row) return reply({ error: 'unknown-project' });
       if (row.engine !== 'claude') return reply({ error: 'engine' });
       if (!this.listenerCount('ctl-proj')) return reply({ proj: { ...row, sessions: [] } });
-      this.emit('ctl-proj', { device: d, id: m.id, project: m.project, reply: (sessions, pending) => reply({ proj: { ...row, sessions: sessions || [], ...(pending?.length ? { pending } : {}) } }) });
+      this.emit('ctl-proj', { device: d, id: m.id, project: m.project, sleeping: this.peerHas(d.pub, 'sleep'), reply: (sessions, pending) => reply({ proj: { ...row, sessions: sessions || [], ...(pending?.length ? { pending } : {}) } }) });
     } else onInvalid();   // ctl-view, ctl-event, ctl-hq-status and answers only go to the phone
   }
   /** A controller reads the HQ session only (project 'hq'), with the same limits as a device reading a session. */
+  /** v3.207 (cap 'sess-older') a phone asks for one page of older messages of a session it has open: the host reads it
+   *  (emit 'sess-older'), the page goes back in sess-older-items frames. At most SESS_OLDER_PER_MIN requests a minute. */
+  ctlSessOlder(conn, d, m) {
+    // frames go out one per sessGapMs like a backfill, so a big page does not flood the link
+    const reply = (frames) => {
+      const next = () => { const f = frames.shift(); if (f && !conn.destroyed) this.write(conn, f); if (frames.length && !conn.destroyed) setTimeout(next, this.sessGapMs).unref?.(); };
+      next();
+    };
+    const refuse = (reason) => reply([C.sessOlderRefused(m.id, m.rid, reason)]);
+    const s = this.sessOut.get(`${d.pub}/${m.id}`);
+    if (!s) return refuse('unknown-session');
+    const now = this.now();
+    const hits = (this.sessOlders.get(d.pub) || []).filter((at) => now - at < 60000);
+    this.sessOlders.set(d.pub, hits);
+    if (hits.length >= 20) return refuse('rate-limited');
+    hits.push(now);
+    s.keptAt = now;
+    this.emit('sess-older', { key: s.key, device: d, id: m.id, project: s.project, ...(m.head !== undefined ? { head: m.head } : {}), ...(m.before ? { before: m.before } : {}),
+      reply: (res) => (res && Array.isArray(res.items) ? reply(C.sessOlderFrames(m.id, m.rid, res.items, res.head, res.done)) : refuse(res?.reason)) });
+  }
   ctlSessOpen(conn, d, m) {
     const end = (reason) => { if (!conn.destroyed) this.write(conn, { t: 'sess-end', id: m.id, reason }); };
     const ctl2 = this.ctl2(d.pub);

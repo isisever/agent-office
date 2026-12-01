@@ -11,7 +11,9 @@ struct ProjectView: View {
   private var project: Project? { link.projects.first { $0.id == projectId } }
   private var detail: ProjectDetail { link.details[projectId] ?? ProjectDetail() }
   private var running: [ProjectSession] { detail.sessions.filter { $0.running } }
-  private var recent: [ProjectSession] { detail.sessions.filter { !$0.running } }
+  private var recent: [ProjectSession] { detail.sessions.filter { !$0.running && !$0.sleeping } }
+  private var inactive: [ProjectSession] { detail.sessions.filter { $0.sleeping && !$0.running } }
+  @State private var showInactive = false
 
   var body: some View {
     ScrollView {
@@ -50,7 +52,8 @@ struct ProjectView: View {
           EmptyState(icon: "tray", title: "No sessions yet", detail: "Send a message to start one.")
         } else {
           if !running.isEmpty { sectionTitle("Running now"); ForEach(running) { row($0) } }
-          if !recent.isEmpty { sectionTitle("Recent"); ForEach(recent) { row($0) } }
+          if !recent.isEmpty || !inactive.isEmpty { sectionTitle("Recent"); ForEach(recent) { row($0) } }
+          if !inactive.isEmpty { inactiveGroup }
         }
         }
       }
@@ -62,7 +65,7 @@ struct ProjectView: View {
     .navigationTitle(project?.name ?? "")
     .navigationBarTitleDisplayMode(.inline)
     .navigationDestination(isPresented: $showFirst) {
-      if let s = running.first ?? detail.sessions.first { SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title) }
+      if let s = running.first ?? detail.sessions.first(where: { !$0.sleeping }) { SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title) }
     }
     .onAppear { link.requestProject(projectId) }
     .onAppear { link.projectVisible(projectId, true) }
@@ -84,12 +87,30 @@ struct ProjectView: View {
     Text(key).font(.footnote.weight(.semibold)).foregroundColor(Theme.muted).textCase(.uppercase).padding(.top, Space.s)
   }
 
+  /// One collapsed row ("2 inactive sessions"); tapping it lists the sleeping sessions, tapping again collapses.
+  @ViewBuilder private var inactiveGroup: some View {
+    Button { withAnimation(.easeInOut(duration: 0.2)) { showInactive.toggle() } } label: {
+      HStack(spacing: Space.m) {
+        Image(systemName: "moon.zzz").font(.subheadline).foregroundColor(Theme.muted)
+        Text(inactive.count == 1 ? "1 inactive session" : "\(inactive.count) inactive sessions").font(.subheadline.weight(.medium)).foregroundColor(Theme.text)
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted)
+          .rotationEffect(.degrees(showInactive ? 90 : 0))
+      }
+      .card()
+    }
+    .buttonStyle(.plain)
+    .accessibilityValue(showInactive ? Text("Expanded") : Text("Collapsed"))
+    if showInactive { ForEach(inactive) { row($0) } }
+  }
+
   private func row(_ s: ProjectSession) -> some View {
     NavigationLink {
       SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title)
     } label: {
       HStack(spacing: Space.m) {
-        Circle().fill(s.running ? Theme.working : Theme.idle.opacity(0.5)).frame(width: 9, height: 9)
+        if s.sleeping { Image(systemName: "moon.zzz").font(.caption).foregroundColor(Theme.muted).frame(width: 9) }
+        else { Circle().fill(s.running ? Theme.working : Theme.idle.opacity(0.5)).frame(width: 9, height: 9) }
         VStack(alignment: .leading, spacing: 3) {
           Text(s.title.isEmpty ? String(localized: "Untitled session") : s.title)
             .font(.subheadline.weight(.medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
@@ -260,10 +281,32 @@ struct SessionView: View {
   @State private var composerRequest = ComposerRequest()
   @State private var sentFresh = false   // set from link.freshStarted: the first send of the "New message" screen starts the new session; later ones follow it (the main session)
   @State private var followMain = false   // a send goes to the main tab, so the reply is read from its session
+  @State private var olderAnchor: String?   // the item that was first before older messages were loaded (an item key, mapped to its row afterwards: step rows change id when they merge)
+  @State private var lastPrependTick = 0
+  @State private var reachedEnd = false     // the first jump to the end happened with messages shown
+  @State private var userScrolled = false   // the reader dragged the transcript: only then does reaching the top load older messages by itself
 
   private var liveSid: String? { followMain ? nil : sid }
   private var stream: Stream { link.streams[WorkletModel.streamKey(projectId, liveSid)] ?? Stream() }
   private var project: Project? { link.projects.first { $0.id == projectId } }
+  private var showOlder: Bool { link.olderSupported && !stream.olderDone && !stream.items.isEmpty }
+
+  private func requestOlder() {
+    guard !stream.olderLoading else { return }
+    olderAnchor = stream.items.first?.id
+    link.loadOlder(projectId, sid: liveSid)
+  }
+
+  /// The row now showing an item (a run of tool steps is one row).
+  private func rowId(of itemId: String) -> String? {
+    rows.first { row in
+      switch row {
+      case .item(let i): return i.id == itemId
+      case .steps(let list): return list.contains { $0.id == itemId }
+      }
+    }?.id
+  }
+
   private var canStop: Bool { project?.status == "working" || project?.status == "approval" }
 
   /// Runs of three or more tool steps collapse into one compact line.
@@ -284,6 +327,17 @@ struct SessionView: View {
       ScrollView {
         LazyVStack(spacing: 6) {
           if !link.isOnline { OfflineBanner(text: "Offline. Messages can't be sent right now.").padding(.bottom, Space.s) }
+          if showOlder {
+            Button { requestOlder() } label: {
+              HStack(spacing: 6) {
+                if stream.olderLoading { ProgressView().controlSize(.small) }
+                Text("Load older messages").font(.footnote.weight(.medium))
+              }
+              .frame(maxWidth: .infinity).padding(.vertical, Space.s)
+            }
+            .buttonStyle(.plain).foregroundColor(Theme.accent).disabled(stream.olderLoading)
+            .onAppear { if reachedEnd && userScrolled { requestOlder() } }
+          }
           if stream.items.isEmpty {
             if stream.ended != nil && link.isOnline {
               StartingRow(text: stream.ended == "no-session" ? "Waiting for this session to start." : "Reconnecting to the session.")
@@ -304,9 +358,22 @@ struct SessionView: View {
         .padding(.horizontal, Space.l).padding(.top, Space.s)
       }
       .dismissKeyboardOnTapOutside()
-      .onChange(of: stream.items.count) { _ in withAnimation { proxy.scrollTo("end") } }
+            .onChange(of: stream.items.count) { _ in
+        if stream.prependTick != lastPrependTick {   // older messages were prepended: keep the reader where they were
+          lastPrependTick = stream.prependTick
+          if let a = olderAnchor, let row = rowId(of: a) { proxy.scrollTo(row, anchor: .top) }
+          olderAnchor = nil
+          return
+        }
+        withAnimation { proxy.scrollTo("end") }
+        if !stream.items.isEmpty { reachedEnd = true }
+      }
       .onChange(of: link.asksFor(projectId).count) { _ in withAnimation { proxy.scrollTo("end") } }
-      .onAppear { proxy.scrollTo("end") }
+      .onAppear {
+        proxy.scrollTo("end")
+        if !stream.items.isEmpty { reachedEnd = true }
+      }
+      .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in userScrolled = true })
     }
     .background(Theme.background)
     .navigationTitle(title.isEmpty ? (project?.name ?? "") : title)

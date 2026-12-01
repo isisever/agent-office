@@ -100,6 +100,7 @@ struct ProjectSession: Identifiable, Equatable {
   var at: Int
   var running: Bool
   var main: Bool
+  var sleeping: Bool = false   // a tab the Mac put to sleep: listed under "inactive sessions", opened read-only
   var date: Date { Date(timeIntervalSince1970: at > 100_000_000_000 ? Double(at) / 1000 : Double(at)) }
 }
 
@@ -152,6 +153,11 @@ struct Stream: Equatable {
   var ended: String?
   var lastSeq = 0
   var received = false
+  var olderHead: Int?        // v3.207: the desktop's cursor into this session's older history (nil until the first page)
+  var olderDone = false      // no older messages are left (or the desktop cannot page)
+  var olderLoading = false
+  var prependTick = 0        // +1 for every older page that added items (the screen keeps its scroll position on it)
+  var olderCount = 0         // items prepended from older pages: they do not count against the live cap
 }
 
 struct SendIssue: Equatable {
@@ -220,6 +226,8 @@ final class WorkletModel: ObservableObject {
   private var ipc: IPC?
   private var pending = Data()
   private var openIds: [String: String] = [:]          // stream key -> the sess-open request id
+  private var olderBuf: [String: (rid: String, st: Stream)] = [:]   // stream key -> the frames of the older page being received
+  @Published private(set) var olderSupported = false   // the desktop advertised cap 'sess-older'
   private var wanted: [String: (project: String, sid: String?)] = [:]
   private var attempts: [String: Int] = [:]
   private var pendingAcks: [String: PendingAck] = [:]
@@ -503,6 +511,25 @@ final class WorkletModel: ObservableObject {
     wanted[key] = nil
     if let id = openIds.removeValue(forKey: key) { send(["t": "send", "msg": ["t": "sess-close", "id": id]]) }
     if key != "hq" && !isDemo { streams[key] = nil }
+  }
+
+  /// v3.207: asks the desktop for the next page of messages older than what this screen shows; the reply is a sess-older-items page.
+  func loadOlder(_ project: String, sid: String? = nil) {
+    let key = Self.streamKey(project, sid)
+    guard !isDemo, isOnline, olderSupported, let id = openIds[key], var st = streams[key], !st.olderLoading, !st.olderDone, let first = st.items.first else { return }
+    let rid = newId("o")
+    st.olderLoading = true
+    streams[key] = st
+    olderBuf[key] = (rid, Stream())
+    var msg: [String: Any] = ["t": "sess-older", "id": id, "rid": rid]
+    if let head = st.olderHead { msg["head"] = head } else { msg["before"] = first.id }
+    send(["t": "send", "msg": msg])
+    Task { [weak self] in   // a lost reply must not leave the button spinning
+      try? await Task.sleep(nanoseconds: 25_000_000_000)
+      guard let self, self.olderBuf[key]?.rid == rid else { return }
+      self.olderBuf[key] = nil
+      self.streams[key]?.olderLoading = false
+    }
   }
 
   private func open(_ key: String) {
@@ -827,16 +854,50 @@ final class WorkletModel: ObservableObject {
             let items = msg["items"] as? [[String: Any]] else { return }
       var st = streams[key] ?? Stream()
       let seq = msg["seq"] as? Int ?? 0
-      if msg["reset"] as? Bool == true { st.items = []; st.toolResults = [:] }
-      else if seq > st.lastSeq + 1 && st.received { openIds[key] = nil; streams[key] = st; open(key); return }   // missed a batch: start over
+      if msg["reset"] as? Bool == true { st.items = []; st.toolResults = [:]; st.olderHead = nil; st.olderDone = false; st.olderLoading = false; st.olderCount = 0; olderBuf[key] = nil }
+      else if seq > st.lastSeq + 1 && st.received { openIds[key] = nil; olderBuf[key] = nil; st.olderLoading = false; streams[key] = st; open(key); return }   // missed a batch: start over
       st.lastSeq = seq; st.received = true; st.ended = nil
       attempts[key] = 0
       for it in items { Self.apply(it, to: &st) }
-      if st.items.count > 400 { st.items.removeFirst(st.items.count - 400) }
+      let cap = 400 + st.olderCount   // loaded older pages do not count against the live cap
+      if st.items.count > cap {
+        let extra = st.items.count - cap
+        st.items.removeFirst(extra)
+        if st.olderCount > 0 { st.olderCount = max(0, st.olderCount - extra); st.olderHead = nil; st.olderDone = false }   // older items were trimmed: the next page is derived from the oldest one left, so they can be fetched again
+      }
       streams[key] = st
+    case "sess-older-items":
+      guard let id = msg["id"] as? String, let rid = msg["rid"] as? String, let key = openIds.first(where: { $0.value == id })?.key,
+            var buf = olderBuf[key], buf.rid == rid, var st = streams[key], let items = msg["items"] as? [[String: Any]] else { return }
+      for it in items { Self.apply(it, to: &buf.st) }
+      olderBuf[key] = buf
+      guard msg["last"] as? Bool == true else { return }
+      olderBuf[key] = nil
+      let have = Set(st.items.map { $0.id })
+      let fresh = buf.st.items.filter { !have.contains($0.id) }
+      st.items.insert(contentsOf: fresh, at: 0)
+      st.olderCount += fresh.count
+      if !fresh.isEmpty { st.prependTick += 1 }
+      for (k, v) in buf.st.toolResults where st.toolResults[k] == nil { st.toolResults[k] = v }
+      if let reason = msg["reason"] as? String {   // refused: nothing was paged, so no cursor or done flag is taken from the reply
+        if reason == "outdated" { st.olderDone = true }
+      } else if msg["done"] as? Bool == true {
+        st.olderDone = true
+      } else if let head = msg["head"] as? Int, head > 0 {
+        st.olderHead = head
+      } else {   // head 0 and not done: the page was cut to fit; the next request names the oldest item again (empty: stop, so a tap cannot loop)
+        st.olderHead = nil
+        if fresh.isEmpty { st.olderDone = true }
+      }
+      st.olderLoading = false
+      streams[key] = st
+    case "peer-caps":
+      olderSupported = (msg["caps"] as? [String] ?? []).contains("sess-older")
     case "sess-end":
       guard let id = msg["id"] as? String, let key = openIds.first(where: { $0.value == id })?.key else { return }
       openIds[key] = nil
+      olderBuf[key] = nil
+      streams[key, default: Stream()].olderLoading = false
       streams[key, default: Stream()].ended = msg["reason"] as? String ?? "ended"
       streams[key]?.received = false
       scheduleReopen(key)
@@ -854,7 +915,7 @@ final class WorkletModel: ObservableObject {
       }
       let list = (proj["sessions"] as? [[String: Any]] ?? []).compactMap { d -> ProjectSession? in
         guard let sid = d["sid"] as? String else { return nil }
-        return ProjectSession(id: sid, title: d["title"] as? String ?? "", at: d["at"] as? Int ?? 0, running: d["running"] as? Bool ?? false, main: d["main"] as? Bool ?? false)
+        return ProjectSession(id: sid, title: d["title"] as? String ?? "", at: d["at"] as? Int ?? 0, running: d["running"] as? Bool ?? false, main: d["main"] as? Bool ?? false, sleeping: d["sleeping"] as? Bool ?? false)
       }
       details[project] = ProjectDetail(sessions: list, loaded: true, failed: false)
       let pending = (proj["pending"] as? [[String: Any]] ?? []).compactMap { Self.ask($0, project: project) }
@@ -936,7 +997,7 @@ final class WorkletModel: ObservableObject {
   private func resetData() {
     projects = []; groups = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; queuedSend = [:]; queuedById = [:]; waitingAcks = [:]; busy = []
     vpnRequests = []; vpnIssue = nil
-    outbox = []; reports = []; reportsLoaded = false; openIds = [:]; wanted = [:]; watched = [:]; pendingAcks = [:]
+    outbox = []; reports = []; reportsLoaded = false; openIds = [:]; olderBuf = [:]; olderSupported = false; wanted = [:]; watched = [:]; pendingAcks = [:]
     keepTask?.cancel(); keepTask = nil
   }
 

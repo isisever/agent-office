@@ -7461,12 +7461,19 @@ function ctlAttach(device, m) {
 function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, delivered, sid }) {
   id = String(id);
   let viaSid = false;
+  let wakePid = null;   // a sleeping tab to wake, only once the message has passed every check
   if (op === 'retry') return ctlRetry({ load: loadHqBoard, save: saveHqBoard, maxOpen: HQ.MAX_OPEN, writable: stateWritable, brief: (tid) => { const f = HQ.taskFile(hqDir(), tid, 'brief.md'); return f ? fs.readFileSync(f, 'utf8') : ''; }, dispatch: (args) => hqDispatch(args, { keepRequest: true }) }, id);   // a phone's HQ Retry: the id is a board task
   // a send names the open session it is for: it goes to the tab running that session, never to the project's first one
   if (op === 'send' && sid) {
     const hit = ctlOpenSessions(id).find((o) => o.sid === sid);
-    if (!hit) return 'stale';
-    id = hit.pid; viaSid = true;
+    if (hit) { id = hit.pid; viaSid = true; }
+    else {   // v3.206 a sleeping tab's session: wake that tab (the sidebar's wake path), then the message waits in the queue until it is ready
+      const rr = P.resolvePty(state, id);
+      const pid = rr && !rr.tab ? P.ptyIdsOf(rr.project).find((x) => !terms.has(x) && validSid(asleep.get(x)?.sessionId) === sid) : null;
+      if (!pid) return 'stale';
+      wakePid = pid;
+      id = pid; viaSid = true;
+    }
   }
   const r = P.resolvePty(state, id);
   // v3.190 an ANSWER may target any chat session (HQ, a personal workspace, a desk tab): the ask itself says where it runs
@@ -7482,6 +7489,7 @@ function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, 
     // the phone's files are only consumed once the message is really delivered (now, or later from the queue)
     const files = attachments || null;
     const settle = (used) => { if (files) phoneUploads.settle(device, files, used); };
+    if (wakePid) wake(wakePid);
     const res = ctlQueue.submit(id, text, { late, delivered: files ? () => { settle(true); delivered?.(); } : delivered, fresh: fresh === true });
     if (res === 'ok') settle(true); else if (res !== 'queued') settle(false);
     return res;
@@ -7613,7 +7621,7 @@ function ctlOpenSessions(projectId) {
   }, projectId);
 }
 /** v3.178 the sessions of one project for a phone: exactly the tabs open on the desktop (a closed tab or an ended session is not listed), the main one first. */
-function ctlProjSessions(id) {
+function ctlProjSessions(id, { sleeping: withSleeping = false } = {}) {
   id = String(id);
   const r = P.resolvePty(state, id);
   if (!r || r.tab) return { sessions: [] };
@@ -7628,7 +7636,10 @@ function ctlProjSessions(id) {
     else { const claude = readJson(Z.claudePidFile(o.configDir, app.getPath('home'), o.t.pid)); const sid = validSid(claude?.sessionId); busy = Boolean(R.isTurnBusy({ claude, office: sid ? office()?.readSession(sid) : undefined })); }
     return { sid: o.sid, title: row?.title || row?.prompt, busy, main: o.main };
   });
-  return { sessions: CTLS.openSessionRows(rows), pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask) };
+  // v3.206 sleeping tabs (put to sleep by the idle sleeper, session id saved) are listed too, flagged `sleeping`
+  const info = new Map(all.map((x) => [x.id, x]));
+  const sleepers = P.ptyIdsOf(r.project).filter((pid) => !terms.has(pid) && asleep.has(pid)).map((pid) => ({ sid: validSid(asleep.get(pid)?.sessionId) || '' }));
+  return { sessions: CTLS.projectRows(rows, sleepers, info, withSleeping), pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask) };
 }
 ipcMain.handle('chat:sessions', (_e, id) => chatSessionsOf(String(id), terms.get(String(id))) || []);
 ipcMain.handle('chat:resume', (_e, id, sid) => {
