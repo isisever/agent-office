@@ -253,7 +253,7 @@ function cleanCtlSelection(list) {
 }
 function cleanCtlSession(s) {
   if (!s || !isId(s.sid) || !isInt(s.at)) return null;
-  return { sid: s.sid, title: cleanLine(s.title, 80), at: s.at, running: s.running === true, main: s.main === true };
+  return { sid: s.sid, title: cleanLine(s.title, 80), at: s.at, running: s.running === true, main: s.main === true, ...(s.sleeping === true && s.running !== true ? { sleeping: true } : {}) };
 }
 function cleanCtlProj(p) {
   const base = cleanCtlProject({ ...p, sessions: 0, working: 0 });

@@ -100,6 +100,7 @@ struct ProjectSession: Identifiable, Equatable {
   var at: Int
   var running: Bool
   var main: Bool
+  var sleeping: Bool = false   // a tab the Mac put to sleep: listed under "inactive sessions", opened read-only
   var date: Date { Date(timeIntervalSince1970: at > 100_000_000_000 ? Double(at) / 1000 : Double(at)) }
 }
 
@@ -854,7 +855,7 @@ final class WorkletModel: ObservableObject {
       }
       let list = (proj["sessions"] as? [[String: Any]] ?? []).compactMap { d -> ProjectSession? in
         guard let sid = d["sid"] as? String else { return nil }
-        return ProjectSession(id: sid, title: d["title"] as? String ?? "", at: d["at"] as? Int ?? 0, running: d["running"] as? Bool ?? false, main: d["main"] as? Bool ?? false)
+        return ProjectSession(id: sid, title: d["title"] as? String ?? "", at: d["at"] as? Int ?? 0, running: d["running"] as? Bool ?? false, main: d["main"] as? Bool ?? false, sleeping: d["sleeping"] as? Bool ?? false)
       }
       details[project] = ProjectDetail(sessions: list, loaded: true, failed: false)
       let pending = (proj["pending"] as? [[String: Any]] ?? []).compactMap { Self.ask($0, project: project) }

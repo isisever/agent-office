@@ -11,7 +11,9 @@ struct ProjectView: View {
   private var project: Project? { link.projects.first { $0.id == projectId } }
   private var detail: ProjectDetail { link.details[projectId] ?? ProjectDetail() }
   private var running: [ProjectSession] { detail.sessions.filter { $0.running } }
-  private var recent: [ProjectSession] { detail.sessions.filter { !$0.running } }
+  private var recent: [ProjectSession] { detail.sessions.filter { !$0.running && !$0.sleeping } }
+  private var inactive: [ProjectSession] { detail.sessions.filter { $0.sleeping && !$0.running } }
+  @State private var showInactive = false
 
   var body: some View {
     ScrollView {
@@ -50,7 +52,8 @@ struct ProjectView: View {
           EmptyState(icon: "tray", title: "No sessions yet", detail: "Send a message to start one.")
         } else {
           if !running.isEmpty { sectionTitle("Running now"); ForEach(running) { row($0) } }
-          if !recent.isEmpty { sectionTitle("Recent"); ForEach(recent) { row($0) } }
+          if !recent.isEmpty || !inactive.isEmpty { sectionTitle("Recent"); ForEach(recent) { row($0) } }
+          if !inactive.isEmpty { inactiveGroup }
         }
         }
       }
@@ -84,12 +87,30 @@ struct ProjectView: View {
     Text(key).font(.footnote.weight(.semibold)).foregroundColor(Theme.muted).textCase(.uppercase).padding(.top, Space.s)
   }
 
+  /// One collapsed row ("2 inactive sessions"); tapping it lists the sleeping sessions, tapping again collapses.
+  @ViewBuilder private var inactiveGroup: some View {
+    Button { withAnimation(.easeInOut(duration: 0.2)) { showInactive.toggle() } } label: {
+      HStack(spacing: Space.m) {
+        Image(systemName: "moon.zzz").font(.subheadline).foregroundColor(Theme.muted)
+        Text("\(inactive.count) inactive sessions").font(.subheadline.weight(.medium)).foregroundColor(Theme.text)
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted)
+          .rotationEffect(.degrees(showInactive ? 90 : 0))
+      }
+      .card()
+    }
+    .buttonStyle(.plain)
+    .accessibilityValue(showInactive ? Text("Expanded") : Text("Collapsed"))
+    if showInactive { ForEach(inactive) { row($0) } }
+  }
+
   private func row(_ s: ProjectSession) -> some View {
     NavigationLink {
       SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title)
     } label: {
       HStack(spacing: Space.m) {
-        Circle().fill(s.running ? Theme.working : Theme.idle.opacity(0.5)).frame(width: 9, height: 9)
+        if s.sleeping { Image(systemName: "moon.zzz").font(.caption).foregroundColor(Theme.muted).frame(width: 9) }
+        else { Circle().fill(s.running ? Theme.working : Theme.idle.opacity(0.5)).frame(width: 9, height: 9) }
         VStack(alignment: .leading, spacing: 3) {
           Text(s.title.isEmpty ? String(localized: "Untitled session") : s.title)
             .font(.subheadline.weight(.medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)

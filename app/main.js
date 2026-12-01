@@ -7628,7 +7628,12 @@ function ctlProjSessions(id) {
     else { const claude = readJson(Z.claudePidFile(o.configDir, app.getPath('home'), o.t.pid)); const sid = validSid(claude?.sessionId); busy = Boolean(R.isTurnBusy({ claude, office: sid ? office()?.readSession(sid) : undefined })); }
     return { sid: o.sid, title: row?.title || row?.prompt, busy, main: o.main };
   });
-  return { sessions: CTLS.openSessionRows(rows), pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask) };
+  // v3.206 sleeping tabs (put to sleep by the idle sleeper, session id saved) are listed too, flagged `sleeping`
+  const info = new Map(all.map((x) => [x.id, x]));
+  const sleepers = P.ptyIdsOf(r.project).filter((pid) => !terms.has(pid) && asleep.has(pid)).map((pid) => ({ sid: validSid(asleep.get(pid)?.sessionId) || '' }));
+  const openRows = CTLS.openSessionRows(rows);
+  const sleeping = CTLS.sleepingRows(sleepers, info, new Set(openRows.map((x) => x.sid)));
+  return { sessions: openRows.concat(sleeping).slice(0, 30), pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask) };
 }
 ipcMain.handle('chat:sessions', (_e, id) => chatSessionsOf(String(id), terms.get(String(id))) || []);
 ipcMain.handle('chat:resume', (_e, id, sid) => {

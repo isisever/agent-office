@@ -99,3 +99,21 @@ test('the phone lists exactly the open sessions: main first, no history, no dupl
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.doesNotMatch(src.slice(src.indexOf('function ctlProjSessions')).split('\n}\n')[0], /recent: all/);
 });
+
+test('sleeping tabs are listed after the open sessions, flagged, deduplicated and never running', () => {
+  const info = new Map([['s2', { title: 'Yeni oturum 2', at: 2000 }], ['s3', { prompt: 'third prompt', at: 3000 }], ['a', { title: 'open one', at: 1 }]]);
+  const rows = CTLS.sleepingRows([{ sid: 's2' }, { sid: 's3' }, { sid: 's2' }, { sid: '' }, { sid: 'a' }, { sid: 'gone' }], info, new Set(['a']));
+  assert.deepEqual(rows.map((r) => [r.sid, r.title, r.at, r.running, r.main, r.sleeping]), [
+    ['s2', 'Yeni oturum 2', 2000, false, false, true], ['s3', 'third prompt', 3000, false, false, true], ['gone', 'Session', 0, false, false, true]]);
+  assert.deepEqual(CTLS.sleepingRows([]), []);
+});
+
+test('the wire keeps the sleeping flag only on a not-running row, and main.js lists the sleepers', () => {
+  const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', proj: { id: 'p1', name: 'P', engine: 'claude', status: 'idle', sessions: [
+    { sid: 'm', title: 'main', at: 5, running: true, main: true }, { sid: 's2', title: 'Yeni oturum 2', at: 2000, sleeping: true }, { sid: 's3', title: 'x', at: 1, running: true, sleeping: true }] } });
+  assert.deepEqual(ok.proj.sessions.map((s) => s.sleeping), [undefined, true, undefined]);
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const fn = src.slice(src.indexOf('function ctlProjSessions'), src.indexOf("ipcMain.handle('chat:sessions'"));
+  assert.match(fn, /CTLS\.sleepingRows\(/);
+  assert.match(fn, /asleep\.has\(pid\)/);
+});

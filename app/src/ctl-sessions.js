@@ -29,6 +29,25 @@ function openSessionRows(open = [], now = Date.now()) {
 }
 
 /**
+ * v3.206 The sleeping tabs of a project (no process, a saved session id) as phone rows: `sleeping: true`, never running,
+ * title and last activity from the session's transcript listing. A session already listed as open is skipped.
+ * @param {{ sid?: string }[]} asleep one per sleeping tab
+ * @param {Map<string, { title?: string, prompt?: string, at?: number }>} info the transcript listing by session id
+ * @param {Set<string>} [taken] session ids already listed
+ */
+function sleepingRows(asleep = [], info = new Map(), taken = new Set()) {
+  const out = [];
+  const seen = new Set(taken);
+  for (const a of asleep) {
+    if (!a || !a.sid || seen.has(a.sid)) continue;
+    seen.add(a.sid);
+    const row = info.get(a.sid);
+    out.push({ sid: a.sid, title: String(row?.title || row?.prompt || 'Session').slice(0, 80), at: Number(row?.at) || 0, running: false, main: false, sleeping: true });
+  }
+  return out;
+}
+
+/**
  * The open engine tabs of a project with the transcript session each one is on. Every tab resolves its own session
  * (its live session first, else the one its pid file names); a tab with none yet is skipped, never another tab's.
  * @param {string[]} ptyIds the project's pty ids, main tab first
@@ -67,4 +86,4 @@ function tabIdle({ gui = false, asks = 0, busy = false, pidIdle = false } = {}) 
   return gui ? !(asks > 0 || busy) : Boolean(pidIdle);
 }
 
-module.exports = { collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };
+module.exports = { sleepingRows, collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };
