@@ -29,7 +29,7 @@ export function studioSections(items, colors = {}) {
 /**
  * Splits the pinned items off the sections: they form one leading section (`pinned: true`, in pin order, whatever group
  * they are in) and leave their own group, so a pinned project is shown once. Empty pinned list = sections unchanged.
- * @template {{ id: string, group?: string }} T
+ * @template {{ id: string, group?: string, remote?: boolean }} T
  * @param {T[]} items every project item @param {string[]} pinned project ids in pin order
  * @param {Record<string, string>} [colors]
  * @returns {{ name: string, items: T[], color: string, pinned?: boolean }[]}
