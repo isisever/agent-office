@@ -567,12 +567,13 @@ const mayAccounts = (devices, secrets, remotePub) => isOwn(devices, secrets, rem
  */
 function snapshotOf(projects, office, attention = new Map(), groupColors = {}) {
   const byName = new Map((office?.projects || []).map((p) => [p.name, p]));
-  const idOf = new Map(projects.map((p) => [p.name, p.id]));
+  const idOf = new Map(projects.filter((p) => !p.personal).map((p) => [p.name, p.id]));
   // v3.184 only the projects the sidebar lists (`listed: false` = HQ, personal workspace) take part in groups
   const grouped = projects.map((p) => (p.listed === false ? { ...p, group: '' } : p));
   const groupList = groupsOf(grouped, groupColors);
   const canon = new Map(groupList.map((g) => [groupKeyOf(g.name), g.name]));
-  const list = projects.slice(0, 50).map((p) => {
+  // a member's personal workspace is never remote (the phone cannot open or message it), so it is not published at all
+  const list = projects.filter((p) => !p.personal).slice(0, 50).map((p) => {
     const o = byName.get(p.name) || {};
     // v3.179 `live` is the tab's own state (a GUI chat's open ask / running turn): it counts before the transcript shows it
     const status = (o.waiting || p.live === 'approval') ? 'approval' : (o.isBossBusy || o.working > 0 || p.live === 'working') ? 'working' : 'idle';
@@ -587,7 +588,9 @@ function snapshotOf(projects, office, attention = new Map(), groupColors = {}) {
     id: String(w.id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 64) || 'w', project: idOf.get(w.project), type: w.type, description: w.description,
     ...(w.tool ? { tool: w.tool } : {}), ...(w.spawnAt ? { spawnAt: w.spawnAt } : {}), ...(w.doneAt ? { doneAt: w.doneAt, isOk: w.isOk !== false } : {}),
   }));
-  return cleanSnapshot({ projects: list, workers, delivered: office?.delivered || 0, groups: groupList });
+  // the TODAY total must match what the phone can see: deliveries of hidden personal workspaces are subtracted
+  const hidden = projects.filter((p) => p.personal).reduce((n, p) => n + (byName.get(p.name)?.delivered || 0), 0);
+  return cleanSnapshot({ projects: list, workers, delivered: Math.max(0, (office?.delivered || 0) - hidden), groups: groupList });
 }
 
 /** v3.46 what one device gets: a device without the manage cap sees no worker descriptions (task text). */
