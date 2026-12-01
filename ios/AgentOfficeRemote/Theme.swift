@@ -122,6 +122,8 @@ struct ConnectionBadge: View {
 }
 
 func relativeTime(_ date: Date) -> String {
+  // Within a few seconds of now, or ahead of it (clock skew between the Mac and the phone): "just now", never "in 0 sec."
+  if date.timeIntervalSinceNow > -5 { return String(localized: "Just now") }
   let f = RelativeDateTimeFormatter()
   f.unitsStyle = .short
   f.locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")

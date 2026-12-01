@@ -7597,16 +7597,14 @@ function ctlOpNow(op, id, { askId, answer }, r, t) {
 function ctlOpenSessions(projectId) {
   const r = P.resolvePty(state, projectId);
   if (!r || r.tab) return [];
-  const out = [];
-  for (const pid of P.ptyIdsOf(r.project)) {
+  return CTLS.collectOpen(P.ptyIdsOf(r.project), (pid) => {
     const t = terms.get(pid);
     const tr = t && P.resolvePty(state, pid);
-    if (!tr) continue;
+    if (!tr) return null;
     const { configDir } = A.accountOf(state, tr.project);
-    const sid = validSid(t.sessionId?.() || '') || (pid === projectId ? chatSession(pid, tr, configDir) : '');
-    if (sid) out.push({ pid, sid, t, tr, configDir, main: pid === projectId });
-  }
-  return out;
+    // every tab names its own session: its live one, else the one its pid file holds (a terminal tab has no sessionId())
+    return { sid: validSid(t.sessionId?.() || '') || chatSession(pid, tr, configDir), t, tr, configDir };
+  }, projectId);
 }
 /** v3.178 the sessions of one project for a phone: exactly the tabs open on the desktop (a closed tab or an ended session is not listed), the main one first. */
 function ctlProjSessions(id) {
