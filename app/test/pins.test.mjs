@@ -55,7 +55,7 @@ test('a pinned project is shown once, in a leading section, out of its group', (
   assert.deepEqual(sec[0].items.map((x) => x.id), ['c', 'a']);
   const all = sec.flatMap((x) => x.items.map((i) => i.id));
   assert.deepEqual([...all].sort(), ['a', 'b', 'c']);
-  assert.deepEqual(sec.slice(1).map((x) => [x.name, x.items.map((i) => i.id)]), [['MY', ['b']]]);
+  assert.deepEqual(sec.slice(1).map((x) => [x.name, x.items.map((i) => i.id)]), [['MY', ['b']], ['TAVUK', []]]);
   assert.deepEqual(pinSections(items, []).map((x) => x.name), ['MY', 'TAVUK']);
 });
 
