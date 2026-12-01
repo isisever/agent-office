@@ -4349,7 +4349,6 @@ function moveLimitedAtStart(ids) {
     if (!to) continue;
     const allowed = FB.switchAllowed(switches.get(p.id), now);   // the same loop guard as a live move
     switches.set(p.id, allowed.history);
-    if (!allowed.ok) continue;
     const next = P.fallbackTo(state, p.id, to.id, plan.model ? { model: plan.model } : {});
     if (next === state) continue;
     switches.set(p.id, [...allowed.history, now]);
@@ -4704,7 +4703,9 @@ function onLimit(p, account, hits, now, hitAt = 0) {
   const stale = resets.length === hits.length && resets.every((t) => t <= now); // the limit seen has reset already
   const families = [...new Set(hits.map((h) => FB.limitFamily(h.hit)).filter(Boolean))];
   if (!stale) {
-    const mark = FB.limitMark({ resets, seenAt: Math.min(...hits.map((h) => h.hit.at)), now });
+    // firm: a real hit keeps the account out of reach until its marked reset, whatever a quota file says (no A->B->A ping-pong)
+    const raw = FB.limitMark({ resets, seenAt: Math.min(...hits.map((h) => h.hit.at)), now });
+    const mark = { ...raw, firmUntil: raw.until };
     if (hits.some((h) => !FB.limitFamily(h.hit))) setLimitMark(account.id, mark);
     for (const f of families) setModelMark(account.id, f, mark);
   }
@@ -4751,14 +4752,6 @@ function onLimit(p, account, hits, now, hitAt = 0) {
   }
   const allowed = FB.switchAllowed(switches.get(p.id), now);
   switches.set(p.id, allowed.history);
-  if (!allowed.ok) {
-    const key = `${p.id}|${account.id}|${allowed.reason}|${now - (now % 60000)}`;
-    if (!stuckSaid.has(key)) {
-      stuckSaid.add(key);
-      fallbackNotice(p, 'stuck', T('main.fallbackLoop', { from: accountName(account) }), { reason: allowed.reason });
-    }
-    return; // looked at again every 1.5 s
-  }
   const to = accountById(plan.id);
   if (!to) return;
   done();

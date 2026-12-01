@@ -1542,7 +1542,6 @@
       "gitFailed": "git failed."
     },
     "fallbackReturned": "{to}'s usage limit has reset; back on {to} (from {from})",
-    "fallbackLoop": "{from}'s usage limit is reached, but this project already changed accounts several times recently; staying on {from}",
     "fallbackSwitchedTo": "{from}: {limit}. Continuing on {to} with {model} ({why})",
     "fallbackWhyExplicit": "the project's backup account",
     "fallbackWhySame": "first account with quota for {model}",

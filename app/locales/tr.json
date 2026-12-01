@@ -1523,7 +1523,6 @@
       "gitFailed": "git başarısız oldu."
     },
     "fallbackReturned": "{to} hesabının limiti sıfırlandı, {from} hesabından {to} hesabına geri dönüldü",
-    "fallbackLoop": "{from} hesabının limiti doldu, ama bu proje son zamanda birkaç kez hesap değiştirdi; {from} hesabında kalınıyor",
     "fallbackSwitchedTo": "{from}: {limit}. {to} hesabında {model} ile devam ediliyor ({why})",
     "fallbackWhyExplicit": "projenin yedek hesabı",
     "fallbackWhySame": "{model} için kotası olan ilk hesap",

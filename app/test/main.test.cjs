@@ -3567,12 +3567,10 @@ test('backup account (v3.77): a tab resumed with the carry-on prompt that fails 
   assert.equal(verdict({ tail: `${old}${userEntry('carry on', '2026-10-17T10:00:07.000Z')}\n` }), 'void');
   // a tab resumed without a prompt has no Enter: its redrawn conversation is void
   assert.equal(verdict({ sighting: FB.compactionSighting({ at, input: FB.startInput({ prompt: '', startedAt }), startedAt }) }), 'void');
-  // the chain stays bounded by v3.17: the next move waits MIN_STAY_MS ('soon', the loop notice), at most MAX_SWITCHES an
-  // hour ('loop'), and accounts marked at their limit are no candidates ('allLimited', the stuck notice)
+  // no count or time limit on moves; accounts marked at their limit are the only guard (no candidates: 'allLimited', the stuck notice)
   const moved = startedAt - 500;
-  assert.equal(FB.switchAllowed([moved], at + FB.COMPACT_SETTLE_MS).reason, 'soon');
-  assert.equal(FB.switchAllowed([moved], moved + FB.MIN_STAY_MS).ok, true);
-  assert.equal(FB.switchAllowed(Array.from({ length: FB.MAX_SWITCHES }, (_, i) => moved - i * 5 * 60e3), moved + FB.MIN_STAY_MS).reason, 'loop');
+  assert.equal(FB.switchAllowed([moved], at + FB.COMPACT_SETTLE_MS).ok, true);
+  assert.equal(FB.switchAllowed(Array.from({ length: 12 }, (_, i) => moved - i * 60e3), moved).ok, true);
   const marks = { a: FB.limitMark({ resets: [], seenAt: moved - 4000, now: moved }), b: FB.limitMark({ resets: [], seenAt: at, now: at + 3000 }) };
   const accounts = [{ id: 'a', auth: { state: 'in' } }, { id: 'b', auth: { state: 'in' } }];
   assert.deepEqual(FB.pickBackup({ choice: 'auto', current: 'b', home: 'a', accounts, marks, now: at + 3000 }), { reason: 'allLimited' });
@@ -3687,9 +3685,9 @@ test('yedek hesap (v3.17): yedek seçimi: yok, girişsiz, limitte, boştaki herh
 test('yedek hesap (v3.17): döngü yok: çok sık geçiş durur; eve yalnız boşta ve sıfırlanınca dönülür', () => {
   const now = 1_000_000_000_000;
   assert.deepEqual(FB.switchAllowed([], now), { ok: true, history: [] });
-  assert.equal(FB.switchAllowed([now - 30000], now).reason, 'soon');
-  const many = [now - 50 * 60e3, now - 40 * 60e3, now - 30 * 60e3, now - 20 * 60e3];
-  assert.equal(FB.switchAllowed(many, now).reason, 'loop');
+  assert.equal(FB.switchAllowed([now - 30000], now).ok, true);
+  const many = [now - 50 * 60e3, now - 40 * 60e3, now - 30 * 60e3, now - 20 * 60e3, now - 10 * 60e3];
+  assert.equal(FB.switchAllowed(many, now).ok, true);
   assert.deepEqual(FB.switchAllowed([now - 2 * 3600e3, now - 10 * 60e3], now), { ok: true, history: [now - 10 * 60e3] });
   const home = { id: 'a', auth: { state: 'in' }, usage: { updatedAt: now - 1000, fiveHour: { pct: 100, resetsAt: now - 1 } } };
   const base = { home, current: 'b', idle: true, lastSwitch: now - 10 * 60e3, now };

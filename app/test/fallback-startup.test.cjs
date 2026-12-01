@@ -55,13 +55,29 @@ test('a no-backup plan is not redone for the same limit window', () => {
   assert.equal(FB.retryGate(undefined, { hitAt: 1, now: NOW }), true);
 });
 
-test('the startup move honors the loop guard', () => {
-  const recent = [NOW - 1000];
-  assert.equal(FB.switchAllowed(recent, NOW).ok, false);
-  assert.equal(FB.switchAllowed([], NOW).ok, true);
+test('no count or time limit on moves; only a limited target is refused', () => {
+  const recent = Array.from({ length: 10 }, (_, i) => NOW - 1000 * (i + 1));
+  assert.equal(FB.switchAllowed(recent, NOW).ok, true);
+  const acc = (id, pct, resetsAt) => ({ id, auth: { state: 'in' }, usage: { updatedAt: NOW - 1000, fiveHour: { pct, resetsAt } } });
+  const marks = {};
+  // current is limited, b has quota: switch, however many recent moves
+  assert.equal(FB.pickBackup({ choice: 'auto', current: 'a', accounts: [acc('a', 100, NOW + 3600e3), acc('b', 10, NOW + 3600e3)], marks, now: NOW }).id, 'b');
+  // the only other account is limited: no switch
+  assert.equal(FB.pickBackup({ choice: 'auto', current: 'a', accounts: [acc('a', 100, NOW + 7200e3), acc('b', 100, NOW + 3600e3)], marks, now: NOW }).reason, 'allLimited');
 });
 
 test('an idle hit is marked so the retry gate can ignore its moving timestamp', () => {
   const mark = { at: NOW - 10, until: NOW + 5000 };
   assert.equal(FB.idleLimitHit({ mark, now: NOW }).idle, true);
+});
+
+test('no ping-pong: an account left on a limit stays out until its marked reset, even if a newer quota file says 50%', () => {
+  const acc = (id, pct) => ({ id, auth: { state: 'in' }, usage: { updatedAt: NOW, fiveHour: { pct, resetsAt: NOW + 3600e3 } } });
+  const markA = { ...FB.limitMark({ resets: [NOW + 3600e3], seenAt: NOW - 5000, now: NOW - 5000 }) };
+  markA.firmUntil = markA.until;   // what onLimit stores for a real hit
+  const markB = FB.limitMark({ resets: [NOW + 1800e3], seenAt: NOW - 1000, now: NOW - 1000 });
+  const accounts = [{ ...acc('a', 50), usage: { updatedAt: NOW, fiveHour: { pct: 50, resetsAt: NOW + 3600e3 } } }, acc('b', 100)];
+  const r = FB.pickBackup({ choice: 'auto', current: 'b', accounts, marks: { a: markA, b: markB }, now: NOW });
+  assert.equal(r.reason, 'allLimited');
+  assert.equal(FB.pickBackup({ choice: 'auto', current: 'b', accounts, marks: { a: markA, b: markB }, now: NOW + 3601e3 }).id, 'a');
 });
