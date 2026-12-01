@@ -5,6 +5,7 @@
 
 const MAX_REQS = 200;                       // records kept (open first, then the newest closed)
 const KEEP_DONE_MS = 14 * 24 * 60 * 60 * 1000;   // a finished request older than this is dropped
+const WAIT_STALE_MS = 24 * 60 * 60 * 1000;   // a request waiting on the person this long is stale: closed as interrupted
 const GRACE_MS = 20 * 1000;                 // a turn not seen busy this long after the send is taken as finished
 const TITLE_MAX = 80;
 const STATES = Object.freeze(['running', 'waiting', 'done', 'failed']);
@@ -31,7 +32,7 @@ function clean(r) {
   return { id: r.id, projectId: line(r.projectId, 128), ptyId: line(r.ptyId, 140), project: line(r.project, 64), account: line(r.account, 64),
     sessionId: line(r.sessionId, 40), title: line(r.title, TITLE_MAX), type: ['bugfix', 'hotfix', 'feature'].includes(r.type) ? r.type : 'feature',
     typeBy: r.typeBy === 'person' ? 'person' : 'auto', state, at: num(r.at), endedAt: closed ? num(r.endedAt) || num(r.at) : 0,
-    busySeen: r.busySeen === true, ...(closed && state === 'failed' && FAIL_REASONS.includes(r.reason) ? { reason: r.reason } : {}) };
+    busySeen: r.busySeen === true, ...(state === 'waiting' && num(r.waitingAt) ? { waitingAt: num(r.waitingAt) } : {}), ...(closed && state === 'failed' && FAIL_REASONS.includes(r.reason) ? { reason: r.reason } : {}) };
 }
 const cleanList = (/** @type {any} */ list) => cap((Array.isArray(list) ? list : []).map(clean).filter(Boolean));
 const isOpen = (/** @type {any} */ r) => r.state === 'running' || r.state === 'waiting';
@@ -73,8 +74,12 @@ function observe(list, ptyId, live, now = Date.now()) {
   const out = list.map((r) => {
     if (!isOpen(r) || r.ptyId !== ptyId) return r;
     let n = r;
+    // A pending ask the transcript has moved past (written to after the wait began) was answered or abandoned: not waiting.
+    const waitingAt = r.state === 'waiting' ? num(r.waitingAt) || now : now;
+    const stale = r.state === 'waiting' && num(live.activityAt) > waitingAt + GRACE_MS;
     if (live.failed) n = { ...r, state: 'failed', endedAt: now };
-    else if (live.waiting) n = { ...r, state: 'waiting', busySeen: true };
+    else if (live.waiting && !live.busy && r.state === 'waiting' && now - waitingAt >= WAIT_STALE_MS) n = { ...r, state: 'failed', reason: 'interrupted', endedAt: now };
+    else if (live.waiting && !(stale && !live.busy)) n = { ...r, state: 'waiting', busySeen: true, waitingAt };
     else if (live.busy) n = { ...r, state: 'running', busySeen: true };
     else if (r.busySeen || ran(r, live.assistantAt)) n = { ...r, state: 'done', endedAt: now };
     else if (now - r.at >= GRACE_MS) n = { ...r, state: 'failed', reason: 'never-started', endedAt: now };
@@ -88,12 +93,18 @@ function detachGone(list, live, now = Date.now()) {
   const gone = list.some((r) => isOpen(r) && !live.has(r.ptyId));
   return gone ? cap(list.map((r) => (isOpen(r) && !live.has(r.ptyId) ? { ...r, state: 'failed', reason: 'interrupted', endedAt: now } : r)), now) : list;
 }
+/** Records still open when the store is loaded belong to a previous run: their tab is gone, so they close as interrupted
+ *  (history kept; a closed card never sits in Needs you). → the list (same array when nothing was open). */
+function closeOpen(list, now = Date.now()) {
+  return list.some(isOpen) ? cap(list.map((r) => (isOpen(r) ? { ...r, state: 'failed', reason: 'interrupted', endedAt: now } : r)), now) : list;
+}
 /** The session a tab's open records belong to, once known (a new chat learns its session id after the first turn). */
 function bindSession(list, ptyId, sid) {
   if (!sid || !list.some((r) => isOpen(r) && r.ptyId === ptyId && !r.sessionId)) return list;
   return list.map((r) => (isOpen(r) && r.ptyId === ptyId && !r.sessionId ? { ...r, sessionId: line(sid, 40) } : r));
 }
-const COLUMN = Object.freeze({ running: 'working', waiting: 'needs-you', failed: 'needs-you', done: 'done' });
+// A failed request is closed (its reason shows on the card); only a live waiting request asks for the person.
+const COLUMN = Object.freeze({ running: 'working', waiting: 'needs-you', failed: 'done', done: 'done' });
 /** The board card of a record: the shape of a chat card (the board opens it as a chat) with `typed` and `state`. */
 function card(r) {
   return { id: `q:${r.id}`, kind: 'chat', typed: true, state: r.state, sessionId: r.sessionId, projectId: r.projectId, ptyId: r.ptyId,
@@ -106,4 +117,4 @@ function summary(list, limit = 30) {
   return [...list].sort((a, b) => b.at - a.at).slice(0, limit).map((r) => ({ id: r.id, project: r.project, account: r.account, title: r.title, state: r.state, type: r.type, at: r.at, ...(r.endedAt ? { endedAt: r.endedAt } : {}) }));
 }
 const validId = (/** @type {any} */ id) => typeof id === 'string' && id.startsWith('q:') && ID_RE.test(id.slice(2));
-module.exports = { MAX_REQS, KEEP_DONE_MS, GRACE_MS, STATES, titleOf, assistantAtFromTail, clean, cleanList, cap, add, observe, bindSession, detachGone, card, summary, validId, isOpen };
+module.exports = { WAIT_STALE_MS, MAX_REQS, KEEP_DONE_MS, GRACE_MS, STATES, titleOf, assistantAtFromTail, clean, cleanList, cap, add, observe, bindSession, detachGone, closeOpen, card, summary, validId, isOpen };
