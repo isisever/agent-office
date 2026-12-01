@@ -281,10 +281,21 @@ struct SessionView: View {
   @State private var composerRequest = ComposerRequest()
   @State private var sentFresh = false   // set from link.freshStarted: the first send of the "New message" screen starts the new session; later ones follow it (the main session)
   @State private var followMain = false   // a send goes to the main tab, so the reply is read from its session
+  @State private var olderAnchor: String?   // the row that was first before older messages were loaded: scrolled back to so the view does not jump
+  @State private var lastOlderCount = 0
+  @State private var autoOlder = false      // set shortly after the screen appears, so the first jump to the end does not load older messages
 
   private var liveSid: String? { followMain ? nil : sid }
   private var stream: Stream { link.streams[WorkletModel.streamKey(projectId, liveSid)] ?? Stream() }
   private var project: Project? { link.projects.first { $0.id == projectId } }
+  private var showOlder: Bool { link.olderSupported && !stream.olderDone && !stream.items.isEmpty }
+
+  private func requestOlder() {
+    guard !stream.olderLoading else { return }
+    olderAnchor = rows.first?.id
+    link.loadOlder(projectId, sid: liveSid)
+  }
+
   private var canStop: Bool { project?.status == "working" || project?.status == "approval" }
 
   /// Runs of three or more tool steps collapse into one compact line.
@@ -305,6 +316,17 @@ struct SessionView: View {
       ScrollView {
         LazyVStack(spacing: 6) {
           if !link.isOnline { OfflineBanner(text: "Offline. Messages can't be sent right now.").padding(.bottom, Space.s) }
+          if showOlder {
+            Button { requestOlder() } label: {
+              HStack(spacing: 6) {
+                if stream.olderLoading { ProgressView().controlSize(.small) }
+                Text("Load older messages").font(.footnote.weight(.medium))
+              }
+              .frame(maxWidth: .infinity).padding(.vertical, Space.s)
+            }
+            .buttonStyle(.plain).foregroundColor(Theme.accent).disabled(stream.olderLoading)
+            .onAppear { if autoOlder { requestOlder() } }
+          }
           if stream.items.isEmpty {
             if stream.ended != nil && link.isOnline {
               StartingRow(text: stream.ended == "no-session" ? "Waiting for this session to start." : "Reconnecting to the session.")
@@ -325,9 +347,19 @@ struct SessionView: View {
         .padding(.horizontal, Space.l).padding(.top, Space.s)
       }
       .dismissKeyboardOnTapOutside()
-      .onChange(of: stream.items.count) { _ in withAnimation { proxy.scrollTo("end") } }
+            .onChange(of: stream.items.count) { _ in
+        if stream.olderCount != lastOlderCount {   // older messages were prepended: keep the reader where they were
+          lastOlderCount = stream.olderCount
+          if let a = olderAnchor { proxy.scrollTo(a, anchor: .top); olderAnchor = nil }
+          return
+        }
+        withAnimation { proxy.scrollTo("end") }
+      }
       .onChange(of: link.asksFor(projectId).count) { _ in withAnimation { proxy.scrollTo("end") } }
-      .onAppear { proxy.scrollTo("end") }
+      .onAppear {
+        proxy.scrollTo("end")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { autoOlder = true }
+      }
     }
     .background(Theme.background)
     .navigationTitle(title.isEmpty ? (project?.name ?? "") : title)

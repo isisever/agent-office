@@ -11,7 +11,7 @@ const { CtlClient } = require('./ctl-client.js');
 // screen, sending a message, answering an approval and stopping a turn
 // an old desktop drops a connection after 20 invalid messages, so these go only to a desktop whose hello advertised 'ctl2'
 const CTL2_ONLY = new Set(['ctl-proj', 'ctl-send', 'ctl-answer', 'ctl-stop', 'ctl-retry', 'ctl-away', 'ctl-vpn-code', 'ctl-vpn-cancel']);
-const SENDABLE = new Set(['ctl-hq', 'ctl-reports', 'ctl-board', 'sess-open', 'sess-keep', 'sess-close', 'ctl-proj', 'ctl-send', 'ctl-answer', 'ctl-stop', 'ctl-retry', 'ctl-away', 'ctl-vpn-code', 'ctl-vpn-cancel', 'ctl-attach-begin', 'ctl-attach-chunk', 'ctl-attach-end']);
+const SENDABLE = new Set(['ctl-hq', 'ctl-reports', 'ctl-board', 'sess-open', 'sess-keep', 'sess-close', 'sess-older', 'ctl-proj', 'ctl-send', 'ctl-answer', 'ctl-stop', 'ctl-retry', 'ctl-away', 'ctl-vpn-code', 'ctl-vpn-cancel', 'ctl-attach-begin', 'ctl-attach-chunk', 'ctl-attach-end']);
 const isId = (s) => typeof s === 'string' && s.length > 0 && s.length <= 64;
 const isHex = (s, n) => typeof s === 'string' && s.length === n * 2 && /^[0-9a-f]+$/.test(s);
 
@@ -83,6 +83,13 @@ function createController(o) {
         const caps = c.peerCaps || (c.conn ? await c.waitCaps(3000) : null);
         if (client === c && caps?.includes('ctl3')) return c.write(msg);
         return log(`ctl-board not sent: ${caps ? 'the desktop has no ctl3' : 'no hello from the desktop within 3s'}`);
+      }
+      if (msg.t === 'sess-older') {   // v3.207 cap 'sess-older': an older Mac would count it as invalid, so answer with an empty "outdated" page instead
+        const c = client;
+        const caps = c.peerCaps || (c.conn ? await c.waitCaps(3000) : null);
+        if (client === c && caps?.includes('sess-older')) return c.write(msg);
+        log(`sess-older not sent: ${caps ? 'the desktop has no sess-older' : 'no hello from the desktop within 3s'}`);
+        return emit({ t: 'recv', msg: { t: 'sess-older-items', id: msg.id, rid: msg.rid, part: 0, last: true, items: [], head: 0, done: false, reason: 'outdated' } });
       }
       if (msg.t.startsWith('ctl-attach-')) {   // cap 'attach': an older Mac would count the frames as invalid messages, so tell the phone to ask for an update
         const c = client;

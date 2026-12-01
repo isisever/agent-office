@@ -485,8 +485,11 @@ function chatFileCurrent(known, { sid, configDir = null, exists = (f) => fs.exis
  * Without `head` this is the first request: the window readChat loads is read again, the part of it before the phone's
  * oldest key `before` (what its backfill left out) is returned, and `head` is where that window starts. With `head` it is
  * one readChatOlder page. A page without messages moves on to the next one (up to a few) so a tap always shows something.
+ * @param {string} file
+ * @param {{ head?: number, before?: string }} [req]
  */
-function linkOlder(file, { head, before } = {}, fsm = fs, opts = {}, page = PAGE) {
+function linkOlder(file, req = {}, fsm = fs, opts = {}, page = PAGE) {
+  const { head, before } = req;
   let h = head;
   let out = [];
   if (!Number.isInteger(h)) {

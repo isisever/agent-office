@@ -165,3 +165,4 @@
 "%lld inactive sessions" = "%lld etkin olmayan oturum";
 "Expanded" = "Açık";
 "Collapsed" = "Kapalı";
+"Load older messages" = "Eski mesajları yükle";
