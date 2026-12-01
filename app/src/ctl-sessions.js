@@ -29,6 +29,24 @@ function openSessionRows(open = [], now = Date.now()) {
 }
 
 /**
+ * The open engine tabs of a project with the transcript session each one is on. Every tab resolves its own session
+ * (its live session first, else the one its pid file names); a tab with none yet is skipped, never another tab's.
+ * @param {string[]} ptyIds the project's pty ids, main tab first
+ * @template {{ sid?: string }} T
+ * @param {(pid: string) => T | null | undefined} lookup the tab's facts, or none when it is not open
+ * @param {string} mainId
+ * @returns {(T & { pid: string, main: boolean })[]}
+ */
+function collectOpen(ptyIds = [], lookup = () => null, mainId = '') {
+  const out = [];
+  for (const pid of ptyIds) {
+    const o = lookup(pid);
+    if (o && o.sid) out.push({ ...o, pid, main: pid === mainId });
+  }
+  return out;
+}
+
+/**
  * What a phone's "new session" message does: 'start' = begin a fresh session with it as the first prompt (no tab, or
  * a tab that can be replaced without losing a turn), 'wait' = the tab is mid-turn, try again when it is idle, 'normal'
  * = not a new-session message (typed into the current session as before).
@@ -49,4 +67,4 @@ function tabIdle({ gui = false, asks = 0, busy = false, pidIdle = false } = {}) 
   return gui ? !(asks > 0 || busy) : Boolean(pidIdle);
 }
 
-module.exports = { openSessionRows, sessionRows, freshPlan, tabIdle };
+module.exports = { collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };
