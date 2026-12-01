@@ -561,7 +561,7 @@ const mayAccounts = (devices, secrets, remotePub) => isOwn(devices, secrets, rem
 // --- what this device publishes: from the same OfficeData the office renders, nothing else
 
 /**
- * @param {{ id: string, name: string, engine?: string, group?: string, listed?: boolean, live?: string, tabs?: number, tabList?: { sid: string, label: string, status: string }[] }[]} projects state.projects (with engineOf applied)
+ * @param {{ id: string, name: string, engine?: string, group?: string, listed?: boolean, personal?: boolean, live?: string, tabs?: number, tabList?: { sid: string, label: string, status: string }[] }[]} projects state.projects (with engineOf applied)
  * @param {any} office readOffice's result
  * @param {Map<string, string>} attention projectId → 'permission' | 'done'
  */
