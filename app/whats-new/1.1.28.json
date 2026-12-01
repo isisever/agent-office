@@ -1,0 +1,29 @@
+{
+  "version": "1.1.28",
+  "items": [
+    {
+      "id": "phone-inactive-sessions",
+      "experience": "both",
+      "title": {
+        "en": "Sleeping sessions are grouped on the phone",
+        "tr": "Uyuyan oturumlar telefonda gruplanıyor"
+      },
+      "body": {
+        "en": "The phone shows sleeping sessions under a collapsible \"N inactive sessions\" row. Sending a message to a sleeping session wakes it on the Mac.",
+        "tr": "Telefon, uyuyan oturumları açılıp kapanan \"N etkin olmayan oturum\" satırı altında gösterir. Uyuyan bir oturuma mesaj göndermek onu Mac'te uyandırır."
+      }
+    },
+    {
+      "id": "phone-load-older",
+      "experience": "both",
+      "title": {
+        "en": "Phone can load older messages in long chats",
+        "tr": "Telefon uzun sohbetlerde eski mesajları yükleyebiliyor"
+      },
+      "body": {
+        "en": "Long chats on the phone can now load older messages. This needs the new iPhone build.",
+        "tr": "Telefonda uzun sohbetlerde eski mesajlar artık yüklenebiliyor. Yeni iPhone sürümü gerekir."
+      }
+    }
+  ]
+}
