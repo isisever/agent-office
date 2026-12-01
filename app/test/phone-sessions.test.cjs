@@ -166,3 +166,12 @@ test('today rows carry a capped per-worker list incl. running workers; the wire 
   assert.equal(ok.proj.sessions[0].list.length, 12);
   assert.deepEqual(Object.keys(ok.proj.sessions[0].list[0]).sort(), ['at', 'desc', 'name', 'state']);
 });
+
+test('worst case 30 today rows x 12 long-named workers stays under the frame budget', () => {
+  const info = new Map(); const dl = [];
+  for (let i = 0; i < 30; i++) { info.set('s' + i, { title: 'T'.repeat(80), at: 1 }); for (let j = 0; j < 12; j++) dl.push({ sessionId: 's' + i, type: 'x'.repeat(40), description: 'd'.repeat(80), doneAt: 1000 + j, isOk: true }); }
+  const rows = CTLS.projectRows([], [], info, false, dl, []);
+  assert.equal(rows.length, 30);
+  assert.ok(JSON.stringify(rows).length < 48000);
+  assert.ok(rows[0].list.length === 12 && rows[29].list === undefined && rows[29].workers === 12);
+});

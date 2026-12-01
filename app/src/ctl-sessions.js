@@ -83,7 +83,21 @@ function todayRows(deliveries = [], info = new Map(), taken = new Set(), running
 function projectRows(open = [], asleep = [], info = new Map(), withSleeping = false, today = null, running = []) {
   const openRows = openSessionRows(open);
   const rows = withSleeping ? openRows.concat(sleepingRows(asleep, info, new Set(openRows.map((x) => x.sid)))) : openRows;
-  return (Array.isArray(today) ? rows.concat(todayRows(today, info, new Set(rows.map((x) => x.sid)), running)) : rows).slice(0, 30);
+  return capBytes((Array.isArray(today) ? rows.concat(todayRows(today, info, new Set(rows.map((x) => x.sid)), running)) : rows).slice(0, 30));
+}
+
+const ROWS_BYTES = 40000;   // a link frame holds 64 KB: past this budget the later rows keep their counts but lose their worker lists
+/** Drops the `list` of rows once the serialized rows reach ROWS_BYTES (never the row itself, never its counts). */
+function capBytes(rows) {
+  let size = 0;
+  return rows.map((r) => {
+    size += JSON.stringify(r).length;
+    if (size <= ROWS_BYTES || !r.list) return r;
+    size -= JSON.stringify(r).length;
+    const { list: _l, ...rest } = r;
+    size += JSON.stringify(rest).length;
+    return rest;
+  });
 }
 
 /**
