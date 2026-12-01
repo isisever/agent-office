@@ -18,3 +18,9 @@ test('removing a member: its personal workspace is no longer in the phone snapsh
   const after = { ...state, staff: ST.removeMember(state.staff, 's-aaaaaa') };
   assert.deepEqual(names(C.snapshotOf(published(after), { projects: [], workers: [] })), ['Odoo']);
 });
+
+test('the delivered total excludes deliveries of hidden personal workspaces', () => {
+  const projects = [{ id: 'p1', name: 'Odoo' }, { id: 'p2', name: 'Me', personal: true }];
+  const office = { delivered: 5, projects: [{ name: 'Odoo', delivered: 2 }, { name: 'Me', delivered: 3 }], workers: [] };
+  assert.equal(C.snapshotOf(projects, office).delivered, 2);
+});

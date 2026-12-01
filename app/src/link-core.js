@@ -588,7 +588,9 @@ function snapshotOf(projects, office, attention = new Map(), groupColors = {}) {
     id: String(w.id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 64) || 'w', project: idOf.get(w.project), type: w.type, description: w.description,
     ...(w.tool ? { tool: w.tool } : {}), ...(w.spawnAt ? { spawnAt: w.spawnAt } : {}), ...(w.doneAt ? { doneAt: w.doneAt, isOk: w.isOk !== false } : {}),
   }));
-  return cleanSnapshot({ projects: list, workers, delivered: office?.delivered || 0, groups: groupList });
+  // the TODAY total must match what the phone can see: deliveries of hidden personal workspaces are subtracted
+  const hidden = projects.filter((p) => p.personal).reduce((n, p) => n + (byName.get(p.name)?.delivered || 0), 0);
+  return cleanSnapshot({ projects: list, workers, delivered: Math.max(0, (office?.delivered || 0) - hidden), groups: groupList });
 }
 
 /** v3.46 what one device gets: a device without the manage cap sees no worker descriptions (task text). */
