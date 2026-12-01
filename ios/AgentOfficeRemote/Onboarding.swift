@@ -96,6 +96,7 @@ struct OnboardingView: View {
         Spacer()
         footer
       }
+      .readableColumn(maxWidth: 560)
       .padding(Space.l)
       if camera.status == .denied { permissionDenied }
     }
