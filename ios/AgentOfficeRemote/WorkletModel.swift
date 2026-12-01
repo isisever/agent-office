@@ -112,6 +112,7 @@ struct ProjectSession: Identifiable, Equatable {
   var workers: Int = 0         // v3.208 today's worker deliveries of a session that is not open (0 = none)
   var failedWorkers: Int = 0
   var workerList: [WorkerItem] = []
+  var canOpen: Bool = true     // v3.209: false = no transcript on the Mac (worker-only row); never opened from the phone
   var sleeping: Bool = false   // a tab the Mac put to sleep: listed under "inactive sessions", opened read-only
   func withWorkers(_ n: Int, failed: Int, list: [[String: Any]] = []) -> ProjectSession {
     var c = self; c.workers = n; c.failedWorkers = failed
@@ -125,6 +126,29 @@ struct ProjectDetail: Equatable {
   var sessions: [ProjectSession] = []
   var loaded = false
   var failed = false
+  var closedCount: Int? = nil   // v3.209: true count of today's ended workers; nil on older desktops
+}
+
+/// An ended worker shown under "Closed sessions".
+struct ClosedWorker: Identifiable, Equatable {
+  let id: String
+  let label: String   // desc if non-empty, else name
+  let failed: Bool
+  let at: Int
+  var date: Date { Date(timeIntervalSince1970: at > 100_000_000_000 ? Double(at) / 1000 : Double(at)) }
+}
+
+extension WorkerItem {
+  var label: String { desc.isEmpty ? name : desc }
+}
+
+extension ProjectDetail {
+  /// Ended workers of every row (open, sleeping and closed), newest first.
+  var closedWorkers: [ClosedWorker] {
+    sessions.flatMap { s in s.workerList.filter { $0.state != "running" }.map { ClosedWorker(id: "\(s.id)#\($0.id)", label: $0.label, failed: $0.state == "failed", at: $0.at) } }
+      .sorted { $0.at > $1.at }
+  }
+  var closedTotal: Int { closedCount ?? closedWorkers.count }
 }
 
 struct AskOption: Equatable, Hashable {
@@ -932,10 +956,10 @@ final class WorkletModel: ObservableObject {
       }
       let list = (proj["sessions"] as? [[String: Any]] ?? []).compactMap { d -> ProjectSession? in
         guard let sid = d["sid"] as? String else { return nil }
-        return ProjectSession(id: sid, title: d["title"] as? String ?? "", at: d["at"] as? Int ?? 0, running: d["running"] as? Bool ?? false, main: d["main"] as? Bool ?? false, sleeping: d["sleeping"] as? Bool ?? false)
+        return ProjectSession(id: sid, title: d["title"] as? String ?? "", at: d["at"] as? Int ?? 0, running: d["running"] as? Bool ?? false, main: d["main"] as? Bool ?? false, canOpen: d["canOpen"] as? Bool ?? true, sleeping: d["sleeping"] as? Bool ?? false)
           .withWorkers(d["workers"] as? Int ?? 0, failed: d["failed"] as? Int ?? 0, list: d["list"] as? [[String: Any]] ?? [])
       }
-      details[project] = ProjectDetail(sessions: list, loaded: true, failed: false)
+      details[project] = ProjectDetail(sessions: list, loaded: true, failed: false, closedCount: (msg["closedCount"] as? Int) ?? (proj["closedCount"] as? Int))
       let pending = (proj["pending"] as? [[String: Any]] ?? []).compactMap { Self.ask($0, project: project) }
       if pending.isEmpty { asks[project] = nil } else { asks[project] = pending }
     case "ctl-ask":
