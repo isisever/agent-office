@@ -1351,6 +1351,8 @@
     "editTitle": "Put this message back in the input to edit and send it again",
     "copyCode": "Copy code",
     "jumpLatest": "Jump to latest",
+    "loadOlder": "Load older messages",
+    "loadingOlder": "Loading…",
     "context": "Context: {used} of {limit} tokens ({pct}%)",
     "vpn": {
       "server": "Server: {host}",

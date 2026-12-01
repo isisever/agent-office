@@ -248,7 +248,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   const vpnCard = h('div', { class: 'chat-menu chat-vpn-code' });
   vpnCard.hidden = true;
   const mailCard = mountMailCard({ ptyId, h });   // pending mail drafts of this session: the person's Send / Discard
-  el.append(banner, fbBar, faBox, list, empty, agentView, picker, live, vpnCard, mailCard.el, card, endBox, contBox, agentBar, replyBar, composer, why);
+  const olderBtn = h('button', { class: 'chat-older', type: 'button', onclick: () => loadOlder() }, t('chat.loadOlder'));
+  olderBtn.hidden = true;
+  el.append(banner, fbBar, faBox, olderBtn, list, empty, agentView, picker, live, vpnCard, mailCard.el, card, endBox, contBox, agentBar, replyBar, composer, why);
   // v3.120 Studio UX: "jump to latest" while the list is scrolled up
   const jump = h('button', { class: 'chat-jump chat-studio-only', type: 'button', title: t('chat.jumpLatest'), 'aria-label': t('chat.jumpLatest'), onclick: () => { list.scrollTo?.({ top: list.scrollHeight, behavior: 'smooth' }); } }, icon('down', 14), h('span', {}, t('chat.jumpLatest')));
   jump.hidden = true;
@@ -298,6 +300,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   let waitUntil = 0;    // a button was pressed: the others wait for the menu to change (or 2 s)
   let reading = false;
   let cursor = null;
+  let head = 0;           // byte offset where the loaded window starts (chat:read's `head`); 0: nothing older
+  let pagedBack = false;  // older messages were loaded above: the top is no longer trimmed to KEEP
+  let loadingOlder = false;
   let sid;   // undefined until the first read
   const tools = new Map();   // tool call id → its line (marked done/failed by its result)
   /** @type {null | { asks: any[], live: { busy: boolean, text: string, tool: string }, interrupted?: boolean, ended?: { code: number, text: string, at: number }, settings?: { model: string, mode: string }, info?: { model: string, usage: any }, contextCap?: number, models?: { value: string, label: string, description: string, resolved?: string }[] }} */
@@ -542,7 +547,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     const answerCame = items.some((it) => it.kind === 'assistant' || it.kind === 'error');
     if (answerCame) dropStream();
     if (pending.length) list.insertBefore(frag, pending[0]); else if (streamEl && streamEl.parentNode === list) list.insertBefore(frag, streamEl); else list.append(frag);
-    while (list.childElementCount > KEEP) {
+    while (!pagedBack && list.childElementCount > KEEP) {
       const gone = list.firstElementChild;
       for (const [id, line] of tools) if (line === gone) tools.delete(id);   // a trimmed tool row is never marked done
       if (gone instanceof HTMLElement && gone.dataset.agent) agentRows.delete(gone.dataset.agent);
@@ -783,7 +788,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       for (let n = 0; n < 20; n++) {
         const r = source ? await source.read(cursor) : await api.chat.read(ptyId, cursor);
         if (!r || r.unsupported) { onTerminal(); return; }
-        if (r.reset || r.sid !== sid) clear();
+        if (r.reset || r.sid !== sid) { clear(); pagedBack = false; head = source ? 0 : Number(r.head) || 0; syncOlder(); }
         sid = r.sid;
         cursor = r.cursor;
         append(r.items || []);
@@ -796,6 +801,30 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     if (Date.now() - agentsAt >= AGENTS_MS) readAgents();
     if (open) readAgent();
   }
+
+  // ---- older history: a button above the list (and reaching the top) loads the page before `head`, keeping the view still
+  function syncOlder() { olderBtn.hidden = !(head > 0); olderBtn.textContent = t(loadingOlder ? 'chat.loadingOlder' : 'chat.loadOlder'); }
+  async function loadOlder() {
+    if (loadingOlder || head <= 0 || source) return;
+    loadingOlder = true; syncOlder();
+    try {
+      const r = await api.chat.older(ptyId, head);
+      if (!r || !Number.isInteger(r.head) || r.head >= head) { head = 0; return; }
+      const items = (r.items || []).filter((it) => !(it.kind === 'user' && it.key !== undefined && seenUserKeys.has(String(it.key))));
+      const prevH = list.scrollHeight, prevTop = list.scrollTop;
+      const before = new Set(list.children);
+      append(items);   // appended at the end (or before pending), moved to the top below
+      const added = [...list.children].filter((n) => !before.has(n) && n !== streamEl);
+      const frag = document.createDocumentFragment();
+      for (const n of added) frag.append(n);
+      list.prepend(frag);
+      list.scrollTop = prevTop + (list.scrollHeight - prevH);
+      pagedBack = true;
+      head = r.done ? 0 : r.head;
+      empty.hidden = list.childElementCount > 0;
+    } catch (e) { console.error(e); } finally { loadingOlder = false; syncOlder(); }
+  }
+  list.addEventListener('scroll', () => { if (list.scrollTop < 40 && head > 0 && list.scrollHeight > list.clientHeight) loadOlder(); }, { passive: true });
 
   // ---- v3.108 GUI chat: the open request as a card, the live line, Stop
   function setGui(g) {
