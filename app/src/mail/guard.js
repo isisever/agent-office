@@ -158,27 +158,17 @@ function draftWarnings(draft, own, source = null) {
 // auto-approve or the project's settings say (ask rules win over allow rules; tested with Claude Code 2.1.286)
 const ASK_TOOLS = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Monitor', 'KillShell', 'TaskStop'];
 // Mail clients and send paths a desk must never drive: a draft goes through mail_draft and the person's click only.
-// Pure and conservative: only a command that names a mail client or a mail send path matches (tested in mail.test.cjs).
-const CLIENT_NAME = '(?:microsoft[ _-]?outlook|outlook|mail|thunderbird|airmail|spark|com\\.microsoft\\.outlook|com\\.apple\\.mail)';
-const MAIL_CLIENT_RE = new RegExp([
-  `\\bopen\\b[^\\n;|&]*?\\s-[ab]\\s+["']?${CLIENT_NAME}(?:\\.app)?["']?(?=\\s|$|["';|&])`,   // open -a "Microsoft Outlook" / -b com.apple.mail
-  `\\bopen\\b[^\\n;|&]*?mailto:`,
-  `\\bosascript\\b[\\s\\S]*?(?:outlook|application\\s+["']?mail["']?\\b|mail\\.app)`,
-  `\\b(?:xdg-open|start|explorer(?:\\.exe)?)\\b[^\\n;|&]*?(?:mailto:|\\boutlook\\b)`,
-  `\\boutlook(?:\\.exe)?["']?\\s+/(?:c\\s+ipm|m\\b)`,
-  `Outlook\\.Application`,
-  `(?:^|[;&|(]\\s*)(?:sendmail|swaks|mailx?\\s+-s)\\b`,
-].join('|'), 'i');
-/** True when a shell command would open a mail client or send mail outside the Agent Office outbox. @param {unknown} command */
-function launchesMailClient(command) {
-  return typeof command === 'string' && command.length < 20000 && MAIL_CLIENT_RE.test(command);
-}
-/** Deny rules for the commands launchesMailClient names (Claude Code enforces them before any ask or allow rule). */
+// These Bash deny rules are the single mechanism (Claude Code enforces deny before any ask or allow rule; `*` matches
+// any characters). Apps are named exactly so `open -a Preview Mailing.pdf` stays allowed. Tested in mail.test.cjs.
+const q = (name) => [`open -a ${name}*`, `open -a "${name}"*`, `open -a '${name}'*`, `open -a "${name}.app"*`, `open -a '${name}.app'*`];
 const MAIL_CLIENT_DENY = [
-  'Bash(open -a *Outlook*)', 'Bash(open -a *Mail*)', 'Bash(open -a Mail)', 'Bash(open -b com.microsoft.Outlook*)', 'Bash(open -b com.apple.mail*)',
-  'Bash(open mailto:*)', 'Bash(open *mailto:*)', 'Bash(osascript*Outlook*)', 'Bash(osascript*application "Mail"*)',
-  'Bash(start *outlook*)', 'Bash(start *mailto:*)', 'Bash(*Outlook.Application*)', 'Bash(xdg-open mailto:*)',
-  'Bash(sendmail*)', 'Bash(swaks*)',
+  ...['Mail', 'Microsoft Outlook', 'Outlook', 'Thunderbird', 'Airmail', 'Spark'].flatMap(q).map((r) => `Bash(${r})`),
+  'Bash(open -a */Microsoft Outlook.app*)', 'Bash(open -a */Mail.app*)', 'Bash(open -a /System/Applications/Mail.app*)',
+  ...['com.apple.mail', 'com.apple.Mail', 'com.microsoft.Outlook', 'com.microsoft.outlook'].map((b) => `Bash(open -b ${b}*)`),
+  'Bash(open mailto:*)', 'Bash(open *mailto:*)', 'Bash(xdg-open mailto:*)', 'Bash(*start *mailto:*)', 'Bash(*start *outlook*)', 'Bash(*start *Outlook*)',
+  'Bash(osascript*Outlook*)', 'Bash(osascript*outlook*)', 'Bash(osascript*application "Mail"*)', 'Bash(osascript*application \\"Mail\\"*)',
+  'Bash(*Outlook.Application*)', 'Bash(*OUTLOOK.EXE*)', 'Bash(*outlook.exe*)',
+  'Bash(mail -s*)', 'Bash(mail *)', 'Bash(mailx*)', 'Bash(sendmail*)', 'Bash(*/sendmail*)', 'Bash(swaks*)', 'Bash(*smtp://*)', 'Bash(*smtps://*)', 'Bash(*smtplib*)',
 ];
 
 /**
@@ -225,7 +215,7 @@ function withMcpDeny(json, dir, home = require('os').homedir()) {
 }
 
 module.exports = {
-  ASK_TOOLS, MAIL_CLIENT_DENY, launchesMailClient, guardSettings, withMcpDeny,
+  ASK_TOOLS, MAIL_CLIENT_DENY, guardSettings, withMcpDeny,
   BODY_MAX, SUBJECT_MAX, DRAFT_BODY_MAX, DRAFT_RECIPIENTS_MAX, INJECTION_PATTERNS,
   cleanText, cleanLine, flagsOf, wrapForModel, addressOf, checkDraft, draftWarnings,
 };

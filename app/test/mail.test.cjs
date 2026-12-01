@@ -487,17 +487,23 @@ test('smtp: a timeout waiting for the final answer after DATA is an unknown outc
   try { await assert.rejects(sendTo(srv.address().port, { timeoutMs: 400 }), (e) => e.message === 'send-unknown' && e.unknown === true); } finally { srv.close(); }
 });
 
-test('mail client guard: commands that open a mail client or send mail are recognised and denied', () => {
-  const G = require('../src/mail/guard.js');
-  const yes = ['open -a "Microsoft Outlook"', 'open -a Mail', "open -a 'Mail.app' --args x", 'open -b com.microsoft.Outlook', 'open mailto:a@b.com?subject=x',
-    'cd /tmp && open -a Outlook', "osascript -e 'tell application \"Microsoft Outlook\" to send m'", 'osascript -e \'tell application "Mail" to send m\'',
-    'start outlook', 'cmd /c start mailto:a@b.com', 'powershell -c "New-Object -ComObject Outlook.Application"', 'OUTLOOK.EXE /c ipm.note', 'echo hi | sendmail a@b.com', 'swaks --to a@b.com'];
-  const no = ['open -a Safari', 'open report.pdf', 'open mail.txt', 'open README.md', 'ls ~/Library/Mail', 'git commit -m "fix outlook sync"', 'npm test', 'open -a Spotify', 'grep sendmail notes.txt', 'echo mail'];
-  for (const c of yes) assert.equal(G.launchesMailClient(c), true, c);
-  for (const c of no) assert.equal(G.launchesMailClient(c), false, c);
-  assert.equal(G.launchesMailClient(null), false);
+test('mail client guard: the deny globs block mail-client launches and send paths, and nothing legitimate', () => {
+  // Claude Code Bash rule semantics: the whole command must match, `*` is any characters (spaces included)
+  const globToRe = (g) => new RegExp(`^${g.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+  const rules = G.MAIL_CLIENT_DENY.map((r) => r.match(/^Bash\((.*)\)$/)[1]).map(globToRe);
+  const denied = (cmd) => rules.some((re) => re.test(cmd));
+  const yes = ['open -a "Microsoft Outlook"', 'open -a Mail', "open -a 'Mail.app'", 'open -a Outlook', 'open -a "Microsoft Outlook" --args x',
+    'open -a "/Applications/Microsoft Outlook.app"', 'open -b com.microsoft.Outlook', 'open -b com.apple.mail', 'open -b com.apple.Mail',
+    'open mailto:a@b.com?subject=x', 'open -u mailto:a@b.com', 'xdg-open mailto:a@b.com', "osascript -e 'tell application \"Microsoft Outlook\" to send m'",
+    'osascript -e \'tell application "Mail" to send m\'', 'start outlook', 'cmd /c start mailto:a@b.com', 'powershell -c "New-Object -ComObject Outlook.Application"',
+    'OUTLOOK.EXE /c ipm.note', 'echo hi | sendmail a@b.com', '/usr/sbin/sendmail -t', 'swaks --to a@b.com', 'mail -s hi a@b.com', 'mailx -s hi a@b.com',
+    'curl smtp://mail.example.com --mail-from a@b.com', 'python3 -c "import smtplib"'];
+  const no = ['open -a Safari', 'open -a Preview Mailing.pdf', 'open -a Xcode MailView.swift', 'open -a "Visual Studio Code" Mail.md', 'open report.pdf', 'open mail.txt',
+    'open README.md', 'ls ~/Library/Mail', 'git commit -m "fix outlook sync"', 'npm test', 'open -a Spotify', 'grep sendmail notes.txt', 'echo mail'];
+  for (const c of yes) assert.equal(denied(c), true, `should deny: ${c}`);
+  for (const c of no) assert.equal(denied(c), false, `should allow: ${c}`);
   const deny = JSON.parse(G.guardSettings(null)).permissions.deny;
-  for (const r of ['Bash(open -a *Outlook*)', 'Bash(open mailto:*)', 'Bash(osascript*Outlook*)']) assert.ok(deny.includes(r), r);
+  for (const r of G.MAIL_CLIENT_DENY) assert.ok(deny.includes(r), r);
   assert.ok(JSON.parse(G.guardSettings(JSON.stringify({ permissions: { deny: ['Read(x)'] } }))).permissions.deny.includes('Read(x)'));
 });
 
