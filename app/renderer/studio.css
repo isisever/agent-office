@@ -199,6 +199,9 @@ body.studio #studio-sidebar .st-group.current .st-session.active { font-weight: 
 body.studio #studio-sidebar .st-sub {
   padding: 6px 0 2px 30px; font: 500 10.5px/1 var(--st-font); text-transform: none; letter-spacing: 0; color: var(--st-faint); opacity: 1;
 }
+/* "Show more / Show less" under a project's recent sessions (renderer/studio.js recentBlock) */
+body.studio #studio-sidebar .st-more { padding-bottom: 6px; cursor: pointer; }
+body.studio #studio-sidebar .st-more:hover, body.studio #studio-sidebar .st-more:focus-visible { color: var(--st-muted); }
 /* footer: the account row */
 body.studio #studio-sidebar .st-account { gap: 8px; margin-top: 6px; padding: 8px 4px 0; border-top: 1px solid var(--st-border); }
 body.studio #studio-sidebar .st-avatar {

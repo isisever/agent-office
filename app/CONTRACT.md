@@ -2951,7 +2951,7 @@ ProjectStatus += { isGui: boolean; tabs: { …; isGui: boolean }[] }   // runs a
 agentOffice.studio.open(projectId, ref)   // 'studio:open', ref { n } | { sessionId } → { ok, projectId, n } | { ok: false, error: 'invalid' | 'gone' }
 type StudioProject = { id, name, dir, engine, account: string, active: boolean, attention: 'permission' | 'done' | null,   // account: the label only
   running: { ptyId, n, title, isRunning: boolean, isAsleep: boolean }[],   // the main tab (n 1) first, then tabs by number; no shell tabs
-  recent: { sessionId, title, at }[] }                                     // newest first, at most 10 per project
+  recent: { sessionId, title, at }[] }                                     // newest first, at most 50 per project (the sidebar lists 10, "Show more" pages the rest)
 ```
 
 - **The setting**: Settings → Experience (Office / Studio), or ⌘⇧E (Ctrl+Shift+E on Linux and Windows) in either

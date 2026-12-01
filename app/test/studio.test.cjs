@@ -77,8 +77,8 @@ test('session listing: main tab first, tabs by number, no shells, recent newest 
   assert.equal(out[0].attention, 'permission');
   assert.deepEqual(out[1].running.map((r) => r.ptyId), ['b'], 'a project without status still lists its main tab');
   assert.equal(out[1].engine, 'agy');
-  const many = Array.from({ length: 30 }, (_, i) => ({ projectId: 'b', sessionId: `s${i}`, at: i }));
-  assert.equal(S.listSessions({ projects, status, recent: many })[1].recent.length, S.RECENT_PER_PROJECT);
+  const many = Array.from({ length: S.RECENT_LISTED + 20 }, (_, i) => ({ projectId: 'b', sessionId: `s${i}`, at: i }));
+  assert.equal(S.listSessions({ projects, status, recent: many })[1].recent.length, S.RECENT_LISTED, 'the sidebar pages them with "Show more"');
 });
 
 test('account display name from .claude.json', () => {

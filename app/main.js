@@ -8223,7 +8223,7 @@ ipcMain.handle('prefs:get', () => prefs());
 const studioSince = new Map();   // pty id → when it was first seen asleep (the 24 h rule; starts again after a restart)
 const studioIds = () => state.projects.map((p) => p.id);
 const studioRecent = () => STU.normalizeRecent(state.studioRecent, studioIds());
-const STUDIO_RECENT_SHOWN = 10;
+const STUDIO_RECENT_SHOWN = STU.RECENT_LISTED;   // per project; the sidebar shows 10 and pages the rest ("Show more")
 /** v3.162 the saved Recent entries plus each project's transcripts, as listSessions' `recent` (per project, newest first). */
 function studioRecentWithHistory() {
   const kept = studioRecent();
