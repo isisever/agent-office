@@ -152,3 +152,17 @@ test('the wire keeps today rows and the link asks main.js with workersToday', ()
   assert.equal(s[1].today, undefined);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'link.js'), 'utf8'), /workersToday: this\.peerHas\(d\.pub, 'workers-today'\)/);
 });
+
+test('today rows carry a capped per-worker list incl. running workers; the wire cleans it', () => {
+  const info = new Map([['d1', { title: 'ended', at: 5 }]]);
+  const dl = [{ sessionId: 'd1', type: 'Explore', description: 'find\nit', doneAt: 1, isOk: true }, { sessionId: 'd1', type: 'general', description: 'x', doneAt: 300, isOk: false }];
+  for (let i = 0; i < 20; i++) dl.push({ sessionId: 'd1', type: 't', description: 'n', doneAt: 10 + i, isOk: true });
+  const rows = CTLS.projectRows([], [], info, false, dl, [{ sessionId: 'd1', type: 'run', description: 'busy', spawnAt: 50 }, { sessionId: 'zz', type: 'run', spawnAt: 1 }]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].workers, 23); assert.equal(rows[0].list.length, 12);
+  assert.deepEqual([rows[0].list[0].state, rows[0].list[0].name, rows[0].list[1].state], ['running', 'run', 'failed']);
+  assert.equal(rows[0].list.find((w) => w.name === 'Explore'), undefined);   // cut by the cap, oldest last
+  const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', proj: { id: 'p1', name: 'P', engine: 'claude', status: 'idle', sessions: [{ ...rows[0], list: [...rows[0].list, { state: 'bogus', at: 1 }] }] } });
+  assert.equal(ok.proj.sessions[0].list.length, 12);
+  assert.deepEqual(Object.keys(ok.proj.sessions[0].list[0]).sort(), ['at', 'desc', 'name', 'state']);
+});

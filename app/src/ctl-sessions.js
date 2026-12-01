@@ -54,27 +54,36 @@ function sleepingRows(asleep = [], info = new Map(), taken = new Set()) {
  * so is one the project's history does not hold (the phone could not open its transcript).
  * @param {{ sessionId: string, doneAt: number, isOk?: boolean }[]} deliveries today's deliveries of ONE project
  */
-function todayRows(deliveries = [], info = new Map(), taken = new Set()) {
+function todayRows(deliveries = [], info = new Map(), taken = new Set(), running = []) {
   const bySid = new Map();
+  const group = (sid) => bySid.get(sid) || bySid.set(sid, { workers: 0, failed: 0, last: 0, list: [] }).get(sid);
+  const item = (d, state, at) => ({ name: String(d.type || 'worker').slice(0, 40), desc: String(d.description || '').replace(/\s+/g, ' ').slice(0, 80), state, at: Number(at) || 0 });
   for (const d of deliveries) {
     if (!d || !d.sessionId || taken.has(d.sessionId) || !info.has(d.sessionId)) continue;
-    const g = bySid.get(d.sessionId) || { workers: 0, failed: 0, last: 0 };
+    const g = group(d.sessionId);
     g.workers += 1;
     if (d.isOk === false) g.failed += 1;
     g.last = Math.max(g.last, Number(d.doneAt) || 0);
-    bySid.set(d.sessionId, g);
+    g.list.push(item(d, d.isOk === false ? 'failed' : 'done', d.doneAt));
+  }
+  for (const d of running) {
+    if (!d || !d.sessionId || taken.has(d.sessionId) || !info.has(d.sessionId)) continue;
+    const g = group(d.sessionId);
+    g.workers += 1;
+    g.last = Math.max(g.last, Number(d.spawnAt) || 0);
+    g.list.push(item(d, 'running', d.spawnAt));
   }
   return [...bySid].sort((a, b) => b[1].last - a[1].last).map(([sid, g]) => {
     const row = info.get(sid);
-    return { sid, title: String(row.title || row.prompt || 'Session').slice(0, 80), at: g.last, running: false, main: false, today: true, workers: Math.min(g.workers, 999), failed: Math.min(g.failed, 999) };
+    return { sid, title: String(row.title || row.prompt || 'Session').slice(0, 80), at: g.last, running: false, main: false, today: true, workers: Math.min(g.workers, 999), failed: Math.min(g.failed, 999), list: g.list.sort((a, b) => (a.state === 'running' ? 0 : 1) - (b.state === 'running' ? 0 : 1) || b.at - a.at).slice(0, 12) };
   });
 }
 
 /** The phone's full list: open rows, then (cap 'sleep') the sleeping ones, then (cap 'workers-today') today's worker sessions, within the 30-row cap. */
-function projectRows(open = [], asleep = [], info = new Map(), withSleeping = false, today = null) {
+function projectRows(open = [], asleep = [], info = new Map(), withSleeping = false, today = null, running = []) {
   const openRows = openSessionRows(open);
   const rows = withSleeping ? openRows.concat(sleepingRows(asleep, info, new Set(openRows.map((x) => x.sid)))) : openRows;
-  return (Array.isArray(today) ? rows.concat(todayRows(today, info, new Set(rows.map((x) => x.sid)))) : rows).slice(0, 30);
+  return (Array.isArray(today) ? rows.concat(todayRows(today, info, new Set(rows.map((x) => x.sid)), running)) : rows).slice(0, 30);
 }
 
 /**
