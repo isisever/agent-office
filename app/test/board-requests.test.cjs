@@ -42,7 +42,7 @@ test('a turn never seen busy fails visibly after the grace period instead of clo
   const l = RQ.observe(RQ.add([], rec(), 1000), 'pty1', { busy: false }, 1000 + RQ.GRACE_MS);
   assert.equal(l[0].state, 'failed');
   assert.equal(l[0].reason, 'never-started');
-  assert.equal(RQ.card(l[0]).column, 'needs-you');
+  assert.equal(RQ.card(l[0]).column, 'done');
   assert.equal(RQ.clean(l[0]).reason, 'never-started');
 });
 

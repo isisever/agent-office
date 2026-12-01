@@ -8347,7 +8347,7 @@ ipcMain.handle('studio:renameSession', (e, sessionId, name) => {
 // file changed) and its live state (GUI chat: a turn runs, an approval or a question is open).
 // v3.120 names: the last /rename and Claude Code title seen up to a byte offset, so only what was appended since is read
 // again for them (a rename in the middle of a long transcript is kept once seen; CHAT.sessionNames)
-/** @type {Map<string, { key: string, names: { end: number, custom: string, ai: string }, info: { title: string, prompt: string, branch: string }, assistantAt: number }>} */
+/** @type {Map<string, { key: string, names: { end: number, custom: string, ai: string }, info: { title: string, prompt: string, branch: string }, assistantAt: number, userAt: number }>} */
 const studioInfoCache = new Map();
 function studioTabInfo(ptyId) {
   const tt = terms.get(ptyId);
@@ -8356,7 +8356,7 @@ function studioTabInfo(ptyId) {
   const { configDir } = A.accountOf(state, r.project);
   const sid = tt.gui ? STU.guiSessionId(tt.sessionId(), lastSid.get(ptyId)) : validSid(readJson(Z.claudePidFile(configDir, app.getPath('home'), tt.pid))?.sessionId);
   const live = tt.gui ? { busy: tt.live().busy === true, waiting: tt.asks().length > 0 } : { busy: false, waiting: attention.get(ptyId) === 'permission' };
-  if (!sid) return { title: '', prompt: '', branch: '', at: 0, assistantAt: 0, sessionId: '', ...live };
+  if (!sid) return { title: '', prompt: '', branch: '', at: 0, assistantAt: 0, userAt: 0, sessionId: '', ...live };
   for (const dir of TIO.historyDirsOf(r.dir, configDir, app.getPath('home'))) {
     const file = path.join(dir, `${sid}.jsonl`);
     let st;
@@ -8365,14 +8365,15 @@ function studioTabInfo(ptyId) {
     let hit = studioInfoCache.get(file);
     if (!hit || hit.key !== key) {
       const names = CHAT.sessionNames(file, st.size, hit?.names);
-      hit = { key, names, info: CHAT.sessionInfo(file, st.size, fs, names), assistantAt: BM.RQ.assistantAtFromTail(readTailText(file, st.size)) };
+      const tail = readTailText(file, st.size);
+      hit = { key, names, info: CHAT.sessionInfo(file, st.size, fs, names), assistantAt: BM.RQ.assistantAtFromTail(tail), userAt: BM.RQ.userAtFromTail(tail) };
       studioInfoCache.delete(file);
       studioInfoCache.set(file, hit);
     }
     if (studioInfoCache.size > 200) studioInfoCache.delete(studioInfoCache.keys().next().value);
-    return { ...hit.info, assistantAt: hit.assistantAt || 0, at: Math.round(st.mtimeMs), sessionId: sid, ...live };   // v3.131 sessionId: the board's chat card
+    return { ...hit.info, assistantAt: hit.assistantAt || 0, userAt: hit.userAt || 0, at: Math.round(st.mtimeMs), sessionId: sid, ...live };   // v3.131 sessionId: the board's chat card
   }
-  return { title: '', prompt: '', branch: '', at: 0, assistantAt: 0, sessionId: '', ...live };
+  return { title: '', prompt: '', branch: '', at: 0, assistantAt: 0, userAt: 0, sessionId: '', ...live };
 }
 // ref: { n } a running session (the main tab is 1), { sessionId } a recent one, which opens again as a new tab of its
 // project and continues that conversation. → { ok, projectId, n } | { ok: false, error: 'invalid' | 'gone' }
@@ -8496,7 +8497,7 @@ function boardRequestsTick(/** @type {any} */ s, now = Date.now()) {
     const info = studioTabInfo(pid);
     const busy = info?.busy === true || (!tt.gui && tabWorkRunning(pid));
     reqs = BM.RQ.bindSession(reqs, pid, STU.validSessionId(info?.sessionId));
-    reqs = BM.RQ.observe(reqs, pid, { busy, waiting: info?.waiting === true, assistantAt: info?.assistantAt || 0 }, now);
+    reqs = BM.RQ.observe(reqs, pid, { busy, waiting: info?.waiting === true, assistantAt: info?.assistantAt || 0, userAt: info?.userAt || 0 }, now);
   }
   reqs = BM.RQ.detachGone(reqs, new Set(terms.keys()), now);
   return reqs === s.reqs ? s : { ...s, reqs };
