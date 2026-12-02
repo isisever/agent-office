@@ -1104,6 +1104,7 @@ class Link extends EventEmitter {
       this.emit('change');
     });
     this.write(conn, { t: 'hello', v: C.PROTOCOL, name: this.name, ...(this.appVersion ? { app: this.appVersion } : {}), caps: this.helloCaps() });
+    this.capsSentKey = this.helloCaps().join(',');
     this.flushCtl();
     this.emit('change');
   }
@@ -1286,8 +1287,19 @@ class Link extends EventEmitter {
     this.awayOn = on;
     for (const c of this.ctlConns.values()) this.write(c.conn, { t: 'ctl-away-state', on, at: this.now() });
   }
+  /**
+   * Team mode flipped while a phone is connected: it only reads caps from a hello, so send each controller a fresh hello
+   * with the current caps (a phone that re-announces its own hello on it then gets 'team' served at once).
+   */
+  refreshCaps() {
+    const key = this.helloCaps().join(',');
+    if (this.capsSentKey === undefined || key === this.capsSentKey) return;   // never said hello, or nothing changed
+    this.capsSentKey = key;
+    for (const c of this.ctlConns.values()) if (!c.conn.destroyed) this.write(c.conn, { t: 'hello', v: C.PROTOCOL, name: this.name, ...(this.appVersion ? { app: this.appVersion } : {}), caps: this.helloCaps() });
+  }
   /** The host tells the team list changed: every phone with cap 'team' (while team mode is on) gets a bare nudge and asks ctl-team again. */
   setTeamChanged() {
+    this.refreshCaps();   // team mode may have flipped: a connected phone learns the new caps first
     const line = W.validateCtl({ t: 'ctl-team-changed', at: this.now() });
     if (!line) return;
     for (const [pub, c] of this.ctlConns) if (this.team(pub) && !c.conn.destroyed) this.write(c.conn, line);

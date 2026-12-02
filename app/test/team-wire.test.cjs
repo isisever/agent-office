@@ -152,3 +152,33 @@ test('a phone cannot close a member chat (it is not a closable tab)', () => {
   assert.match(block, /if \(op === 'close'\) return 'unknown-project';/);
   assert.match(block, /op === 'send' && !terms\.has\(id\) && \(String\(text/);
 });
+
+test('ctl-team reply is capped under one frame with truncated:true (50 multi-byte members)', () => {
+  const wide = '日本語'.repeat(60);
+  const rows = Array.from({ length: 50 }, (_, i) => ({ id: `s-${String(i).padStart(6, '0')}`, name: wide, role: wide, avatar: null, preview: wide, mine: false, at: 1, running: false }));
+  const clean = TW.cleanMembers(rows);
+  const line = W.validateCtl({ t: 'ctl-team', id: 'q', members: clean });
+  assert.ok(line && Buffer.byteLength(JSON.stringify(line)) < W.MAX_FRAME);
+  const fit = TW.fitMembers(clean, 20000);   // a small budget forces trimming, then dropping the tail
+  assert.equal(fit.truncated, true);
+  assert.ok(fit.members.length > 0 && fit.members.length < 50);
+  assert.ok(Buffer.byteLength(JSON.stringify(fit.members)) <= 20000);
+  assert.ok([...fit.members[0].name].length <= 40);
+  assert.equal(TW.fitMembers(clean).truncated, false);
+  assert.equal(line.truncated, undefined);
+});
+
+test('team mode flipping re-sends the hello caps to a connected phone, once per change', () => {
+  const x = fakeLink(TEAM_CAPS, false);
+  x.l.capsSentKey = x.l.helloCaps().join(',');
+  const n = x.sent.length;
+  x.l.setTeamChanged();
+  assert.equal(x.sent.length, n);   // nothing flipped: no hello
+  x.l.teamIsOn = true;
+  x.l.setTeamChanged();
+  const hello = x.sent.slice(n).find((m) => m.t === 'hello');
+  assert.ok(hello && hello.caps.includes('team'));
+  const k = x.sent.length;
+  x.l.setTeamChanged();
+  assert.ok(!x.sent.slice(k).some((m) => m.t === 'hello'));
+});

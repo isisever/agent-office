@@ -333,7 +333,8 @@ function validateCtl(m) {
       if (!isId(m.id)) return null;
       if (m.members == null) return { t: 'ctl-team', id: m.id };
       if (!Array.isArray(m.members) || m.members.length > TW.MAX_TEAM_MEMBERS) return null;
-      return { t: 'ctl-team', id: m.id, members: TW.cleanMembers(m.members) };
+      const fit = TW.fitMembers(TW.cleanMembers(m.members));   // one frame at most: trim, then drop the tail with truncated:true
+      return { t: 'ctl-team', id: m.id, members: fit.members, ...(fit.truncated ? { truncated: true } : {}) };
     }
     case 'ctl-avatar': {   // cap 'team': phone → desktop {id, hash}; desktop → phone {id, hash, data (base64 JPEG <= 40 KB)} or {id, hash, error}
       if (!isId(m.id) || typeof m.hash !== 'string' || !TW.HASH_RE.test(m.hash)) return null;

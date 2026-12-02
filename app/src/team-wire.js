@@ -52,4 +52,19 @@ function avatarPayload(dir, hash) {
   } catch { return null; }
 }
 
-module.exports = { TEAM_CAP, MAX_TEAM_MEMBERS, HASH_RE, memberOfProjectId, defaultAvatar, cleanMember, cleanMembers, avatarPayload };
+/**
+ * Fits a ctl-team reply into one wire frame: when the rows are too big (multi-byte names and previews, up to 50
+ * members), the long fields are trimmed first, then members past the limit are dropped. `truncated` tells the phone.
+ */
+const REPLY_BUDGET = 60 * 1024;   // under the 64 KB frame, leaving room for the envelope
+const sizeOf = (v) => new TextEncoder().encode(JSON.stringify(v)).length;
+function fitMembers(rows, budget = REPLY_BUDGET) {
+  let list = rows;
+  if (sizeOf(list) <= budget) return { members: list, truncated: false };
+  list = list.map((m) => ({ ...m, name: [...m.name].slice(0, 40).join(''), role: [...m.role].slice(0, 30).join(''), lastPreview: { ...m.lastPreview, text: [...m.lastPreview.text].slice(0, 40).join('') } }));
+  let truncated = false;
+  while (list.length > 0 && sizeOf(list) > budget) { list = list.slice(0, -1); truncated = true; }
+  return { members: list, truncated };
+}
+
+module.exports = { fitMembers, REPLY_BUDGET, TEAM_CAP, MAX_TEAM_MEMBERS, HASH_RE, memberOfProjectId, defaultAvatar, cleanMember, cleanMembers, avatarPayload };
