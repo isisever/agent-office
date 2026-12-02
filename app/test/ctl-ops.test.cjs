@@ -68,3 +68,14 @@ test('desk start passes the phone late/delivered callbacks to the queue', async 
   assert.equal(got[0].late, late);
   assert.equal(got[0].delivered, delivered);
 });
+
+test('desk start mentions a phone member send\'s attachment paths like the desktop composer', async () => {
+  const got = [];
+  const deps = { openDesk: async () => ({ ok: true, id: 'a:3' }), submit: (k, t) => { got.push([k, t]); return 'ok'; }, mention: (p) => `@${p}` };
+  assert.equal(await deskStart(deps, 'a', 'm1', 'look', { paths: ['/u/a.png', '/u/b.pdf'] }), 'ok');
+  assert.deepEqual(got[0], ['a:3', 'look @/u/a.png @/u/b.pdf']);
+  await deskStart(deps, 'a', 'm1', 'plain', { paths: [] });
+  await deskStart(deps, 'a', 'm1', 'plain2');
+  assert.equal(got[1][1], 'plain');
+  assert.equal(got[2][1], 'plain2');
+});
