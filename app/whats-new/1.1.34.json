@@ -36,6 +36,18 @@
         "en": "Sidebar session rows now show the member on its own line under the title.",
         "tr": "Kenar çubuğundaki oturum satırlarında üye artık başlığın altında kendi satırında gösteriliyor."
       }
+    },
+    {
+      "id": "phone-member-files",
+      "experience": "both",
+      "title": {
+        "en": "Phone files reach the member",
+        "tr": "Telefondan dosyalar personele ulaşıyor"
+      },
+      "body": {
+        "en": "Files attached on the phone now reach the team member's session.",
+        "tr": "Telefondan personele gönderilen dosyalar artık o personelin oturumuna gidiyor."
+      }
     }
   ]
 }
