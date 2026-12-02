@@ -150,7 +150,8 @@
       "oneClick": true,
       "perMachine": false,
       "deleteAppDataOnUninstall": false,
-      "shortcutName": "Agent Office"
+      "shortcutName": "Agent Office",
+      "include": "build/installer.nsh"
     },
     "deb": {
       "packageCategory": "devel",
