@@ -48,6 +48,9 @@ struct ContentView: View {
             .badge(link.projects.filter { $0.status == "approval" }.count)
           HQView(link: link).tabItem { Label("HQ", systemImage: "bubble.left.and.bubble.right.fill") }.tag(1)
             .badge(link.needsYou.count)
+          if link.teamSupported {
+            TeamView(link: link).tabItem { Label("Team", systemImage: "person.2.fill") }.tag(4)
+          }
           ReportsView(link: link).tabItem { Label("Reports", systemImage: "doc.text.fill") }.tag(2)
           SettingsView(link: link).tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(3)
         }

@@ -504,6 +504,7 @@ struct SessionView: View {
   let sid: String?
   let title: String
   var initialMember: String? = nil   // the Team section: start with this member preselected in "Who?"
+  var teamMember: TeamMember? = nil   // a team chat (project id "team:<staffId>"): the header shows the member
   var startsNew = false   // the "New message to this project" card: a send starts a new session
   @State private var composerRequest = ComposerRequest()
   @State private var seededMember = false   // initialMember is applied once, so a later "Me" choice sticks
@@ -610,6 +611,14 @@ struct SessionView: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar(.hidden, for: .tabBar)
     .toolbar {
+      if let m = teamMember {
+        ToolbarItem(placement: .principal) {
+          HStack(spacing: 8) {
+            TeamAvatarView(link: link, member: m, size: 28)
+            Text(m.name).font(.headline).lineLimit(1)
+          }.accessibilityElement(children: .combine)
+        }
+      }
       ToolbarItem(placement: .navigationBarTrailing) {
         if canStop {
           Button { link.stop(projectId); UIImpactFeedbackGenerator(style: .medium).impactOccurred() } label: {

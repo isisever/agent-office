@@ -206,7 +206,7 @@ class CtlClient {
     if (this.conn && this.conn !== conn) this.conn.destroy();
     this.conn = conn;
     this.stopRecovery();   // connected: no rebuild or refresh timer is needed
-    this.write({ t: 'hello', v: 2, name: this.name, caps: W.CTL_CAPS });   // 'sess': it reads the HQ session
+    this.write({ t: 'hello', v: 2, name: this.name, caps: [...W.CTL_CAPS, 'team'] });   // 'sess': it reads the HQ session
     const beat = setInterval(() => this.write({ t: 'ping' }), 5000);
     beat.unref?.();
     conn.on('close', () => {
