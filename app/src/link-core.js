@@ -455,7 +455,7 @@ function validateMessage(m) {
       return isId(m.id) && CMD_STATUS.includes(m.status) && (m.reason == null || REASONS.includes(m.reason))
         ? { t: 'cmd-status', id: m.id, status: m.status, ...(m.reason ? { reason: m.reason } : {}) } : null;
     case 'sess-open':    // v3.100, all five only to a peer with cap 'sess'
-      return isId(m.id) && isId(m.project) && (m.sid == null || isId(m.sid)) ? { t: 'sess-open', id: m.id, project: m.project, ...(m.sid != null ? { sid: m.sid } : {}) } : null;
+      return isId(m.id) && isId(m.project) && (m.sid == null || isId(m.sid)) && (m.agent == null || /^[a-z0-9]{1,40}$/.test(String(m.agent))) ? { t: 'sess-open', id: m.id, project: m.project, ...(m.sid != null ? { sid: m.sid } : {}), ...(m.agent != null ? { agent: String(m.agent) } : {}) } : null;
     case 'sess-keep':
       return isId(m.id) ? { t: 'sess-keep', id: m.id } : null;
     case 'sess-older':   // v3.207 (cap 'sess-older'): one page of messages older than what the phone shows

@@ -718,16 +718,26 @@ function setupLink(d) {
     if (project === 'hq') { try { return (d.hqSessionOf && d.hqSessionOf()) || { reason: 'unknown-project' }; } catch { return { reason: 'no-session' }; } }
     try { return (d.sessionOf && d.sessionOf(project, sid, controller)) || { reason: 'unknown-project' }; } catch { return { reason: 'no-session' }; }
   }
+  /** cap 'sess-agent': a worker's own transcript = <session file without .jsonl>/subagents/agent-<id>.jsonl, built only
+   *  from this project's session file and a validated id (CHAT.agentFile); a missing file falls back to the parent session. */
+  function sessionWithAgent(project, sid, controller, agent) {
+    const s = sessionOf(project, sid, controller);
+    if (!agent || !s.file) return s;
+    const f = CHAT.agentFile(s.file, agent);
+    if (!f || !/^[a-z0-9]+$/.test(agent)) return s;
+    try { if (fs.statSync(f).isFile()) return { ...s, file: f, agent: true }; } catch { /* missing: the parent session */ }
+    return s;
+  }
   const SESS_NOTIFY_MS = 10 * 60 * 1000;
   const notified = new Map();   // device pub/project → when it was last announced
-  function onSessOpen({ key, device, project, sid, refuse, controller = false }) {
+  function onSessOpen({ key, device, project, sid, agent, refuse, controller = false }) {
     if (project === 'hq' && !controller) return refuse('unknown-project');
     const p = controller && project === 'hq' ? { id: 'hq', name: 'HQ', engine: 'claude' } : d.projects().find((x) => x.id === project);   // v3.178 a controller with ctl2 may open any project
     if (!p) return refuse('unknown-project');
     if (p.engine !== 'claude') return refuse('engine');
-    const s = sessionOf(project, sid, controller);
+    const s = sessionWithAgent(project, sid, controller, agent);
     if (!s.file) return refuse(C.SESS_REASONS.includes(s.reason) ? s.reason : 'no-session');
-    const r = { key, device: device.name, project, sid, controller, name: p.name, file: '', cursor: null };
+    const r = { key, device: device.name, project, sid, agent, controller, name: p.name, file: '', cursor: null };
     readers.set(key, r);
     slog({ device: device.name, project: p.name, event: 'open' });
     const nk = `${device.pub}/${project}`;
@@ -742,14 +752,14 @@ function setupLink(d) {
   /** Reads what the transcript gained and hands it to the link (the first read and a new session file start over). */
   function feed(r) {
     if (!readers.has(r.key)) return;
-    const s = sessionOf(r.project, r.sid, r.controller);
+    const s = sessionWithAgent(r.project, r.sid, r.controller, r.agent);
     if (!s.file && r.sid && s.reason === 'unknown-session') { link?.endSess(r.key, 'unknown-session', 'closed'); return; }   // the requested session is gone (its tab closed): the read ends
     if (!s.file) return;   // no session right now: what was sent stays, the next one starts over
     if (s.file !== r.file) { r.file = s.file; r.cursor = null; }
     let items = [];
     let reset = false;
     for (let n = 0; n < 8; n++) {
-      const x = CHAT.readChat(r.file, r.cursor);
+      const x = CHAT.readChat(r.file, r.cursor, undefined, s.agent ? { sidechain: true } : {});
       if (x.reset) { reset = true; items = []; }
       r.cursor = x.cursor;
       items.push(...x.items);
@@ -764,8 +774,9 @@ function setupLink(d) {
   function onSessOlder({ key, head, before, reply }) {
     const r = readers.get(key);
     if (!r) return reply({ reason: 'unknown-session' });
-    const s = sessionOf(r.project, r.sid, r.controller);
+    const s = sessionWithAgent(r.project, r.sid, r.controller, r.agent);
     if (!s.file) return reply({ reason: C.SESS_REASONS.includes(s.reason) ? s.reason : 'no-session' });
+    if (s.agent) return reply({ reason: 'outdated' });   // a worker's transcript is read whole from its tail: no older pages
     try { reply(CHAT.linkOlder(s.file, { head, before })); } catch { reply({ reason: 'no-session' }); }
   }
   function onSessClosed({ key, why }) {

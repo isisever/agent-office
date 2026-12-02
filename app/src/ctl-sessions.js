@@ -56,7 +56,8 @@ function sleepingRows(asleep = [], info = new Map(), taken = new Set()) {
 function groupWorkers(deliveries = [], running = []) {
   const bySid = new Map();
   const group = (sid) => bySid.get(sid) || bySid.set(sid, { workers: 0, failed: 0, last: 0, list: [], first: '' }).get(sid);
-  const item = (d, state, at) => ({ name: String(d.type || 'worker').slice(0, 40), desc: String(d.description || '').replace(/\s+/g, ' ').slice(0, 80), state, at: Number(at) || 0 });
+  const AGENT_ID = /^[a-z0-9]{1,40}$/;
+  const item = (d, state, at) => ({ ...(AGENT_ID.test(String(d.id || '')) ? { aid: String(d.id) } : {}), name: String(d.type || 'worker').slice(0, 40), desc: String(d.description || '').replace(/\s+/g, ' ').slice(0, 80), state, at: Number(at) || 0 });
   for (const d of deliveries) {
     if (!d || !d.sessionId) continue;
     const g = group(d.sessionId);

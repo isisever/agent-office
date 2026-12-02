@@ -178,7 +178,7 @@ struct ProjectView: View {
       let workers = detail.closedWorkers
       ForEach(showAllClosed ? workers : Array(workers.prefix(Self.closedWorkerPreview))) { w in
         if w.canOpen {
-          NavigationLink { SessionView(link: link, projectId: projectId, sid: w.main ? nil : w.sid, title: w.title) } label: { closedWorkerLabel(w, chevron: true) }.buttonStyle(.plain)
+          NavigationLink { SessionView(link: link, projectId: projectId, sid: link.agentSupported ? (w.agentSid ?? (w.main ? nil : w.sid)) : (w.main ? nil : w.sid), title: w.label) } label: { closedWorkerLabel(w, chevron: true) }.buttonStyle(.plain)
         } else { closedWorkerLabel(w, chevron: false) }
       }
       if !showAllClosed && workers.count > Self.closedWorkerPreview {
@@ -548,7 +548,7 @@ struct SessionView: View {
         .padding(Space.m).background(Theme.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
       }
       if startsNew && !sentFresh && !pickerMembers.isEmpty { whoPicker }
-      composer
+      if sid?.contains("|") != true { composer }   // a worker's transcript is read-only
     }
     .padding(.horizontal, Space.l).padding(.vertical, Space.s)
     .background(Theme.background.opacity(0.96))

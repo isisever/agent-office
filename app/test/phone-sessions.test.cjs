@@ -228,3 +228,23 @@ test('a row lists up to WORKER_LIST_MAX workers and the wire keeps as many', () 
   const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', proj: { id: 'p1', name: 'P', engine: 'claude', status: 'idle', sessions: rows } });
   assert.equal(ok.proj.sessions[0].list.length, 40);
 });
+
+test('a worker row carries its agent id (aid) through rows and the wire; bad ids are dropped', () => {
+  const dl = [{ id: 'a1b2c3', sessionId: 'd1', type: 't', description: 'ok', doneAt: 5, isOk: true }, { id: '../x', sessionId: 'd1', type: 't', description: 'bad', doneAt: 4, isOk: true }];
+  const rows = CTLS.projectRows([], [], new Map([['d1', { title: 'x', at: 5 }]]), false, dl, []);
+  assert.equal(rows[0].list[0].aid, 'a1b2c3'); assert.equal(rows[0].list[1].aid, undefined);
+  const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', proj: { id: 'p1', name: 'P', engine: 'claude', status: 'idle', sessions: [{ ...rows[0], list: [...rows[0].list, { state: 'done', at: 1, aid: 'A/../b', name: 'n', desc: '' }] }] } });
+  assert.equal(ok.proj.sessions[0].list[0].aid, 'a1b2c3');
+  assert.equal(ok.proj.sessions[0].list[2].aid, undefined);
+});
+
+test("cap 'sess-agent' is advertised; sess-open takes only a plain worker id and agentFile builds no path from a bad one", () => {
+  assert.ok(W.CTL_CAPS.includes('sess-agent'));
+  const CORE = require('../src/link-core.js'); const CHAT = require('../src/chat.js');
+  const base = { t: 'sess-open', id: 'i1', project: 'p1' };
+  assert.equal(CORE.validateMessage({ ...base, agent: 'a1b2c3' }).agent, 'a1b2c3');
+  assert.equal(CORE.validateMessage({ ...base, agent: '../../etc/passwd' }), null);
+  assert.equal(CORE.validateMessage({ ...base, agent: 'A1' }), null);
+  assert.equal(CHAT.agentFile('/h/s.jsonl', 'a1b2c3'), '/h/s/subagents/agent-a1b2c3.jsonl');
+  assert.equal(CHAT.agentFile('/h/s.jsonl', '../x'), null);
+});
