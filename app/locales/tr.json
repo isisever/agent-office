@@ -1676,7 +1676,19 @@
     "vpnCodeLeft": "{s} sn kaldı",
     "vpnAskWhere": "Profil: {id}\nSunucu: {host}\nYapılandırma: {config}\n\n",
     "vpnCodeConnect": "Bağlan",
-    "vpnCodeCancel": "İptal"
+    "vpnCodeCancel": "İptal",
+    "rd": {
+      "beingControlled": "{name} tarafından kontrol ediliyor",
+      "disconnect": "Bağlantıyı kes",
+      "setup.screen.title": "Ekran Kaydı iznini verin",
+      "setup.screen.body": "Bu ekranı paylaşmak için Sistem Ayarları > Gizlilik ve Güvenlik > Ekran Kaydı bölümünde Agent Office'i açın.",
+      "setup.accessibility.title": "Erişilebilirlik iznini verin",
+      "setup.accessibility.body": "Başka bir makinenin burada tıklayıp yazabilmesi için Sistem Ayarları > Gizlilik ve Güvenlik > Erişilebilirlik bölümünde Agent Office'i açın.",
+      "setup.relaunch": "Açtıktan sonra Agent Office'ten çıkıp yeniden açın (macOS izni yeniden başlatmadan sonra uygular).",
+      "setup.open": "Sistem Ayarları'nı aç",
+      "setup.relaunchBtn": "Şimdi yeniden başlat",
+      "setup.later": "Sonra"
+    }
   },
   "auth": {
     "unreadable": "giriş durumu okunamadı",
@@ -1891,7 +1903,14 @@
         "failed": "Eşleştirme kodu oluşturulamadı. Ağ bağlantınızı kontrol edip tekrar deneyin.",
         "nocode": "Eşleştirme kodu oluşturulmadı. Biraz sonra tekrar deneyin."
       }
-    }
+    },
+    "allowRemoteDesktop": "Bu makineden uzaktan kontrole izin ver",
+    "rdShareClipboard": "Uzaktan kontrol sırasında panoyu paylaş",
+    "rdOnPair": "Bu makineden uzaktan kontrole izin ver",
+    "rdNoticeTitle": "Uzaktan kontrol açılsın mı?",
+    "rdNoticeBody": "Eşleşmiş makineleriniz artık bu bilgisayarın ekranını görebilir ve kontrol edebilir. Siz bir makine için açana kadar kapalıdır. Biri bağlıyken ekranda her zaman bir bant görünür ve bağlantıyı kesmenizi sağlar.",
+    "rdNoticeOn": "{name} için aç",
+    "rdNoticeLater": "Bunu istediğiniz zaman her makinenin ayarlarından (çark) değiştirebilirsiniz."
   },
   "machines": {
     "title": "Makineler",
@@ -1937,6 +1956,22 @@
       "checking": "kontrol ediliyor",
       "error": "hata",
       "unknown": "bilinmiyor"
+    },
+    "connect": "Bağlan",
+    "connectTitle": "{device} ekranını göster ve kontrol et",
+    "connectOff": "{device} çevrimdışı veya uzaktan kontrolü desteklemiyor",
+    "rdDeny": {
+      "off": "{device} üzerinde uzaktan kontrol kapalı.",
+      "paused": "{device} duraklatılmış.",
+      "busy": "{device} zaten kontrol ediliyor.",
+      "no-screen-permission": "{device} için önce Ekran Kaydı izni gerekli.",
+      "no-accessibility": "{device} için önce Erişilebilirlik izni gerekli.",
+      "locked": "{device} kilitli.",
+      "rate-limited": "Çok fazla deneme. Biraz sonra tekrar deneyin.",
+      "not-allowed": "{device} buna izin vermiyor.",
+      "offline": "{device} çevrimdışı.",
+      "timeout": "{device} yanıt vermedi.",
+      "error": "{device} bağlanılamadı."
     }
   },
   "hq": {

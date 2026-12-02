@@ -28,6 +28,7 @@ const browser = {
     requestAnimationFrame cancelAnimationFrame ResizeObserver MutationObserver IntersectionObserver
     HTMLElement HTMLCanvasElement HTMLInputElement Element Node Event CustomEvent KeyboardEvent MouseEvent
     ImageData Image Blob FileReader DOMParser alert confirm
+    VideoEncoder VideoDecoder EncodedVideoChunk MediaStreamTrackProcessor
   `),
 }
 
@@ -45,7 +46,7 @@ export default [
   },
   // Electron main, preload, main-process logic and its tests: CommonJS, Node (the .cjs builder configs too)
   {
-    files: ['app/main.js', 'app/preload.js', 'app/src/**/*.js', 'app/test/**/*.cjs', 'app/scripts/**/*.cjs'],
+    files: ['app/main.js', 'app/preload.js', 'app/src/**/*.js', 'app/test/**/*.cjs', 'app/scripts/**/*.cjs', 'app/scripts/rd-loopback.js', 'app/native/**/*.js', 'app/renderer/rd-preload.js'],
     languageOptions: { sourceType: 'commonjs', globals: { ...node, ...commonjs } },
   },
   // the optional Cloudflare relay (Workers runtime: ES modules with Web-standard globals) and its Node tests
