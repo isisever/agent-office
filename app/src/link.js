@@ -22,7 +22,7 @@ class Link extends EventEmitter {
   /**
    * @param {{ keyPair: { publicKey: Buffer, secretKey: Buffer }, name: string, confirmPair?: (name: string) => boolean | Promise<boolean>, devices?: C.Device[], secrets?: Record<string, string>,
    *   bootstrap?: any[], now?: () => number, swarmFactory?: (opts: any) => any, heartbeatMs?: number,
-   *   handoffAskMs?: number, handoffIdleMs?: number, resultsFile?: string | null, reportsFile?: string | null, tasksFile?: string | null, seenFile?: string | null, outboxTtlMs?: number, app?: string, sessGapMs?: number, projOpMs?: number, loginTimeoutMs?: number, log?: (...a: any[]) => void }} o
+   *   handoffAskMs?: number, handoffIdleMs?: number, resultsFile?: string | null, reportsFile?: string | null, tasksFile?: string | null, seenFile?: string | null, outboxTtlMs?: number, app?: string, sessGapMs?: number, projOpMs?: number, loginTimeoutMs?: number, log?: (...a: any[]) => void, teamOn?: () => boolean }} o
    */
   constructor(o) {
     super();
@@ -1188,7 +1188,7 @@ class Link extends EventEmitter {
       if (!this.ctl2(d.pub)) return onInvalid();
       const op = m.t.slice(4);
       const ack = (status, reason, waiting) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op, status, ...(reason ? { reason } : {}), ...(waiting ? { waiting: true } : {}) }); };
-      if (m.t !== 'ctl-retry' && this.colonBlocked(d.pub, m.project) && m.t !== 'ctl-answer') return ack('rejected', 'unknown-project');
+      if (m.t !== 'ctl-retry' && m.project.includes(':') && m.t !== 'ctl-answer' && this.colonBlocked(d.pub, m.project)) return ack('rejected', 'unknown-project');
       if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');   // 16 burst, one per 2 s after
       let arg = null;
       if (m.t === 'ctl-close') {
