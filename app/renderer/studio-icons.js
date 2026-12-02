@@ -31,6 +31,7 @@ const PATHS = {
   report: ['M5.5 2.75h6l3 3v11.5h-9Z', 'M11.5 2.75v3h3', 'M7.75 10.25h4.5', 'M7.75 13.25h4.5'],
   clock: ['M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z', 'M10 6.25V10l2.5 1.75'],
   command: ['M7 7h6v6H7Z', 'M7 7V5.25A1.75 1.75 0 1 0 5.25 7H7', 'M13 7V5.25A1.75 1.75 0 1 1 14.75 7H13', 'M7 13v1.75A1.75 1.75 0 1 1 5.25 13H7', 'M13 13v1.75A1.75 1.75 0 1 0 14.75 13H13'],
+  sidebar: ['M3.5 4.5h13v11h-13Z', 'M8 4.5v11'],   // window with a left pane: the sidebar toggle
   chevron: ['M7.5 5.5 12 10l-4.5 4.5'],
   chevronDown: ['M5.5 8 10 12.5 14.5 8'],
   // A cog with eight teeth (not rays, which read as a sun next to the theme control).

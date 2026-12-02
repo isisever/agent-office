@@ -1,6 +1,8 @@
 {
   "_name": "Türkçe",
   "studio": {
+    "showSidebarTip": "Kenar çubuğunu göster ({key})",
+    "hideSidebarTip": "Kenar çubuğunu gizle ({key})",
     "hideSidebar": "Kenar çubuğunu gizle",
     "showSidebar": "Kenar çubuğunu göster",
     "changeAccount": "Hesabı değiştir",
@@ -1428,6 +1430,7 @@
     "usageWeek": "Haftalık kotanın %{pct}'i kullanıldı",
     "usageResets": " · {when} sıfırlanır",
     "view": "Görünüm",
+    "toggleSidebar": "Kenar çubuğunu göster/gizle",
     "reload": "Yeniden yükle",
     "hideOffice": "Ofisi gizle",
     "showOffice": "Ofisi göster",

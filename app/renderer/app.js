@@ -1224,6 +1224,10 @@ function setBotColor(hex) {
 }
 
 setCollapsed(store.get('sidebarCollapsed') === '1');
+api.sidebar?.onToggle(() => {
+  if (studio?.isOn()) studio.toggleSidebar();
+  else setCollapsed(!document.body.classList.contains('sidebar-collapsed'));
+});
 
 // ---- Appearance (v3.74): the setting lives in main (prefs look/mode); the last value is cached here so the page
 // has it before prefs arrive (appearance-boot.js applies it before the first paint). Switching applies at once, no reload.

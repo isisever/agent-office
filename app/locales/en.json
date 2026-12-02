@@ -1,6 +1,8 @@
 {
   "_name": "English",
   "studio": {
+    "showSidebarTip": "Show sidebar ({key})",
+    "hideSidebarTip": "Hide sidebar ({key})",
     "hideSidebar": "Hide sidebar",
     "showSidebar": "Show sidebar",
     "changeAccount": "Change account",
@@ -1438,6 +1440,7 @@
     "usageWeek": "{pct}% of the weekly limit used",
     "usageResets": " · resets {when}",
     "view": "View",
+    "toggleSidebar": "Show / hide sidebar",
     "reload": "Reload",
     "hideOffice": "Hide office",
     "showOffice": "Show office",

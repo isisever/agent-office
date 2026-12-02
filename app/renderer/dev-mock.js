@@ -770,6 +770,7 @@ window.agentOffice = {
     onData: ev.office.add,
     themes: async () => mockThemes,
   },
+  sidebar: { onToggle: () => () => {} },
   scene: { onToggle: () => () => {}, sendHidden: () => {} },
   clipboard: { hasImage: async () => false, read: async () => ({ hasImage: false, text: '', files: [] }), onPaste: () => () => {}, nativePaste: () => document.execCommand('paste') },
   pathForFile: () => '',
