@@ -73,6 +73,23 @@ export function filterPalette(items, query) {
  * session never hides its siblings (the old session stays listed and clickable). Returns the same Set.
  * @param {Set<string>} closed @param {string} id
  */
+/**
+ * Collapsed session groups (Recent, Closed...) are remembered per project as "projectId|group" keys.
+ * `parseGroupKeys` reads the stored JSON defensively; `groupKey` builds a key.
+ * @param {string | null | undefined} raw
+ * @returns {Set<string>}
+ */
+export function parseGroupKeys(raw) {
+  try { const a = JSON.parse(raw || '[]'); return new Set(Array.isArray(a) ? a.filter((x) => typeof x === 'string') : []); } catch { return new Set(); }
+}
+/** @param {string} projectId @param {string} group */
+export const groupKey = (projectId, group) => `${projectId}|${group}`;
+/** Flip `key` in `set` (mutates) and report whether it is now in the set. @param {Set<string>} set @param {string} key */
+export function toggleKey(set, key) {
+  if (set.has(key)) { set.delete(key); return false; }
+  set.add(key); return true;
+}
+
 export function expandProject(closed, id) {
   closed.delete(id);
   return closed;

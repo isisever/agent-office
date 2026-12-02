@@ -108,3 +108,17 @@ test('studioGroups keeps a project\'s closed sessions (the Closed sessions group
   assert.deepEqual(g.closed.map((c) => c.sessionId), ['s2', 's1']);
   assert.deepEqual(studioGroups([{ id: 'p', name: 'P', running: [] }], 'p')[0].closed, []);
 });
+
+test('collapsed group keys: parse defensively, per project, toggle', async () => {
+  const { parseGroupKeys, groupKey, toggleKey } = await import('../src/studio-view.mjs');
+  assert.deepEqual([...parseGroupKeys('not json')], []);
+  assert.deepEqual([...parseGroupKeys('{"a":1}')], []);
+  assert.deepEqual([...parseGroupKeys(null)], []);
+  assert.deepEqual([...parseGroupKeys('["p1|recent",3]')], ['p1|recent']);
+  const s = new Set();
+  assert.equal(toggleKey(s, groupKey('p1', 'recent')), true);
+  assert.equal(s.has('p1|recent'), true);
+  assert.equal(s.has(groupKey('p2', 'recent')), false);
+  assert.equal(toggleKey(s, 'p1|recent'), false);
+  assert.equal(s.size, 0);
+});
