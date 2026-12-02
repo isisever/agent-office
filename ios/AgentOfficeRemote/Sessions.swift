@@ -625,9 +625,6 @@ struct SessionView: View {
         .padding(Space.m).background(Theme.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
       }
       if startsNew && !sentFresh && !pickerMembers.isEmpty { whoPicker }
-      if startsNew && !sentFresh && memberId != nil && !link.uploads(for: projectId).items.isEmpty {
-        Label("Files are sent to the main session, not to the team member.", systemImage: "info.circle").font(.footnote).foregroundColor(Theme.muted)
-      }
       if stream.parentFallback { Text("Showing parent session — worker transcript not found").font(.footnote).foregroundColor(Theme.muted) }
       if sid?.contains("|") != true { composer }   // a worker's transcript is read-only
     }

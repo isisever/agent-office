@@ -37,9 +37,11 @@ function closeMainTab(deps, p) {
 /**
  * A phone's first prompt to a team member's desk: the desk is opened, then the text goes through the same queue as every
  * phone message (busy or locked -> 'queued', never a lost 'failed'), always as a fresh session.
- * deps: { openDesk, submit }
+ * deps: { openDesk, submit, mention } (mention only with `paths`)
  */
-async function deskStart(deps, projectId, staffId, text, { late, delivered } = /** @type {{ late?: any, delivered?: any }} */ ({})) {
+async function deskStart(deps, projectId, staffId, text, { late, delivered, paths } = /** @type {{ late?: any, delivered?: any, paths?: string[] }} */ ({})) {
+  // a phone's saved files reach the desk the way the desktop composer sends them: mentioned as @paths after the text
+  if (paths && paths.length) text = [text, ...paths.map(deps.mention)].join(' ');
   const d = await deps.openDesk(projectId, staffId);
   if (!d || !d.ok) return 'failed';
   const meta = { fresh: true };   // the phone's late/delivered callbacks tell it when a queued message is delivered or dropped

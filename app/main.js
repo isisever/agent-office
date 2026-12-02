@@ -7536,19 +7536,24 @@ function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer
   if (op !== 'answer' && P.engineOf(r.project) !== 'claude') return 'engine';
   const t = terms.get(id);
   // v3.210 a phone's new session as a team member (the desktop's Who? picker): an unknown or not allowed id is ignored (a normal session)
-  if (op === 'send' && fresh === true && !viaSid && typeof member === 'string' && member && !attachments) {
-    const m = teamOn() ? memberById(member) : null;
-    if (m && ST.mayWork(m, r.project) && String(text || '').trim()) return ctlDeskStart(r.project.id, m.id, text, { late, delivered });
-  }
-  if (op === 'send' && attachments) {   // a phone's files: saved under the app's folder and mentioned as @paths in the message
-    const paths = phoneUploads.take(device, attachments);
+  const files = op === 'send' ? attachments || null : null;
+  const settle = (used) => { if (files) phoneUploads.settle(device, files, used); };
+  let paths = null;
+  if (files) {   // a phone's files: saved under the app's folder and mentioned as @paths in the message
+    paths = phoneUploads.take(device, files);
     if (!paths) return 'bad-attachment';
-    text = [text, ...paths.map(FM.mention)].join(' ');
   }
+  if (op === 'send' && fresh === true && !viaSid && typeof member === 'string' && member) {
+    const m = teamOn() ? memberById(member) : null;
+    if (m && ST.mayWork(m, r.project) && (String(text || '').trim() || paths)) {
+      const cbs = files ? { late: (why) => { settle(false); late?.(why); }, delivered: () => { settle(true); delivered?.(); }, paths } : { late, delivered };
+      const started = ctlDeskStart(r.project.id, m.id, text, cbs);
+      return files ? started.then((res) => { if (res !== 'queued') settle(res === 'ok'); return res; }, (e) => { console.error('phone member desk start failed:', e?.message); settle(false); return 'failed'; }) : started;
+    }
+  }
+  if (paths) text = [text, ...paths.map(FM.mention)].join(' ');
   if (op === 'send') {
     // the phone's files are only consumed once the message is really delivered (now, or later from the queue)
-    const files = attachments || null;
-    const settle = (used) => { if (files) phoneUploads.settle(device, files, used); };
     if (wakePid) wake(wakePid);
     const res = ctlQueue.submit(id, text, { late, delivered: files ? () => { settle(true); delivered?.(); } : delivered, fresh: fresh === true });
     if (res === 'ok') settle(true); else if (res !== 'queued') settle(false);
@@ -7593,7 +7598,7 @@ function ctlClose(id, sid) {
 /** v3.210 starts the member's desk and sends the phone's first prompt to it (the desktop's start-as-member path; retried while the chat starts). */
 async function ctlDeskStart(projectId, staffId, text, cbs) {
   if (!win || !isLoaded) return 'wait';
-  return CTLO.deskStart({ openDesk, submit: (key, t, meta) => ctlQueue.submit(key, t, meta) }, projectId, staffId, text, cbs);
+  return CTLO.deskStart({ openDesk, mention: FM.mention, submit: (key, t, meta) => ctlQueue.submit(key, t, meta) }, projectId, staffId, text, cbs);
 }
 const mainCloseDeps = () => ({
   P, getState: () => state, setState: (s) => { state = s; }, commit, rememberClosed, killPty, lastSid, forgetRevive,
