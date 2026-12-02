@@ -2613,5 +2613,12 @@
     "unavailable": "Not available in this build.",
     "buttonOn": "Away mode is on. Click to turn it off.",
     "buttonOff": "Away mode: the screen goes black, sessions keep running; unlock from your phone or with Touch ID or a PIN."
+  },
+  "teamChats": {
+    "title": "Team",
+    "empty": "No team members yet",
+    "manage": "Manage",
+    "noChat": "No messages yet",
+    "you": "You"
   }
 }

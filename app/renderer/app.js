@@ -30,6 +30,7 @@ import { initVoice } from './voice.js';
 import { confirmFullAccess } from './mode-picker.js';
 import { mountWhatsNew, splitAction } from './whats-new.js';
 import { mountSetupDeps } from './setup-deps.js';
+import { mountTeamChats } from './team-chats.js';
 
 // Fake window.agentOffice to see the layout in a plain browser (outside Electron).
 if (!window.agentOffice) await import('./dev-mock.js');
@@ -82,7 +83,11 @@ let studioOn = false;   // Studio has its own design (renderer/studio.css); ligh
 /** @type {ReturnType<typeof mountStudio>} */
 let studio = null;
 let hqUi = null;
-const activeProject = () => (hqSelected ? HQ_ROW : projects.find((p) => p.id === activeId) || null);
+// Phase 3c: a member's chat line (pty `team:<staffId>`) selected in this window only, like HQ; its pane stays mounted once opened
+let teamSelected = '';
+const teamRows = new Map();   // staffId -> { id: 'team:<staffId>', name, team: true }
+const teamRowOf = () => (teamSelected ? teamRows.get(teamSelected) || null : null);
+const activeProject = () => (hqSelected ? HQ_ROW : teamRowOf() || projects.find((p) => p.id === activeId) || null);
 /** pty id of the visible terminal. */
 const activePty = () => { const p = activeProject(); return p ? tabPtyId(p.id, tabOf(p)) : null; };
 // While the login overlay is open, focus stays on its terminal.
@@ -230,7 +235,7 @@ function createPane(id) {
 }
 
 function syncPanes() {
-  const ids = new Set([HQ_ROW, ...projects].flatMap(ptyIdsOf).filter((id) => !isLoginId(id)));
+  const ids = new Set([HQ_ROW, ...projects, ...teamRows.values()].flatMap(ptyIdsOf).filter((id) => !isLoginId(id)));
   for (const [id, p] of panes) {
     if (ids.has(id)) continue;
     p.chat?.destroy();
@@ -752,6 +757,7 @@ async function mcpChange(call) {
 }
 
 function selectProject(id) {
+  teamSelected = '';
   if (id === HQ_ROW.id) { hqSelected = true; hqUi?.setSelected(true); render(); return focusActive(); }
   if (!id || !projects.some((p) => p.id === id)) return;
   const wasHq = hqSelected;
@@ -764,6 +770,27 @@ function selectProject(id) {
     api.projects.setActive(id).catch((e) => console.error(e));
   } else focusActive();
 }
+
+function selectTeam(staffId) {
+  const m = teamChats.get(staffId) || teamChatsS.get(staffId);
+  if (!m) return;
+  hqSelected = false;
+  hqUi?.setSelected(false);
+  teamSelected = staffId;
+  teamRows.set(staffId, { id: `team:${staffId}`, name: m.name, team: true });
+  teamChats.setActive(staffId); teamChatsS.setActive(staffId);
+  Promise.resolve(api.team?.open?.(staffId)).catch((e) => console.error(e));
+  render();
+  focusActive();
+}
+/** Manage: the existing member editor. */
+async function manageTeamMember(staffId) {
+  try { const r = await api.staff.list(); sidebar?.editMember?.((r.staff || []).find((x) => x.id === staffId) || null); } catch (e) { console.error(e); }
+}
+const teamChatOpts = { t, api, onOpen: (id) => { userSelect(); leaveBoard(); selectTeam(id); }, onManage: (id) => { void manageTeamMember(id); } };
+const teamChats = mountTeamChats(teamChatOpts);
+const teamChatsS = mountTeamChats({ ...teamChatOpts, size: 34 });
+const refreshTeamChats = () => { void teamChats.refresh(); void teamChatsS.refresh(); };
 
 async function removeProject(p) {
   if (!confirm(t('app.removeProject', { name: p.name }))) return focusActive();
@@ -1582,6 +1609,20 @@ async function openBoardChat(card) {
 hqUi = mountHq({ sidebar: $('sidebar'), office: $('office'), api, t, onSelect: () => selectProject(HQ_ROW.id), isMac, link: devices, openChat: (card) => { openBoardChat(card); }, fillHq: (text) => fillHq(text), onBack: () => { leaveBoard(); selectProject(HQ_ROW.id); },
   openBoard: () => { if (document.body.classList.contains('studio')) document.body.classList.add('studio-board'); } });   // v3.135 the Orders strip opens a card on the board
 
+// Phase 3c: the Office sidebar's Team section directly under HQ (Studio has its own Team pin)
+{
+  const head = document.createElement('div');
+  head.className = 'tc-head';
+  head.id = 'sb-team-chats';
+  head.textContent = t('teamChats.title');
+  const sec = document.createElement('div');
+  sec.className = 'tc-section';
+  sec.append(head, teamChats.node);
+  const pinned = $('sidebar').querySelector('.hq-pinned');
+  if (pinned) pinned.after(sec); else $('sidebar').prepend(sec);
+  refreshTeamChats();
+  setInterval(refreshTeamChats, 4000);
+}
 // v3.120 Studio: its sidebar and start screen (renderer/studio.js); the main region is the Office's own #terminal
 const leaveBoard = () => document.body.classList.remove('studio-board');
 studio = mountStudio({ api, t, modLabel, hooks: {
@@ -1593,6 +1634,7 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   setProjectAccount: (projectId, accountId) => { void setAccount(projectId, accountId); },   // v3.163 header account picker
   addProject: () => { void addProject(); },   // the Studio Projects heading menu: the same flow as Cmd/Ctrl+O
   selectHq: () => { userSelect(); leaveBoard(); selectProject(HQ_ROW.id); },
+  teamChats: teamChatsS,   // Phase 3c Studio's Team pin under HQ
   openBoard: (tab) => { userSelect(); selectProject(HQ_ROW.id); document.body.classList.add('studio-board'); hqUi?.showBoard(tab === 'reports' || tab === 'routines' ? tab : 'board'); },   // v3.131 the board (renderer/board-view.js): Board, Reports; Routines
   openOfficeSettings: () => sidebar?.openSettings(),
   sidebar: () => sidebar,

@@ -43,9 +43,15 @@ function memberChatPrompt({ name = '', role = '', department = '', allowedProjec
     'Projects you may work on:',
     projects,
     '',
+    'Your office tools (the only tools you have):',
+    '- team_projects: lists the projects you may talk about and work on. Call it when asked what you can access.',
+    '- team_status: shows the board status of one project you may access. Pass the project name or id.',
+    '- team_work: hands a task for one project to your own desk. Use it only when the owner asks for real work.',
+    '',
     'Rules:',
-    '- If asked about a project that is not on your list, say you have no access to it. Do not guess its contents.',
-    '- If you are unsure which project the owner means, ask "do you mean X?" with the closest allowed project before doing anything.',
+    '- If asked about a project that is not on your list, or a tool answers no-access, say you have no access to it. Do not guess its contents and do not name anything beyond what the tool returned.',
+    '- If a tool answers with candidates (an ambiguous or approximate name), ask "do you mean X?" with the closest allowed project and call again only after the owner confirms.',
+    '- If asked what you can access, call team_projects and answer from its result only.',
     '- Answer in the language the owner writes in.',
     ...(team.length ? ['', 'Your teammates:', ...team.map((t) => `- ${t}`)] : []),
   ].join('\n');
@@ -92,4 +98,27 @@ function sessionArgsFor(root, staffId, hasTranscript) {
   return { args: ['--session-id', fresh], sid: fresh, resumed: false };
 }
 
-module.exports = { TEAM_PREFIX, SERVER, DENIED_OFFICE_TOOLS, isTeamLineId, teamLineId, staffIdOf, teamDirOf, teamLineProject, memberChatPrompt, buildMemberChatArgs, readSid, writeSid, sessionArgsFor };
+/** Last visible chat line of a transcript (.jsonl), tail only; '' when none. */
+function lastPreview(file, max = 90) {
+  let text = '';
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const size = fs.fstatSync(fd).size;
+      const len = Math.min(size, 131072);
+      const buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, size - len);
+      const lines = buf.toString('utf8').split('\n');
+      for (let i = lines.length - 1; i >= 0 && !text; i--) {
+        let o; try { o = JSON.parse(lines[i]); } catch { continue; }
+        if (o?.type !== 'user' && o?.type !== 'assistant') continue;
+        const c = o.message?.content;
+        const s = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x) => x?.type === 'text').map((x) => x.text).join(' ') : '';
+        if (s && !s.startsWith('<')) text = (o.type === 'user' ? 'You: ' : '') + s.replace(/\s+/g, ' ').trim();
+      }
+    } finally { fs.closeSync(fd); }
+  } catch { /* no transcript */ }
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+module.exports = { lastPreview, TEAM_PREFIX, SERVER, DENIED_OFFICE_TOOLS, isTeamLineId, teamLineId, staffIdOf, teamDirOf, teamLineProject, memberChatPrompt, buildMemberChatArgs, readSid, writeSid, sessionArgsFor };

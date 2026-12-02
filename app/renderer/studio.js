@@ -55,7 +55,7 @@ function el(tag, props = {}, ...kids) {
  *     addProject?: () => void,
  *     selectSession: (projectId: string, n: number) => void, newSession: (projectId: string) => void,
  *     closeSession: (projectId: string, n: number) => void,
- *     selectProject: (projectId: string) => void, selectHq: () => void, openBoard: (tab?: string) => void,
+ *     selectProject: (projectId: string) => void, selectHq: () => void, teamChats?: any, openBoard: (tab?: string) => void,
  *     openOfficeSettings: () => void, sidebar: () => any, showPanel: (selector: string) => boolean,
  *     appInfo: () => { version: string | null, ready: string | null }, installUpdate: () => void, toggle: () => void,
  *     openWhatsNew?: () => void,
@@ -943,6 +943,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     needsSeen = r.seen;
     fadeNow = r.fresh;
   }
+  let teamOpen = false;   // Phase 3c the Team pin's chat list
   function draw() {
     if (!on || dragId || dragRemoteKey) return;
     trackFade();
@@ -951,6 +952,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     search.placeholder = t('studio.search');
     pins.replaceChildren(
       el('div', { class: 'st-row st-pin', onclick: () => hooks.selectHq() }, icon('home'), el('span', { class: 'st-title' }, t('studio.hq'))),
+      ...(hooks.teamChats ? [el('div', { class: 'st-row st-pin', id: 'st-team-pin', onclick: () => { teamOpen = !teamOpen; draw(); } }, icon('team'), el('span', { class: 'st-title' }, t('teamChats.title'))), ...(teamOpen ? [hooks.teamChats.node] : [])] : []),
       el('div', { class: 'st-row st-pin', onclick: () => openBoard('board') }, icon('board'), el('span', { class: 'st-title' }, t('studio.board')),
         ...(needsYouCount > 0 ? [el('span', { class: 'st-needs-badge', title: t('studio.boardNeeds', { n: needsYouCount }) }, needsYouCount > 99 ? '99+' : String(needsYouCount))] : [])),
       el('div', { class: 'st-row st-pin', onclick: () => openBoard('reports') }, icon('report'), el('span', { class: 'st-title' }, t('studio.reports'))),

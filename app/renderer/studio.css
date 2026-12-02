@@ -1270,3 +1270,19 @@ body.studio #studio-team .st-team-avatar.has-avatar { background: none; overflow
 .st-who-avatar[hidden] { display: none; }
 .sb-avatar.has-avatar { background: none; overflow: hidden; display: inline-grid; place-items: center; }
 .sb-avatar.has-avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+
+/* Office Team chat list (renderer/team-chats.js): sidebar section under HQ and Studio's Team pin */
+.tc-list { display: flex; flex-direction: column; gap: 1px; padding: 2px 0 4px; }
+.tc-empty { opacity: 0.6; font-size: 11px; padding: 4px 8px; }
+.tc-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.tc-row:hover, .tc-row.active { background: var(--hover, rgba(128, 128, 128, 0.16)); }
+.tc-av { flex: none; width: 30px; height: 30px; border-radius: 50%; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; background: rgba(128, 128, 128, 0.2); }
+.tc-av img, .tc-av svg { width: 100%; height: 100%; display: block; }
+.tc-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tc-top { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.tc-name { font-weight: 600; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-role { font-size: 10px; opacity: 0.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-preview { font-size: 11px; opacity: 0.65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-manage { display: none; font-size: 10px; padding: 1px 6px; border-radius: 4px; border: 1px solid rgba(128, 128, 128, 0.4); background: transparent; color: inherit; cursor: pointer; }
+.tc-row:hover .tc-manage { display: inline-block; }
+.tc-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px; cursor: pointer; font-size: 12px; }

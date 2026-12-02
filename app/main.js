@@ -5140,6 +5140,25 @@ const staffKnown = () => ({
   toolIds: appServers().map((s) => s.id), mailIds: (state.mailAccounts || []).map((a) => a.id),
 });
 ipcMain.handle('staff:list', () => ({ teamMode: state.teamMode === true, presets: presetRoles(), departments: ST.DEPARTMENTS, staff: state.staff || [] }));
+// Office Team (Phase 3c): the member chat list (name, role, avatar, last line) and opening a member's chat line
+ipcMain.handle('team:chats', () => (state.staff || []).map((m) => {
+  let preview = ''; let at = 0;
+  try {
+    const r = P.resolvePty(state, TC.teamLineId(m.id));
+    const sid = TC.readSid(teamRoot(), m.id);
+    const file = r && sid ? TIO.findTranscriptIn(r.dir, sid, A.accountOf(state, r.project).configDir, app.getPath('home')) : '';
+    if (file) { preview = TC.lastPreview(file); at = fs.statSync(file).mtimeMs; }
+  } catch { /* no chat yet */ }
+  return { id: m.id, name: m.name, role: m.role || '', avatar: m.avatar || null, preview, at, running: terms.has(TC.teamLineId(m.id)) };
+}));
+ipcMain.handle('team:open', (_e, staffId) => {
+  const m = typeof staffId === 'string' ? memberById(staffId) : null;
+  if (!m) return false;
+  const id = TC.teamLineId(m.id);
+  shownTab = id;
+  if (!terms.has(id)) startPty(id, { resume: true });
+  return true;
+});
 /** A member's idle project desks restart in their conversation; busy ones pick the change up at their next start. */
 function restartMemberDesks(memberId) {
   for (const p of state.projects) for (const t of P.desksOf(p)) {

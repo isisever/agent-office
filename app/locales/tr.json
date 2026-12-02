@@ -2585,5 +2585,12 @@
     "unavailable": "Bu sürümde yok.",
     "buttonOn": "Uzak mod açık. Kapatmak için tıkla.",
     "buttonOff": "Uzak mod: ekran kararır, oturumlar çalışır; telefondan ya da Touch ID/PIN ile açarsın."
+  },
+  "teamChats": {
+    "title": "Takım",
+    "empty": "Henüz takım üyesi yok",
+    "manage": "Yönet",
+    "noChat": "Henüz mesaj yok",
+    "you": "Sen"
   }
 }

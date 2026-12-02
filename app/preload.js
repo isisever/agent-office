@@ -73,6 +73,10 @@ contextBridge.exposeInMainWorld('agentOffice', {
     scope: (id, scope) => ipcRenderer.invoke('mcp:scope', id, scope),   // v3.82 scope: 'all' | projectId[] → { ok, restarted } | { ok: false, error: 'unknown' | 'scope' | 'name-used' }
   },
   // v3.83 team: staff kept in Agent Office (never in a project folder); team mode is prefs.teamMode
+  team: {
+    chats: () => ipcRenderer.invoke('team:chats'),   // Phase 3c → [{ id, name, role, avatar, preview, at, running }]
+    open: (staffId) => ipcRenderer.invoke('team:open', staffId),   // starts the member chat line (pty `team:<id>`)
+  },
   staff: {
     list: () => ipcRenderer.invoke('staff:list'),           // → { teamMode, presets: RoleDef[], staff: Staff[] }
     save: (form) => ipcRenderer.invoke('staff:save', form), // add (no id) or edit → { ok, member } | { ok: false, error: 'name' | 'role' | 'name-used' | 'too-many' | 'state' }
