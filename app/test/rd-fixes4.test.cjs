@@ -197,3 +197,15 @@ test('host refusal (clip false) survives validateMessage and reaches the viewer 
   assert.equal(e.polls(), 0, 'no clipboard watcher');
   v.close();
 });
+
+test('viewer: a loadFile rejection closes the viewer (watcher, listeners, stream, window)', async () => {
+  const e = viewerEnv(); let closedStream = 0; let destroyed = 0; let onClosed = 0;
+  e.electron.BrowserWindow = class extends EventEmitter { constructor() { super(); this.webContents = Object.assign(new EventEmitter(), { id: 7, send() {} }); }
+    loadFile() { return Promise.reject(new Error('load failed')); } isDestroyed() { return false; } destroy() { destroyed++; } };
+  const stream = { ...e.stream, close() { closedStream++; } };
+  await assert.rejects(openViewer({ stream, electron: e.electron, title: 't', clip: true, onClosed: () => onClosed++ }), /load failed/);
+  assert.equal(closedStream, 1); assert.equal(destroyed, 1); assert.equal(onClosed, 1);
+  assert.equal(e.handlers.size, 0, 'IPC listeners removed');
+  const before = e.polls(); await new Promise((r) => setTimeout(r, 1200));
+  assert.equal(e.polls(), before, 'clipboard poller stopped');
+});
