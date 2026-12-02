@@ -49,11 +49,12 @@ function createHostInput(opts) {
   const injector = native ? createInjector({ native, getDisplay: () => primaryBounds(electron) }) : null;
   const allowInput = opts.allowInput !== false;
   const shareClip = opts.shareClip !== false;
-  const clip = clipboard && shareClip ? createClipSync({ clipboard, onSkip: (n, max) => console.warn(`rd clip: ${n} bytes skipped (max ${max})`), sendText: (t) => { try { stream.send(R.FRAME.CLIP, Buffer.from(t)); } catch { /* stream gone */ } } }) : null;
+  const clipAllowed = opts.clipAllowed || (() => true);
+  const clip = clipboard && shareClip ? createClipSync({ clipboard, onSkip: (n, max) => { console.warn(`rd clip: ${n} bytes skipped (max ${max})`); try { opts.onClipSkip?.(n, max); } catch { /* audit is best effort */ } }, sendText: (t) => { if (!clipAllowed()) return; try { stream.send(R.FRAME.CLIP, Buffer.from(t)); } catch { /* stream gone */ } } }) : null;
   clip?.start();
   return {
     onInputEvent: (e) => { if (!allowInput) return; injector?.handle(opts.viewerOs ? mapShortcutEvent(e, opts.viewerOs, process.platform) : e); },
-    onClipboard: (text) => { clip?.receive(Buffer.from(text)); },
+    onClipboard: (text) => { if (clipAllowed()) clip?.receive(Buffer.from(text)); },
     stop: () => { clip?.stop(); injector?.releaseAll(); },
     available: Boolean(native),
   };
@@ -61,10 +62,10 @@ function createHostInput(opts) {
 
 /** Viewer side: two-way text clipboard. Returns { receive(payload), stop() }. */
 function createViewerSync({ clipboard, stream }) {
-  if (!clipboard) return { receive: () => false, stop: () => {} };
+  if (!clipboard) return { receive: () => false, start: () => {}, stop: () => {} };
   const clip = createClipSync({ clipboard, onSkip: (n, max) => console.warn(`rd clip: ${n} bytes skipped (max ${max})`), sendText: (t) => { try { stream.send(R.FRAME.CLIP, Buffer.from(t)); } catch { /* stream gone */ } } });
   clip.start();
-  return { receive: (p) => clip.receive(Buffer.from(p)), stop: () => clip.stop() };
+  return { receive: (p) => clip.receive(Buffer.from(p)), start: () => clip.start(), stop: () => clip.stop() };
 }
 
 module.exports = { createHostInput, createViewerSync, mapShortcutEvent, primaryBounds };

@@ -114,22 +114,30 @@ function createHost(deps) {
       const wantInput = want?.input !== false;
       if (wantInput && p.accessibility !== true) { deps.openSetup('accessibility'); return deny('no-accessibility'); }
       const shareClip = want?.clip !== false && deps.shareClipboard?.(device) !== false;   // controller asks AND the host setting allows
+      const clipAllowed = () => shareClip && deps.shareClipboard?.(device) !== false;   // re-read on every frame: the host switch can flip mid-session
       const stats = { bytesOut: 0, bytesIn: 0, inputEvents: 0, clipIn: 0, clipOut: 0 };
       let sess = null; let closeBanner = () => {};
       const hostStream = deps.hostStream || require('./rd-stream').hostStream;
       const hs = await hostStream({ dht: deps.dht(), controllerPub: device.pub,
         onSession: async (raw) => {
           // count what crosses the stream (sizes only)
-          const stream = { send: (type, payload) => { stats.bytesOut += payload.length; if (type === R.FRAME.CLIP) stats.clipOut++; return raw.send(type, payload); }, onFrame: (fn) => raw.onFrame((f) => { stats.bytesIn += f.payload.length; fn(f); }), close: raw.close };   // every inbound frame counts (input, clipboard, key frames)
+          const stream = { send: (type, payload) => { if (type === R.FRAME.CLIP && !clipAllowed()) return; stats.bytesOut += payload.length; if (type === R.FRAME.CLIP) stats.clipOut++; return raw.send(type, payload); }, onFrame: (fn) => raw.onFrame((f) => { stats.bytesIn += f.payload.length; fn(f); }), close: raw.close };   // every inbound frame counts (input, clipboard, key frames)
           try {
             // the banner comes FIRST: no input is accepted before the controlled person can see (and end) the session
             closeBanner = openBanner(electron, device.name, () => link.rdEnd(id, 'host-user'), electron.ipcMain, { msg: t('rd.beingControlled', { name: device.name }), btn: t('rd.disconnect') }, () => { if (live?.id === id) link.rdEnd(id, 'host-user'); });
             deps.setTrayItem(t('rd.beingControlled', { name: device.name }), () => link.rdEnd(id, 'host-user'));
-            const inner = deps.input || require('./rd-session').createHostInput({ electron, stream, viewerOs: want?.os, allowInput: wantInput, shareClip });
-            let lastClip = 0;
+            const inner = deps.input || (deps.createHostInput || require('./rd-session').createHostInput)({ electron, stream, viewerOs: want?.os, allowInput: wantInput, shareClip, clipAllowed, onClipSkip: (bytes, max) => { const n = Date.now(); if (n - lastSkipOut < CLIP_MIN_MS) return; lastSkipOut = n; audit('clip-skipped', { id, role: 'host', dir: 'out', bytes, max }); } });
+            let lastClip = 0; let lastSkipOut = 0;
             const input = {
               onInputEvent: (e) => { if (!wantInput || (link.rdStillAllowed && !link.rdStillAllowed(id))) return; stats.inputEvents++; inner.onInputEvent(e); },
-              onClipboard: (text) => { const now = Date.now(); if (shareClip && Buffer.byteLength(String(text)) > CLIP_MAX) { audit('clip-skipped', { id, role: 'host', dir: 'in', bytes: Buffer.byteLength(String(text)), max: CLIP_MAX }); return; } if (!shareClip || now - lastClip < CLIP_MIN_MS || (link.rdStillAllowed && !link.rdStillAllowed(id))) return; lastClip = now; stats.clipIn++; inner.onClipboard(text); },
+              onClipboard: (text) => {
+                if (!clipAllowed()) return;
+                const now = Date.now(); if (now - lastClip < CLIP_MIN_MS || (link.rdStillAllowed && !link.rdStillAllowed(id))) return;
+                lastClip = now;   // every clip that passes the permission check spends the rate limit, oversize ones included
+                const bytes = Buffer.byteLength(String(text));
+                if (bytes > CLIP_MAX) { audit('clip-skipped', { id, role: 'host', dir: 'in', bytes, max: CLIP_MAX }); return; }   // after rate limit and permission: a flood cannot push out start/deny lines
+                stats.clipIn++; inner.onClipboard(text);
+              },
               stop: () => inner.stop?.(),
               setSink: (s) => inner.setSink?.(s),
             };
@@ -142,7 +150,7 @@ function createHost(deps) {
       const disp = electron.screen.getPrimaryDisplay(); const sf = disp.scaleFactor || 1;
       if (opening === id) opening = null;
       live = { id, peer: device.name, pub: fingerprint(device.pub), stats, stop: () => sess?.stop(), closeBanner: () => closeBanner(), closeServer: hs.close };
-      if (!accept({ server: hs.server, token: hs.token, os: process.platform, displays: [{ id: 0, w: Math.round(disp.size.width * sf), h: Math.round(disp.size.height * sf), scale: sf }] })) { finish('revoked'); return; }
+      if (!accept({ server: hs.server, token: hs.token, os: process.platform, clip: shareClip, displays: [{ id: 0, w: Math.round(disp.size.width * sf), h: Math.round(disp.size.height * sf), scale: sf }] })) { finish('revoked'); return; }
       audit('start', { id, peer: device.name, pub: fingerprint(device.pub), role: 'host', input: wantInput, clip: shareClip });
     } catch (e) { console.error('rd-open:', e.message); deny('off'); } finally { if (opening === id) opening = null; }
   });

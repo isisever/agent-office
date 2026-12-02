@@ -78,7 +78,7 @@ test('clipboard: text over 256 KB is skipped on every side without throwing', as
   const handlers = []; const raw = { send() {}, onFrame: (fn) => handlers.push(fn), close() {} };
   await h.hostStreams[0](raw); await tick();
   const clipFrame = (text) => ({ type: R.FRAME.CLIP, payload: Buffer.from(text) });
-  handlers[0](clipFrame(big)); handlers[0](clipFrame('small'));
+  handlers[0](clipFrame(big)); await new Promise((r) => setTimeout(r, 300)); handlers[0](clipFrame('small'));
   assert.deepEqual(h.clips, ['small'], 'oversize dropped, normal text still applied');
   const skip = h.audits.find((a) => a.ev === 'clip-skipped');
   assert.equal(skip.bytes, big.length); assert.equal(skip.max, 256 * 1024); assert.equal(skip.dir, 'in');

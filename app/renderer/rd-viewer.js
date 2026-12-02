@@ -36,6 +36,9 @@ canvas.addEventListener('blur', () => {
 });
 
 // Clipboard switch in the toolbar: off stops both directions for this session (the main process enforces it).
-let clipOn = true;
+let clipOn = true; let clipAvail = true;
 const clipBtn = document.getElementById('clip');
-clipBtn.addEventListener('click', () => { clipOn = !clipOn; clipBtn.textContent = clipOn ? 'Clipboard: on' : 'Clipboard: off'; window.rd.send('rd:view-clip-enabled', clipOn); canvas.focus(); });
+const showClip = () => { clipBtn.textContent = clipOn ? 'Clipboard: on' : 'Clipboard: off'; };
+clipBtn.addEventListener('click', () => { clipOn = !clipOn && clipAvail; showClip(); window.rd.send('rd:view-clip-enabled', clipOn); canvas.focus(); });
+// The real initial state comes from the main process: the viewer's wish combined with the host's grant.
+window.rd.on('rd:view-ready', (st) => { clipOn = st?.clip !== false; clipAvail = st?.clipAvail !== false; /** @type {any} */ (clipBtn).disabled = !clipAvail; showClip(); });
