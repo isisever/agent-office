@@ -1739,6 +1739,7 @@ body.studio #scene-toggle {
   top: 0; height: 12px; line-height: 10px; color: var(--st-muted); background: transparent; border: 0;
 }
 body.studio.office-hidden #studio-scene, body.studio.studio-board #studio-scene, body.studio.studio-board #divider,
+body.studio.studio-team #studio-scene, body.studio.studio-team #divider,
 body.studio.no-studio-scene #studio-scene, body.studio.no-studio-scene #divider { display: none; }
 body.studio #studio-sidebar {
   flex: 0 0 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px;
