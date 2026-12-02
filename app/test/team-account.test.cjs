@@ -136,14 +136,14 @@ test('migration: copies workspace data, keeps lines on their old account, is ide
     hq: { accountId: 'work' },
     staff: [{ id: 's-1', accountId: 'work' }, { id: 's-2' }, { id: 's-3', accountId: 'gone-src' }],
     projects: [{ id: 'p', dir: '/x', accountId: 'work' }, { id: 'me', staffOwner: 's-1', dir, accountId: 'work', homeAccount: 'default' }, { id: 'me3', staffOwner: 's-3', dir: path.join(tmp, 'ws3'), accountId: 'gone-src' }, { id: 'me2', staffOwner: 's-2' }] };
-  const s1 = TA.migratePersonal(s0, { home, move: PD.moveProjectData });
+  const s1 = TA.migratePersonal(s0, { home, move: PD.moveProjectData, hasLine: (id) => id !== 's-2' });
   assert.equal(s1.personalAcctMigrated, true);
   assert.equal(s1.projects[0].accountId, 'work', 'a normal project is untouched');
   assert.equal(s1.projects[1].accountId, 'default');
   assert.equal(s1.projects[1].homeAccount, undefined);
   assert.equal(s1.projects[2].accountId, 'default', 'a missing source folder does not break the migration');
   assert.ok(fs.existsSync(path.join(home, '.claude', 'projects', slug(dir), `${sid}.jsonl`)), 'the transcript is copied into Default');
-  assert.deepEqual(s1.teamAccounts, { 's-1': 'work', 's-2': 'work', 's-3': 'gone-src' }, 'lines keep their previous account (own, else HQ)');
+  assert.deepEqual(s1.teamAccounts, { 's-1': 'work', 's-3': 'gone-src' }, 'members with a line keep their previous account (own, else HQ)');
   const TCm = require('../src/team-chat.js');
   const root = path.join(tmp, 'team');
   fs.mkdirSync(root, { recursive: true });
@@ -167,4 +167,28 @@ test('personal workspace with every account limited waits for the earliest reset
   const plan = FB.planLimitMove({ ...args, second: TA.secondFor({ staffOwner: 's-1' }, second) });
   assert.equal(plan.id, undefined);
   assert.ok(plan.wait, 'waits');
+});
+
+test('migration: a desk whose member had its own account gets its data copied to the project account', () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ta-desk-')));
+  const home = path.join(tmp, 'home'); const memCfg = path.join(tmp, 'mem-cfg'); const projCfg = path.join(tmp, 'proj-cfg'); const dir = path.join(tmp, 'proj');
+  fs.mkdirSync(home); fs.mkdirSync(dir);
+  const sid = '99999999-2222-3333-4444-555555555555';
+  const src = path.join(memCfg, 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'));
+  fs.mkdirSync(src, { recursive: true });
+  fs.writeFileSync(path.join(src, `${sid}.jsonl`), '{"type":"user"}\n');
+  const s0 = { accounts: [{ id: 'default' }, { id: 'mem', configDir: memCfg }, { id: 'proj', configDir: projCfg }, { id: 'same', configDir: path.join(tmp, 'same') }],
+    staff: [{ id: 's-1', accountId: 'mem' }, { id: 's-2', accountId: 'proj' }],
+    projects: [{ id: 'p', dir, accountId: 'proj', tabs: [{ n: 2, staffId: 's-1' }, { n: 3, staffId: 's-2' }] }] };
+  const calls = [];
+  const s1 = TA.migratePersonal(s0, { home, move: (a) => { calls.push(a); return PD.moveProjectData(a); } });
+  assert.equal(calls.length, 1, 'only the desk with a different account is copied');
+  assert.equal(calls[0].from, memCfg);
+  assert.equal(calls[0].to, projCfg);
+  assert.ok(fs.existsSync(path.join(projCfg, 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'), `${sid}.jsonl`)), 'the desk transcript is in the project account');
+  assert.equal(s1.projects[0].accountId, 'proj');
+  const calls2 = [];
+  TA.migratePersonal({ ...s0, personalAcctMigrated: true }, { home, move: (a) => calls2.push(a) });
+  assert.equal(calls2.length, 0, 'idempotent');
+  fs.rmSync(tmp, { recursive: true, force: true });
 });

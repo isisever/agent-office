@@ -83,25 +83,35 @@ function normalizeTeamAccounts(raw, accounts) {
  *   existing conversation is still found and the line only moves at its next limit. New members start on Default.
  * opts.home: the user's home folder; opts.move: the data mover (project-data.js moveProjectData).
  */
-function migratePersonal(state, { home = '', move = null } = {}) {
+function migratePersonal(state, { home = '', move = null, hasLine = () => true } = {}) {
   if (state.personalAcctMigrated === true) return state;
   const accounts = Array.isArray(state.accounts) ? state.accounts : [];
   const dirOf = (id) => accounts.find((a) => a.id === id)?.configDir || null;
   const mover = move || require('./project-data.js').moveProjectData;
   const all = state.projects || [];
+  const P = require('./projects.js');
+  const copy = (p, from, dirs) => {
+    if (!accounts.some((a) => a.id === from) || !dirs.length) return;   // a removed account has nothing to copy
+    try { mover({ from: dirOf(from), to: dirOf(p.accountId || 'default'), home, dirs, otherDirs: all.filter((x) => x.id !== p.id).map((x) => x.dir).filter(Boolean), skipPermissions: P.skipPermissionsArgs(p).length > 0 }); } catch (e) { console.error('workspace data not copied:', e.message); }
+  };
+  const members = new Map((state.staff || []).map((m) => [m.id, m]));
   const projects = all.map((p) => {
-    if (!p.staffOwner || !p.accountId || p.accountId === 'default') return p;
-    if (accounts.some((a) => a.id === p.accountId)) {
-      const dirs = [p.dir, ...(p.tabs || []).filter((t) => !t.shell && t.dir).map((t) => t.dir)].filter(Boolean);
-      try { mover({ from: dirOf(p.accountId), to: null, home, dirs, otherDirs: all.filter((x) => x.id !== p.id).map((x) => x.dir).filter(Boolean) }); } catch (e) { console.error('personal workspace data not copied:', e.message); }
+    // a desk whose member had an account of its own now follows the project's: its conversation data goes along
+    if (!p.staffOwner) {
+      for (const t of p.tabs || []) {
+        const own = members.get(t.staffId)?.accountId;
+        if (t.staffId && !t.shell && own && own !== (p.accountId || 'default')) copy(p, own, [t.dir || p.dir].filter(Boolean));
+      }
     }
+    if (!p.staffOwner || !p.accountId || p.accountId === 'default') return p;
+    copy({ ...p, accountId: 'default' }, p.accountId, [p.dir, ...(p.tabs || []).filter((t) => !t.shell && t.dir).map((t) => t.dir)].filter(Boolean));
     const { homeAccount: _h, ...rest } = p;
     return { ...rest, accountId: 'default' };
   });
   const seeded = { ...(state.teamAccounts || {}) };
   for (const m of state.staff || []) {
     const prev = m.accountId || state.hq?.accountId || '';
-    if (prev && prev !== 'default' && !seeded[m.id]) seeded[m.id] = prev;
+    if (prev && prev !== 'default' && !seeded[m.id] && hasLine(m.id)) seeded[m.id] = prev;
   }
   return { ...state, projects, teamAccounts: normalizeTeamAccounts(seeded, accounts), personalAcctMigrated: true };
 }

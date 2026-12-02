@@ -9082,7 +9082,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   if (Array.isArray(raw.customRoles)) state = { ...state, customRoles: ST.normalizeCustomRoles(raw.customRoles) };   // v3.84, before the staff that use them
   if (Array.isArray(raw.mailAccounts)) state = { ...state, mailAccounts: MST.normalizeAccounts(raw.mailAccounts) };   // v3.85, before the staff given them
   if (Array.isArray(raw.staff)) state = { ...state, staff: ST.normalizeStaff(raw.staff, staffKnown()) };
-  state = TAC.migratePersonal(state, { home: app.getPath('home'), move: PD.moveProjectData });   // staff account rules, once
+  state = TAC.migratePersonal(state, { home: app.getPath('home'), move: PD.moveProjectData, hasLine: (id) => Boolean(TC.readSid(teamRoot(), id)) });   // staff account rules, once
   // v3.44 move the v3.43 connection tokens, retrying any a previous start could not move; drop tokens no server needs
   // — only when state.json was read whole: a missing or unreadable one lists no server, and every token would go
   const settled = MS.settleTokens(state.mcpServers, oldTokens(), tokens(), { sweep: SF.trusted(read, statePath()) });
