@@ -9,6 +9,18 @@ const { createClipSync } = require('./rd-clip');
 
 const loadNative = () => { try { return require('../native/rd-input'); } catch { return null; } };
 
+/**
+ * Why input injection is (not) available on this machine. Fails soft: a missing addon never throws, remote desktop
+ * still streams and shares the clipboard, only input is disabled with a clear reason.
+ * @returns {{ native: any, reason: string|null }} reason: null | 'unsupported-platform' | 'missing-module'
+ */
+function nativeStatus({ platform = process.platform, arch = process.arch, load = loadNative } = {}) {
+  if (platform !== 'darwin' && platform !== 'win32') return { native: null, reason: `unsupported-platform: no input injection on ${platform}` };
+  const native = load();
+  if (!native) return { native: null, reason: `missing-module: rd_input.node is not built for ${platform}-${arch}` };
+  return { native, reason: null };
+}
+
 const MAC_TO_OTHER = { MetaLeft: 'ControlLeft', MetaRight: 'ControlRight' };
 const OTHER_TO_MAC = { ControlLeft: 'MetaLeft', ControlRight: 'MetaRight' };
 const CTRL = 2, META = 8;
@@ -44,7 +56,9 @@ function primaryBounds(electron) {
  */
 function createHostInput(opts) {
   const { electron, stream } = opts;
-  const native = opts.native === undefined ? loadNative() : opts.native;
+  const st = opts.native === undefined ? nativeStatus() : { native: opts.native, reason: opts.native ? null : 'missing-module: no native input module' };
+  const native = st.native;
+  if (!native && opts.allowInput !== false) console.warn(`rd input disabled: ${st.reason}`);
   const clipboard = opts.clipboard || electron.clipboard;
   const injector = native ? createInjector({ native, getDisplay: () => primaryBounds(electron) }) : null;
   const allowInput = opts.allowInput !== false;
@@ -57,6 +71,7 @@ function createHostInput(opts) {
     onClipboard: (text) => { if (clipAllowed()) clip?.receive(Buffer.from(text)); },
     stop: () => { clip?.stop(); injector?.releaseAll(); },
     available: Boolean(native),
+    inputReason: st.reason,
   };
 }
 
@@ -68,4 +83,4 @@ function createViewerSync({ clipboard, stream }) {
   return { receive: (p) => clip.receive(Buffer.from(p)), start: () => clip.start(), stop: () => clip.stop() };
 }
 
-module.exports = { createHostInput, createViewerSync, mapShortcutEvent, primaryBounds };
+module.exports = { nativeStatus, createHostInput, createViewerSync, mapShortcutEvent, primaryBounds };

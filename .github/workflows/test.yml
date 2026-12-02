@@ -144,6 +144,38 @@ jobs:
             app/release/latest-linux.yml
           if-no-files-found: error
 
+  # Remote desktop input addon (native/rd-input, N-API): built and verified on every target the app ships for. The mac
+  # x64 addon is cross-built on the arm64 runner (clang -arch), so its header is checked instead of loading it.
+  rd-input:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-14, platform: darwin, arch: arm64 }
+          - { os: macos-14, platform: darwin, arch: x64 }
+          - { os: windows-latest, platform: win32, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install app dependencies
+        working-directory: app
+        run: npm install --no-audit --no-fund --ignore-scripts
+      - name: Build rd_input.node
+        working-directory: app
+        run: node scripts/rd-input-build.cjs ${{ matrix.arch }}
+      - name: Verify rd_input.node (platform, arch, exports)
+        working-directory: app
+        run: node scripts/rd-input-verify.cjs ${{ matrix.platform }} ${{ matrix.arch }}
+      - name: Remote desktop tests with the real addon
+        working-directory: app
+        run: node --test test/rd-*.test.cjs
+
   # Windows installer (NSIS, x64; not code-signed). node-pty ships a win32-x64 prebuild (ConPTY), so nothing has to
   # compile. npm install, not npm ci: the lock file was made on macOS (see linux-build). Besides the build: the
   # Windows-only checks (status line through Git Bash and PowerShell, npm's claude.cmd through cmd.exe), the platform
@@ -171,6 +203,8 @@ jobs:
         run: node --test "test/*.test.*"
       - name: Build the installer
         working-directory: app
+        env:
+          AO_RD_STRICT: '1'
         run: |
           node scripts/sync-core.mjs
           npx electron-builder --win --config scripts/win-builder-config.cjs --publish never
@@ -183,6 +217,7 @@ jobs:
           # node-pty for Windows must be in the package (prebuild or a local build), with ConPTY
           u="release/win-unpacked/resources/app.asar.unpacked/node_modules/node-pty"
           test -f "$u/prebuilds/win32-x64/conpty.node" || test -f "$u/build/Release/conpty.node"
+          test -f "release/win-unpacked/resources/app.asar.unpacked/native/rd-input/build/Release/rd_input.node"
           if ls "$u/prebuilds" 2>/dev/null | grep -q darwin; then echo "macOS node-pty prebuilds in the package"; exit 1; fi
       - name: node-pty in the packaged app (ConPTY)
         working-directory: app

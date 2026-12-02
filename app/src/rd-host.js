@@ -129,6 +129,7 @@ function createHost(deps) {
             deps.setTrayItem(t('rd.beingControlled', { name: device.name }), () => link.rdEnd(id, 'host-user'));
             inner = deps.input || (deps.createHostInput || require('./rd-session').createHostInput)({ electron, stream, viewerOs: want?.os, allowInput: wantInput, shareClip, clipAllowed, onClipSkip: (bytes, max) => { const n = Date.now(); if (n - lastSkipOut < CLIP_MIN_MS) return; lastSkipOut = n; audit('clip-skipped', { id, role: 'host', dir: 'out', bytes, max }); } });
             let lastClip = 0; let lastSkipOut = 0;
+            if (wantInput && inner.available === false) audit('input-unavailable', { id, role: 'host', reason: inner.inputReason || 'missing-module' });   // fail soft: stream and clipboard still work
             const input = {
               onInputEvent: (e) => { if (!wantInput || (link.rdStillAllowed && !link.rdStillAllowed(id))) return; stats.inputEvents++; inner.onInputEvent(e); },
               onClipboard: (text) => {
