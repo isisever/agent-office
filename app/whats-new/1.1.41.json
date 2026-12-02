@@ -1,0 +1,17 @@
+{
+  "version": "1.1.41",
+  "items": [
+    {
+      "id": "staff-account-binding",
+      "experience": "both",
+      "title": {
+        "en": "Team members follow the right account and switch at a usage limit",
+        "tr": "Ekip üyeleri doğru hesabı kullanır ve kullanım sınırında hesap değiştirir"
+      },
+      "body": {
+        "en": "Inside a project, team members always use the project's account and switch with it at a usage limit. Outside projects, new team members start on the Default account and, at a limit, move automatically to the account with the most quota left, with no prompt and no cap, waiting for the earliest reset if every account is limited. Existing conversations are copied over on upgrade.",
+        "tr": "Bir projenin içinde ekip üyeleri her zaman projenin hesabını kullanır ve kullanım sınırında onunla birlikte hesap değiştirir. Projelerin dışında yeni ekip üyeleri Varsayılan hesapla başlar; sınıra gelince sormadan ve üst sınır olmadan en çok kotası kalan hesaba otomatik geçer, tüm hesaplar sınırdaysa en yakın sıfırlanmayı bekler. Mevcut konuşmalar yükseltmede kopyalanır."
+      }
+    }
+  ]
+}
