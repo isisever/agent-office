@@ -10,11 +10,25 @@ const inputStub = require('./rd-input-stub');
 const RENDERER = path.join(__dirname, '..', 'renderer');
 const webPrefs = () => ({ preload: path.join(RENDERER, 'rd-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false });
 
-/** One-line audit log (no frame data, no keystrokes). */
-function auditLogger(dir) {
-  const file = path.join(dir, 'rd-audit.log');
-  return (line) => { try { fs.appendFileSync(file, `${new Date().toISOString()} ${line}\n`); } catch { /* best effort */ } };
+const AUDIT_MAX_BYTES = 1024 * 1024;
+const KF_MIN_MS = 500;      // keyframe requests are expensive: at most one per 500 ms
+const CLIP_MIN_MS = 250;    // clipboard frames: at most four per second
+
+/**
+ * Audit log: JSON lines in rd-audit.jsonl (mode 0600, rotated to rd-audit.jsonl.1 at 1 MB). No frame data, no keystrokes.
+ * audit(event, fields) writes { ts, ev, ...fields }.
+ */
+function auditLogger(dir, maxBytes = AUDIT_MAX_BYTES) {
+  const file = path.join(dir, 'rd-audit.jsonl');
+  return (ev, fields = {}) => {
+    try {
+      try { if (fs.statSync(file).size >= maxBytes) fs.renameSync(file, `${file}.1`); } catch { /* no file yet */ }
+      fs.appendFileSync(file, `${JSON.stringify({ ts: new Date().toISOString(), ev, ...fields })}\n`, { mode: 0o600 });
+      try { fs.chmodSync(file, 0o600); } catch { /* best effort */ }
+    } catch { /* best effort */ }
+  };
 }
+const fingerprint = (pub) => String(pub || '').slice(0, 32);   // hex of the first 16 bytes of the device key
 
 /**
  * Capture the primary display and stream it. stream = rd-stream session { send, onFrame, close }.
@@ -30,7 +44,7 @@ async function startCapture({ stream, electron, input = inputStub, onEnd }) {
   const win = new BrowserWindow({ show: false, width: 320, height: 200, webPreferences: webPrefs() });
   const wid = win.webContents.id;
   const limiter = new R.InputLimiter();
-  let stopped = false;
+  let stopped = false; let lastKf = 0;
   const mine = (e) => e.sender.id === wid;
   const onCfg = (e, cfg) => { if (mine(e)) stream.send(R.FRAME.VIDEO_CONFIG, Buffer.from(JSON.stringify({ codec: cfg.codec, w: cfg.w, h: cfg.h }))); };
   const onChunk = (e, key, ts, data) => {
@@ -42,7 +56,7 @@ async function startCapture({ stream, electron, input = inputStub, onEnd }) {
   stream.onFrame((f) => {
     if (stopped) return;
     if (f.type === R.FRAME.INPUT) { if (!limiter.take()) return; const evt = R.unpackInput(Buffer.from(f.payload)); if (evt) { try { input.onInputEvent(evt); } catch (e) { console.error('rd input:', e.message); } } }
-    else if (f.type === R.FRAME.KF_REQUEST) win.webContents.send('rd:cap-kf');
+    else if (f.type === R.FRAME.KF_REQUEST) { const now = Date.now(); if (now - lastKf >= KF_MIN_MS) { lastKf = now; win.webContents.send('rd:cap-kf'); } }
     else if (f.type === R.FRAME.CLIP) { const text = Buffer.from(f.payload).subarray(0, R.MAX_CLIP_BYTES).toString('utf8'); try { input.onClipboard(text); } catch (e) { console.error('rd clip:', e.message); } }
   });
   await win.loadFile(path.join(RENDERER, 'rd-capture.html'));
@@ -59,7 +73,7 @@ async function startCapture({ stream, electron, input = inputStub, onEnd }) {
 }
 
 /** The always-on "Being controlled by" strip: not closable, no focus steal. */
-function openBanner({ BrowserWindow, screen }, name, onDisconnect, ipcMain, labels = {}) {
+function openBanner({ BrowserWindow, screen }, name, onDisconnect, ipcMain, labels = {}, onGone = () => {}) {
   const wa = screen.getPrimaryDisplay().workArea;
   const win = new BrowserWindow({ x: wa.x + Math.round(wa.width / 2) - 230, y: wa.y, width: 460, height: 36, frame: false, resizable: false, movable: false, minimizable: false, maximizable: false, closable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, show: false, transparent: false, webPreferences: webPrefs() });
   win.setAlwaysOnTop(true, 'screen-saver');
@@ -67,7 +81,9 @@ function openBanner({ BrowserWindow, screen }, name, onDisconnect, ipcMain, labe
   win.loadFile(path.join(RENDERER, 'rd-banner.html'), { query: { name, msg: labels.msg || `Being controlled by ${name}`, btn: labels.btn || 'Disconnect' } }).then(() => win.showInactive());
   const on = (e) => { if (e.sender.id === win.webContents.id) onDisconnect(); };
   ipcMain.on('rd:banner-disconnect', on);
-  win.on('close', (e) => { if (!win.forceClose) e.preventDefault(); });   // cannot be hidden by the controller or the user
+  win.on('close', (e) => { if (!win.forceClose) e.preventDefault(); });
+  const gone = () => { if (!win.forceClose) onGone(); };   // crash or destruction we did not ask for ends the session
+  win.on('closed', gone); win.webContents.on('render-process-gone', gone);   // cannot be hidden by the controller or the user
   return () => { ipcMain.removeListener('rd:banner-disconnect', on); win.forceClose = true; try { win.destroy(); } catch { /* gone */ } };
 }
 
@@ -77,37 +93,54 @@ function openBanner({ BrowserWindow, screen }, name, onDisconnect, ipcMain, labe
  */
 function createHost(deps) {
   const { link, electron, userData, t } = deps;
-  const audit = auditLogger(userData);
-  let live = null;   // { id, stop, closeBanner, closeServer }
+  const audit = deps.audit || auditLogger(userData);
+  let live = null;   // { id, peer, stats, stop, closeBanner, closeServer }
   const finish = (reason) => {
     if (!live) return; const s = live; live = null;
-    audit(`rd end id=${s.id} peer=${s.peer} role=host reason=${reason}`);
+    audit('end', { id: s.id, peer: s.peer, pub: s.pub, role: 'host', reason, ...s.stats });
     try { s.stop(); } catch { /* ended */ } try { s.closeBanner(); } catch { /* ended */ } try { s.closeServer(); } catch { /* ended */ }
     deps.setTrayItem(null);
   };
-  link.on('rd-open', async ({ device, id, want, accept, deny }) => {
+  link.on('rd-open', async ({ device, id, want, accept, deny: rawDeny }) => {
+    const deny = (reason) => { audit('deny', { id, peer: device?.name, pub: fingerprint(device?.pub), role: 'host', reason }); return rawDeny(reason); };
     try {
       const p = deps.perms();
       if (p.screen !== 'granted') { deps.openSetup('screen'); return deny('no-screen-permission'); }
-      if (want?.input !== false && p.accessibility !== true) { deps.openSetup('accessibility'); return deny('no-accessibility'); }
+      const wantInput = want?.input !== false;
+      if (wantInput && p.accessibility !== true) { deps.openSetup('accessibility'); return deny('no-accessibility'); }
+      const shareClip = want?.clip !== false && deps.shareClipboard?.() !== false;   // controller asks AND the host setting allows
+      const stats = { bytesOut: 0, bytesIn: 0, inputEvents: 0, clipIn: 0, clipOut: 0 };
       let sess = null; let closeBanner = () => {};
-      const hs = await require('./rd-stream').hostStream({ dht: deps.dht(), controllerPub: device.pub,
-        onSession: async (stream) => {
+      const hostStream = deps.hostStream || require('./rd-stream').hostStream;
+      const hs = await hostStream({ dht: deps.dht(), controllerPub: device.pub,
+        onSession: async (raw) => {
+          // count what crosses the stream (sizes only)
+          const stream = { send: (type, payload) => { stats.bytesOut += payload.length; if (type === R.FRAME.CLIP) stats.clipOut++; return raw.send(type, payload); }, onFrame: raw.onFrame, close: raw.close };
           try {
-            sess = await startCapture({ stream, electron, input: deps.input || require('./rd-session').createHostInput({ electron, stream, viewerOs: want?.os }), onEnd: () => { if (live?.id === id) link.rdEnd(id, 'error'); } });
-            closeBanner = openBanner(electron, device.name, () => link.rdEnd(id, 'host-user'), electron.ipcMain, { msg: t('rd.beingControlled', { name: device.name }), btn: t('rd.disconnect') });
+            // the banner comes FIRST: no input is accepted before the controlled person can see (and end) the session
+            closeBanner = openBanner(electron, device.name, () => link.rdEnd(id, 'host-user'), electron.ipcMain, { msg: t('rd.beingControlled', { name: device.name }), btn: t('rd.disconnect') }, () => { if (live?.id === id) link.rdEnd(id, 'host-user'); });
             deps.setTrayItem(t('rd.beingControlled', { name: device.name }), () => link.rdEnd(id, 'host-user'));
+            const inner = deps.input || require('./rd-session').createHostInput({ electron, stream, viewerOs: want?.os, allowInput: wantInput, shareClip });
+            let lastClip = 0;
+            const input = {
+              onInputEvent: (e) => { if (!wantInput || (link.rdStillAllowed && !link.rdStillAllowed(id))) return; stats.inputEvents++; inner.onInputEvent(e); },
+              onClipboard: (text) => { const now = Date.now(); if (!shareClip || now - lastClip < CLIP_MIN_MS || (link.rdStillAllowed && !link.rdStillAllowed(id))) return; lastClip = now; stats.clipIn++; stats.bytesIn += text.length; inner.onClipboard(text); },
+              stop: () => inner.stop?.(),
+              setSink: (s) => inner.setSink?.(s),
+            };
+            sess = await startCapture({ stream, electron, input, onEnd: () => { if (live?.id === id) link.rdEnd(id, 'error'); } });
           } catch (e) { console.error('rd capture:', e.message); link.rdEnd(id, 'error'); }
         },
-        onClose: () => { if (live?.id === id) link.rdEnd(id, 'offline'); } });
+        onClose: () => { if (live?.id === id) link.rdEnd(id, 'offline'); },
+        onExpire: () => { if (live?.id === id) link.rdEnd(id, 'error'); } });
       const disp = electron.screen.getPrimaryDisplay(); const sf = disp.scaleFactor || 1;
-      live = { id, peer: device.name, stop: () => sess?.stop(), closeBanner: () => closeBanner(), closeServer: hs.close };
+      live = { id, peer: device.name, pub: fingerprint(device.pub), stats, stop: () => sess?.stop(), closeBanner: () => closeBanner(), closeServer: hs.close };
       if (!accept({ server: hs.server, token: hs.token, os: process.platform, displays: [{ id: 0, w: Math.round(disp.size.width * sf), h: Math.round(disp.size.height * sf), scale: sf }] })) { finish('revoked'); return; }
-      audit(`rd start id=${id} peer=${device.name} pub=${device.pub.slice(0, 12)} role=host`);
+      audit('start', { id, peer: device.name, pub: fingerprint(device.pub), role: 'host', input: wantInput, clip: shareClip });
     } catch (e) { console.error('rd-open:', e.message); deny('off'); }
   });
   link.on('rd-end', ({ id, role, reason }) => { if (role === 'host' && live?.id === id) finish(reason); });
   return { end: (reason = 'host-user') => { if (live) link.rdEnd(live.id, reason); }, active: () => Boolean(live) };
 }
 
-module.exports = { startCapture, openBanner, createHost, auditLogger };
+module.exports = { startCapture, openBanner, createHost, auditLogger, fingerprint };
