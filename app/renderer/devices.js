@@ -65,6 +65,7 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
   const watchers = new Set(); // v3.32 the Machines panel redraws on every view
   /** @type {any} */
   let view = { name: '', devices: [], remotes: [], outgoing: [], pairing: null, error: null };
+  let rdOnPair = false;   // v3.212 the pairing checkbox (never remembered: each pairing asks again)
   let joinState = /** @type {{ busy: boolean, error: string }} */ ({ busy: false, error: '' });
   // v3.106 a reset of unreadable keys: 'done' / 'back' (a start again worked, nothing reset) show a one-line notice,
   // any other text is why it failed
@@ -89,13 +90,26 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
     readStyle.textContent = [...by].map(([id, names]) => `#sb-projects li.sb-proj[data-id="${window.CSS.escape(id)}"] .sb-name::after { content: " \\b7  ${cssText(t('devices.sessionRead', { device: names.join(', ') }))}"; font-size: 11px; opacity: .8; }`).join('\n');
   }
 
+  // v3.212 one-time "Turn on remote control?" for machines paired before the feature: the switch stays OFF unless chosen here.
+  function maybeRdNotice() {
+    let seen = true; try { seen = localStorage.getItem('rdNoticeSeen') === '1'; } catch { /* no storage: skip */ }
+    const own = view.devices.filter((/** @type {any} */ d) => d.own && !d.allowRemoteDesktop);
+    if (seen || !own.length || typeof api.link?.setAllowRemoteDesktop !== 'function') return;
+    try { localStorage.setItem('rdNoticeSeen', '1'); } catch { /* ignore */ }
+    popup(t('devices.rdNoticeTitle'), [
+      h('div', { class: 'sb-note' }, t('devices.rdNoticeBody')),
+      ...own.map((/** @type {any} */ d) => h('button', { class: 'sb-btn sb-rd-enable', onclick: (/** @type {Event} */ e) => { apply(api.link.setAllowRemoteDesktop(d.id, true)); /** @type {HTMLElement} */ (e.target).setAttribute('disabled', ''); } }, t('devices.rdNoticeOn', { name: d.name }))),
+      h('div', { class: 'sb-note' }, t('devices.rdNoticeLater')),
+    ]);
+  }
   function renderDevices() {
     markReaders();
+    setTimeout(maybeRdNotice, 0);
     const wasOpen = /** @type {HTMLDetailsElement} */ (section).open;
     // v3.101 a paired device is the person's own computer: one control (Pause) and Remove. Handoffs and account
     // sign-in keep their own opt-ins (off by default).
     const perms = (/** @type {any} */ d) => [
-      ['allowHandoff', 'allowHandoff', 'setAllowHandoff', 'sb-dev-handoff'], ['allowAccounts', 'allowAccounts', 'setAllowAccounts', 'sb-dev-accounts'],
+      ['allowHandoff', 'allowHandoff', 'setAllowHandoff', 'sb-dev-handoff'], ['allowAccounts', 'allowAccounts', 'setAllowAccounts', 'sb-dev-accounts'], ['allowRemoteDesktop', 'allowRemoteDesktop', 'setAllowRemoteDesktop', 'sb-dev-rd'],
     ].map(([label, field, call, cls]) => ({ label, field, call, cls, on: Boolean(d[field]) }));
     const removeDevice = (/** @type {any} */ d) => { if (confirm(t('devices.removeConfirm', { name: d.name }))) apply(api.link.remove(d.id)); };
     const openPerms = (/** @type {any} */ d) => {
@@ -168,6 +182,10 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
         if (reset === null) return;
         apply(api.link.invite({ reset }).then((/** @type {any} */ v) => { noteReset(v); return v; }));
       } }, t('devices.add'));
+    // v3.212 asked before pairing, default unchecked: lets the machine you pair with control this one
+    const rdPair = h('label', { class: 'sb-botcolor sb-langrow sb-rd-onpair-row' },
+      h('span', {}, t('devices.rdOnPair')),
+      h('input', { type: 'checkbox', class: 'sb-check sb-rd-onpair', checked: rdOnPair, onchange: (/** @type {Event} */ e) => { rdOnPair = /** @type {HTMLInputElement} */ (e.target).checked; api.link.setRdOnPair?.(rdOnPair); } }));
     const join = h('form', { class: 'sb-join', onsubmit: (/** @type {Event} */ e) => {
       e.preventDefault();
       const reset = consentToReset();
@@ -194,7 +212,7 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
       view.devices.length ? h('button', { class: 'sb-add sb-machines', id: 'sb-machines', onclick: () => onMachines() }, t('devices.machines')) : null,
       ...incoming, ...outgoing,
       owners.length ? h('div', { class: 'sb-sub' }, t('devices.handedOffTitle')) : null, ...owners,
-      h('div', { class: 'sb-dev-pair' }, pairing, p?.code && !phonePairing ? null : join),
+      h('div', { class: 'sb-dev-pair' }, pairing, p?.code && !phonePairing ? null : join, rdPair),
       joinState.error ? h('div', { class: 'sb-note warn' }, t('devices.pairFailed', { error: joinState.error })) : null,
       ...phonesPart(p, phonePairing),
     ].filter((c) => c != null));                   // replaceChildren would show a null as the text "null"

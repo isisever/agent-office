@@ -229,6 +229,8 @@ function setupLink(d) {
       if (d.ctlAsks) d.ctlAsks((list) => link.setCtlAsks(list));   // the app calls this with its open asks whenever they change
       if (d.ctlProj) link.on('ctl-proj', ({ project, sleeping, workersToday, workersClosed, closedRows, reply }) => { Promise.resolve().then(() => d.ctlProj(project, { sleeping: sleeping === true, workersToday: workersToday === true, workersClosed: workersClosed === true, closedRows: closedRows === true })).then((r) => reply(r?.sessions, r?.pending, r?.closedCount), () => reply([])); });
       if (d.ctlMembers) link.on('ctl-members', ({ project, reply }) => { Promise.resolve().then(() => d.ctlMembers?.(project)).then(reply, () => reply([])); });   // v3.210
+      d.rd?.attach(link);   // v3.212 remote desktop host/viewer glue (src/rd-app.js)
+      link.on('paired', (dev) => { if (rdOnPair && dev?.kind !== 'controller') link.setAllowRemoteDesktop(dev.pub, true); });   // the pairing checkbox: asked before pairing, applied once
       if (d.ctlBoard) link.on('ctl-board', ({ limit, reply }) => { Promise.resolve().then(() => d.ctlBoard?.(limit)).then(reply, () => reply([])); });   // v3.181
       if (d.ctlReports) link.on('ctl-reports', ({ limit, reply }) => { Promise.resolve().then(() => d.ctlReports?.(limit)).then(reply, () => reply([])); });
       link.on('report', ({ device, id, report }) => d.onReport?.({ id, machine: device.name, pub: device.pub, report }));
@@ -906,6 +908,7 @@ function setupLink(d) {
   const reportTimer = setInterval(() => { watchReports(); scanReports(); }, REPORT_POLL_MS);
   reportTimer.unref?.();
 
+  let rdOnPair = false;   // v3.212 "Allow remote control from this machine" ticked in the pairing form (default unchecked)
   const ipc = (ch, fn) => d.ipcMain.handle(ch, async (_e, ...a) => { const l = start(); if (!l) return view(); await fn(l, ...a); return view(); });
   d.ipcMain.handle('link:get', () => { start(); return view(); });
   // v3.106 Add device and Pair while the keys cannot be read start again first, and reset only with { reset: true }
@@ -950,6 +953,8 @@ function setupLink(d) {
   ipc('link:setPaused', (l, id, on) => { l.setOwn(String(id), on !== true); });
   ipc('link:remove', async (l, id) => { for (const k of [...opStatus.keys()]) if (k.startsWith(`${id}/`)) opStatus.delete(k); const r = await l.remove(String(id)); try { d.onForget?.(String(id)); } catch { /* the group cleanup never blocks a forget */ } return r; });
   ipc('link:projOp', (_l, id, project, op) => { projOp(String(id), String(project), String(op)); });   // v3.33: the outcome comes in a later view
+  ipc('link:setAllowRemoteDesktop', (l, id, on) => l.setAllowRemoteDesktop(String(id), on === true));   // v3.212 sealed switch, default OFF
+  ipc('link:setRdOnPair', (_l, on) => { rdOnPair = on === true; });
   ipc('link:setAllowHandoff', (l, id, on) => l.setAllowHandoff(String(id), on === true));
   ipc('link:setPush', (_l, id, on) => { d.push?.setEnabled(String(id), on === true); });   // phone push: per-phone toggle
   ipc('link:setAllowAccounts', (l, id, on) => l.setAllowAccounts(String(id), on === true));   // v3.31
