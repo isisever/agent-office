@@ -50,6 +50,7 @@ struct MemberRow: Identifiable, Equatable {
   let id: String
   let name: String
   let role: String   // "" when the member has none
+  var busy: Bool? = nil   // the member's desk is working; nil when the desktop does not say (older Mac)
 
   /// Decodes the `members` array of a ctl-members answer; rows without an id or a name are dropped, a repeated id is kept once.
   static func decode(_ raw: Any?) -> [MemberRow] {
@@ -57,7 +58,7 @@ struct MemberRow: Identifiable, Equatable {
     var out: [MemberRow] = []
     for case let row as [String: Any] in (raw as? [Any]) ?? [] {
       guard let id = row["id"] as? String, !id.isEmpty, let name = row["name"] as? String, !name.isEmpty, seen.insert(id).inserted else { continue }
-      out.append(MemberRow(id: id, name: name, role: (row["role"] as? String) ?? ""))
+      out.append(MemberRow(id: id, name: name, role: (row["role"] as? String) ?? "", busy: row["busy"] as? Bool))
     }
     return out
   }

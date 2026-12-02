@@ -59,17 +59,20 @@ enum Theme {
 }
 
 struct CardStyle: ViewModifier {
+  var active = false   // the last opened session/project: the whole card is tinted and outlined in the accent colour
   func body(content: Content) -> some View {
+    let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
     content
       .padding(14)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+      .background(Theme.card, in: shape)
+      .background(active ? Theme.accent.opacity(0.10) : Color.clear, in: shape)
+      .overlay(shape.stroke(active ? Theme.accent.opacity(0.75) : Theme.stroke, lineWidth: active ? 1.5 : 1))
   }
 }
 
 extension View {
-  func card() -> some View { modifier(CardStyle()) }
+  func card(active: Bool = false) -> some View { modifier(CardStyle(active: active)) }
 }
 
 /// Colored dot plus label for a project or HQ status.

@@ -16,6 +16,7 @@ struct ProjectView: View {
   private var recent: [ProjectSession] { detail.sessions.filter { !$0.running && !$0.sleeping && !$0.closed && ($0.workerList.contains { $0.state == "running" } || ($0.canOpen && !$0.today)) } }
   private var inactive: [ProjectSession] { detail.sessions.filter { $0.sleeping && !$0.running && !$0.closed } }
   @State private var showRecent = true
+  @State private var showTeam = true
   @State private var showInactive = false
   @State private var showAllClosed = false   // "+N more" shows every ended worker the Mac sent
   @State private var showClosed = UserDefaults.standard.bool(forKey: "uiClosed")   // demo/screenshot hook: expand and scroll to Closed sessions
@@ -52,6 +53,7 @@ struct ProjectView: View {
           .card()
         }
         .buttonStyle(.plain)
+        teamSection
         if !detail.loaded {
           if detail.failed || !link.isOnline {
             EmptyState(icon: "exclamationmark.triangle", title: "Couldn't load sessions", detail: "Pull down to try again.")
@@ -76,6 +78,7 @@ struct ProjectView: View {
     .dismissKeyboardOnTapOutside()
     .background(Theme.background)
     .refreshable { await link.refreshProject(projectId) }
+    .onAppear { link.requestMembers(projectId) }
     .confirmationDialog(running.count == 1 ? NSLocalizedString("Stop 1 running session?", comment: "") : String(format: NSLocalizedString("Stop %lld running sessions?", comment: ""), running.count), isPresented: $stopAllAsk, titleVisibility: .visible) {
       Button("Stop all", role: .destructive) { link.stopAll(projectId) }
       Button("Cancel", role: .cancel) {}
@@ -132,6 +135,56 @@ struct ProjectView: View {
     }
     .buttonStyle(.plain)
     .accessibilityValue(showRecent ? Text("Expanded") : Text("Collapsed"))
+  }
+
+  private var team: [MemberRow] { link.membersSupported ? (link.members[projectId] ?? []) : [] }
+
+  /// The project's team members (cap 'members'): one compact row each; tapping opens New message with that member in "Who?". Hidden without members.
+  @ViewBuilder private var teamSection: some View {
+    if !team.isEmpty {
+      Button { withAnimation(.easeInOut(duration: 0.2)) { showTeam.toggle() } } label: {
+        HStack(spacing: Space.s) {
+          Text("Team").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted).textCase(.uppercase)
+          Spacer(minLength: 0)
+          Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundColor(Theme.muted).rotationEffect(.degrees(showTeam ? 90 : 0))
+        }.padding(.top, Space.s).contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityValue(showTeam ? Text("Expanded") : Text("Collapsed"))
+      if showTeam {
+        VStack(spacing: 0) {
+          ForEach(Array(team.enumerated()), id: \.element.id) { i, m in
+            if i > 0 { Divider().padding(.leading, 56) }
+            NavigationLink {
+              SessionView(link: link, projectId: projectId, sid: nil, title: project?.name ?? "", initialMember: m.id, startsNew: true)
+            } label: { memberRow(m) }
+            .buttonStyle(.plain)
+          }
+        }
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+      }
+    }
+  }
+
+  private func memberRow(_ m: MemberRow) -> some View {
+    HStack(spacing: Space.m) {
+      Text(String(m.name.prefix(1)).uppercased()).font(.subheadline.weight(.semibold)).foregroundColor(Theme.accent)
+        .frame(width: 32, height: 32).background(Theme.accent.opacity(0.14), in: Circle())
+      VStack(alignment: .leading, spacing: 1) {
+        Text(m.name).font(.subheadline.weight(.medium)).foregroundColor(Theme.text).lineLimit(1)
+        if !m.role.isEmpty { Text(m.role).font(.caption).foregroundColor(Theme.muted).lineLimit(1) }
+      }
+      Spacer(minLength: 0)
+      if let busy = m.busy {
+        HStack(spacing: 5) {
+          Circle().fill(busy ? Theme.working : Theme.idle.opacity(0.5)).frame(width: 7, height: 7)
+          Text(busy ? "Working" : "Idle").font(.caption).foregroundColor(busy ? Theme.working : Theme.muted)
+        }
+      }
+      Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted)
+    }
+    .padding(.horizontal, 12).padding(.vertical, 9).contentShape(Rectangle())
   }
 
   private func sectionTitle(_ key: LocalizedStringKey) -> some View {
@@ -245,19 +298,19 @@ struct ProjectView: View {
           if !s.staff.isEmpty {
             Label(s.role.isEmpty ? s.staff : "\(s.staff) · \(s.role)", systemImage: "person.fill").font(.caption).foregroundColor(Theme.muted).lineLimit(1)
           }
-          Text(s.running ? String(localized: "Running") : relativeTime(s.date)).font(.caption).foregroundColor(s.running ? Theme.working : Theme.muted)
+          HStack(spacing: 6) {
+            Text(s.running ? String(localized: "Running") : relativeTime(s.date)).font(.caption).foregroundColor(s.running ? Theme.working : Theme.muted)
+            if isCurrent(s) { Text("· Last opened").font(.caption.weight(.semibold)).foregroundColor(Theme.accent) }
+          }
         }
         Spacer(minLength: 0)
         if s.running && link.stopSupported {
           Button { link.stopTask(projectId, s.id) } label: { Image(systemName: "stop.circle.fill").font(.title3).foregroundColor(Theme.danger) }
             .buttonStyle(.borderless).accessibilityLabel("Stop session")
         }
-        if isCurrent(s) { Image(systemName: "checkmark.circle.fill").foregroundColor(Theme.accent).accessibilityLabel("Current session") }
         if s.canOpen { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted) }
       }
-      .overlay(alignment: .leading) { if isCurrent(s) { Capsule().fill(Theme.accent).frame(width: 3).padding(.vertical, 6) } }
-      .background(isCurrent(s) ? Theme.accent.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-      .card()
+      .card(active: isCurrent(s))
       .padding(.leading, Space.m)   // sessions read as children of their project
   }
 }
@@ -423,6 +476,7 @@ struct SessionView: View {
   let projectId: String
   let sid: String?
   let title: String
+  var initialMember: String? = nil   // the Team section: start with this member preselected in "Who?"
   var startsNew = false   // the "New message to this project" card: a send starts a new session
   @State private var composerRequest = ComposerRequest()
   @State private var memberId: String?   // nil = "Me"; the "Who?" choice of the New message screen
@@ -541,7 +595,7 @@ struct SessionView: View {
     .onAppear { link.watch(projectId, sid: liveSid); link.requestProject(projectId) }
     .onDisappear { link.unwatch(projectId, sid: liveSid) }
     .onAppear { if !startsNew { LastOpened.set(project: projectId, sid: sid) } }
-    .onAppear { if startsNew { link.resetFreshStarted(projectId); link.requestMembers(projectId) } }   // a new visit to the card starts a new session again
+    .onAppear { if startsNew { link.resetFreshStarted(projectId); link.requestMembers(projectId); if memberId == nil { memberId = initialMember } } }   // a new visit to the card starts a new session again
     .onChange(of: link.freshStarted[projectId]) { started in if startsNew { sentFresh = started ?? false; if started == true { LastOpened.set(project: projectId, sid: nil) } } }
     .onAppear { link.projectVisible(projectId, true) }
     .onDisappear { link.projectVisible(projectId, false) }
