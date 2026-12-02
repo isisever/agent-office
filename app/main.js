@@ -6385,15 +6385,30 @@ ipcMain.handle('tabs:add', async (_e, projectId, mode) => {
 /** The person closed this tab: its session (awake or asleep, nothing is woken) is kept under Closed and opens again from there. */
 function rememberClosed(project, tab) {
   if (project.hq || P.engineOf(project) !== 'claude' || tab.shell || tab.staffId || tab.worktree) return;
-  const sessionId = studioSid(P.tabPtyId(project.id, tab.n), { project, tab });
+  const id = P.tabPtyId(project.id, tab.n);
+  const info = studioTabInfo(id);   // a tab that never ran in this launch has no lastSid: its live session still names itself
+  const sessionId = studioSid(id, { project, tab }) || STU.validSessionId(info?.sessionId);
   if (!sessionId) return;
-  const entry = { projectId: project.id, sessionId, title: STU.tabTitle(project, tab, state.staff), dir: tab.dir || project.dir, at: Date.now(), closed: true };
+  const entry = STU.closedEntry({ project, tab, sessionId, info, names: SN.normalizeNames(state.sessionNames), staff: state.staff, now: Date.now() });
   state = { ...state, studioRecent: STU.addRecent(studioRecent(), entry, studioIds()) };
 }
 // Asks before closing. A worktree tab also asks whether to remove the worktree; if git refuses (there are changes)
 // the tab stays and its claude continues from its last session. → { closed, restarted? }
 ipcMain.handle('tabs:close', async (_e, projectId, n) => {
   const p = P.findProject(state, projectId);
+  if (p && n === P.MAIN_TAB && win && !p.hq) {   // the main tab cannot be removed: its session goes to Closed and it starts fresh
+    const r = await dialog.showMessageBox(win, {
+      type: 'question', buttons: [T('main.closeTab'), T('main.cancel')], defaultId: 0, cancelId: 1,
+      message: T('main.closeTabConfirm'), detail: T('main.closeTabDetail'),
+    });
+    if (r.response !== 0) return { closed: false };
+    rememberClosed(p, { n: P.MAIN_TAB, dir: p.dir });
+    killPty(p.id);
+    lastSid.delete(p.id);
+    asleep.set(p.id, {});   // asleep {} = start fresh: the next wake opens a new session, not the closed one
+    commit(state);
+    return { closed: true };
+  }
   const tab = P.tabsOf(p).find((t) => t.n === n);
   if (!p || !tab || !win) return { closed: false };
   if (!tab.worktree) {

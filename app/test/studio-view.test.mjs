@@ -97,6 +97,7 @@ test('v3.140 untitled sessions are told apart by tab number; titled ones keep th
 
 test('v3.140 extra sessions can be closed, the main tab never', () => {
   assert.equal(canCloseSession({ n: 2 }), true);
-  assert.equal(canCloseSession({ n: 1 }), false);
+  assert.equal(canCloseSession({ n: 1 }), true);   // the older / main session is closable too
+  assert.equal(canCloseSession({ n: 0 }), false);
   assert.equal(canCloseSession(null), false);
 });

@@ -91,10 +91,10 @@ export function sessionNames(sessions, untitled) {
 }
 
 /**
- * v3.140 May a session row show a close button? Same rule as the Office's tab ×: an extra tab can be closed, a
- * project's main tab (n 1) never. The confirmation (also for a busy session) is the Office's own tabs:close dialog.
+ * v3.140 May a session row show a close button? Same rule as the Office's tab ×: every session can be closed, also a
+ * project's main tab (n 1: its session moves to Closed and the tab starts fresh). The confirmation (also for a busy session) is the Office's own tabs:close dialog.
  * @param {{ n: number } | null | undefined} s
  */
 export function canCloseSession(s) {
-  return Boolean(s) && Number.isInteger(s.n) && s.n !== 1;
+  return Boolean(s) && Number.isInteger(s.n) && s.n >= 1;
 }

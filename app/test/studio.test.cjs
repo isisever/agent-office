@@ -344,3 +344,28 @@ test('closing a sleeping tab never wakes it: the close path has no start or wake
   const drop = src.slice(src.indexOf('function dropTab'), src.indexOf("ipcMain.handle('tabs:add'"));
   assert.match(drop, /asleep\.delete\(id\)/);
 });
+
+test('closedEntry: the closed session keeps its own title and is listed under closed, per session', () => {
+  const project = { id: 'p', name: 'Proj', dir: '/x/proj' };
+  const e1 = S.closedEntry({ project, tab: { n: 1, dir: '/x/proj' }, sessionId: 's1', info: { title: 'First topic' }, now: 5 });
+  const e2 = S.closedEntry({ project, tab: { n: 2 }, sessionId: 's2', info: { prompt: 'Second prompt' }, names: {}, now: 6 });
+  const e3 = S.closedEntry({ project, tab: { n: 3 }, sessionId: 's3', info: null, names: { s3: 'Mine' }, now: 7 });
+  assert.deepEqual([e1.title, e2.title, e3.title], ['First topic', 'Second prompt', 'Mine']);
+  assert.ok([e1, e2, e3].every((e) => e.closed === true));
+  const recent = S.normalizeRecent([e1, e2], ['p']);
+  const out = S.listSessions({ projects: [project], status: [], recent: recent.map((r) => ({ ...r })) })[0];
+  assert.deepEqual(out.closed.map((c) => c.title).sort(), ['First topic', 'Second prompt']);
+  assert.equal(out.recent.length, 0);
+});
+
+test('listSessions: two tabs resolving to one session id never show the same title; each keeps its own', () => {
+  const projects = [{ id: 'p', name: 'Proj', dir: '/x', tabs: [{ n: 2 }] }];
+  const status = [{ id: 'p', isRunning: true, tabs: [{ n: 2, isRunning: true }] }];
+  const infos = { p: { sessionId: 'a', title: 'Old topic' }, 'p:2': { sessionId: 'a', title: 'Old topic' } };
+  const same = S.listSessions({ projects, status, recent: [], infoOf: (id) => infos[id] })[0].running;
+  assert.equal(same[0].title, 'Old topic');
+  assert.equal(same[1].title, '');
+  infos['p:2'] = { sessionId: 'b', title: 'New topic' };
+  const diff = S.listSessions({ projects, status, recent: [], infoOf: (id) => infos[id] })[0].running;
+  assert.deepEqual(diff.map((r) => r.title), ['Old topic', 'New topic']);
+});

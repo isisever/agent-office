@@ -48,25 +48,15 @@ test('pins persist through the state cleaner and are pruned of stale ids', () =>
   assert.deepEqual(PIN.prunePinned(raw).pinned, ['b', 'a']);
 });
 
-test('a pinned project is shown once, in a leading section, out of its group', () => {
+test('a pinned project stays in its own group, sorted first', () => {
   const items = mk().projects.slice(0, 3);
-  const sec = pinSections(items, ['c', 'a']);
-  assert.equal(sec[0].pinned, true);
-  assert.deepEqual(sec[0].items.map((x) => x.id), ['c', 'a']);
+  const sec = pinSections(items, ['b']);
+  assert.ok(sec.every((x) => !x.pinned), 'no separate pinned section');
+  assert.deepEqual(sec.map((x) => [x.name, x.items.map((i) => i.id)]), [['MY', ['b', 'a']], ['TAVUK', ['c']]]);
   const all = sec.flatMap((x) => x.items.map((i) => i.id));
   assert.deepEqual([...all].sort(), ['a', 'b', 'c']);
-  assert.deepEqual(sec.slice(1).map((x) => [x.name, x.items.map((i) => i.id)]), [['MY', ['b']], ['TAVUK', []]]);
+  assert.deepEqual(pinSections(items, ['a', 'b']).find((x) => x.name === 'MY').items.map((i) => i.id), ['a', 'b']);
   assert.deepEqual(pinSections(items, []).map((x) => x.name), ['MY', 'TAVUK']);
-});
-
-test('a fully pinned group keeps its heading, empty body, full count', () => {
-  const items = mk().projects.slice(0, 3);
-  const sec = pinSections(items, ['c']);   // TAVUK has only c
-  const g = sec.find((x) => x.name === 'TAVUK');
-  assert.deepEqual([g.items.length, g.total], [0, 1]);
-  const my = sec.find((x) => x.name === 'MY');
-  assert.deepEqual([my.items.length, my.total], [2, 2]);
-  assert.equal(pinSections(items, ['a', 'b']).find((x) => x.name === 'MY').total, 2);
 });
 
 test('stateFile: last unpin removes pinned from the saved file and it does not return on reload', () => {

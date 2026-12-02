@@ -171,6 +171,16 @@ function tabTitle(project, tab, staff) {
 }
 
 /**
+ * The Recent/Closed entry for a tab the person closed. The title is that session's own (custom name, then its live title
+ * or first prompt), never the project's or another tab's: only when the session says nothing does the tab label stand in.
+ * @param {{ project: any, tab: any, sessionId: string, info?: { title?: string, prompt?: string } | null, names?: Record<string, string>, staff?: any[], now: number }} o
+ */
+function closedEntry({ project, tab, sessionId, info = null, names = {}, staff = [], now }) {
+  const own = names[sessionId] || (info ? String(info.title || info.prompt || '') : '');
+  return { projectId: project.id, sessionId, title: own || tabTitle(project, tab, staff), dir: tab.dir || project.dir, at: now, closed: true };
+}
+
+/**
  * What the Studio sidebar lists: per project, its running sessions (the main tab first, then the tabs by number; a
  * plain shell tab is no session) and its recent ones (newest first, at most RECENT_PER_PROJECT). Asleep sessions are
  * running ones that will start again when shown.
@@ -200,7 +210,12 @@ function listSessions({ projects, status, recent, activeId = null, staff = [], a
     const running = [
       row(p.id, MAIN_TAB, p.name, st.isRunning === true, st.isAsleep === true),
       ...tabs.map((t) => row(`${p.id}:${t.n}`, t.n, tabTitle(p, t, staff), tabSt.get(t.n)?.isRunning === true, tabSt.get(t.n)?.isAsleep === true, t.staffId || '')),
-    ];
+    ].map(((seen) => (/** @type {any} */ r) => {   // a session id belongs to one row: a second tab resolving to the same id must not show its title
+      if (!r.sessionId) return r;
+      if (seen.has(r.sessionId)) return { ...r, title: '', sessionId: '', custom: false };
+      seen.add(r.sessionId);
+      return r;
+    })(new Set()));
     const mineRec = rec.filter((r) => r.projectId === p.id).sort((a, b) => b.at - a.at);
     const shape = (r) => ({ sessionId: r.sessionId, title: names[r.sessionId] || r.title || baseName(r.dir) || p.name, at: r.at });
     const recentHere = mineRec.filter((r) => r.closed !== true).slice(0, RECENT_PER_PROJECT).map(shape);
@@ -357,5 +372,5 @@ module.exports = {
   managerAnswers, restartPickArgs,
   guiSessionId, mergeRecent,
   EXPERIENCES, ASLEEP_CLOSE_MS, RECENT_MAX, RECENT_PER_PROJECT,
-  normalizeExperience, validSessionId, normalizeRecent, addRecent, dropRecent, trackAsleep, dueToClose, sweepStep, closable, prefsPatch, idleMoveTarget, tabTitle, listSessions, accountDisplayName, modeLock, settingAllowed, leavesBypass, turnsAutoApproveOn, guiStartModeArgs, guiAutoUpgrade, autoApproveAfterSet, modelListPending,
+  normalizeExperience, validSessionId, normalizeRecent, addRecent, dropRecent, trackAsleep, dueToClose, sweepStep, closable, prefsPatch, idleMoveTarget, tabTitle, closedEntry, listSessions, accountDisplayName, modeLock, settingAllowed, leavesBypass, turnsAutoApproveOn, guiStartModeArgs, guiAutoUpgrade, autoApproveAfterSet, modelListPending,
 };
