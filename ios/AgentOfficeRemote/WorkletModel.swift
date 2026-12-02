@@ -960,7 +960,10 @@ final class WorkletModel: ObservableObject {
         return ProjectSession(id: sid, title: d["title"] as? String ?? "", at: d["at"] as? Int ?? 0, running: d["running"] as? Bool ?? false, main: d["main"] as? Bool ?? false, canOpen: d["canOpen"] as? Bool ?? true, today: d["today"] as? Bool ?? false, sleeping: d["sleeping"] as? Bool ?? false)
           .withWorkers(d["workers"] as? Int ?? 0, failed: d["failed"] as? Int ?? 0, list: d["list"] as? [[String: Any]] ?? [])
       }
-      details[project] = ProjectDetail(sessions: list, loaded: true, failed: false, closedCount: (msg["closedCount"] as? Int) ?? (proj["closedCount"] as? Int))
+      // a session id is one row: a repeated id (two tabs resolving to one session) would show one title twice and break the list's identity
+      var seenSids = Set<String>()
+      let uniqueList = list.filter { seenSids.insert($0.id).inserted }
+      details[project] = ProjectDetail(sessions: uniqueList, loaded: true, failed: false, closedCount: (msg["closedCount"] as? Int) ?? (proj["closedCount"] as? Int))
       let pending = (proj["pending"] as? [[String: Any]] ?? []).compactMap { Self.ask($0, project: project) }
       if pending.isEmpty { asks[project] = nil } else { asks[project] = pending }
     case "ctl-ask":
