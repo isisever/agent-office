@@ -32,7 +32,7 @@ checkSections("grouped: ungrouped first, desktop group order", ProjectGrouping.s
   [ProjectSection(name: "", color: "", ids: ["b", "e"]), ProjectSection(name: "play", color: "red", ids: ["c"]), ProjectSection(name: "Work", color: "blue", ids: ["a", "d"])])
 checkSections("older desktop: flat list", ProjectGrouping.sections(rows: rows, groups: []),
   [ProjectSection(name: "", color: "", ids: ["a", "b", "c", "d", "e"])])
-checkSections("pinned form their own leading section in pin order", ProjectGrouping.sections(rows: [("a", "g"), ("b", "g"), ("c", "g"), ("d", nil), ("e", nil)], groups: [ProjectGroup(name: "g", color: "")], pins: ["c": 1, "b": 2, "e": 1]),
+checkSections("pinned form their own leading section in pin order", ProjectGrouping.sections(rows: [("a", "g"), ("b", "g"), ("c", "g"), ("d", nil), ("e", nil)], groups: [ProjectGroup(name: "g", color: "")], pins: ["e": 1, "c": 2, "b": 3]),
   [ProjectSection(name: "", color: "", ids: ["e", "c", "b"], pinned: true), ProjectSection(name: "", color: "", ids: ["d"]), ProjectSection(name: "g", color: "", ids: ["a"])])
 checkSections("pinned in a flat list", ProjectGrouping.sections(rows: [("a", nil), ("b", nil)], groups: [], pins: ["b": 1]), [ProjectSection(name: "", color: "", ids: ["b"], pinned: true), ProjectSection(name: "", color: "", ids: ["a"])])
 checkSections("empty", ProjectGrouping.sections(rows: [], groups: gs), [])

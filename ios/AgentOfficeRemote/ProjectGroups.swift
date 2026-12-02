@@ -21,7 +21,8 @@ struct ProjectSection: Equatable {
 enum ProjectGrouping {
   /// `pins` maps a project id to its 1-based place in the desktop's pin order (cap 'pins'); pinned projects form one leading section (`pinned: true`, in pin order) and leave their group.
   static func sections(rows: [(id: String, group: String?)], groups: [ProjectGroup], pins: [String: Int] = [:]) -> [ProjectSection] {
-    let pinnedIds = rows.map { $0.id }.filter { (pins[$0] ?? 0) > 0 }.sorted { (pins[$0] ?? 0) < (pins[$1] ?? 0) }
+    let pinnedIds = rows.enumerated().filter { (pins[$0.element.id] ?? 0) > 0 }
+      .sorted { (pins[$0.element.id] ?? 0, $0.offset) < (pins[$1.element.id] ?? 0, $1.offset) }.map { $0.element.id }
     let rest = rows.filter { (pins[$0.id] ?? 0) <= 0 }
     var out: [ProjectSection] = []
     if !pinnedIds.isEmpty { out.append(ProjectSection(name: "", color: "", ids: pinnedIds, pinned: true)) }
