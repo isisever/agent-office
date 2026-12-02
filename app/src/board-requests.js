@@ -3,6 +3,8 @@
 // project chat (Studio GUI chat or a terminal tab's composer); HQ's own chat and dispatched tasks never get one.
 // Records live in board-cards.json (`reqs`), next to the chat cards and order choices; board-model merges them in.
 
+const { stripPromptWrappers } = require('./session-title.js');
+
 const MAX_REQS = 200;                       // records kept (open first, then the newest closed)
 const KEEP_DONE_MS = 14 * 24 * 60 * 60 * 1000;   // a finished request older than this is dropped
 const WAIT_STALE_MS = 24 * 60 * 60 * 1000;   // a request waiting on the person this long is stale: closed as interrupted
@@ -21,7 +23,7 @@ const line = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ')
 
 /** The card title of a request: its first non-empty line, trimmed (redacted by the caller's function first). */
 function titleOf(text, redact = (/** @type {string} */ x) => x) {
-  const first = String(text ?? '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
+  const first = stripPromptWrappers(text).split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
   return line(redact(first.slice(0, 4000)), TITLE_MAX);
 }
 /** A stored record, cleaned (anything unknown or broken is dropped). */

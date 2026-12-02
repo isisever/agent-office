@@ -2,6 +2,7 @@
 // tested without a window. renderer/studio.js draws what these return.
 
 import { cleanGroup } from './project-groups.mjs';
+import { promptTitle } from './session-title.mjs';
 
 const PALETTE_MAX = 60;   // rows the palette shows at most
 
@@ -105,7 +106,7 @@ export function expandProject(closed, id) {
 export function sessionNames(sessions, untitled) {
   const list = Array.isArray(sessions) ? sessions : [];
   const blank = list.filter((s) => !s.title).length;
-  return list.map((s) => s.title || (blank > 1 ? `${untitled} ${s.n}` : untitled));
+  return list.map((s) => promptTitle(s.title, '') || (blank > 1 ? `${untitled} ${s.n}` : untitled));
 }
 
 /**

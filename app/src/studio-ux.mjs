@@ -3,6 +3,7 @@
 // sessionName for the running sessions' titles.
 
 import { pickerState } from './composer.mjs';
+import { promptTitle } from './session-title.mjs';
 import { FULL_ACCESS } from './mode-picker-model.mjs';
 
 /** The models and permission modes a start screen may choose ('' = the project's own default). */
@@ -19,7 +20,7 @@ const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
  */
 export function sessionName(info, max = 80) {
   if (!info || typeof info !== 'object') return '';
-  const s = oneLine(info.custom) || oneLine(info.ai) || oneLine(info.title) || oneLine(info.prompt);
+  const s = oneLine(info.custom) || oneLine(info.ai) || oneLine(info.title) || oneLine(promptTitle(info.prompt));
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 

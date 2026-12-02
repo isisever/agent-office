@@ -7,6 +7,7 @@
 // never shown: a tool result only marks its call done or failed.
 const fs = require('fs');
 const path = require('path');
+const { promptTitle } = require('./session-title.js');
 
 const TAIL = 512 * 1024;            // the first read of a transcript starts this far from its end
 const TAIL_MAX = 16 * 1024 * 1024;  // ...and goes further back, doubling, while that window holds no message text
@@ -375,7 +376,7 @@ function sessionInfo(file, size, fsm = fs, names = null) {
   }
   if (names) { custom = names.custom || custom; ai = names.ai || ai; }
   // headless: not typed in a terminal (entrypoint sdk-*: `claude -p`, the Agent SDK, scripts) or a sidechain transcript
-  return { title: cut(stripHeading(oneLine(custom || ai)), 120), prompt: cut(stripHeading(oneLine(prompt)), 200), branch: cut(oneLine(branch), 80), headless: side || /^sdk/.test(entry) };
+  return { title: cut(stripHeading(oneLine(custom || ai)), 120), prompt: cut(stripHeading(oneLine(promptTitle(prompt))), 200), branch: cut(oneLine(branch), 80), headless: side || /^sdk/.test(entry) };
 }
 /** A prompt that starts as a markdown heading ("# Script options ...") shows without the leading # markers. */
 function stripHeading(/** @type {string} */ t) { return String(t || '').replace(/^\s*#{1,6}\s+/, ''); }

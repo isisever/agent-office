@@ -23,6 +23,7 @@ import { teamGroups, projectTeam, whoOptions, whoLabel, whoPlan } from '../src/s
 import { hasText } from './i18n.js';
 import { anchorAbove } from '../src/menu-anchor.mjs';
 import { accountChoices, accountToSet, pickerUseful } from '../src/studio-account-picker.mjs';
+import { promptTitle } from '../src/session-title.mjs';
 import { relativeTime, firstName, START_MODELS, START_MODES, startPlan, startPickers, startModeDefault, renameText, defaultModelName } from '../src/studio-ux.mjs';
 import { syncSelect, setProp } from './select-sync.js';
 import { remoteOpenArgs, acceptOpenRemote, OPEN_REMOTE_EVENT } from '../src/studio-remote-chat.mjs';
@@ -527,7 +528,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const key = `rec:${r.sessionId}`;
     return el('div', { class: 'st-row st-session st-recent', title: `${r.title || ''}\n${new Date(r.at).toLocaleString()}`.trim(), onclick: () => { if (renaming?.key !== key) open(g.id, { sessionId: r.sessionId }); },
       oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, r.title || '', r.sessionId, '') },
-      titleBlock(titleEl(key, r.title || t('studio.untitled'), r.sessionId, ''), r), r.at ? el('span', { class: 'st-time' }, rel(r.at)) : null);
+      titleBlock(titleEl(key, promptTitle(r.title, '') || t('studio.untitled'), r.sessionId, ''), r), r.at ? el('span', { class: 'st-time' }, rel(r.at)) : null);
   }
   /** v3.150 One flat project row: caret, name (wraps), small account tag, state, session count, hover "+". Sessions only while expanded. */
   function groupEl(/** @type {any} */ g, /** @type {boolean} */ tags, /** @type {string} */ color = '') {
@@ -589,7 +590,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   function remoteSessionRow(/** @type {any} */ g, /** @type {any} */ s, /** @type {boolean} */ viewable) {
     const rs = sessionRowState(s);
     const stateText = rs === 'needs' ? t('studio.waitingShort') : rs === 'working' ? t('studio.working') : '';
-    const name = s.title || t('studio.untitled');
+    const name = promptTitle(s.title, '') || t('studio.untitled');
     return el('button', { type: 'button', class: `st-row st-session${rview?.isOpenSession(g.key, s.remoteSid) ? ' active' : ''}${rs === 'needs' ? ' st-needs' : ''}${g.dim ? ' st-dim' : ''}`, title: name, ...(stateText ? { 'aria-label': rowAria(name, stateText) } : {}),
       onclick: () => { const args = remoteOpenArgs(g, s.remoteSid); if (viewable && rview && args) { wview?.close(); rview.open(args); draw(); } } },
       rs === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': stateText }) : null,
@@ -1100,7 +1101,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       document.body.classList.remove('st-chat-needs');
       return;
     }
-    headTitle.textContent = shown.title || t('studio.untitled');
+    headTitle.textContent = promptTitle(shown.title, '') || t('studio.untitled');
     headTitle.title = t('studio.renameTitle');
     const chip = (/** @type {string} */ ic, /** @type {string} */ text, /** @type {string} */ tip) => (text ? el('span', { class: 'st-chip', title: `${tip}: ${text}` }, icon(ic, 12), el('span', {}, text)) : null);
     const tdh = shown.staffId ? teamInfo() : null;
