@@ -143,3 +143,12 @@ test('dropAction: Done runs board:done for orders and Review cards; everything e
   assert.equal(dropAction(chat, 'bogus'), 'none');
   assert.equal(dropAction(null, 'done'), 'none');
 });
+
+test("keepReport: a loaded report survives a failed or empty refetch", async () => {
+  const { keepReport } = await import("../src/board-view.mjs");
+  assert.equal(keepReport("", "text"), "text");
+  assert.equal(keepReport("old", "new"), "new");
+  assert.equal(keepReport("old", null), "old");
+  assert.equal(keepReport("old", ""), "old");
+  assert.equal(keepReport(undefined, null), "");
+});
