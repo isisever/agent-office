@@ -78,3 +78,13 @@ test('office socket: member line sees only team tools, others never', async () =
   input.end();
   assert.deepEqual(JSON.parse(buf.split('\n')[0]).result.tools.map((t) => t.name), ['team_projects', 'team_status', 'team_work']);
 });
+
+test('team_work and team_status act on the exact project id, even when two projects share a name', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(src, /hqDispatch\(\{ project: p\.id, task: args\.task/);
+  assert.match(src, /t\.projectId \? t\.projectId === p\.id/);
+  const dup = [{ id: 'x1', name: 'Same', dir: '/a' }, { id: 'x2', name: 'Same', dir: '/b' }];
+  const m = { id: 'm', name: 'M', projects: ['x2'] };
+  const a = TT.authorize('work', { member: m, projects: dup, staff: [m], defs: [] }, { project: 'Same', task: 't' });
+  if (a.ok) assert.equal(a.project.id, 'x2');
+});

@@ -64,3 +64,13 @@ test('store and prune: unreferenced photos are deleted, referenced and foreign f
     assert.equal(AV.prunePhotos(path.join(dir, 'missing'), []), 0);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('prunePhotos with `only` keeps photos stored but not yet referenced', () => {
+  const AV2 = require('../src/avatar-core.js'); const fs2 = require('node:fs'); const os2 = require('node:os'); const pa = require('node:path');
+  const d = fs2.mkdtempSync(pa.join(os2.tmpdir(), 'av-'));
+  const old = 'a'.repeat(64); const fresh = 'b'.repeat(64);
+  fs2.writeFileSync(pa.join(d, `${old}.jpg`), 'x'); fs2.writeFileSync(pa.join(d, `${fresh}.jpg`), 'x');
+  AV2.prunePhotos(d, [], { only: new Set([old]) });
+  assert.equal(fs2.existsSync(pa.join(d, `${old}.jpg`)), false);
+  assert.equal(fs2.existsSync(pa.join(d, `${fresh}.jpg`)), true);
+});

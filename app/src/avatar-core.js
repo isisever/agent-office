@@ -54,7 +54,7 @@ const photoExists = (dir, hash) => { const p = photoPath(dir, hash); return Bool
 const referencedHashes = (staff) => new Set((Array.isArray(staff) ? staff : []).map((m) => (m?.avatar?.kind === 'photo' ? m.avatar.hash : '')).filter(Boolean));
 
 /** Deletes every <hash>.jpg in the store no member references. → the number removed. */
-function prunePhotos(dir, staff) {
+function prunePhotos(dir, staff, opts = {}) {
   let names = [];
   try { names = fs.readdirSync(dir); } catch { return 0; }
   const keep = referencedHashes(staff);
@@ -62,6 +62,7 @@ function prunePhotos(dir, staff) {
   for (const f of names) {
     const m = /^([0-9a-f]{64})\.jpg$/.exec(f);
     if (m && keep.has(m[1])) continue;
+    if (m && opts.only && !opts.only.has(m[1])) continue;   // stored but not yet saved by another editor: never ours to delete
     if (!m && !f.endsWith('.jpg')) continue;   // never touch foreign files
     try { fs.unlinkSync(path.join(dir, f)); n++; } catch { /* already gone */ }
   }

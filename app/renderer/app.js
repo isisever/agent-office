@@ -249,6 +249,7 @@ function syncPanes() {
 
 /** Is the tab's claude asleep (not started yet, or ended while idle in the background; see main's src/sleep.js)? */
 function isAsleep(id) {
+  if (String(id).startsWith('team:')) return false;   // a member line is not a project tab: no project lookup by its staff id
   const [projectId, n] = String(id).split(':');
   const st = status.find((x) => x.id === projectId);
   return Boolean(n ? st?.tabs?.find((x) => x.n === Number(n))?.isAsleep : st?.isAsleep);
@@ -263,6 +264,7 @@ let chatView = false;
 // switching the experience never restarts or moves a running session (src/chat-view.mjs).
 function guiRunning(id) {
   if (!id) return false;
+  if (String(id).startsWith('team:')) return Boolean(teamChats.get(String(id).slice(5))?.running);   // a member line is a chat: its own row says whether it runs
   const [projectId, n] = String(id).split(':');
   const st = status.find((x) => x.id === projectId);
   return Boolean(n ? st?.tabs?.find((x) => x.n === Number(n))?.isGui : st?.isGui);
@@ -683,6 +685,7 @@ function applyProjects(s) {
 /** Shows each terminal pane's Stop button while its claude is mid-turn (status isBusy from main's checkTurns). */
 function syncTermStops() {
   for (const [id, p] of panes) {
+    if (String(id).startsWith('team:')) continue;   // member lines have no project status row
     const [projectId, n] = String(id).split(':');
     const st = status.find((x) => x.id === projectId);
     const busy = n ? st?.tabs?.find((x) => x.n === Number(n))?.isBusy : st?.isBusy;
@@ -758,6 +761,7 @@ async function mcpChange(call) {
 
 function selectProject(id) {
   teamSelected = '';
+  teamChats.setActive(''); teamChatsS.setActive('');
   if (id === HQ_ROW.id) { hqSelected = true; hqUi?.setSelected(true); render(); return focusActive(); }
   if (!id || !projects.some((p) => p.id === id)) return;
   const wasHq = hqSelected;

@@ -73,3 +73,10 @@ test('deny mcp expands to one entry per loaded server and keeps the office and m
   assert.deepEqual(ST.denyArgs({ deny: ['mcp'] }, ['agent-office']), []);
   assert.ok(!ST.denyArgs({ deny: ['mcp'] }, ['x']).some((a) => a.includes('*')));
 });
+
+test('isolation skips Bash rules for folders with parentheses', () => {
+  const DI2 = require('../src/desk-isolation.js');
+  const rules = DI2.isolationRules({ projects: [{ id: 'a', dir: '/x/mine' }, { id: 'b', dir: '/x/other (copy)' }], selfId: 'a', selfDirs: ['/x/mine'], userDataDir: '/u', home: '/h' });
+  assert.ok(rules.some((r) => r.startsWith('Read(') && r.includes('other (copy)')));
+  assert.ok(!rules.some((r) => r.startsWith('Bash(') && r.includes('(copy)')));
+});

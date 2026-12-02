@@ -21,12 +21,12 @@ function isolationRules({ projects = [], selfDirs = [], selfId = '', userDataDir
   const folder = (dir) => {
     const d = fwd(dir);
     for (const t of FILE_TOOLS) rules.push(`${t}(${rulePath(d)}/**)`);
-    rules.push(`Bash(*${d}*)`);
+    if (!/[()]/.test(d)) rules.push(`Bash(*${d}*)`);   // a parenthesis would break the rule syntax
   };
   const file = (f) => {
     const d = fwd(f);
     for (const t of FILE_TOOLS) rules.push(`${t}(${rulePath(d)})`);
-    rules.push(`Bash(*${d}*)`);
+    if (!/[()]/.test(d)) rules.push(`Bash(*${d}*)`);
   };
   for (const p of Array.isArray(projects) ? projects : []) {
     if (!p || p.id === selfId || !isAbs(p.dir)) continue;

@@ -99,3 +99,13 @@ test('a member chat trusts its own cwd before launch (no trust-folder prompt)', 
   assert.ok(PD.folderTrusted(written.projects, cwd), 'the member folder is trusted');
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+test('desk argv: memberArgs come before --settings so the prompt is not swallowed by a variadic flag', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(src, /\.\.\.memberArgs, \.\.\.\(settingsArg \? \['--settings', settingsArg\] : \[\]\)\], resumeArgs/);
+  const R = require('../src/resume.js'); const ST = require('../src/staff.js');
+  const deny = ST.denyArgs({ id: 'm', name: 'M', tools: { deny: ['Bash'] } }, []);
+  const args = R.claudeArgs(['--model', 'x', ...deny, '--settings', '{}'], [], 'do the task', { always: true });
+  assert.equal(args[args.length - 1], 'do the task');
+  assert.equal(args[args.length - 2], '{}');
+});

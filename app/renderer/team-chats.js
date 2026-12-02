@@ -14,6 +14,7 @@ export function mountTeamChats({ t, api, onOpen, onManage, size = 30 }) {
   root.className = 'tc-list';
   let active = '';
   /** @type {any[]} */ let rows = [];
+  let lastSig = '';
   function draw() {
     root.replaceChildren();
     if (!rows.length) {
@@ -62,7 +63,11 @@ export function mountTeamChats({ t, api, onOpen, onManage, size = 30 }) {
     try {
       const list = await api.team?.chats?.();
       if (!Array.isArray(list)) return;
-      rows = [...list].sort((a, b) => (b.at || 0) - (a.at || 0) || String(a.name).localeCompare(String(b.name)));
+      const next = [...list].sort((a, b) => (b.at || 0) - (a.at || 0) || String(a.name).localeCompare(String(b.name)));
+      const sig = JSON.stringify(next);
+      if (sig === lastSig) return;   // unchanged: keep the DOM (and the focus) as it is
+      lastSig = sig;
+      rows = next;
       draw();
     } catch (e) { console.error(e); }
   }
