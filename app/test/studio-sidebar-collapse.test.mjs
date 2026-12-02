@@ -22,3 +22,11 @@ test('collapsed sidebar shrinks with a transition and keeps the toggle', () => {
   assert.match(css, /#studio-sidebar \{ transition: flex-basis/)
   assert.match(css, /#studio-sidebar-toggle/)
 })
+
+test('toggle sits inside the sidebar when open and top-left of the main area when collapsed', () => {
+  assert.match(js, /\(collapsed \? document\.getElementById\('body'\) : bar\)\?\.append\(sideToggle\)/)
+  assert.doesNotMatch(js, /bar\.after\(sideToggle\)/)
+  assert.match(css, /#studio-sidebar-toggle \{\n[^}]*position: absolute; top: 10px; right: 0/)
+  assert.match(css, /studio-side-collapsed #studio-sidebar-toggle \{ top: 0; right: auto; left: 0/)
+  assert.match(js, /bar\.toggleAttribute\('inert', collapsed\)/)
+})
