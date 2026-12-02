@@ -1,0 +1,17 @@
+{
+  "version": "1.1.40",
+  "items": [
+    {
+      "id": "hq-dispatch-no-confirm",
+      "experience": "both",
+      "title": {
+        "en": "HQ and phone team dispatches no longer wait on a desk dialog",
+        "tr": "HQ ve telefon ekip görevleri artık masaüstü onayı beklemiyor"
+      },
+      "body": {
+        "en": "Team dispatches from HQ or a paired phone start right away. Follow-up limits are kept for expired request ids, and mail_draft can read a long body from a file (body_file).",
+        "tr": "HQ veya eşleşmiş telefondan gelen ekip görevleri hemen başlar. Süresi dolmuş istek kimlikleri için takip sınırları korunur ve mail_draft uzun gövdeyi bir dosyadan (body_file) okuyabilir."
+      }
+    }
+  ]
+}
