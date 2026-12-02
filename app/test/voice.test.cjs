@@ -13,9 +13,9 @@ const appDir = path.join(__dirname, '..');
 const input = () => import('../src/voice-input.mjs');
 
 test('normalizeSettings: defaults, known values pass, unknown ones fall back', () => {
-  assert.deepEqual(VC.normalizeSettings(undefined), { enabled: true, language: 'auto', model: 'large-v3-turbo-q5_0', sendAfter: false, shortcut: 'ctrl+space' });
+  assert.deepEqual(VC.normalizeSettings(undefined), { enabled: true, language: 'auto', model: 'large-v3-turbo-q5_0', sendAfter: false, shortcut: 'ctrl+space', convEnabled: false, convVoice: '', convRate: 1, convAutoListen: true });
   assert.deepEqual(VC.normalizeSettings({ enabled: false, language: 'tr', model: 'small-q5_1', sendAfter: true, shortcut: 'off' }),
-    { enabled: false, language: 'tr', model: 'small-q5_1', sendAfter: true, shortcut: 'off' });
+    { enabled: false, language: 'tr', model: 'small-q5_1', sendAfter: true, shortcut: 'off', convEnabled: false, convVoice: '', convRate: 1, convAutoListen: true });
   const bad = VC.normalizeSettings({ enabled: 'yes', language: 'de', model: 'toString', sendAfter: 1, shortcut: 'cmd+space' });
   assert.deepEqual(bad, VC.normalizeSettings({}));
 });
@@ -275,7 +275,7 @@ test('createVoice: one recording at a time, chunk size cap, cancel', async (t) =
 
 test('createVoice (macOS/Linux): a unix socket in a 0700 folder, no TCP port; reused; sha once; idle timer after', { skip: process.platform === 'win32' && 'asserts a unix socket and 0700 mode; Windows uses a named pipe' }, async (t) => {
   const { v, spawned, calls, dir } = rig(t);
-  assert.deepEqual(await say(v), { ok: true, text: 'hello there' });
+  assert.deepEqual(await say(v), { ok: true, text: 'hello there', model: 'fake' });
   assert.equal(spawned.length, 1);
   const host = spawned[0].host;
   assert.match(host, /\.sock$/);
@@ -444,4 +444,37 @@ test('send after speaking only through a registered composer; voice:* only from 
   assert.equal(handlers.length, 7);
   const body = main.slice(main.indexOf("ipcMain.handle('voice:settings'"), main.indexOf("ipcMain.handle('prefs:get'"));
   assert.equal((body.match(/fromWin\(e\)/g) || []).length, 7);
+});
+
+test('normalizeSettings: conversation keys are validated and the rate is clamped', () => {
+  const ok = VC.normalizeSettings({ convEnabled: true, convVoice: 'Yelda', convRate: 1.25, convAutoListen: false });
+  assert.deepEqual([ok.convEnabled, ok.convVoice, ok.convRate, ok.convAutoListen], [true, 'Yelda', 1.25, false]);
+  assert.equal(VC.normalizeSettings({ convRate: 9 }).convRate, 2);
+  assert.equal(VC.normalizeSettings({ convRate: 0.1 }).convRate, 0.5);
+  const bad = VC.normalizeSettings({ convEnabled: 'yes', convVoice: 5, convRate: NaN, convAutoListen: 'no' });
+  assert.deepEqual([bad.convEnabled, bad.convVoice, bad.convRate, bad.convAutoListen], [false, '', 1, true]);
+});
+
+test('voice:reply wiring: the payload, the turn mark, voice:stop options and the preload', () => {
+  const SAY = require('../src/voice-say.js');
+  const p = SAY.replyPayload('c1', 'Detail line.\n<say>All done, two files changed.</say>');
+  assert.deepEqual(p, { chatId: 'c1', say: 'All done, two files changed.', text: 'Detail line.' });
+  const f = SAY.replyPayload('c2', 'First sentence. Second one. Third one.');
+  assert.equal(f.say, 'First sentence. Second one.');
+  assert.equal(f.text, 'First sentence. Second one. Third one.');
+  const main = fs.readFileSync(path.join(appDir, 'main.js'), 'utf8');
+  assert.match(main, /voiceTurns\.delete\(id\) && m\.is_error !== true[^\n]*send\('voice:reply', VOICE_SAY\.replyPayload\(id, m\.result\)\)/);
+  assert.match(main, /if \(voiceTurn\) voiceTurns\.add\(id\); else voiceTurns\.delete\(id\)/);
+  assert.match(main, /ipcMain\.handle\('voice:stop', \(e, id, opts\)/);
+  const pre = fs.readFileSync(path.join(appDir, 'preload.js'), 'utf8');
+  assert.match(pre, /stop: \(id, opts\) => ipcRenderer\.invoke\('voice:stop', id, opts\)/);
+  assert.match(pre, /onReply: listen\('voice:reply'\)/);
+});
+
+test('finish with { mode: "conversation" } falls back to the settings model when small-q5_1 is not downloaded', async (t) => {
+  const { v } = rig(t);
+  const id = v.begin();
+  v.chunk(id, second());
+  const r = await v.finish(id, { mode: 'conversation' });
+  assert.deepEqual(r, { ok: true, text: 'hello there', model: 'fake' });
 });

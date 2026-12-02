@@ -288,7 +288,7 @@ function createVoice({ userData, binary, emit, uiLang, settings, deps = {} }) {
     },
     cancel(id) { if (rec?.id === id) rec = null; },
     /** Ends the recording and transcribes it; the audio is dropped whatever happens. */
-    async finish(id) {
+    async finish(id, opts) {
       if (!rec || rec.id !== id) return { ok: false, error: 'unknown' };
       const r = rec;
       rec = null;
@@ -296,20 +296,22 @@ function createVoice({ userData, binary, emit, uiLang, settings, deps = {} }) {
       const wav = VC.toWav(r.chunks);
       r.chunks.length = 0;
       const set = settings();
+      // conversation mode prefers the small model (faster turns); not downloaded: the settings' model, reported in `model`
+      const model = opts && opts.mode === 'conversation' && modelPresent('small-q5_1') ? 'small-q5_1' : set.model;
       clearTimeout(idleTimer);
       idleTimer = null;
       try {
-        let s = await ensureServer(set.model);
+        let s = await ensureServer(model);
         emit({ phase: 'transcribing' });
         let json;
         try { json = await infer(s, wav, VC.requestLanguage(set.language)); } catch (e) {
           if (String(e?.message) !== 'server gone') throw e;
-          s = await ensureServer(set.model);   // it died between start and use: once more
+          s = await ensureServer(model);   // it died between start and use: once more
           json = await infer(s, wav, VC.requestLanguage(set.language));
         }
         const again = VC.retryLanguage(set.language, json?.language || json?.detected_language, uiLang());
         if (again) json = await infer(s, wav, again);
-        return { ok: true, text: VC.transcriptOf(json) };
+        return { ok: true, text: VC.transcriptOf(json), model };
       } catch (e) {
         const msg = String(e?.message || e);
         return { ok: false, error: ['no-binary', 'broken-binary', 'checksum', 'cancelled'].includes(msg) ? msg : 'failed', detail: msg };

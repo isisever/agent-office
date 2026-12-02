@@ -238,9 +238,10 @@ contextBridge.exposeInMainWorld('agentOffice', {
     setSettings: (p) => ipcRenderer.invoke('voice:setSettings', p),
     start: () => ipcRenderer.invoke('voice:start'),                 // → { ok, id } | { ok: false, error: 'off' | 'mic-denied' }
     chunk: (id, pcm) => ipcRenderer.send('voice:chunk', id, pcm),   // ArrayBuffer of Int16 samples
-    stop: (id) => ipcRenderer.invoke('voice:stop', id),             // → { ok, text } | { ok: false, error: 'no-binary' | 'checksum' | 'failed' | 'unknown' }
+    stop: (id, opts) => ipcRenderer.invoke('voice:stop', id, opts),             // → { ok, text } | { ok: false, error: 'no-binary' | 'checksum' | 'failed' | 'unknown' }
     cancel: (id) => ipcRenderer.send('voice:cancel', id),
     downloadModel: (id) => ipcRenderer.invoke('voice:downloadModel', id),   // → { ok } | { ok: false, error }
+    onReply: listen('voice:reply'),                                 // v3.212 { chatId, say, text } at the end of a turn sent with { voice: true }; returns unsubscribe
     onProgress: listen('voice:progress'),                           // { phase: 'download', model, got, total } | 'downloaded' | 'starting' | 'transcribing' | 'idle'
   },
   push: {

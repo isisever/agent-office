@@ -90,4 +90,10 @@ function speechFor(text) {
   return { text: spoken, fromSay: found && Boolean(plainSpeech(say)) };
 }
 
-module.exports = { SAY_MAX, VOICE_INSTRUCTION, withVoiceInstruction, stripVoiceInstruction, extractSay, plainSpeech, capSpeech, fallbackSummary, speechFor };
+/** The turn-final `voice:reply` payload: what to speak (`say`) and the reply to show (`text`, tags removed). */
+function replyPayload(chatId, text) {
+  const { rest } = extractSay(text);
+  return { chatId: String(chatId), say: speechFor(text).text, text: rest };
+}
+
+module.exports = { replyPayload, SAY_MAX, VOICE_INSTRUCTION, withVoiceInstruction, stripVoiceInstruction, extractSay, plainSpeech, capSpeech, fallbackSummary, speechFor };
