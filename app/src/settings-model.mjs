@@ -59,6 +59,10 @@ export const SETTINGS = Object.freeze([
   { key: 'voiceModel', section: 'voice', type: 'choice', office: 'voice' },
   { key: 'voiceSend', section: 'voice', type: 'switch', office: 'voice' },
   { key: 'voiceKey', section: 'voice', type: 'choice', office: 'voice' },
+  { key: 'voiceConv', section: 'voice', type: 'switch', office: 'voice' },
+  { key: 'voiceConvVoice', section: 'voice', type: 'choice', office: 'voice' },
+  { key: 'voiceConvRate', section: 'voice', type: 'choice', office: 'voice' },
+  { key: 'voiceConvAuto', section: 'voice', type: 'switch', office: 'voice' },
   // MCP & skills
   { key: 'shareMcp', section: 'mcp', type: 'switch', office: 'shareMcp' },
   { key: 'reloadMcp', section: 'mcp', type: 'switch', office: 'reloadMcp' },

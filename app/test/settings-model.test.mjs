@@ -23,7 +23,7 @@ test('keys are unique; every Office popup row appears exactly once in the model,
   assert.equal(new Set(OFFICE_ORDER).size, OFFICE_ORDER.length)
   for (const row of OFFICE_ORDER) {
     const n = SETTINGS.filter((s) => s.office === row).length
-    if (row === 'voice') assert.equal(n, 5, 'the voice block: enabled, language, model, send, key')
+    if (row === 'voice') assert.equal(n, 9, 'the voice block: enabled, language, model, send, key + 4 conversation rows')
     else assert.equal(n, 1, `${row} must appear exactly once`)
   }
   for (const s of SETTINGS) {

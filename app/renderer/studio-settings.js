@@ -113,7 +113,15 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
     let ctl = null;
     /** @type {Node[]} */
     const below = [];
-    if (s.type === 'switch' && c) ctl = switchEl(c.control, label);
+    if (s.type === 'choice' && c && c.control.type === 'range') {
+      // the conversation speaking rate: the Office's own slider, mirrored here and driven through its events
+      const src = /** @type {HTMLInputElement} */ (c.control);
+      const slider = /** @type {HTMLInputElement} */ (el('input', { type: 'range', class: 'st-set-range', min: src.min, max: src.max, step: src.step, 'aria-label': label,
+        oninput: () => { src.value = slider.value; fire(src, 'input'); }, onchange: () => { src.value = slider.value; fire(src, 'change'); } }));
+      slider.value = src.value;
+      syncers.push(() => { if (document.activeElement !== slider) slider.value = src.value; });
+      ctl = slider;
+    } else if (s.type === 'switch' && c) ctl = switchEl(c.control, label);
     else if (s.type === 'choice' && c) ctl = choiceEl(c.control, label);
     else if (s.type === 'color' && c) {
       const input = /** @type {HTMLInputElement} */ (el('input', { type: 'color', class: 'st-set-color', 'aria-label': label, oninput: () => { c.control.value = input.value; fire(c.control, 'input'); } }));

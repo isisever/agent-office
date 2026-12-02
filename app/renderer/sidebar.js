@@ -4,6 +4,7 @@
 import { hasText, locale, onLang, t } from './i18n.js';
 import { modLabel, platform } from './platform.js';
 import { voiceSettingsRows, voiceControls } from './voice.js';
+import { conversationControls } from './voice-conversation.js';
 import { applyDraft } from '../src/draft-apply.mjs';
 import { accountChoices, accountToSet } from '../src/studio-account-picker.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
@@ -1690,7 +1691,8 @@ export function mountSidebar(el, on) {
     settingControl(/** @type {string} */ key) {
       if (key.startsWith('voice')) {
         const v = voiceControls();
-        const pair = v && { voiceEnabled: [v.enabledLabel, v.enabled], voiceLang: [v.langLabel, v.lang], voiceModel: [v.modelLabel, v.model], voiceSend: [v.sendLabel, v.send], voiceKey: [v.keyLabel, v.key] }[key];
+        const cv = v && conversationControls();
+        const pair = v && { voiceEnabled: [v.enabledLabel, v.enabled], voiceLang: [v.langLabel, v.lang], voiceModel: [v.modelLabel, v.model], voiceSend: [v.sendLabel, v.send], voiceKey: [v.keyLabel, v.key], voiceConv: cv && [cv.enabledLabel, cv.enabled], voiceConvVoice: cv && [cv.voiceLabel, cv.voice], voiceConvRate: cv && [cv.rateLabel, cv.rate], voiceConvAuto: cv && [cv.autoLabel, cv.auto] }[key];
         return pair ? { label: pair[0], control: pair[1], state: key === 'voiceModel' ? v.modelState : null, download: key === 'voiceModel' ? v.download : null } : null;
       }
       const pair = officeControls[key];
