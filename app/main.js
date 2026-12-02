@@ -36,7 +36,10 @@ const RP = require('./src/resume-pick.js');
 const CTLS = require('./src/ctl-sessions.js');
 const CHAT = require('./src/chat.js');
 const VOICE_SAY = require('./src/voice-say.js');
-const voiceTurns = new Set();   // chat ids whose running turn was sent with { voice: true }: its result becomes a voice:reply
+const voiceTurns = VOICE_SAY.createTurnQueue();   // per chat: the turns sent and not yet answered, each marked voice or not (the mark belongs to the turn)
+/** The one place a voice turn's reply leaves main (the renderer's orb; the phone's ctl-voice hooks in here too). */
+function dispatchVoiceReply(payload) { send('voice:reply', payload); }
+function dispatchVoiceReplies(payloads) { for (const p of payloads) dispatchVoiceReply(p); }
 const GS = require('./src/gui-session.js');   // v3.108 GUI chat: the SDK protocol
 const GP = require('./src/gui-proc.js');
 const LM = require('./src/live-model.js');
@@ -1706,7 +1709,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   guiProc?.onMessage((m) => {
     if (terms.get(id) !== guiProc) return;
     if (m && (m.type === 'result' || m.type === 'control_cancel_request')) setImmediate(pushCtlAsks);   // v3.178 a finished turn or a withdrawn request clears the phones' ask now, not on the next attention tick
-    if (m && m.type === 'result' && voiceTurns.delete(id) && m.is_error !== true && typeof m.result === 'string') send('voice:reply', VOICE_SAY.replyPayload(id, m.result));   // v3.212 the turn's final reply for the voice conversation
+    if (m && m.type === 'result') { const vp = voiceTurns.settle(id, m); if (vp) dispatchVoiceReply(vp); }   // v3.212 the turn's final reply (or an error marker) for the voice conversation
     const a = activity.get(id);
     if (a) a.at = Date.now();
     const text = GS.errorText(m);
@@ -1728,6 +1731,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     onExit: ({ exitCode, signal }) => {   // killed on purpose (restart/removal): silent (the id guard)
       terms.delete(id); typers.delete(id);
       setImmediate(pushCtlAsks);   // v3.178 its open asks are gone with it
+      dispatchVoiceReplies(voiceTurns.abort(id));   // the process is gone: no reply will come
       mcpPrint.delete(id);
       ptyStart.delete(id);
       ptyLimit.delete(id);
@@ -7268,8 +7272,8 @@ function chatSend(id, text, images, opts) {
     // v3.170 voice mode (GUI chats only): the person's words, then the hidden [voice-mode] instruction
     const voiceTurn = gui && opts && opts.voice === true;
     const sent = voiceTurn ? VOICE_SAY.withVoiceInstruction(body) : body;
-    if (voiceTurn) voiceTurns.add(id); else voiceTurns.delete(id);
-    if (!typePrompt(id, ctx + sent, { images: img.images, supersede: true })) return 'not-running';   // v3.166 only the person's composer supersedes open cards
+    if (!typePrompt(id, ctx + sent, { images: img.images, supersede: true })) return 'not-running';
+    voiceTurns.push(id, voiceTurn);   // the turn is in claude's queue now: its result settles this mark, in order   // v3.166 only the person's composer supersedes open cards
     if (ctx) bashPending.delete(id);
     boardNoteRequest(id, r, body);
     return 'ok';
@@ -7595,7 +7599,9 @@ ipcMain.handle('studio:runningCount', (e, projectId) => {
 ipcMain.handle('chat:interrupt', (_e, id) => {
   const t = terms.get(String(id));
   if (!t?.gui) return 'not-running';
-  return t.interrupt() ? 'ok' : 'not-running';
+  if (!t.interrupt()) return 'not-running';
+  dispatchVoiceReplies(voiceTurns.abort(String(id)));   // Stop: a voice turn waiting for its reply is released
+  return 'ok';
 });
 // The person switches a tab between the GUI chat and its terminal: the same session goes on in the other (claude
 // --resume), only while nothing runs in it (rule 4: never restart busy work). A stopped or sleeping tab only notes it.

@@ -170,6 +170,7 @@ function afterSpeech() {
 
 function onReply(m) {
   if (!m || m.chatId !== chatId || model.state !== 'thinking') return;
+  if (m.error === true) { clearTimeout(thinkTimer); dispatch({ type: 'reply-error', autoListen: Boolean(conv.convAutoListen) }); return; }
   dispatch({ type: 'reply', text: String(m.say || m.text || '') });
 }
 

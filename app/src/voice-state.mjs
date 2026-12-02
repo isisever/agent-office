@@ -25,7 +25,7 @@ function isEcho(heard, spoken) {
   return hw.filter((w) => set.has(w)).length / hw.length >= 0.7;
 }
 
-/** @returns {{ state: string, spoken: string, gateUntil: number, error: string }} */
+/** @returns {{ state: string, spoken: string, gateUntil: number, error: string, bargeIn: boolean }} */
 const initial = (opts = {}) => ({ state: 'off', spoken: '', gateUntil: 0, error: '', bargeIn: opts.bargeIn === true });
 
 /** True when the microphone may be open (listening and past the gate). */
@@ -63,6 +63,9 @@ function step(m, ev) {
       if (!norm(ev.text)) return to({ state: 'listening', gateUntil: 0 }, [{ type: 'listen' }]);
       return to({ state: 'speaking', spoken: String(ev.text), gateUntil: Number.MAX_SAFE_INTEGER },
         m.bargeIn ? [{ type: 'speak', text: String(ev.text) }, { type: 'listen' }] : [{ type: 'speak', text: String(ev.text) }]);
+    case 'reply-error':   // the turn ended with no reply to speak (error, Stop, process exit): nothing is spoken
+      if (m.state !== 'thinking') return to({}, []);
+      return ev.autoListen ? to({ state: 'listening', gateUntil: 0 }, [{ type: 'listen' }]) : to({ state: 'off', error: '' }, [{ type: 'stop-listen' }, { type: 'stop-speech' }]);
     case 'spoken':
       if (m.state !== 'speaking') return to({}, []);
       return to({ state: 'listening', gateUntil: ev.now + GATE_MS }, [{ type: 'listen' }]);

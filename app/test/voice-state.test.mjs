@@ -88,3 +88,13 @@ test('barge detector needs sustained loud speech', async () => {
   assert.equal(d.feed(0.2, 100), false);
   assert.equal(d.feed(0.2, 100), true);
 });
+
+test('reply-error: back to listening with auto-listen, else idle, never speaking', () => {
+  const thinking = run([{ type: 'toggle' }, { type: 'transcript', text: 'bugün ne var', now: 1000 }]).model;
+  const a = S.step(thinking, { type: 'reply-error', autoListen: true });
+  assert.equal(a.model.state, 'listening');
+  assert.ok(!types(a).includes('speak'));
+  const b = S.step(thinking, { type: 'reply-error', autoListen: false });
+  assert.equal(b.model.state, 'off');
+  assert.equal(S.step(S.initial(), { type: 'reply-error', autoListen: true }).model.state, 'off');
+});

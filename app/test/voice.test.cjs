@@ -457,14 +457,16 @@ test('normalizeSettings: conversation keys are validated and the rate is clamped
 
 test('voice:reply wiring: the payload, the turn mark, voice:stop options and the preload', () => {
   const SAY = require('../src/voice-say.js');
-  const p = SAY.replyPayload('c1', 'Detail line.\n<say>All done, two files changed.</say>');
+  const p = SAY.replyPayload('c1', '<say>All done, two files changed.</say>\nDetail line.');
   assert.deepEqual(p, { chatId: 'c1', say: 'All done, two files changed.', text: 'Detail line.' });
   const f = SAY.replyPayload('c2', 'First sentence. Second one. Third one.');
   assert.equal(f.say, 'First sentence. Second one.');
   assert.equal(f.text, 'First sentence. Second one. Third one.');
   const main = fs.readFileSync(path.join(appDir, 'main.js'), 'utf8');
-  assert.match(main, /voiceTurns\.delete\(id\) && m\.is_error !== true[^\n]*send\('voice:reply', VOICE_SAY\.replyPayload\(id, m\.result\)\)/);
-  assert.match(main, /if \(voiceTurn\) voiceTurns\.add\(id\); else voiceTurns\.delete\(id\)/);
+  assert.match(main, /m\.type === 'result'\) \{ const vp = voiceTurns\.settle\(id, m\); if \(vp\) dispatchVoiceReply\(vp\)/);
+  assert.match(main, /voiceTurns\.abort\(String\(id\)\)/);
+  assert.match(main, /voiceTurns\.abort\(id\)/);
+  assert.match(main, /voiceTurns\.push\(id, voiceTurn\)/);
   assert.match(main, /ipcMain\.handle\('voice:stop', \(e, id, opts\)/);
   const pre = fs.readFileSync(path.join(appDir, 'preload.js'), 'utf8');
   assert.match(pre, /stop: \(id, opts\) => ipcRenderer\.invoke\('voice:stop', id, opts\)/);

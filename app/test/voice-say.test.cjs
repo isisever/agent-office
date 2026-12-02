@@ -9,13 +9,39 @@ test('extractSay: one block is taken and removed from the text', () => {
   assert.equal(r.rest, 'Detay: **burada**.');
   assert.equal(r.found, true);
 });
-test('extractSay: a second block is never spoken but never shown; an unclosed one (streaming) is hidden', () => {
+test('extractSay: only a closed block at the very start is stripped; text that merely mentions the tag is never cut', () => {
   const r = V.extractSay('<say>One.</say> text <say>Two.</say> more');
   assert.equal(r.say, 'One.');
-  assert.ok(!/say/i.test(r.rest));
-  assert.equal(V.extractSay('hello <say>Partial reply').rest, 'hello');
+  assert.equal(r.rest, 'text <say>Two.</say> more');
+  const doc = 'Use a `<say>` block. Then the rest of the sentence stays.';
+  assert.equal(V.extractSay(doc).rest, doc);
+  assert.equal(V.extractSay('hello <say>Partial reply').rest, 'hello <say>Partial reply');
+  assert.equal(V.extractSay('<say>never closed').found, false);
   assert.equal(V.extractSay('plain').found, false);
-  assert.equal(V.extractSay('stray </say> tag').rest, 'stray  tag');
+});
+test('chatItems: normal text mentioning <say> is intact; a voice turn shows say as a separate line', () => {
+  const line = (o) => JSON.stringify(o);
+  const typed = [line({ type: 'user', uuid: 'u1', message: { content: 'how does it work?' } }), line({ type: 'assistant', uuid: 'a1', message: { content: [{ type: 'text', text: 'Wrap it in a <say>block. Then more.' }] } })].join('\n');
+  assert.equal(C.chatItems(typed).find((i) => i.kind === 'assistant').text, 'Wrap it in a <say>block. Then more.');
+  const spoken = [line({ type: 'user', uuid: 'u2', message: { content: V.withVoiceInstruction('status?') } }), line({ type: 'assistant', uuid: 'a2', message: { content: [{ type: 'text', text: '<say>All good.</say>\n\nDetails here.' }] } })].join('\n');
+  const it = C.chatItems(spoken).find((i) => i.kind === 'assistant');
+  assert.equal(it.say, 'All good.');
+  assert.equal(it.text, 'Details here.');
+});
+test('turn queue: the voice mark belongs to the turn, results settle in order', () => {
+  const q = V.createTurnQueue();
+  q.push('c', false); q.push('c', true);
+  assert.equal(q.settle('c', { result: 'typed answer' }), null);
+  assert.deepEqual(q.settle('c', { result: '<say>Spoken.</say> more' }), { chatId: 'c', say: 'Spoken.', text: 'more' });
+  assert.equal(q.settle('c', { result: 'stray' }), null);
+});
+test('turn queue: error, Stop and exit always release a voice turn', () => {
+  const q = V.createTurnQueue();
+  q.push('c', true);
+  assert.deepEqual(q.settle('c', { is_error: true, result: 'boom' }), { chatId: 'c', say: '', text: '', error: true });
+  q.push('c', true); q.push('c', false); q.push('c', true);
+  assert.deepEqual(q.abort('c'), [V.errorReplyPayload('c'), V.errorReplyPayload('c')]);
+  assert.equal(q.pending('c'), 0);
 });
 test('fallbackSummary: first two sentences, markdown and code stripped, capped at 350', () => {
   const t = '# Title\n\n```js\nconst a = 1;\n```\nI fixed **the bug** in `main.js` (see https://x.io/a). It works now. Third one.';

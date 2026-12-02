@@ -29,22 +29,20 @@ function stripVoiceInstruction(text) {
   return INSTRUCTION_RE.test(s) ? { text: s.replace(INSTRUCTION_RE, '').trim(), voice: true } : { text: s, voice: false };
 }
 
-const CLOSED_RE = /<say>([\s\S]*?)<\/say>/gi;
-const OPEN_TAIL_RE = /<say>[\s\S]*$/i;   // a block still streaming in (no closing tag yet)
-const STRAY_RE = /<\/?say>/gi;
+const LEADING_RE = /^\s*<say>([\s\S]*?)<\/say>/i;   // only a closed block at the very start of the reply
 
 /**
- * Splits a reply: `say` is the text of the first <say> block ('' when none), `rest` is the reply with every <say> block
- * (also an unclosed one and stray tags) removed, so the tag is never shown raw.
+ * Splits a voice reply: `say` is the text of a closed <say> block at the very start ('' when none), `rest` is the reply
+ * without it. Anything else (a tag mentioned later in the text, an unclosed block) is normal text and is never touched.
  * @returns {{ say: string, rest: string, found: boolean }}
  */
 function extractSay(text) {
   const s = String(text ?? '');
-  let say = '';
-  let found = false;
-  const closed = s.replace(CLOSED_RE, (_m, inner) => { if (!found) { found = true; say = String(inner).replace(/\s+/g, ' ').trim(); } return ''; });
-  const rest = closed.replace(OPEN_TAIL_RE, '').replace(STRAY_RE, '').replace(/^\s+/, '').replace(/\n{3,}/g, '\n\n').trimEnd();
-  return { say, rest, found };
+  const m = LEADING_RE.exec(s);
+  if (!m) return { say: '', rest: s, found: false };
+  const say = String(m[1]).replace(/\s+/g, ' ').trim();
+  const rest = s.slice(m[0].length).replace(/^\s+/, '').replace(/\n{3,}/g, '\n\n').trimEnd();
+  return { say, rest, found: true };
 }
 
 /** Plain speakable text: no code, links, paths or markdown. */
@@ -96,4 +94,38 @@ function replyPayload(chatId, text) {
   return { chatId: String(chatId), say: speechFor(text).text, text: rest };
 }
 
-module.exports = { replyPayload, SAY_MAX, VOICE_INSTRUCTION, withVoiceInstruction, stripVoiceInstruction, extractSay, plainSpeech, capSpeech, fallbackSummary, speechFor };
+/** The payload for a voice turn that ended without a reply to speak (error, Stop, process exit): the renderer goes back to listening or idle. */
+function errorReplyPayload(chatId) {
+  return { chatId: String(chatId), say: '', text: '', error: true };
+}
+
+/**
+ * Per-chat FIFO of the turns sent and not yet answered, each marked voice or not. A result settles the oldest turn, so the
+ * voice mark belongs to the turn and not to the chat.
+ */
+function createTurnQueue() {
+  const q = new Map();   // chat id -> boolean[] (true = voice turn)
+  return {
+    push(id, voice) { const k = String(id); if (!q.has(k)) q.set(k, []); q.get(k).push(voice === true); },
+    /** A result arrived: the reply payload when it settles a voice turn, else null. */
+    settle(id, m) {
+      const k = String(id);
+      const list = q.get(k);
+      if (!list || !list.length) return null;
+      const voice = list.shift();
+      if (!list.length) q.delete(k);
+      if (!voice) return null;
+      return m && m.is_error !== true && typeof m.result === 'string' ? replyPayload(k, m.result) : errorReplyPayload(k);
+    },
+    /** Every pending turn ended without a result (Stop, process exit): one error payload per voice turn. */
+    abort(id) {
+      const k = String(id);
+      const list = q.get(k) || [];
+      q.delete(k);
+      return list.filter(Boolean).map(() => errorReplyPayload(k));
+    },
+    pending(id) { return (q.get(String(id)) || []).length; },
+  };
+}
+
+module.exports = { createTurnQueue, errorReplyPayload, replyPayload, SAY_MAX, VOICE_INSTRUCTION, withVoiceInstruction, stripVoiceInstruction, extractSay, plainSpeech, capSpeech, fallbackSummary, speechFor };
