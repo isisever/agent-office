@@ -463,10 +463,10 @@ test('voice:reply wiring: the payload, the turn mark, voice:stop options and the
   assert.equal(f.say, 'First sentence. Second one.');
   assert.equal(f.text, 'First sentence. Second one. Third one.');
   const main = fs.readFileSync(path.join(appDir, 'main.js'), 'utf8');
-  assert.match(main, /m\.type === 'result'\) \{ const vp = voiceTurns\.settle\(id, m\); if \(vp\) dispatchVoiceReply\(vp\)/);
-  assert.match(main, /voiceTurns\.abort\(String\(id\)\)/);
-  assert.match(main, /voiceTurns\.abort\(id\)/);
-  assert.match(main, /voiceTurns\.push\(id, voiceTurn\)/);
+  assert.match(main, /m\.type === 'result'\) \{ const vp = voiceTurns\.settleTurn\(id, m\); if \(vp\) dispatchVoiceReply\(vp\)/);
+  assert.match(main, /voiceTurns\.abortTurns\(String\(id\)\)/);
+  assert.match(main, /voiceTurns\.abortTurns\(id\)/);
+  assert.match(main, /voiceTurns\.push\(id, voiceTurn, voiceTurn \? opts\.voiceSay : null\)/);
   assert.match(main, /ipcMain\.handle\('voice:stop', \(e, id, opts\)/);
   const pre = fs.readFileSync(path.join(appDir, 'preload.js'), 'utf8');
   assert.match(pre, /stop: \(id, opts\) => ipcRenderer\.invoke\('voice:stop', id, opts\)/);

@@ -27,6 +27,13 @@ test('ctl2 is a cap and every new message is validated', () => {
   // ctl-send
   ok({ t: 'ctl-send', id: 'a', project: 'p1', text: 'go' });
   bad({ t: 'ctl-send', id: 'a', project: 'p1' });
+  assert.equal(W.validateCtl({ t: 'ctl-send', id: 'a', project: 'p1', text: 'go', voice: true }).voice, true);
+  assert.equal('voice' in W.validateCtl({ t: 'ctl-send', id: 'a', project: 'p1', text: 'go', voice: 'yes' }), false);
+  // ctl-voice (desktop to phone, cap 'voice')
+  ok({ t: 'ctl-voice', project: 'p1', say: 'Done.', text: 'Done. All tests pass.' });
+  bad({ t: 'ctl-voice', project: 'p1', text: 'x' });
+  assert.equal(W.validateCtl({ t: 'ctl-voice', project: 'p1', say: 'x'.repeat(2000), text: 'y' }).say.length, 1000);
+  assert.ok(W.CTL_CAPS.includes('voice'));
   bad({ t: 'ctl-send', id: 'a', project: 'p1', text: 'x'.repeat(W.MAX_COMMAND * 4 + 1) });
   // ctl-ask / ctl-ask-clear
   ok({ t: 'ctl-ask', seq: 1, project: 'p1', ask: { askId: 'k1', kind: 'permission', at: 3 } });

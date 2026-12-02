@@ -104,26 +104,29 @@ function errorReplyPayload(chatId) {
  * voice mark belongs to the turn and not to the chat.
  */
 function createTurnQueue() {
-  const q = new Map();   // chat id -> boolean[] (true = voice turn)
+  const q = new Map();   // chat id -> [{ voice, sink }] (voice = a spoken turn; sink = the phone's ctl-voice sender, null for the desktop orb)
+  const out = (k, e, payload) => ({ payload, sink: e.sink });
   return {
-    push(id, voice) { const k = String(id); if (!q.has(k)) q.set(k, []); q.get(k).push(voice === true); },
-    /** A result arrived: the reply payload when it settles a voice turn, else null. */
-    settle(id, m) {
+    push(id, voice, sink) { const k = String(id); if (!q.has(k)) q.set(k, []); q.get(k).push({ voice: voice === true, sink: typeof sink === 'function' ? sink : null }); },
+    /** A result arrived: { payload, sink } when it settles a voice turn, else null. */
+    settleTurn(id, m) {
       const k = String(id);
       const list = q.get(k);
       if (!list || !list.length) return null;
-      const voice = list.shift();
+      const e = list.shift();
       if (!list.length) q.delete(k);
-      if (!voice) return null;
-      return m && m.is_error !== true && typeof m.result === 'string' ? replyPayload(k, m.result) : errorReplyPayload(k);
+      if (!e.voice) return null;
+      return out(k, e, m && m.is_error !== true && typeof m.result === 'string' ? replyPayload(k, m.result) : errorReplyPayload(k));
     },
-    /** Every pending turn ended without a result (Stop, process exit): one error payload per voice turn. */
-    abort(id) {
+    /** Every pending turn ended without a result (Stop, process exit): one { payload, sink } error settle per voice turn. */
+    abortTurns(id) {
       const k = String(id);
       const list = q.get(k) || [];
       q.delete(k);
-      return list.filter(Boolean).map(() => errorReplyPayload(k));
+      return list.filter((e) => e.voice).map((e) => out(k, e, errorReplyPayload(k)));
     },
+    settle(id, m) { const t = this.settleTurn(id, m); return t ? t.payload : null; },
+    abort(id) { return this.abortTurns(id).map((t) => t.payload); },
     pending(id) { return (q.get(String(id)) || []).length; },
   };
 }
