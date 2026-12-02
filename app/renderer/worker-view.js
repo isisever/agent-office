@@ -38,6 +38,7 @@ export function mountWorkerView({ api, t, onChange = () => {} }) {
     const source = { read: async (/** @type {any} */ cursor) => {
       const r = await api.studio.workerRead(o.projectId, o.sessionId, o.agentId, cursor).catch(() => null);
       if (!r || r.gone) return { sid: '', cursor: null, items: [], reset: true, more: false };
+      if (cur === mine && typeof r.agent === 'boolean') hint.hidden = r.agent;
       return r;
     } };
     title.textContent = o.label;
