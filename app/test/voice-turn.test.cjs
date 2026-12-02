@@ -44,7 +44,7 @@ test('a refused turn tells its sink at once; a throwing sink is contained', () =
 test('main.js has one settle path: the queue settle and abort feed dispatchVoiceReply, which owns the phone sink', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(src, /function dispatchVoiceReply\(t\) \{\n {2}if \(t\.sink\)/);
-  assert.match(src, /dispatchVoiceReplies\(voiceTurns\.abortTurns\(pid\)\)/);
+  assert.match(src, /dispatchVoiceReplies\(voiceTurns\.abortTurns\(pid, \{ late: true \}\)\)/);
   assert.match(src, /VOICE_TURN\.refuse\(opts\.voiceSay\); {3}\/\/ v3\.215 a terminal tab/);
   assert.match(src, /VOICE_TURN\.refuse\(meta\?\.voiceSay\); {3}\/\/ v3\.215 a dropped voice turn/);
   assert.doesNotMatch(src, /VOICE_TURNS/);

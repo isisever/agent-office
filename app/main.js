@@ -7901,7 +7901,7 @@ function ctlStop(r, id) {
   let done = false;
   for (const { pid, how } of stopTargets([...tabs.filter((x) => x.pid === id), ...tabs.filter((x) => x.pid !== id)])) {
     const x = terms.get(pid);
-    if (how === 'interrupt') { if (x?.interrupt()) { done = true; dispatchVoiceReplies(voiceTurns.abortTurns(pid)); } }   // a phone's Stop settles its voice turn through the same path as the desktop's
+    if (how === 'interrupt') { if (x?.interrupt()) { done = true; dispatchVoiceReplies(voiceTurns.abortTurns(pid, { late: true })); } }   // a phone's Stop settles its voice turn through the same path as the desktop's
     else if (x?.write) { x.write('\x1b'); noteInput(pid, '\x1b'); done = true; }
   }
   return done ? 'ok' : 'not-running';

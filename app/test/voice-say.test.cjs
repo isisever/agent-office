@@ -9,13 +9,13 @@ test('extractSay: one block is taken and removed from the text', () => {
   assert.equal(r.rest, 'Detay: **burada**.');
   assert.equal(r.found, true);
 });
-test('extractSay: only a closed block at the very start is stripped; text that merely mentions the tag is never cut', () => {
+test('extractSay: the leading closed block is the spoken part; stray tags later in the text are removed but their inner text is kept', () => {
   const r = V.extractSay('<say>One.</say> text <say>Two.</say> more');
   assert.equal(r.say, 'One.');
-  assert.equal(r.rest, 'text <say>Two.</say> more');
+  assert.equal(r.rest, 'text Two. more');
   const doc = 'Use a `<say>` block. Then the rest of the sentence stays.';
-  assert.equal(V.extractSay(doc).rest, doc);
-  assert.equal(V.extractSay('hello <say>Partial reply').rest, 'hello <say>Partial reply');
+  assert.equal(V.extractSay(doc).rest, 'Use a `` block. Then the rest of the sentence stays.');
+  assert.equal(V.extractSay('hello <say>Partial reply').rest, 'hello Partial reply');
   assert.equal(V.extractSay('<say>never closed').found, false);
   assert.equal(V.extractSay('plain').found, false);
 });
