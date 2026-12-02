@@ -1071,6 +1071,24 @@
     "packSuggested": "önerilen",
     "resetRole": "↺ Hazır role dön",
     "resetRoleTitle": "Rolün alanlarını hazır rolün metniyle yeniden doldur",
+    "approvalMode": "Onay modu",
+    "approvalHint": "Masanın bir sonraki başlangıcında geçerli olur. Bunun ve projenin modunun daha sıkısı geçerlidir; Full için her projede onay gerekir.",
+    "fullHint": "Tam erişim bu personelin sormadan her şeyi çalıştırmasına izin verir. Her projeyi onaylayın:",
+    "fullConfirm": "{name} projesinde tam erişime izin ver",
+    "toolLimits": "Araç sınırları",
+    "toolLimitsHint": "İşaretli araçlar bu personelin masalarından kaldırılır. Masanın bir sonraki başlangıcında geçerli olur.",
+    "approvalOpt": {
+      "inherit": "Projeyle aynı",
+      "ask": "Her şeyi sor",
+      "edits": "Düzenlemeleri kabul et",
+      "full": "Tam erişim (proje başına onay)"
+    },
+    "denyOpt": {
+      "bash": "Kabuk komutu yok",
+      "web": "Web erişimi yok",
+      "edit": "Dosya düzenleme yok",
+      "mcp": "MCP aracı yok"
+    },
     "applyNote": "Değişiklikler personelin masalarına gider: boştaki masalar konuşmasını koruyarak yeniden başlar, çalışanlar bir sonraki başlangıçta alır.",
     "personal": "Kişisel",
     "personalHint": "Bu personelin kişisel çalışma alanının (proje dışı işler için kendi klasörü) ayarları. Bir projenin ayarları gibi çalışır ve kaydettiğinizde uygulanır.",

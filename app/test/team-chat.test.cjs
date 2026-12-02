@@ -81,3 +81,21 @@ test('session id: fresh start stores one, later start resumes it when the transc
   const c = TC.sessionArgsFor(root, 'm1', () => false);
   assert.equal(c.args[0], '--session-id'); assert.notEqual(c.sid, a.sid);
 });
+
+test('a member chat trusts its own cwd before launch (no trust-folder prompt)', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const PD = require('../src/project-data.js');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(src, /project\.teamLine && configDir\) try \{ PD\.trustFolder\(configDir, app\.getPath\('home'\), cwd\); \} catch \(e\) \{ console\.error\('team trust:'/);
+  assert.ok(src.indexOf("console.error('team trust:'") < src.indexOf('TC.buildMemberChatArgs'), 'trusted before the args are built');
+  // behaviour on a temp account dir and home (never the real ~/.claude.json)
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-team-trust-'));
+  const configDir = path.join(tmp, 'acct'); const cwd = path.join(tmp, 'team', 's-abc123'); fs.mkdirSync(configDir); fs.mkdirSync(cwd, { recursive: true });
+  PD.trustFolder(configDir, tmp, cwd);
+  assert.equal(PD.trustFolder(configDir, tmp, cwd), false, 'already trusted: a second call writes nothing');
+  const written = JSON.parse(fs.readFileSync(fs.existsSync(path.join(configDir, '.claude.json')) ? path.join(configDir, '.claude.json') : path.join(tmp, '.claude.json'), 'utf8'));
+  assert.ok(PD.folderTrusted(written.projects, cwd), 'the member folder is trusted');
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
