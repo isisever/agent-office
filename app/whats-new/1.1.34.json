@@ -1,0 +1,41 @@
+{
+  "version": "1.1.34",
+  "items": [
+    {
+      "id": "phone-team",
+      "experience": "both",
+      "title": {
+        "en": "Team on the phone project screen",
+        "tr": "Telefon proje ekranında ekip"
+      },
+      "body": {
+        "en": "The phone project screen now shows the Team: each member with its role and whether it is working or idle. Tap a member to message it.",
+        "tr": "Telefondaki proje ekranı artık ekibi gösteriyor: her üye rolü ve çalışıyor ya da boşta olduğu ile listeleniyor. Üyeye mesaj göndermek için dokunun."
+      }
+    },
+    {
+      "id": "phone-last-opened",
+      "experience": "both",
+      "title": {
+        "en": "Cleaner highlight for the last-opened session",
+        "tr": "Son açılan oturum için daha temiz vurgu"
+      },
+      "body": {
+        "en": "The last-opened session is highlighted more cleanly on the phone.",
+        "tr": "Son açılan oturum telefonda daha temiz biçimde vurgulanıyor."
+      }
+    },
+    {
+      "id": "sidebar-member-line",
+      "experience": "both",
+      "title": {
+        "en": "Member on its own line in the sidebar",
+        "tr": "Kenar çubuğunda üye kendi satırında"
+      },
+      "body": {
+        "en": "Sidebar session rows now show the member on its own line under the title.",
+        "tr": "Kenar çubuğundaki oturum satırlarında üye artık başlığın altında kendi satırında gösteriliyor."
+      }
+    }
+  ]
+}
