@@ -42,7 +42,7 @@ export function mountWorkerView({ api, t, onChange = () => {} }) {
       return r;
     } };
     title.textContent = o.label;
-    hint.textContent = o.parent ? t('studio.workerParent') : '';
+    hint.textContent = t('studio.workerParent');
     hint.hidden = !o.parent;
     closeBtn.title = t('hq.remoteView.close');
     closeBtn.setAttribute('aria-label', t('hq.remoteView.close'));
