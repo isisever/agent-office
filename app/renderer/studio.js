@@ -418,6 +418,11 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   function memberTag(/** @type {any} */ s) {
     return s.staff && s.staff !== s.title ? el('span', { class: 'st-member', title: [s.staff, s.role].filter(Boolean).join(' · ') }, s.staff, s.role ? el('small', {}, ` · ${s.role}`) : null) : null;
   }
+  /** Title plus member: with a member the two stack in one column (one-line title, muted member line beneath); otherwise just the title. */
+  function titleBlock(/** @type {HTMLElement} */ title, /** @type {any} */ s) {
+    const tag = memberTag(s);
+    return tag ? el('span', { class: 'st-main' }, title, tag) : title;
+  }
   function sessionRow(/** @type {any} */ g, /** @type {any} */ s, /** @type {number} */ i, /** @type {string} */ name) {
     const active = hooks.activePty() === s.ptyId && !rview?.active() && !wview?.active();
     const rs = sessionRowState(s);
@@ -430,8 +435,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, s.title || '', s.sessionId || '', s.ptyId) },
       rs === 'working' ? live : null,
       rs === 'asleep' ? el('span', { class: 'st-moon', 'aria-hidden': 'true' }, icon('moon', 11)) : null,
-      titleEl(key, name, s.sessionId || '', s.ptyId),
-      memberTag(s),
+      titleBlock(titleEl(key, name, s.sessionId || '', s.ptyId), s),
       rs === 'needs' ? live : null,
       s.at ? el('span', { class: 'st-time' }, rel(s.at)) : null,
       stopBtn(g, s),
@@ -507,7 +511,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const key = `rec:${r.sessionId}`;
     return el('div', { class: 'st-row st-session st-recent', title: `${r.title || ''}\n${new Date(r.at).toLocaleString()}`.trim(), onclick: () => { if (renaming?.key !== key) open(g.id, { sessionId: r.sessionId }); },
       oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, r.title || '', r.sessionId, '') },
-      titleEl(key, r.title || t('studio.untitled'), r.sessionId, ''), memberTag(r), r.at ? el('span', { class: 'st-time' }, rel(r.at)) : null);
+      titleBlock(titleEl(key, r.title || t('studio.untitled'), r.sessionId, ''), r), r.at ? el('span', { class: 'st-time' }, rel(r.at)) : null);
   }
   /** v3.150 One flat project row: caret, name (wraps), small account tag, state, session count, hover "+". Sessions only while expanded. */
   function groupEl(/** @type {any} */ g, /** @type {boolean} */ tags, /** @type {string} */ color = '') {
