@@ -144,7 +144,7 @@ test('desks: a staff tab keeps staffId and sessionId; resolvePty gives a desk it
     accounts: [{ id: 'default' }, { id: 'work' }], projects: [{ id: 'p1', dir: '/w/p1', accountId: 'default', tabs: [{ n: 2, staffId: 's-a1b2c3' }, { n: 3, staffId: 's-bbbbbb' }] }],
     staff: [{ ...ayse, id: 's-a1b2c3', accountId: 'work' }, { id: 's-bbbbbb', name: 'Mert', role: { preset: 'qa' }, projects: 'all' }],
   };
-  assert.equal(P.resolvePty(state, 'p1:2').project.accountId, 'work', 'the member’s account');
+  assert.equal(P.resolvePty(state, 'p1:2').project.accountId, 'default', 'inside a project: the project’s account, not the member’s');
   assert.equal(P.resolvePty(state, 'p1:3').project.accountId, 'default', 'no own account: the project’s');
   assert.equal(P.resolvePty(state, 'p1').project.accountId, 'default', 'the main tab is unchanged');
   assert.equal(P.resolvePty({ ...state, accounts: [{ id: 'default' }] }, 'p1:2').project.accountId, 'default', 'a gone account: the project’s');
@@ -275,7 +275,7 @@ test('v3.83 amendment: trustFolder marks only the app-made folder trusted, once,
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('followsProjectAccount: every tab moves with its project’s account except a desk on its member’s own account', () => {
+test('followsProjectAccount: every tab, a desk included, moves with its project’s account (a member’s own account no longer applies inside a project)', () => {
   const state = {
     accounts: [{ id: 'default' }, { id: 'work' }, { id: 'spare' }],
     projects: [{ id: 'p1', dir: '/w/p1', accountId: 'default', tabs: [{ n: 2, staffId: 's-a1b2c3' }, { n: 3, staffId: 's-bbbbbb' }, { n: 4 }] }],
@@ -284,12 +284,11 @@ test('followsProjectAccount: every tab moves with its project’s account except
   assert.equal(P.followsProjectAccount(state, 'p1'), true, 'the main tab');
   assert.equal(P.followsProjectAccount(state, 'p1:4'), true, 'an ordinary tab');
   assert.equal(P.followsProjectAccount(state, 'p1:3'), true, 'a desk without an account of its own');
-  assert.equal(P.followsProjectAccount(state, 'p1:2'), false, 'a desk on its member’s account');
-  // the project moved onto the very account the desk runs on (its backup): the desk still did not move
-  const moved = { ...state, projects: [{ ...state.projects[0], accountId: 'work', homeAccount: 'default' }] };
-  assert.equal(P.resolvePty(moved, 'p1:2').project.accountId, 'work');
-  assert.equal(P.followsProjectAccount(moved, 'p1:2'), false, 'the same account by chance: still the member’s own');
-  assert.equal(P.followsProjectAccount({ ...state, accounts: [{ id: 'default' }] }, 'p1:2'), true, 'a gone account: the project’s');
+  assert.equal(P.followsProjectAccount(state, 'p1:2'), true, 'a desk whose member has an account: still the project’s');
+  assert.equal(P.resolvePty(state, 'p1:2').project.accountId, 'default', 'the desk runs on the project’s account');
+  // the project fell back to its backup: the desk moves with it
+  const moved = { ...state, projects: [{ ...state.projects[0], accountId: 'spare', homeAccount: 'default' }] };
+  assert.equal(P.resolvePty(moved, 'p1:2').project.accountId, 'spare', 'the desk follows the project’s limit fallback');
   assert.equal(P.followsProjectAccount(state, 'p1:9'), true, 'an unknown tab is nobody’s desk');
   // main.js: the backup account and a project move read only the tabs on the project's account
   const src = require('fs').readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
@@ -384,7 +383,7 @@ test('v3.83 review fix: only a folder the app made (or a real, empty one) is tru
   assert.deepEqual(state.projects.map((p) => p.appMade), [true, undefined]);
   // the desk runs on the member's current account, whatever account the workspace was made on
   const seen = P.resolvePty({ ...state, staff: [{ id: 's-a1b2c3', name: 'Ada', accountId: 'work' }] }, 'p9:2');
-  assert.deepEqual([seen.project.accountId, seen.project.appMade, seen.dir], ['work', true, '/w/ada']);
+  assert.deepEqual([seen.project.accountId, seen.project.appMade, seen.dir], ['default', true, '/w/ada']);
   assert.equal(P.resolvePty({ ...state, staff: [{ id: 's-a1b2c3', name: 'Ada' }] }, 'p9:2').project.accountId, 'default', 'no account of their own: the project\'s');
   const src = require('fs').readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const fn = (name) => src.slice(src.indexOf(`function ${name}(`), src.indexOf('\n}\n', src.indexOf(`function ${name}(`)));

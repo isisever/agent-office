@@ -23,9 +23,10 @@ const staffIdOf = (id) => {
 const teamDirOf = (root, staffId) => path.join(root, staffId);
 
 /** The synthetic, frozen project a member line runs as (never in state.projects). */
-function teamLineProject(member, root, { hqAccountId = '' } = {}) {
+function teamLineProject(member, root, { lineAccountId = '' } = {}) {
   if (!member || !STAFF_ID_RE.test(String(member.id || ''))) return null;
-  const accountId = member.accountId || hqAccountId || undefined;
+  // outside any project a member starts on the Default account (no accountId) and only moves at a usage limit (team-account.js)
+  const accountId = lineAccountId || undefined;
   return Object.freeze({ id: teamLineId(member.id), dir: teamDirOf(root, member.id), name: String(member.name || member.id), manager: true, engine: 'claude', teamLine: member.id,
     ...(accountId ? { accountId } : {}), ...(member.model ? { bossModel: member.model } : {}) });
 }

@@ -48,6 +48,7 @@ const BH = require('./src/budget-held.js'); // v3.133 tasks held for a budget, k
 const PF = require('./src/project-files.js');
 const OD = require('./src/office-directory.js');
 const ST = require('./src/staff.js');
+const TAC = require('./src/team-account.js');
 const FM = require('./src/file-match.js');           // v3.109 "@" files and Show in Finder in the chat
 const PHONE_ATTACH = require('./src/phone-attach.js');   // files a phone attaches to a message
 const RW = require('./src/role-wizard.js');
@@ -4764,8 +4765,62 @@ function checkLimits() {
       if (FB.retryGate(retryAt.get(p.id), { hitAt: hitStamp(hits), now })) onLimit(p, account, hits, now, hitStamp(hits));
     } else if (stuckShown.has(p.id) && !FB.limitedUntil({ usage: usages.get(account.id), mark: limitMarks()[account.id], now })) {
       clearStuck(p);   // the limit reset: the strip goes
-    } else if (returning && p.homeAccount) maybeReturn(p, account, now);
+    } else if (returning && p.homeAccount && !p.staffOwner) maybeReturn(p, account, now);
   }
+  if (fallbackOn()) checkTeamLines(now);
+}
+/**
+ * Staff account rule, outside any project: a member's chat line starts on Default and, at a usage limit, moves to the
+ * best other account (TAC.planLineMove: most remaining quota, not limited), with no approval and no cap on the moves.
+ * Every account limited: it waits for the earliest reset (looked at again every tick). A line inside a project is a
+ * desk and takes the project's own path above.
+ */
+function checkTeamLines(now) {
+  for (const id of [...terms.keys()]) {
+    if (!TC.isTeamLineId(id)) continue;
+    const r = P.resolvePty(state, id);
+    if (!r) continue;
+    const account = A.accountOf(state, r.project);
+    let hit = transcriptLimit(id, r.dir, account.configDir);
+    const w = ptyLimit.get(id);
+    if (!hit && w?.guiHit && terms.get(id)?.gui) hit = w.guiHit;
+    if (!hit && w?.hitAt && now - w.hitAt < 60000 && FB.limitedUntil({ usage: usages.get(account.id), now }) > 0) hit = { at: w.hitAt, resetsAt: null, type: null, text: '' };
+    if (!hit || limitDone.has(`${id}|${hit.at}`)) continue;
+    const hits = [{ id, hit }];
+    recordLimitHits(account, hits, now);
+    if (!FB.retryGate(retryAt.get(id), { hitAt: hitStamp(hits), now })) continue;
+    scanUsage();
+    const model = currentModel(r.project, account, [id]);
+    const decision = TAC.decideLineLimit({ hit, current: account.id, accounts: fallbackAccounts(), model, marks: limitMarks(), modelMarks: modelMarks(), now });
+    if (decision.mark) { if (decision.family) setModelMark(account.id, decision.family, decision.mark); else setLimitMark(account.id, decision.mark); }
+    if (decision.keep) { limitDone.add(`${id}|${hit.at}`); continue; }   // another model's own limit: the line stays
+    const plan = decision.plan;
+    if (!plan.id) {
+      if (decision.selfFree) {   // the current account resets first: the line carries on where it is
+        if (tabStateOf(id) === 'ready' && typePrompt(id, R.UNFINISHED_PROMPT)) { limitDone.add(`${id}|${hit.at}`); retryAt.delete(id); }
+        continue;
+      }
+      retryAt.set(id, FB.retryEntry({ wait: plan.wait, hitAt: hitStamp(hits), now }));   // wait for the earliest reset
+      continue;
+    }
+    const to = accountById(plan.id);
+    if (!to) continue;
+    limitDone.add(`${id}|${hit.at}`);
+    retryAt.delete(id);
+    moveTeamLine(id, account, to);
+    notify(r.project.name, T('main.fallbackSwitchedTo', { from: accountName(account), to: accountName(to), limit: limitLabel(hits), model: modelLabel(model), why: T('main.fallbackWhySame', { model: modelLabel(model) }) }), id);
+  }
+}
+/** Restart a member's chat line on another account (its conversation resumes there). */
+function moveTeamLine(id, from, to) {
+  const sid = lastSid.get(id) || '';
+  const wasGui = Boolean(terms.get(id)?.gui);   // a GUI chat restarts as a chat
+  killPty(id);
+  state = TAC.withLineAccount(state, TC.staffIdOf(id), to.id);
+  saveState();
+  const moved = P.resolvePty(state, id);
+  if (moved) moveProjectFiles(moved.project, from);
+  startPty(id, { resume: true, keepGui: wasGui, ...(validSid(sid) ? { sessionId: validSid(sid) } : {}), prompt: R.UNFINISHED_PROMPT });
 }
 // v3.111 owner policy, fully automatic (FB.planLimitMove): the explicit backup, then the same model on the other
 // accounts in order, then the second model (the project's setting; default the next model below) on them, else wait
@@ -4788,10 +4843,10 @@ function onLimit(p, account, hits, now, hitAt = 0) {
   // every hit is another model's own limit (e.g. a sub-agent on Opus while the session runs Sonnet): the mark is kept,
   // the project stays where it is
   if (fam && families.length && hits.every((h) => FB.limitFamily(h.hit)) && !families.includes(fam)) return done();
-  const second = FB.secondModel({ current: model, setting: P.limitModelOf(p), order: P.MODEL_ORDER });
+  const second = TAC.secondFor(p, FB.secondModel({ current: model, setting: P.limitModelOf(p), order: P.MODEL_ORDER }));   // a personal workspace waits for the earliest reset instead
   // the project's own model (the one its home runs): not the second model it may run now
   const own = P.fallbackModelOf(p) ? P.bossModelOf(p) : model;
-  const plan = FB.planLimitMove({ choice: P.backupOf(p), model, own, second, current: account.id, home: p.homeAccount || null, accounts: fallbackAccounts(), marks: limitMarks(), modelMarks: modelMarks(), now });
+  const plan = FB.planLimitMove({ choice: p.staffOwner ? null : P.backupOf(p), model, own, second, current: account.id, home: p.staffOwner ? null : p.homeAccount || null, accounts: p.staffOwner ? TAC.orderByRemaining(fallbackAccounts(), now) : fallbackAccounts(), marks: limitMarks(), modelMarks: modelMarks(), now });
   const limit = limitLabel(hits);
   if (!plan.id) {
     const selfFree = !FB.limitedUntil({ usage: usages.get(account.id), mark: limitMarks()[account.id], now }) && !FB.modelLimitedUntil(modelMarks(), account.id, fam, now);
@@ -5786,7 +5841,7 @@ function ensurePersonal(m) {
   // before, but the person sees Claude Code's trust dialog for it
   const appMade = PD.appMadeFolder(dir, Boolean(made));
   const active = state.activeId;
-  const r = P.addProject(state, dir, { ...(m.accountId ? { accountId: m.accountId } : {}) });
+  const r = P.addProject(state, dir);   // staff account rule: outside any project a member starts on Default and moves at a usage limit
   commit({ ...r.state, activeId: active ?? r.state.activeId, projects: r.state.projects.map((p) => (p.id === r.project.id ? { ...p, staffOwner: m.id, ...(appMade ? { appMade: true } : {}) } : p)) });
   // v3.88 the permission switches the person chose in the member's popup before the workspace existed: applied with
   // the project's own setters, then gone from the member (off when never chosen)
@@ -6372,6 +6427,7 @@ ipcMain.handle('accounts:remove', (_e, id) => {
   const from = accountById(id);
   const r = A.removeAccount(state, id);
   if (r.state === state || !from) return;
+  const lines = [...terms.keys()].filter((k) => TC.isTeamLineId(k) && TAC.lineAccountOf(state, TC.staffIdOf(k)) === id);   // member lines running on it
   killPty(A.loginPtyId(id));
   auths.delete(id);
   usages.delete(id);
@@ -6379,6 +6435,13 @@ ipcMain.handle('accounts:remove', (_e, id) => {
   try { fs.rmSync(path.join(usageRoot(), id), { recursive: true, force: true }); } catch {}
   commit(r.state.staff ? { ...r.state, staff: ST.dropAccount(r.state.staff, id) } : r.state, { accounts: true });   // v3.83 its members use their projects' accounts
   for (const pid of r.moved) moveProject(pid, from);
+  state = { ...state, teamAccounts: TAC.normalizeTeamAccounts(state.teamAccounts, state.accounts) };
+  for (const k of lines) {   // staff account rule: a running line moves to the best remaining account
+    const plan = TAC.planLineMove({ current: id, accounts: fallbackAccounts(), marks: limitMarks(), modelMarks: modelMarks() });
+    const to = (plan.id && accountById(plan.id)) || accountById('default');
+    if (to) moveTeamLine(k, from, to);
+  }
+  saveState();
 });
 
 ipcMain.handle('accounts:refreshAuth', async (_e, id) => {
@@ -9011,6 +9074,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   const mig = MS.migrateConnections(raw.projects, raw.mcpServers);
   const base = P.normalizeState({ ...raw, projects: mig.projects });
   state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(SP.cleanIds(raw.subagentPacks) ? { subagentPacks: SP.cleanIds(raw.subagentPacks) } : {}), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}), ...(VPN.normalizeConsent(raw.vpnConsent).length ? { vpnConsent: VPN.normalizeConsent(raw.vpnConsent), ...(typeof raw.vpnConsentMac === 'string' ? { vpnConsentMac: raw.vpnConsentMac.slice(0, 80) } : {}) } : {}), ...(AUTHN.normalizeMeta(raw.authenticator).length ? { authenticator: AUTHN.normalizeMeta(raw.authenticator), ...(typeof raw.authenticatorMac === 'string' ? { authenticatorMac: raw.authenticatorMac.slice(0, 80) } : {}) } : {}), ...(Object.keys(VMFA.normalizeMfa(raw.vpnMfa)).length ? { vpnMfa: VMFA.normalizeMfa(raw.vpnMfa), ...(typeof raw.vpnMfaMac === 'string' ? { vpnMfaMac: raw.vpnMfaMac.slice(0, 80) } : {}) } : {}) };
+  state = { ...state, teamAccounts: TAC.normalizeTeamAccounts(raw.teamAccounts, state.accounts), personalAcctMigrated: raw.personalAcctMigrated === true };   // staff account rules
   state = { ...state, depsAttempt: DEPS.normalizeAttempt(raw.depsAttempt) || undefined };   // first-run setup: a failed attempt turns auto-install off
   state = { ...state, voice: VC.normalizeSettings(raw.voice) };   // v3.119 voice input settings
   for (const id of GS.cleanTermTabs(raw.termTabs, state.projects.flatMap((p) => P.ptyIdsOf(p)))) termTabs.add(id);   // v3.110
@@ -9018,6 +9082,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   if (Array.isArray(raw.customRoles)) state = { ...state, customRoles: ST.normalizeCustomRoles(raw.customRoles) };   // v3.84, before the staff that use them
   if (Array.isArray(raw.mailAccounts)) state = { ...state, mailAccounts: MST.normalizeAccounts(raw.mailAccounts) };   // v3.85, before the staff given them
   if (Array.isArray(raw.staff)) state = { ...state, staff: ST.normalizeStaff(raw.staff, staffKnown()) };
+  state = TAC.migratePersonal(state, { home: app.getPath('home'), move: PD.moveProjectData, hasLine: (id) => Boolean(TC.readSid(teamRoot(), id)) });   // staff account rules, once
   // v3.44 move the v3.43 connection tokens, retrying any a previous start could not move; drop tokens no server needs
   // — only when state.json was read whole: a missing or unreadable one lists no server, and every token would go
   const settled = MS.settleTokens(state.mcpServers, oldTokens(), tokens(), { sweep: SF.trusted(read, statePath()) });

@@ -52,7 +52,7 @@ test('addProject call sites: only user-created ones pass the setting; member wor
   assert.ok(calls.length >= 6);
   const without = calls.filter((c) => !/newProjectOpts\(\)/.test(c));
   assert.equal(without.length, 3, without.join('\n'));   // ensurePersonal (member workspace), runImport and handoff adopt (handoff.js leaves skipPermissions out on purpose)
-  assert.ok(without.some((c) => /m\.accountId/.test(c)));
+  assert.ok(without.some((c) => /P\.addProject\(state, dir\)/.test(c)), 'member workspace: no account, Default');
   assert.ok(without.some((c) => /accountId \? \{ accountId \}/.test(c)));
 });
 

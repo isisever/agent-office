@@ -216,6 +216,7 @@ const tabsOf = (project) => (Array.isArray(project?.tabs) ? project.tabs : []);
 const tabPtyId = (projectId, n = MAIN_TAB) => (n === MAIN_TAB ? projectId : `${projectId}:${n}`);
 /** pty id → { projectId, n } (main tab n = 1); a login pty or invalid id → null. */
 const TC = require('./team-chat.js');
+const TA = require('./team-account.js');
 let teamRoot = '';
 /** Folder holding the member chat lines' working folders (userData/team); set once by main. */
 const setTeamRoot = (dir) => { teamRoot = typeof dir === 'string' ? dir : ''; };
@@ -235,9 +236,10 @@ const allPtyIdsOf = (project) => [project.id, ...tabsOf(project).map((t) => tabP
 /** The folder the tab runs in. */
 const tabDir = (project, tab) => tab?.dir || project.dir;
 /** v3.83 the account a desk's member has of its own (one the app still knows), else ''. */
-function ownAccountOf(state, tab) {
-  const member = tab?.staffId && Array.isArray(state.staff) ? state.staff.find((m) => m.id === tab.staffId) : null;
-  return member?.accountId && Array.isArray(state.accounts) && state.accounts.some((a) => a.id === member.accountId) ? member.accountId : '';
+function ownAccountOf(_state, _tab) {
+  // a desk works INSIDE a project, so it always uses the project's account and moves with it at the usage limit
+  // (the same code path as the project's own tabs); a member's own accountId no longer applies to desks
+  return '';
 }
 /**
  * v3.83 fix: does this tab run on its project's account and so move with it (backup account v3.17, an account change
@@ -254,7 +256,7 @@ function followsProjectAccount(state, id) {
 function resolvePty(state, id) {
   if (TC.isTeamLineId(id)) {   // Office Team member chat line: synthetic project, no tab
     const member = teamRoot && Array.isArray(state.staff) ? state.staff.find((m) => m.id === TC.staffIdOf(id)) : null;
-    const project = member ? TC.teamLineProject(member, teamRoot, { hqAccountId: state.hq?.accountId || '' }) : null;
+    const project = member ? TC.teamLineProject(member, teamRoot, { lineAccountId: TA.lineAccountOf(state, member.id) }) : null;
     return project ? { project, tab: null, dir: project.dir } : null;
   }
   if (isHqId(id)) { const hq = hqProject(state); return hq ? { project: hq, tab: null, dir: hq.dir } : null; }
