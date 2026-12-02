@@ -6,6 +6,7 @@
 import { t, onLang } from './i18n.js';
 import { initial, step } from '../src/voice-state.mjs';
 import { createVad, createBargeDetector, rmsOf } from '../src/voice-vad.mjs';
+import { createAudioRing } from '../src/voice-ring.mjs';
 import { detectLang, pickVoice } from '../src/voice-tts.mjs';
 import { clampRate, orbState, blockMs, voiceOptions } from '../src/voice-conv.mjs';
 
@@ -17,7 +18,7 @@ let conv = { convEnabled: false, convVoice: '', convRate: 1, convAutoListen: tru
 let model = initial();
 /** @type {string} the chat the conversation talks to */
 let chatId = '';
-/** @type {{ id: string, stream: MediaStream, ctx: AudioContext, vad: ReturnType<typeof createVad>, barge: ReturnType<typeof createBargeDetector>, dead: boolean } | null} */
+/** @type {{ id: string, stream: MediaStream, ctx: AudioContext, vad: ReturnType<typeof createVad>, barge: ReturnType<typeof createBargeDetector>, ring: ReturnType<typeof createAudioRing>, dead: boolean } | null} */
 let cap = null;
 let listenToken = 0;
 let speechToken = 0;
@@ -100,16 +101,21 @@ async function startListening() {
     const ctx = new AudioContext();
     await ctx.audioWorklet.addModule(new URL('./voice-worklet.js', import.meta.url).href);
     const node = new AudioWorkletNode(ctx, 'voice-capture');
-    const c = { id: r.id, stream, ctx, vad: createVad(), barge: createBargeDetector(), dead: false };
+    const c = { id: r.id, stream, ctx, vad: createVad(), barge: createBargeDetector(), ring: createAudioRing({ maxMs: 500 }), dead: false };
     if (token !== listenToken) { for (const tr of stream.getTracks()) tr.stop(); ctx.close().catch(() => {}); v.cancel(r.id); return; }
     node.port.onmessage = (ev) => {
       if (c.dead || !(ev.data instanceof ArrayBuffer)) return;
-      v.chunk(c.id, ev.data);
       const pcm = new Int16Array(ev.data);
-      if (model.state === 'speaking') {   // barge-in: the reply is being spoken, only watch for sustained speech
-        if (c.barge.feed(rmsOf(pcm), blockMs(pcm.length))) { c.vad = createVad(); dispatch({ type: 'barge' }); }
+      if (model.state === 'speaking') {   // barge-in: the reply is being spoken, so only watch for sustained speech
+        c.ring.push(ev.data, blockMs(pcm.length));   // nothing is streamed (the transcriber would hear the reply), but the last ~500 ms are kept
+        if (c.barge.feed(rmsOf(pcm), blockMs(pcm.length))) {
+          for (const b of c.ring.drain()) v.chunk(c.id, b);   // the first word was spoken before the detector fired: send it first
+          c.vad = createVad();
+          dispatch({ type: 'barge' });
+        }
         return;
       }
+      v.chunk(c.id, ev.data);
       const verdict = c.vad.feed(rmsOf(pcm), blockMs(pcm.length));
       if (verdict === 'end') void endTurn(c);
       else if (verdict === 'timeout') { stopCapture(true); dispatch({ type: 'reset' }); }   // nobody spoke: end the conversation
