@@ -14,6 +14,7 @@ struct ProjectView: View {
   /// Worker-only rows (no transcript) stay out of the list unless a worker is still running; their ended workers live under "Closed sessions".
   private var recent: [ProjectSession] { detail.sessions.filter { !$0.running && !$0.sleeping && !$0.closed && ($0.workerList.contains { $0.state == "running" } || ($0.canOpen && !$0.today)) } }
   private var inactive: [ProjectSession] { detail.sessions.filter { $0.sleeping && !$0.running && !$0.closed } }
+  @State private var showRecent = true
   @State private var showInactive = false
   @State private var showClosed = UserDefaults.standard.bool(forKey: "uiClosed")   // demo/screenshot hook: expand and scroll to Closed sessions
   @State private var stopAllAsk = UserDefaults.standard.bool(forKey: "uiStopAll")   // demo/screenshot hook: show the Stop all confirmation
@@ -59,7 +60,7 @@ struct ProjectView: View {
           EmptyState(icon: "tray", title: "No sessions yet", detail: "Send a message to start one.")
         } else {
           if !running.isEmpty { sectionTitle("Running now"); ForEach(running) { row($0) } }
-          if !recent.isEmpty || !inactive.isEmpty { sectionTitle("Recent"); ForEach(recent) { row($0) } }
+          if !recent.isEmpty || !inactive.isEmpty { recentHeader; if showRecent { ForEach(recent) { row($0) } } }
           if !inactive.isEmpty { inactiveGroup }
           if detail.closedTotal > 0 { closedGroup }
           Color.clear.frame(height: 1).id("closedEnd")
@@ -87,6 +88,13 @@ struct ProjectView: View {
       if let s = running.first ?? detail.sessions.first(where: { !$0.sleeping && $0.canOpen }) { SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title) }
     }
     .onAppear { showClosed = UserDefaults.standard.bool(forKey: "closedOpen." + projectId) || UserDefaults.standard.bool(forKey: "uiClosed") }
+    .onAppear {
+      // Every session group remembers its collapsed state per project; Recent is open and Inactive/Closed are collapsed by default.
+      showRecent = UserDefaults.standard.object(forKey: "recentOpen." + projectId) == nil ? true : UserDefaults.standard.bool(forKey: "recentOpen." + projectId)
+      showInactive = UserDefaults.standard.bool(forKey: "inactiveOpen." + projectId)
+    }
+    .onChange(of: showRecent) { UserDefaults.standard.set($0, forKey: "recentOpen." + projectId) }
+    .onChange(of: showInactive) { UserDefaults.standard.set($0, forKey: "inactiveOpen." + projectId) }
     .onChange(of: showClosed) { UserDefaults.standard.set($0, forKey: "closedOpen." + projectId) }
     .onAppear { link.requestProject(projectId) }
     .onAppear { link.projectVisible(projectId, true) }
@@ -106,6 +114,19 @@ struct ProjectView: View {
       }
       ConnectionBadge(state: link.state)
     }
+  }
+
+  /// "Recent" header: tap to collapse or expand the list, chevron like the other groups.
+  private var recentHeader: some View {
+    Button { withAnimation(.easeInOut(duration: 0.2)) { showRecent.toggle() } } label: {
+      HStack {
+        Text("Recent").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted).textCase(.uppercase)
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted).rotationEffect(.degrees(showRecent ? 90 : 0))
+      }.padding(.top, Space.s).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityValue(showRecent ? Text("Expanded") : Text("Collapsed"))
   }
 
   private func sectionTitle(_ key: LocalizedStringKey) -> some View {
