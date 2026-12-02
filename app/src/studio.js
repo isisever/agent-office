@@ -23,7 +23,7 @@ const validSessionId = (v) => (typeof v === 'string' && SID_RE.test(v) ? v : '')
  * (the first one wins, so a newer entry put in front replaces an older one), newest first, at most RECENT_MAX.
  * @param {unknown} raw
  * @param {Iterable<string>} projectIds
- * @returns {{ projectId: string, sessionId: string, title: string, dir: string, at: number }[]}
+ * @returns {{ projectId: string, sessionId: string, title: string, dir: string, at: number, closed?: boolean }[]}
  */
 function normalizeRecent(raw, projectIds) {
   const known = new Set(projectIds);

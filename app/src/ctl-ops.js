@@ -4,8 +4,8 @@
 /**
  * Which tab a stop-task targets. `task` is a session id (sid), a pty id of the project, or the id of a running worker of the project.
  * A stale id matches nothing and answers 'not-found': it never falls back to another session.
- * @param {{ task: unknown, openSessions: { sid: string, pid: string }[], tabs: { pid: string, workerIds?: string[] }[] }} o
- * @returns {{ only: string } | { error: 'not-found' }}
+ * @param {{ task: any, openSessions: { sid: string, pid: string }[], tabs: { pid: string, workerIds?: string[] }[] }} o
+ * @returns {{ only?: string, error?: "not-found" }}
  */
 function resolveStopTarget({ task, openSessions, tabs }) {
   const hit = (openSessions || []).find((o) => o.sid === task);
@@ -39,7 +39,7 @@ function closeMainTab(deps, p) {
  * phone message (busy or locked -> 'queued', never a lost 'failed'), always as a fresh session.
  * deps: { openDesk, submit }
  */
-async function deskStart(deps, projectId, staffId, text, { late, delivered } = {}) {
+async function deskStart(deps, projectId, staffId, text, { late, delivered } = /** @type {{ late?: any, delivered?: any }} */ ({})) {
   const d = await deps.openDesk(projectId, staffId);
   if (!d || !d.ok) return 'failed';
   const meta = { fresh: true };   // the phone's late/delivered callbacks tell it when a queued message is delivered or dropped
