@@ -183,12 +183,12 @@ struct ProjectView: View {
       }
       if !showAllClosed && workers.count > Self.closedWorkerPreview {
         Button { withAnimation { showAllClosed = true } } label: {
-          Text("+\(workers.count - Self.closedWorkerPreview) more").font(.caption).foregroundColor(Theme.accent).padding(.leading, Space.l)
+          Text("+\(workers.count - Self.closedWorkerPreview) more").font(.caption).foregroundColor(Theme.accent).padding(.leading, Space.l + Space.m)
         }.buttonStyle(.plain)
       }
       let unsent = detail.closedTotal - workers.count - detail.closedSessions.count
       if unsent > 0 {
-        Text("+\(unsent) older not sent to the phone").font(.caption).foregroundColor(Theme.muted).padding(.leading, Space.l)
+        Text("+\(unsent) older not sent to the phone").font(.caption).foregroundColor(Theme.muted).padding(.leading, Space.l + Space.m)
       }
     }
   }
@@ -202,7 +202,7 @@ struct ProjectView: View {
       Spacer(minLength: 0)
       Text(relativeTime(w.date)).font(.caption2).foregroundColor(Theme.muted)
       if chevron { Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundColor(Theme.muted) }
-    }.padding(.leading, Space.l).contentShape(Rectangle())
+    }.padding(.leading, Space.l + Space.m).contentShape(Rectangle())
   }
 
   @ViewBuilder private func row(_ s: ProjectSession) -> some View {
