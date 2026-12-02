@@ -4415,6 +4415,14 @@ A phone that advertises `ctl2` and `stop-ops` may stop running work of one proje
 - Ack: `{ t: 'ctl-ack', id, op: 'stop-task' | 'stop-all', status: 'done' | 'rejected', reason? }`; reasons: `unknown-project`, `engine`, `not-running`, `stale`, `rate-limited`, `failed`.
 - Desktop mechanism: GUI tabs `interrupt()`, terminal tabs get Esc (same as `ctl-stop`, which is unchanged).
 
+## New session op (cap `new-session`)
+
+A phone that advertises `ctl2` and `new-session` (in `W.CTL_CAPS`, said in the phone's hello) may open a new empty session tab in one project, like the desktop "+" in the same folder. No prompt is sent. Older desktops drop the frame; the phone shows the button only when the desktop advertises the cap in its hello.
+
+- `{ t: 'ctl-new-session', id, project }` (`project` a plain project id, never a tab id).
+- Ack: `{ t: 'ctl-ack', id, op: 'new-session', status: 'done' | 'rejected', reason? }`; reasons: `unknown-project` (HQ, personal workspaces, tab ids), `engine` (not Claude Code), `rate-limited`, `failed`. The ack carries no session id: the phone refreshes the project's sessions (`ctl-proj`) and the new tab shows up as a session.
+- Shares the phone's query rate limit (16 burst, one per 2 s).
+
 ## Phone team picker: cap `members` (v3.210)
 Cap `members` (in `W.CTL_CAPS`, said in the phone's hello; also needs `ctl2`). Backward compatible: an older phone never sends it, an older desktop drops the frame.
 - Request `{t:'ctl-members', id, project}`; reply `{t:'ctl-members', id, project, members: [{id, name, role, busy?}]}` (at most 100; optional boolean `busy` = the member's desk is working, omitted when unknown, ignored by older phones; `name` <= 80, `role` <= 60 and `''` when the member has none). Same list and role text as the desktop's Studio "Who?" picker without Me (`phoneMembers` in `src/studio-team.mjs`: team mode on, members allowed on the project, Claude projects only; role = the member's own role name, else the preset's name in the desktop language). Empty list when team mode is off, the project is unknown or not Claude. Shares the phone's query rate limit; a limited or unanswered request returns an empty list.

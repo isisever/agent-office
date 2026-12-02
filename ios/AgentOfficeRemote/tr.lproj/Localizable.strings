@@ -184,3 +184,6 @@
 "Current project" = "Geçerli proje";
 "Team" = "Ekip";
 "· Last opened" = "· Son açılan";
+"New session" = "Yeni oturum";
+"Opens an empty session on your Mac." = "Mac'inizde boş bir oturum açar.";
+"Couldn't open a new session." = "Yeni oturum açılamadı.";
