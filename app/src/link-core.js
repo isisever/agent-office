@@ -343,12 +343,12 @@ function fitSessItem(it, max = SESS_FRAME_BYTES - 256) {
 }
 /** Items → sess-items messages, in order, each at most SESS_FRAME_BYTES as a line; seq counts up from `seq`. A reset
  *  always gives at least one frame (it empties the view). */
-function sessFrames(id, seq, items, reset = false) {
+function sessFrames(id, seq, items, reset = false, parentFallback = false) {
   const room = SESS_FRAME_BYTES - 256;   // the envelope (t, id, seq, reset) and the newline
   const out = [];
   let cur = [];
   let size = 0;
-  const flush = () => { out.push({ t: 'sess-items', id, seq: seq + out.length, items: cur, ...(reset && !out.length ? { reset: true } : {}) }); cur = []; size = 0; };
+  const flush = () => { out.push({ t: 'sess-items', id, seq: seq + out.length, items: cur, ...(reset && !out.length ? { reset: true } : {}), ...(parentFallback ? { agent: false } : {}) }); cur = []; size = 0; };
   for (const raw of Array.isArray(items) ? items : []) {
     const it = fitSessItem(raw, room);
     if (!it) continue;
@@ -455,7 +455,7 @@ function validateMessage(m) {
       return isId(m.id) && CMD_STATUS.includes(m.status) && (m.reason == null || REASONS.includes(m.reason))
         ? { t: 'cmd-status', id: m.id, status: m.status, ...(m.reason ? { reason: m.reason } : {}) } : null;
     case 'sess-open':    // v3.100, all five only to a peer with cap 'sess'
-      return isId(m.id) && isId(m.project) && (m.sid == null || isId(m.sid)) ? { t: 'sess-open', id: m.id, project: m.project, ...(m.sid != null ? { sid: m.sid } : {}) } : null;
+      return isId(m.id) && isId(m.project) && (m.sid == null || isId(m.sid)) && (m.agent == null || /^[a-z0-9]{1,40}$/.test(String(m.agent))) ? { t: 'sess-open', id: m.id, project: m.project, ...(m.sid != null ? { sid: m.sid } : {}), ...(m.agent != null ? { agent: String(m.agent) } : {}) } : null;
     case 'sess-keep':
       return isId(m.id) ? { t: 'sess-keep', id: m.id } : null;
     case 'sess-older':   // v3.207 (cap 'sess-older'): one page of messages older than what the phone shows

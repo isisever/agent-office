@@ -2073,3 +2073,5 @@ body.studio.studio-board .hq-orders { display: none; }
 .chat-older:hover { opacity: 1; }
 .chat-older[hidden] { display: none; }
 #studio-sidebar .st-session .st-stop { opacity: 0.8; }
+.rv-hint { padding: 0 16px 6px; color: var(--muted, #888); font-size: 12px; }
+.rv-hint[hidden] { display: none; }

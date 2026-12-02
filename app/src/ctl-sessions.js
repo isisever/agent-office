@@ -56,7 +56,8 @@ function sleepingRows(asleep = [], info = new Map(), taken = new Set()) {
 function groupWorkers(deliveries = [], running = []) {
   const bySid = new Map();
   const group = (sid) => bySid.get(sid) || bySid.set(sid, { workers: 0, failed: 0, last: 0, list: [], first: '' }).get(sid);
-  const item = (d, state, at) => ({ name: String(d.type || 'worker').slice(0, 40), desc: String(d.description || '').replace(/\s+/g, ' ').slice(0, 80), state, at: Number(at) || 0 });
+  const AGENT_ID = /^[a-z0-9]{1,40}$/;
+  const item = (d, state, at) => ({ ...(AGENT_ID.test(String(d.id || '')) ? { aid: String(d.id) } : {}), name: String(d.type || 'worker').slice(0, 40), desc: String(d.description || '').replace(/\s+/g, ' ').slice(0, 80), state, at: Number(at) || 0 });
   for (const d of deliveries) {
     if (!d || !d.sessionId) continue;
     const g = group(d.sessionId);
@@ -79,7 +80,9 @@ function groupWorkers(deliveries = [], running = []) {
   return bySid;
 }
 
-const workerFields = (g) => ({ workers: Math.min(g.workers, 999), failed: Math.min(g.failed, 999), list: g.list.slice(0, 12) });
+/** Workers listed per row (the byte cap below still trims the later rows). */
+const WORKER_LIST_MAX = 40;
+const workerFields = (g) => ({ workers: Math.min(g.workers, 999), failed: Math.min(g.failed, 999), list: g.list.slice(0, WORKER_LIST_MAX) });
 
 /**
  * v3.208 Sessions whose workers delivered today, as phone rows: `today: true`, `workers` (deliveries), `failed`
@@ -168,4 +171,4 @@ function tabIdle({ gui = false, asks = 0, busy = false, pidIdle = false } = {}) 
   return gui ? !(asks > 0 || busy) : Boolean(pidIdle);
 }
 
-module.exports = { projectRows, sleepingRows, todayRows, closedCount, collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };
+module.exports = { WORKER_LIST_MAX, projectRows, sleepingRows, todayRows, closedCount, collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };

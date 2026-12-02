@@ -76,7 +76,7 @@ function createController(o) {
       } catch (e) { status('unpaired'); log(`pair failed: ${e.message}`); }
     } else if (m.t === 'send') {
       const msg = m.msg;
-      if (!msg || !SENDABLE.has(msg.t) || (msg.t === 'sess-open' && (!isId(msg.project) || (msg.sid !== undefined && !isId(msg.sid))))) return log(`refused to send ${msg?.t}`);
+      if (!msg || !SENDABLE.has(msg.t) || (msg.t === 'sess-open' && (!isId(msg.project) || (msg.sid !== undefined && !isId(msg.sid)) || (msg.agent !== undefined && !/^[a-z0-9]{1,40}$/.test(String(msg.agent)))))) return log(`refused to send ${msg?.t}`);
       if (msg.t.startsWith('ctl-') && !W.validateCtl(msg)) return log(`malformed ${msg.t}`);
       if (msg.t === 'ctl-board') {   // v3.181 cap 'ctl3': an older Mac would count it as an invalid message, so it is simply not sent
         const c = client;

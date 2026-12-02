@@ -708,12 +708,13 @@ class Link extends EventEmitter {
     this.emit('change');
   }
   /** Items (already link-safe: chat.js linkItems) for a live subscription: cut into frames and sent in order, at most
-   *  SESS_FRAMES_PER_SEC. reset: the view starts over (frames still waiting are dropped). → false when it is not live. */
-  sessPush(key, items, { reset = false } = {}) {
+   *  SESS_FRAMES_PER_SEC. reset: the view starts over (frames still waiting are dropped). → false when it is not live.
+   *  @param {string} key @param {any[]} items @param {{ reset?: boolean, agent?: boolean }} [opts] */
+  sessPush(key, items, { reset = false, agent } = {}) {
     const s = this.sessOut.get(key);
     if (!s) return false;
     if (!this.maySess(s)) { this.endSess(key, 'not-allowed', 'revoked'); return false; }
-    const frames = C.sessFrames(s.id, s.seq, items, reset);
+    const frames = C.sessFrames(s.id, s.seq, items, reset, agent === false);
     if (reset) s.queue.length = 0;
     s.seq += frames.length;
     s.queue.push(...frames);
@@ -1238,6 +1239,7 @@ class Link extends EventEmitter {
     const ctl2 = this.ctl2(d.pub);
     if (m.project !== 'hq' && !ctl2) return end('not-allowed');   // an older phone reads the HQ only
     if (m.sid && !ctl2) return end('not-allowed');
+    if (m.agent && (!ctl2 || m.project === 'hq')) return end('not-allowed');   // cap 'sess-agent': a worker's own transcript, controllers only
     if (m.project.includes(':')) return end('unknown-project');
     const now = this.now();
     const opens = (this.sessOpens.get(d.pub) || []).filter((at) => now - at < 60000);
@@ -1247,8 +1249,8 @@ class Link extends EventEmitter {
     const key = `${d.pub}/${m.id}`;
     if (this.sessOut.has(key)) return;
     if (this.sessOf(d.pub).length >= (ctl2 ? C.SESS_PER_CONTROLLER : C.SESS_PER_DEVICE)) return end('limit');
-    this.sessOut.set(key, { key, pub: d.pub, device: d.name, id: m.id, project: m.project, ...(m.sid ? { sid: m.sid } : {}), conn, seq: 0, keptAt: now, queue: [], cool: null });
-    this.emit('sess-open', { key, device: d, id: m.id, project: m.project, ...(m.sid ? { sid: m.sid } : {}), controller: true, refuse: (reason) => this.endSess(key, reason, 'refused') });
+    this.sessOut.set(key, { key, pub: d.pub, device: d.name, id: m.id, project: m.project, ...(m.sid ? { sid: m.sid } : {}), ...(m.agent ? { agent: m.agent } : {}), conn, seq: 0, keptAt: now, queue: [], cool: null });
+    this.emit('sess-open', { key, device: d, id: m.id, project: m.project, ...(m.sid ? { sid: m.sid } : {}), ...(m.agent ? { agent: m.agent } : {}), controller: true, refuse: (reason) => this.endSess(key, reason, 'refused') });
     this.emit('change');
   }
   /** The host tells Away mode's state; every phone controller gets it at once (and with its next hello). */

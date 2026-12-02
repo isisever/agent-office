@@ -49,6 +49,7 @@
     "recent": "Recent",
     "closedSessions": "Closed sessions",
     "closedMore": "+{n} more",
+    "workerParent": "Showing parent session — worker transcript not found",
     "workerDone": "Worker done",
     "workerFailed": "Worker failed",
     "noProjectsTitle": "No projects yet",

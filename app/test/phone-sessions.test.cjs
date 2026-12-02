@@ -161,11 +161,11 @@ test('today rows carry a capped per-worker list incl. running workers; the wire 
   for (let i = 0; i < 20; i++) dl.push({ sessionId: 'd1', type: 't', description: 'n', doneAt: 10 + i, isOk: true });
   const rows = CTLS.projectRows([], [], info, false, dl, [{ sessionId: 'd1', type: 'run', description: 'busy', spawnAt: 50 }, { sessionId: 'zz', type: 'run', spawnAt: 1 }]);
   assert.equal(rows.length, 2);   // v3.209 'zz' (not in history) is kept
-  assert.equal(rows[0].workers, 23); assert.equal(rows[0].list.length, 12);
+  assert.equal(rows[0].workers, 23); assert.equal(rows[0].list.length, 23);   // the list cap (WORKER_LIST_MAX) is above 23
   assert.deepEqual([rows[0].list[0].state, rows[0].list[0].name, rows[0].list[1].state], ['running', 'run', 'failed']);
-  assert.equal(rows[0].list.find((w) => w.name === 'Explore'), undefined);   // cut by the cap, oldest last
+  assert.ok(rows[0].list.find((w) => w.name === 'Explore'));   // oldest last, still listed
   const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', proj: { id: 'p1', name: 'P', engine: 'claude', status: 'idle', sessions: [{ ...rows[0], list: [...rows[0].list, { state: 'bogus', at: 1 }] }] } });
-  assert.equal(ok.proj.sessions[0].list.length, 12);
+  assert.equal(ok.proj.sessions[0].list.length, 23);
   assert.deepEqual(Object.keys(ok.proj.sessions[0].list[0]).sort(), ['at', 'desc', 'name', 'state']);
 });
 
@@ -217,4 +217,53 @@ test('canOpen:false rows go only to a phone with cap workers-closed', () => {
   const rows = CTLS.projectRows([], [], new Map(), false, [{ sessionId: 'x', doneAt: 5, isOk: true }], []);
   assert.equal(rows[0].canOpen, false);
   assert.equal(rows.filter((x) => x.canOpen !== false).length, 0);
+});
+
+test('a row lists up to WORKER_LIST_MAX workers and the wire keeps as many', () => {
+  assert.equal(CTLS.WORKER_LIST_MAX, 40);
+  const dl = [];
+  for (let i = 0; i < 55; i++) dl.push({ sessionId: 'd1', type: 't', description: 'n' + i, doneAt: 10 + i, isOk: true });
+  const rows = CTLS.projectRows([], [], new Map([['d1', { title: 'x', at: 5 }]]), false, dl, []);
+  assert.equal(rows[0].workers, 55); assert.equal(rows[0].list.length, 40);
+  const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', proj: { id: 'p1', name: 'P', engine: 'claude', status: 'idle', sessions: rows } });
+  assert.equal(ok.proj.sessions[0].list.length, 40);
+});
+
+test('a worker row carries its agent id (aid) through rows and the wire; bad ids are dropped', () => {
+  const dl = [{ id: 'a1b2c3', sessionId: 'd1', type: 't', description: 'ok', doneAt: 5, isOk: true }, { id: '../x', sessionId: 'd1', type: 't', description: 'bad', doneAt: 4, isOk: true }];
+  const rows = CTLS.projectRows([], [], new Map([['d1', { title: 'x', at: 5 }]]), false, dl, []);
+  assert.equal(rows[0].list[0].aid, 'a1b2c3'); assert.equal(rows[0].list[1].aid, undefined);
+  const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', proj: { id: 'p1', name: 'P', engine: 'claude', status: 'idle', sessions: [{ ...rows[0], list: [...rows[0].list, { state: 'done', at: 1, aid: 'A/../b', name: 'n', desc: '' }] }] } });
+  assert.equal(ok.proj.sessions[0].list[0].aid, 'a1b2c3');
+  assert.equal(ok.proj.sessions[0].list[2].aid, undefined);
+});
+
+test("cap 'sess-agent' is advertised; sess-open takes only a plain worker id and agentFile builds no path from a bad one", () => {
+  assert.ok(W.CTL_CAPS.includes('sess-agent'));
+  const CORE = require('../src/link-core.js'); const CHAT = require('../src/chat.js');
+  const base = { t: 'sess-open', id: 'i1', project: 'p1' };
+  assert.equal(CORE.validateMessage({ ...base, agent: 'a1b2c3' }).agent, 'a1b2c3');
+  assert.equal(CORE.validateMessage({ ...base, agent: '../../etc/passwd' }), null);
+  assert.equal(CORE.validateMessage({ ...base, agent: 'A1' }), null);
+  assert.equal(CHAT.agentFile('/h/s.jsonl', 'a1b2c3'), '/h/s/subagents/agent-a1b2c3.jsonl');
+  assert.equal(CHAT.agentFile('/h/s.jsonl', '../x'), null);
+});
+
+test('Studio worker resolver (CHAT.workerFile): worker file, parent fallback, no path from a bad id or session', () => {
+  const CHAT = require('../src/chat.js');
+  const os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-worker-'));
+  try {
+    fs.writeFileSync(path.join(dir, 's1.jsonl'), '{}\n');
+    fs.mkdirSync(path.join(dir, 's1', 'subagents'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 's1', 'subagents', 'agent-a1b2c3.jsonl'), '{}\n');
+    assert.deepEqual(CHAT.workerFile([dir], 's1', 'a1b2c3'), { file: path.join(dir, 's1', 'subagents', 'agent-a1b2c3.jsonl'), agent: true });
+    assert.deepEqual(CHAT.workerFile([dir], 's1', 'zzz'), { file: path.join(dir, 's1.jsonl'), agent: false });   // missing worker file: the parent
+    assert.deepEqual(CHAT.workerFile([dir], 's1', '../x'), { file: path.join(dir, 's1.jsonl'), agent: false });
+    assert.equal(CHAT.workerFile([dir], '../s1', 'a1b2c3'), null);
+    assert.equal(CHAT.workerFile([dir], 'nope', 'a1b2c3'), null);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.ok(/ipcMain\.handle\('studio:workerRead'/.test(main) && /CHAT\.workerFile\(/.test(main));
+  assert.ok(/workerRead:/.test(fs.readFileSync(path.join(__dirname, '../preload.js'), 'utf8')));
 });

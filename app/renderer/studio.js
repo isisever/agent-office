@@ -27,6 +27,7 @@ import { syncSelect, setProp } from './select-sync.js';
 import { remoteOpenArgs, acceptOpenRemote, OPEN_REMOTE_EVENT } from '../src/studio-remote-chat.mjs';
 import { remoteGroups, remoteState, machineTag, rowOpButtons } from '../src/studio-remote.mjs';
 import { mountRemoteView } from './remote-view.js';
+import { mountWorkerView } from './worker-view.js';
 
 const REFRESH_MS = 5000;   // v3.120 Studio UX: the rows' live state (working, waiting) and the header follow within 5 s
 const THEME_KEY = 'ao.studio.theme';   // Studio's own light / dark choice ('system' | 'light' | 'dark', this window only)
@@ -447,6 +448,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     el('span', { class: 'st-head-chev', 'aria-hidden': 'true' }, icon('chevron', 12)), `${t('studio.recent')} (${g.recent.length})`);
     return [head, ...(shut ? [] : g.recent.map((/** @type {any} */ r) => recentRow(g, r)))];
   }
+  const closedAll = new Set();   // projects whose closed list the person expanded with "+K more"
   const closedSessions = (/** @type {any} */ g) => (Array.isArray(g.closed) ? g.closed : []);
   function closedBlock(/** @type {any} */ g) {
     const list = closedSessions(g);
@@ -455,9 +457,14 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const head = el('div', { class: 'st-sub st-closed-head', role: 'button', tabindex: '0', 'aria-expanded': String(open),
       onclick: () => { if (open) closedOpen.delete(g.id); else closedOpen.add(g.id); try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...closedOpen])); } catch { /* storage off */ } refresh(); } },
     el('span', { class: 'st-head-chev', 'aria-hidden': 'true' }, icon('chevron', 12)), `${t('studio.closedSessions')} (${list.length + wk.length})`);
-    const items = [...list.map((/** @type {any} */ r) => recentRow(g, r)), ...wk.map(workerRow)];
-    const more = items.length - CLOSED_SHOW;
-    return [head, ...(open ? [...items.slice(0, CLOSED_SHOW), ...(more > 0 ? [el('div', { class: 'st-row st-session st-recent st-more' }, el('span', { class: 'st-title' }, t('studio.closedMore', { n: more })))] : [])] : [])];
+    const items = [...list.map((/** @type {any} */ r) => recentRow(g, r)), ...wk.map((d) => workerRow(g, d))];
+    const all = closedAll.has(g.id);
+    const more = all ? 0 : items.length - CLOSED_SHOW;
+    // "+K more" expands the whole list in place
+    const moreRow = el('div', { class: 'st-row st-session st-recent st-more', role: 'button', tabindex: '0', onclick: () => { closedAll.add(g.id); refresh(); },
+      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); /** @type {HTMLElement} */ (e.currentTarget).click(); } } },
+    el('span', { class: 'st-title' }, t('studio.closedMore', { n: more })));
+    return [head, ...(open ? [...(all ? items : items.slice(0, CLOSED_SHOW)), ...(more > 0 ? [moreRow] : [])] : [])];
   }
   // v3.209 today's ended workers of a project (the persisted today log), listed in the same collapsed group
   /** @type {any[]} */
@@ -474,10 +481,20 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const next = Array.isArray(r?.deliveries) ? r.deliveries : [];
     if (JSON.stringify(next.map((d) => d.id + d.doneAt)) !== JSON.stringify(todayDeliveries.map((d) => d.id + d.doneAt))) { todayDeliveries = next; draw(); }
   }
-  function workerRow(/** @type {any} */ d) {
+  const wview = api.studio?.workerRead ? mountWorkerView({ api, t, onChange: () => draw() }) : null;
+  /** A worker row: the worker's own transcript, read-only; the parent session opens instead when its file is missing. */
+  async function openWorker(/** @type {any} */ g, /** @type {any} */ d, /** @type {string} */ label) {
+    if (wview && d.id) {
+      const probe = await api.studio.workerRead(g.id, d.sessionId, String(d.id), null).catch(() => null);
+      // the worker's file, or (agent: false) the parent session's transcript with a hint: both read-only, never a live tab
+      if (probe && !probe.gone) { picked = g.id; starting = false; teamPage.close(); rview?.close(); wview.open({ projectId: g.id, sessionId: d.sessionId, agentId: String(d.id), label, parent: probe.agent === false }); draw(); return; }
+    }
+    open(g.id, { sessionId: d.sessionId });
+  }
+  function workerRow(/** @type {any} */ g, /** @type {any} */ d) {
     const label = String(d.description || '').replace(/\s+/g, ' ').trim() || d.type || t('studio.untitled');
     const ok = d.isOk !== false;
-    return el('div', { class: 'st-row st-session st-recent st-worker', title: `${label}\n${new Date(d.doneAt).toLocaleString()}` },
+    return el('div', { class: 'st-row st-session st-recent st-worker', title: `${label}\n${new Date(d.doneAt).toLocaleString()}`, ...(d.sessionId ? { onclick: () => openWorker(g, d, label) } : {}) },
       el('span', { class: ok ? 'st-check' : 'st-worker-failed', role: 'img', 'aria-label': t(ok ? 'studio.workerDone' : 'studio.workerFailed') }, ok ? icon('check', 11) : '!'),
       el('span', { class: 'st-title' }, label), el('span', { class: 'st-time' }, rel(d.doneAt)));
   }
@@ -531,6 +548,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const a = e.detail.args;
     e.detail.handled = true;
     document.body.classList.remove('studio-board');
+    wview?.close();
     rview.open(a);
     draw();
   });
@@ -548,7 +566,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const stateText = rs === 'needs' ? t('studio.waitingShort') : rs === 'working' ? t('studio.working') : '';
     const name = s.title || t('studio.untitled');
     return el('button', { type: 'button', class: `st-row st-session${rs === 'needs' ? ' st-needs' : ''}${g.dim ? ' st-dim' : ''}`, title: name, ...(stateText ? { 'aria-label': rowAria(name, stateText) } : {}),
-      onclick: () => { const args = remoteOpenArgs(g, s.remoteSid); if (viewable && rview && args) { rview.open(args); draw(); } } },
+      onclick: () => { const args = remoteOpenArgs(g, s.remoteSid); if (viewable && rview && args) { wview?.close(); rview.open(args); draw(); } } },
       rs === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': stateText }) : null,
       el('span', { class: 'st-title' }, name),
       rs === 'needs' ? needsLabel(stateText, t('studio.waiting')) : null);
@@ -562,7 +580,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const select = () => {
       remoteOpen.add(g.key);
       const args = remoteOpenArgs(g);
-      if (viewable && rview && args) rview.open(args);
+      if (viewable && rview && args) { wview?.close(); rview.open(args); }
       draw();
     };
     if (rview?.isOpen(g.key) && rview.sync({ key: g.key, online: g.online, canSend: g.canSend, status: g.status || 'idle' })) setTimeout(select, 0);   // the machine came back: reopen live

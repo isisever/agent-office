@@ -184,3 +184,23 @@ test('a repeat hello re-sends the ctl-view (phone Office refresh), paced at 2 s'
   l.handleCtl(conn, dev, { t: 'hello', v: 2, caps: ['ctl', 'sess', 'ctl2'] });
   assert.equal(views(), 3);
 });
+
+test('sess-open with an agent is refused for a non-ctl2 peer and for the HQ (cap sess-agent gate)', () => {
+  const old = fakeLink(['ctl', 'sess']);
+  const oldOpened = [];
+  old.l.on('sess-open', (o) => oldOpened.push(o));
+  old.l.handleCtl(old.conn, old.dev, { t: 'sess-open', id: 'a', project: 'hq', agent: 'a1b2c3' });
+  assert.deepEqual(old.sent.at(-1), { t: 'sess-end', id: 'a', reason: 'not-allowed' });
+  assert.equal(oldOpened.length, 0);
+
+  const x = fakeLink(['ctl', 'sess', 'ctl2']);
+  const opened = [];
+  x.l.on('sess-open', (o) => opened.push(o));
+  x.l.handleCtl(x.conn, x.dev, { t: 'sess-open', id: 'h', project: 'hq', agent: 'a1b2c3' });
+  assert.deepEqual(x.sent.at(-1), { t: 'sess-end', id: 'h', reason: 'not-allowed' });
+  assert.equal(opened.length, 0);
+  x.l.handleCtl(x.conn, x.dev, { t: 'sess-open', id: 'w', project: 'p1', sid: 's-1', agent: 'a1b2c3' });
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].agent, 'a1b2c3');
+  assert.equal(opened[0].controller, true);
+});

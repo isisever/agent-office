@@ -178,3 +178,4 @@
 "Stop %lld running sessions?" = "Çalışan %lld oturum durdurulsun mu?";
 "Pinned" = "Sabitlenenler";
 "No group" = "Grupsuz";
+"Showing parent session — worker transcript not found" = "Üst oturum gösteriliyor — çalışanın dökümü bulunamadı";

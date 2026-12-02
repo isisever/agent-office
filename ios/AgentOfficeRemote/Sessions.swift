@@ -17,6 +17,7 @@ struct ProjectView: View {
   private var inactive: [ProjectSession] { detail.sessions.filter { $0.sleeping && !$0.running && !$0.closed } }
   @State private var showRecent = true
   @State private var showInactive = false
+  @State private var showAllClosed = false   // "+N more" shows every ended worker the Mac sent
   @State private var showClosed = UserDefaults.standard.bool(forKey: "uiClosed")   // demo/screenshot hook: expand and scroll to Closed sessions
   @State private var stopAllAsk = UserDefaults.standard.bool(forKey: "uiStopAll")   // demo/screenshot hook: show the Stop all confirmation
   @State private var closeTarget: ProjectSession?
@@ -174,19 +175,34 @@ struct ProjectView: View {
           NavigationLink { SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title) } label: { rowLabel(s) }.buttonStyle(.plain)
         } else { rowLabel(s) }
       }
-      ForEach(detail.closedWorkers) { w in
-        HStack(spacing: Space.s) {
-          Image(systemName: w.failed ? "xmark.circle.fill" : "checkmark.circle.fill").font(.caption).foregroundColor(w.failed ? Theme.danger : Theme.idle.opacity(0.7))
-          Text(w.label).font(.caption.weight(.medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
-          Spacer(minLength: 0)
-          Text(relativeTime(w.date)).font(.caption2).foregroundColor(Theme.muted)
-        }.padding(.leading, Space.l)
+      let workers = detail.closedWorkers
+      ForEach(showAllClosed ? workers : Array(workers.prefix(Self.closedWorkerPreview))) { w in
+        if w.canOpen {
+          NavigationLink { SessionView(link: link, projectId: projectId, sid: link.agentSupported ? (w.agentSid ?? (w.main ? nil : w.sid)) : (w.main ? nil : w.sid), title: w.label) } label: { closedWorkerLabel(w, chevron: true) }.buttonStyle(.plain)
+        } else { closedWorkerLabel(w, chevron: false) }
       }
-      let more = detail.closedTotal - detail.closedWorkers.count - detail.closedSessions.count
-      if more > 0 {
-        Text("+\(more) more").font(.caption).foregroundColor(Theme.muted).padding(.leading, Space.l)
+      if !showAllClosed && workers.count > Self.closedWorkerPreview {
+        Button { withAnimation { showAllClosed = true } } label: {
+          Text("+\(workers.count - Self.closedWorkerPreview) more").font(.caption).foregroundColor(Theme.accent).padding(.leading, Space.l)
+        }.buttonStyle(.plain)
+      }
+      let unsent = detail.closedTotal - workers.count - detail.closedSessions.count
+      if unsent > 0 {
+        Text("+\(unsent) older not sent to the phone").font(.caption).foregroundColor(Theme.muted).padding(.leading, Space.l)
       }
     }
+  }
+
+  static let closedWorkerPreview = 10
+
+  private func closedWorkerLabel(_ w: ClosedWorker, chevron: Bool) -> some View {
+    HStack(spacing: Space.s) {
+      Image(systemName: w.failed ? "xmark.circle.fill" : "checkmark.circle.fill").font(.caption).foregroundColor(w.failed ? Theme.danger : Theme.idle.opacity(0.7))
+      Text(w.label).font(.caption.weight(.medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+      Spacer(minLength: 0)
+      Text(relativeTime(w.date)).font(.caption2).foregroundColor(Theme.muted)
+      if chevron { Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundColor(Theme.muted) }
+    }.padding(.leading, Space.l).contentShape(Rectangle())
   }
 
   @ViewBuilder private func row(_ s: ProjectSession) -> some View {
@@ -532,7 +548,8 @@ struct SessionView: View {
         .padding(Space.m).background(Theme.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
       }
       if startsNew && !sentFresh && !pickerMembers.isEmpty { whoPicker }
-      composer
+      if stream.parentFallback { Text("Showing parent session — worker transcript not found").font(.footnote).foregroundColor(Theme.muted) }
+      if sid?.contains("|") != true { composer }   // a worker's transcript is read-only
     }
     .padding(.horizontal, Space.l).padding(.vertical, Space.s)
     .background(Theme.background.opacity(0.96))

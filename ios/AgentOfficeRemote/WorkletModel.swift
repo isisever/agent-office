@@ -97,6 +97,7 @@ struct Report: Identifiable, Equatable {
 
 struct WorkerItem: Identifiable, Equatable {
   let id: Int
+  var aid: String = ""   // the worker's own transcript id (cap 'sess-agent'); empty = unknown
   var name: String
   var desc: String
   var state: String   // running | done | failed
@@ -119,7 +120,7 @@ struct ProjectSession: Identifiable, Equatable {
   var sleeping: Bool = false   // a tab the Mac put to sleep: listed under "inactive sessions", opened read-only
   func withWorkers(_ n: Int, failed: Int, list: [[String: Any]] = []) -> ProjectSession {
     var c = self; c.workers = n; c.failedWorkers = failed
-    c.workerList = list.enumerated().map { WorkerItem(id: $0.offset, name: $0.element["name"] as? String ?? "", desc: $0.element["desc"] as? String ?? "", state: $0.element["state"] as? String ?? "done", at: $0.element["at"] as? Int ?? 0) }
+    c.workerList = list.enumerated().map { WorkerItem(id: $0.offset, aid: $0.element["aid"] as? String ?? "", name: $0.element["name"] as? String ?? "", desc: $0.element["desc"] as? String ?? "", state: $0.element["state"] as? String ?? "done", at: $0.element["at"] as? Int ?? 0) }
     return c
   }
   var date: Date { Date(timeIntervalSince1970: at > 100_000_000_000 ? Double(at) / 1000 : Double(at)) }
@@ -138,6 +139,13 @@ struct ClosedWorker: Identifiable, Equatable {
   let label: String   // desc if non-empty, else name
   let failed: Bool
   let at: Int
+  var sid: String = ""        // the session that ran the worker: tapping the row opens it
+  var main: Bool = false
+  var title: String = ""
+  var canOpen: Bool = false   // the session's transcript is on the Mac
+  var aid: String = ""
+  /// The stream id of the worker's own transcript ("<session>|<worker>", empty session = the main one); nil when the worker has none.
+  var agentSid: String? { aid.isEmpty || !canOpen ? nil : "\(sid)|\(aid)" }
   var date: Date { Date(timeIntervalSince1970: at > 100_000_000_000 ? Double(at) / 1000 : Double(at)) }
 }
 
@@ -148,7 +156,7 @@ extension WorkerItem {
 extension ProjectDetail {
   /// Ended workers of every row (open, sleeping and closed), newest first.
   var closedWorkers: [ClosedWorker] {
-    sessions.flatMap { s in s.workerList.filter { $0.state != "running" }.map { ClosedWorker(id: "\(s.id)#\($0.id)", label: $0.label, failed: $0.state == "failed", at: $0.at) } }
+    sessions.flatMap { s in s.workerList.filter { $0.state != "running" }.map { ClosedWorker(id: "\(s.id)#\($0.id)", label: $0.label, failed: $0.state == "failed", at: $0.at, sid: s.id, main: s.main, title: s.title, canOpen: s.canOpen, aid: $0.aid) } }
       .sorted { $0.at > $1.at }
   }
   var closedSessions: [ProjectSession] { sessions.filter { $0.closed }.sorted { $0.at > $1.at } }
@@ -202,6 +210,7 @@ struct Stream: Equatable {
   var olderDone = false      // no older messages are left (or the desktop cannot page)
   var olderLoading = false
   var prependTick = 0        // +1 for every older page that added items (the screen keeps its scroll position on it)
+  var parentFallback = false // the desktop had no transcript for the requested worker and sent the parent session
   var olderCount = 0         // items prepended from older pages: they do not count against the live cap
 }
 
@@ -273,6 +282,7 @@ final class WorkletModel: ObservableObject {
   private var openIds: [String: String] = [:]          // stream key -> the sess-open request id
   private var olderBuf: [String: (rid: String, st: Stream)] = [:]   // stream key -> the frames of the older page being received
   @Published private(set) var stopSupported = false    // the desktop advertised cap 'stop-ops'
+  @Published private(set) var agentSupported = false   // the desktop advertised cap 'sess-agent' (a worker's own transcript)
   @Published private(set) var membersSupported = false   // the desktop advertised cap 'members' (team picker on the New message screen)
   @Published private(set) var members: [String: [MemberRow]] = [:]   // project id -> members of its team (ctl-members)
   @Published private(set) var closeSupported = false   // the desktop advertised cap 'sess-close-op'
@@ -587,7 +597,12 @@ final class WorkletModel: ObservableObject {
     openIds[key] = id
     streams[key, default: Stream()].ended = nil
     var msg: [String: Any] = ["t": "sess-open", "id": id, "project": w.project]
-    if let sid = w.sid { msg["sid"] = sid }
+    if let sid = w.sid {
+      // a worker stream is "<session>|<worker>": the worker id goes in its own field; an older Mac gets the parent session
+      let parts = sid.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+      if !parts[0].isEmpty { msg["sid"] = parts[0] }
+      if parts.count > 1 && agentSupported { msg["agent"] = parts[1] }
+    }
     send(["t": "send", "msg": msg])
   }
 
@@ -936,9 +951,10 @@ final class WorkletModel: ObservableObject {
             let items = msg["items"] as? [[String: Any]] else { return }
       var st = streams[key] ?? Stream()
       let seq = msg["seq"] as? Int ?? 0
-      if msg["reset"] as? Bool == true { st.items = []; st.toolResults = [:]; st.olderHead = nil; st.olderDone = false; st.olderLoading = false; st.olderCount = 0; olderBuf[key] = nil }
+      if msg["reset"] as? Bool == true { st.items = []; st.toolResults = [:]; st.olderHead = nil; st.olderDone = false; st.olderLoading = false; st.olderCount = 0; st.parentFallback = false; olderBuf[key] = nil }
       else if seq > st.lastSeq + 1 && st.received { openIds[key] = nil; olderBuf[key] = nil; st.olderLoading = false; streams[key] = st; open(key); return }   // missed a batch: start over
       st.lastSeq = seq; st.received = true; st.ended = nil
+      if msg["agent"] as? Bool == false { st.parentFallback = true }
       attempts[key] = 0
       for it in items { Self.apply(it, to: &st) }
       let cap = 400 + st.olderCount   // loaded older pages do not count against the live cap
@@ -977,6 +993,7 @@ final class WorkletModel: ObservableObject {
       olderSupported = (msg["caps"] as? [String] ?? []).contains("sess-older")
       closeSupported = (msg["caps"] as? [String] ?? []).contains("sess-close-op")
       stopSupported = (msg["caps"] as? [String] ?? []).contains("stop-ops")
+      agentSupported = (msg["caps"] as? [String] ?? []).contains("sess-agent")
       membersSupported = (msg["caps"] as? [String] ?? []).contains("members")
     case "sess-end":
       guard let id = msg["id"] as? String, let key = openIds.first(where: { $0.value == id })?.key else { return }
@@ -1088,7 +1105,7 @@ final class WorkletModel: ObservableObject {
   private func resetData() {
     projects = []; groups = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; queuedSend = [:]; queuedById = [:]; waitingAcks = [:]; busy = []
     vpnRequests = []; vpnIssue = nil
-    outbox = []; reports = []; reportsLoaded = false; openIds = [:]; olderBuf = [:]; olderSupported = false; closeSupported = false; stopSupported = false; membersSupported = false; members = [:]; wanted = [:]; watched = [:]; pendingAcks = [:]
+    outbox = []; reports = []; reportsLoaded = false; openIds = [:]; olderBuf = [:]; agentSupported = false; olderSupported = false; closeSupported = false; stopSupported = false; membersSupported = false; members = [:]; wanted = [:]; watched = [:]; pendingAcks = [:]
     keepTask?.cancel(); keepTask = nil
   }
 

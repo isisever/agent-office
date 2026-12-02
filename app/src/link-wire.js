@@ -111,7 +111,7 @@ function validatePair(m) {
 
 const CTL_STATUS = ['working', 'idle', 'approval'];
 /** v3.121 the caps a phone controller and the desktop exchange in their hello: 'sess' = it reads the HQ session (sess-end). */
-const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach', 'sleep', 'sess-older', 'workers-today', 'workers-closed', 'sess-close-op', 'closed-rows', 'pins', 'stop-ops', 'members'];   // 'push': the desktop accepts push-token / push-off / app-state; v3.207 'sess-older': the desktop pages a session's older messages (sess-older → sess-older-items)
+const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach', 'sleep', 'sess-older', 'workers-today', 'workers-closed', 'sess-close-op', 'closed-rows', 'sess-agent', 'pins', 'stop-ops', 'members'];   // 'push': the desktop accepts push-token / push-off / app-state; v3.207 'sess-older': the desktop pages a session's older messages (sess-older → sess-older-items)
 const CTL_HQ_STATUS = ['queued', 'delivered', 'rejected'];
 const CTL_REASONS = ['not-allowed', 'rate-limited', 'empty', 'too-large', 'not-text', 'no-hq', 'busy', 'offline', 'failed'];
 const CTL_PROJECTS = 50;
@@ -260,8 +260,8 @@ function cleanCtlSelection(list) {
 }
 const WORKER_STATES = ['running', 'done', 'failed'];
 function cleanWorkerList(l) {
-  return (Array.isArray(l) ? l : []).filter((w) => w && WORKER_STATES.includes(w.state) && isInt(w.at)).slice(0, 12)
-    .map((w) => ({ name: cleanLine(w.name, 40), desc: cleanLine(w.desc, 80), state: w.state, at: w.at }));
+  return (Array.isArray(l) ? l : []).filter((w) => w && WORKER_STATES.includes(w.state) && isInt(w.at)).slice(0, 40)
+    .map((w) => ({ ...(typeof w.aid === 'string' && /^[a-z0-9]{1,40}$/.test(w.aid) ? { aid: w.aid } : {}), name: cleanLine(w.name, 40), desc: cleanLine(w.desc, 80), state: w.state, at: w.at }));
 }
 function cleanCtlSession(s) {
   if (!s || !isId(s.sid) || !isInt(s.at)) return null;
