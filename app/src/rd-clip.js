@@ -2,7 +2,7 @@
 // Two-way text clipboard sync over the rd stream. Electron has no clipboard change event, so the local
 // clipboard is polled; changes are debounced, capped in size, and a value that just arrived from the peer
 // is never sent back (loop suppression).
-const { FRAME, MAX_CLIP_BYTES, packFrame } = require('./rd-core');
+const { FRAME, MAX_CLIP_TEXT_BYTES: MAX_CLIP_BYTES, packFrame } = require('./rd-core');
 
 /**
  * opts: clipboard ({readText, writeText}), send(frameBuffer) or sendText(text), maxBytes, debounceMs, pollMs,
@@ -28,7 +28,7 @@ function createClipSync(opts) {
     withText((t) => {
       if (!running || last === null || t === last || t === '') return;
       last = t;
-      if (Buffer.byteLength(t) > max) return; // too big: remembered (not retried) but never sent
+      if (Buffer.byteLength(t) > max) { try { opts.onSkip?.(Buffer.byteLength(t), max); } catch { /* logging only */ } return; } // too big: remembered (not retried), logged, never sent
       if (sendText) sendText(t); else send(packFrame(FRAME.CLIP, Buffer.from(t)));
     });
   }

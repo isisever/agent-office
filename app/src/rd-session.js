@@ -49,7 +49,7 @@ function createHostInput(opts) {
   const injector = native ? createInjector({ native, getDisplay: () => primaryBounds(electron) }) : null;
   const allowInput = opts.allowInput !== false;
   const shareClip = opts.shareClip !== false;
-  const clip = clipboard && shareClip ? createClipSync({ clipboard, sendText: (t) => { try { stream.send(R.FRAME.CLIP, Buffer.from(t)); } catch { /* stream gone */ } } }) : null;
+  const clip = clipboard && shareClip ? createClipSync({ clipboard, onSkip: (n, max) => console.warn(`rd clip: ${n} bytes skipped (max ${max})`), sendText: (t) => { try { stream.send(R.FRAME.CLIP, Buffer.from(t)); } catch { /* stream gone */ } } }) : null;
   clip?.start();
   return {
     onInputEvent: (e) => { if (!allowInput) return; injector?.handle(opts.viewerOs ? mapShortcutEvent(e, opts.viewerOs, process.platform) : e); },
@@ -62,7 +62,7 @@ function createHostInput(opts) {
 /** Viewer side: two-way text clipboard. Returns { receive(payload), stop() }. */
 function createViewerSync({ clipboard, stream }) {
   if (!clipboard) return { receive: () => false, stop: () => {} };
-  const clip = createClipSync({ clipboard, sendText: (t) => { try { stream.send(R.FRAME.CLIP, Buffer.from(t)); } catch { /* stream gone */ } } });
+  const clip = createClipSync({ clipboard, onSkip: (n, max) => console.warn(`rd clip: ${n} bytes skipped (max ${max})`), sendText: (t) => { try { stream.send(R.FRAME.CLIP, Buffer.from(t)); } catch { /* stream gone */ } } });
   clip.start();
   return { receive: (p) => clip.receive(Buffer.from(p)), stop: () => clip.stop() };
 }

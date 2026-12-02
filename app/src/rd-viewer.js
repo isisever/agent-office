@@ -19,13 +19,18 @@ async function openViewer({ stream, electron, title, onClosed, hostOs, sync = tr
   const map = hostOs ? (e) => require('./rd-session').mapShortcutEvent(e, process.platform, hostOs) : (e) => e;
   const onInput = (e, evt) => { if (mine(e)) { try { stream.send(R.FRAME.INPUT, R.packInput(map(evt))); } catch { /* malformed: dropped */ } } };
   const onKf = (e) => { if (mine(e)) stream.send(R.FRAME.KF_REQUEST, Buffer.alloc(0)); };
-  const onClip = (e, text) => { if (mine(e) && clipOn) stream.send(R.FRAME.CLIP, Buffer.from(String(text || '')).subarray(0, R.MAX_CLIP_BYTES)); };
+  const onClip = (e, text) => {
+    if (!mine(e) || !clipOn) return;
+    const b = Buffer.from(String(text || ''));
+    if (b.length > R.MAX_CLIP_TEXT_BYTES) { console.warn(`rd clip: ${b.length} bytes skipped (max ${R.MAX_CLIP_TEXT_BYTES})`); return; }
+    try { stream.send(R.FRAME.CLIP, b); } catch { /* stream gone: never throw out of an IPC handler */ }
+  };
   const onClipEnabled = (e, on) => { if (!mine(e)) return; clipOn = on === true; if (clipOn) clipSync?.start(); else clipSync?.stop(); };
   const onDisc = (e) => { if (mine(e)) close(); };
   ipcMain.on('rd:view-input', onInput); ipcMain.on('rd:view-kf', onKf); ipcMain.on('rd:view-clip', onClip); ipcMain.on('rd:view-clip-enabled', onClipEnabled); ipcMain.on('rd:view-disconnect', onDisc);
   stream.onFrame((f) => {
     if (closed || win.isDestroyed()) return;
-    if (f.type === R.FRAME.CLIP) { if (clipOn) clipSync?.receive(Buffer.from(f.payload).subarray(0, R.MAX_CLIP_BYTES)); return; }
+    if (f.type === R.FRAME.CLIP) { if (clipOn && f.payload.length <= R.MAX_CLIP_TEXT_BYTES) { try { clipSync?.receive(Buffer.from(f.payload)); } catch { /* clipboard write failed: ignore */ } } else if (clipOn) console.warn(`rd clip: ${f.payload.length} bytes received, skipped`); return; }
     if (f.type === R.FRAME.VIDEO_CONFIG) win.webContents.send('rd:view-config', JSON.parse(Buffer.from(f.payload).toString()));
     else if (f.type === R.FRAME.VIDEO_CHUNK) { const p = Buffer.from(f.payload); win.webContents.send('rd:view-chunk', p[0] === 1, p.readDoubleBE(1), new Uint8Array(p.subarray(9))); }
   });

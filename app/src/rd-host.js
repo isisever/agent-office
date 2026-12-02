@@ -12,7 +12,8 @@ const webPrefs = () => ({ preload: path.join(RENDERER, 'rd-preload.js'), context
 
 const AUDIT_MAX_BYTES = 1024 * 1024;
 const KF_MIN_MS = 500;      // keyframe requests are expensive: at most one per 500 ms
-const CLIP_MIN_MS = 250;    // clipboard frames: at most four per second
+const CLIP_MIN_MS = 250;
+const CLIP_MAX = R.MAX_CLIP_TEXT_BYTES;    // clipboard frames: at most four per second
 
 /**
  * Audit log: JSON lines in rd-audit.jsonl (mode 0600, rotated to rd-audit.jsonl.1 at 1 MB). No frame data, no keystrokes.
@@ -58,10 +59,10 @@ async function startCapture({ stream, electron, input = inputStub, onEnd }) {
     if (stopped) return;
     if (f.type === R.FRAME.INPUT) { if (!limiter.take()) return; const evt = R.unpackInput(Buffer.from(f.payload)); if (evt) { try { input.onInputEvent(evt); } catch (e) { console.error('rd input:', e.message); } } }
     else if (f.type === R.FRAME.KF_REQUEST) { const now = Date.now(); if (now - lastKf >= KF_MIN_MS) { lastKf = now; win.webContents.send('rd:cap-kf'); } }
-    else if (f.type === R.FRAME.CLIP) { const text = Buffer.from(f.payload).subarray(0, R.MAX_CLIP_BYTES).toString('utf8'); try { input.onClipboard(text); } catch (e) { console.error('rd clip:', e.message); } }
+    else if (f.type === R.FRAME.CLIP) { const text = Buffer.from(f.payload).toString('utf8'); try { input.onClipboard(text); } catch (e) { console.error('rd clip:', e.message); } }
   });
   await win.loadFile(path.join(RENDERER, 'rd-capture.html'));
-  win.webContents.send('rd:cap-start', { sourceId: src.id, maxFps: 30, bitrate: Math.min(12e6, Math.max(2e6, disp.size.width * disp.size.height * sf * sf * 2.5)) });
+  win.webContents.send('rd:cap-start', { sourceId: src.id, maxFps: 30, idleMs: R.IDLE_REPEAT_MS, bitrate: Math.min(12e6, Math.max(2e6, disp.size.width * disp.size.height * sf * sf * 2.5)) });
   const stop = () => {
     if (stopped) return; stopped = true;
     ipcMain.removeListener('rd:cap-config', onCfg); ipcMain.removeListener('rd:cap-chunk', onChunk);
@@ -96,6 +97,7 @@ function createHost(deps) {
   const { link, electron, userData, t } = deps;
   const audit = deps.audit || auditLogger(path.join(userData, 'link'));   // spec: userData/link/rd-audit.jsonl
   let live = null;   // { id, peer, stats, stop, closeBanner, closeServer }
+  let opening = null;   // id of an rd-open still preparing its stream: also counts as busy
   const finish = (reason) => {
     if (!live) return; const s = live; live = null;
     audit('end', { id: s.id, peer: s.peer, pub: s.pub, role: 'host', reason, ...s.stats });
@@ -104,6 +106,8 @@ function createHost(deps) {
   };
   link.on('rd-open', async ({ device, id, want, accept, deny: rawDeny }) => {
     const deny = (reason) => { audit('deny', { id, peer: device?.name, pub: fingerprint(device?.pub), role: 'host', reason }); return rawDeny(reason); };
+    if (live || opening) return deny('busy');   // never replace a live (or still opening) session: it would be orphaned
+    opening = id;
     try {
       const p = deps.perms();
       if (p.screen !== 'granted') { deps.openSetup('screen'); return deny('no-screen-permission'); }
@@ -125,7 +129,7 @@ function createHost(deps) {
             let lastClip = 0;
             const input = {
               onInputEvent: (e) => { if (!wantInput || (link.rdStillAllowed && !link.rdStillAllowed(id))) return; stats.inputEvents++; inner.onInputEvent(e); },
-              onClipboard: (text) => { const now = Date.now(); if (!shareClip || now - lastClip < CLIP_MIN_MS || (link.rdStillAllowed && !link.rdStillAllowed(id))) return; lastClip = now; stats.clipIn++; inner.onClipboard(text); },
+              onClipboard: (text) => { const now = Date.now(); if (shareClip && Buffer.byteLength(String(text)) > CLIP_MAX) { audit('clip-skipped', { id, role: 'host', dir: 'in', bytes: Buffer.byteLength(String(text)), max: CLIP_MAX }); return; } if (!shareClip || now - lastClip < CLIP_MIN_MS || (link.rdStillAllowed && !link.rdStillAllowed(id))) return; lastClip = now; stats.clipIn++; inner.onClipboard(text); },
               stop: () => inner.stop?.(),
               setSink: (s) => inner.setSink?.(s),
             };
@@ -136,10 +140,11 @@ function createHost(deps) {
         onClose: () => { if (live?.id === id) link.rdEnd(id, 'offline'); },
         onExpire: () => { if (live?.id === id) link.rdEnd(id, 'error'); } });
       const disp = electron.screen.getPrimaryDisplay(); const sf = disp.scaleFactor || 1;
+      if (opening === id) opening = null;
       live = { id, peer: device.name, pub: fingerprint(device.pub), stats, stop: () => sess?.stop(), closeBanner: () => closeBanner(), closeServer: hs.close };
       if (!accept({ server: hs.server, token: hs.token, os: process.platform, displays: [{ id: 0, w: Math.round(disp.size.width * sf), h: Math.round(disp.size.height * sf), scale: sf }] })) { finish('revoked'); return; }
       audit('start', { id, peer: device.name, pub: fingerprint(device.pub), role: 'host', input: wantInput, clip: shareClip });
-    } catch (e) { console.error('rd-open:', e.message); deny('off'); }
+    } catch (e) { console.error('rd-open:', e.message); deny('off'); } finally { if (opening === id) opening = null; }
   });
   // refusals the link itself made (not paired, paused, switch off, busy, rate limited) never reach rd-open: audit them here
   link.on('rd-denied', ({ device, id, reason }) => audit('deny', { id, peer: device?.name, pub: fingerprint(device?.pub), role: 'host', reason }));

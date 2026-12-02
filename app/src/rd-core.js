@@ -6,6 +6,8 @@ const crypto = require('crypto');
 const FRAME = { VIDEO_CONFIG: 0x01, VIDEO_CHUNK: 0x02, INPUT: 0x10, KF_REQUEST: 0x11, CLIP: 0x20, STATS: 0x30 };
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
 const MAX_CLIP_BYTES = 1024 * 1024;
+const MAX_CLIP_TEXT_BYTES = 256 * 1024;   // clipboard text above this is skipped (logged), never sent or applied
+const IDLE_REPEAT_MS = 1000;   // capture: with no screen change, re-encode the last frame at least this often
 const MAX_INPUT_PER_SEC = 1000;
 const COORD_MAX = 65535;
 
@@ -98,4 +100,4 @@ class RdSession {
   constructor(id, role) { this.id = id; this.role = role; this.state = 'idle'; this.reason = null; }
   to(next, reason) { if (!NEXT[this.state].includes(next)) return false; this.state = next; if (reason) this.reason = reason; return true; }
 }
-module.exports = { FRAME, INPUT, MAX_FRAME_BYTES, MAX_CLIP_BYTES, MAX_INPUT_PER_SEC, COORD_MAX, packFrame, FrameReader, packInput, unpackInput, normalizePoint, denormalizePoint, InputLimiter, tokenProof, checkProof, keyCodeFor, RdSession };
+module.exports = { FRAME, INPUT, MAX_FRAME_BYTES, MAX_CLIP_BYTES, MAX_CLIP_TEXT_BYTES, IDLE_REPEAT_MS, MAX_INPUT_PER_SEC, COORD_MAX, packFrame, FrameReader, packInput, unpackInput, normalizePoint, denormalizePoint, InputLimiter, tokenProof, checkProof, keyCodeFor, RdSession };
