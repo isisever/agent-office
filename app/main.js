@@ -5477,9 +5477,17 @@ async function mailTool(tab, tool, args) {
       const replyId = typeof args.reply_to === 'string' && args.reply_to ? args.reply_to.slice(0, 400) : '';
       const source = replyId ? mailRead.get(tab)?.get(replyId) : null;
       if (replyId && !source) return { error: 'read-first', hint: 'Read the mail with mail_read in this session before answering it.' };
+      // body_file: the body is read from a local file by the app, so a long text is never re-typed into the tool call
+      let form = args; let bodyMax;
+      if (args.body_file != null) {
+        if (args.body) return { status: 'rejected', reason: 'body-and-body-file' };
+        const bf = MATT.readBodyFile(args.body_file, { userData: app.getPath('userData') });
+        if (bf.error) { mailAudit({ ...who, account: a.id, refused: bf.error }); return { status: 'rejected', reason: bf.error, ...(bf.detail ? { file: bf.detail } : {}) }; }
+        form = { ...args, body: bf.text }; bodyMax = MG.DRAFT_BODY_FILE_MAX;
+      }
       const att = MATT.validateAttachments(args.attachments, { userData: app.getPath('userData') });
       if (att.error) { mailAudit({ ...who, account: a.id, refused: att.error }); return { status: 'rejected', reason: att.error, ...(att.detail ? { file: att.detail } : {}) }; }
-      const r = MST.addDraft(loadOutbox(), { account: a, form: args, source, staff: d.staff, project: { id: d.project.id, name: d.project.name }, attachments: att.attachments, tab });
+      const r = MST.addDraft(loadOutbox(), { account: a, form, bodyMax, source, staff: d.staff, project: { id: d.project.id, name: d.project.name }, attachments: att.attachments, tab });
       if (r.error) { mailAudit({ ...who, account: a.id, refused: r.error }); return { status: 'rejected', reason: r.error }; }
       saveOutbox(r.outbox);
       mailAudit({ ...who, account: a.id, draft: r.draft.id, to: r.draft.to.length + r.draft.cc.length, attachments: att.attachments.length, warnings: r.draft.warnings });

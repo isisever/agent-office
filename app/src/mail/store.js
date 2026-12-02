@@ -109,8 +109,8 @@ const pendingOf = (outbox) => outbox.drafts.filter((d) => d.status === 'pending'
  * @param {{ account: any, form: any, source?: any, staff: { id: string, name: string }, project: { id: string, name: string }, now?: number, attachments?: any[], tab?: any }} o
  */
 function addDraft(outbox, o, newId = () => `d-${crypto.randomBytes(5).toString('hex')}`) {
-  const { account, form, source = null, staff, project, now = Date.now(), attachments = [], tab = null } = o;
-  const c = G.checkDraft(form);
+  const { account, form, source = null, staff, project, now = Date.now(), attachments = [], tab = null, bodyMax } = o;
+  const c = G.checkDraft(form, { bodyMax });
   if (c.error) return { error: c.error };
   if (pendingOf(outbox).length >= PENDING_MAX) return { error: 'queue-full' };
   const draft = {
@@ -127,7 +127,8 @@ function addDraft(outbox, o, newId = () => `d-${crypto.randomBytes(5).toString('
 function editDraft(outbox, id, form) {
   const d = outbox.drafts.find((x) => x.id === id);
   if (!d || d.status !== 'pending') return { error: 'unknown' };
-  const c = G.checkDraft(form);
+  // a long body that came from body_file stays editable up to its own length
+  const c = G.checkDraft(form, { bodyMax: String(d.body || '').length > G.DRAFT_BODY_MAX ? G.DRAFT_BODY_FILE_MAX : G.DRAFT_BODY_MAX });
   if (c.error) return { error: c.error };
   const next = { ...d, ...c.draft, warnings: G.draftWarnings(c.draft, d.from, d.replyTo ? { from: d.replyTo.from, flags: d.replyTo.flags } : null), edited: true };
   return { outbox: { drafts: outbox.drafts.map((x) => (x.id === id ? next : x)) }, draft: next };

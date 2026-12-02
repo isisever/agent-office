@@ -104,4 +104,25 @@ function readAttachments(stored, opt = {}) {
   return { files };
 }
 
-module.exports = { validateAttachments, readAttachments, FILE_MAX, TOTAL_MAX, COUNT_MAX };
+const BODY_FILE_MAX = 400 * 1024;
+
+/**
+ * The text of a mail body kept in a file (mail_draft body_file): the same path checks as an attachment (absolute,
+ * regular file, no secrets folders), read here so the model never has to copy a long text into a tool call.
+ * @returns {{ text?: string, error?: string, detail?: string }}
+ */
+function readBodyFile(file, opt = {}) {
+  if (typeof file !== 'string') return { error: 'attachment-path' };
+  const v = validateAttachments([file], opt);
+  if (v.error) return { error: v.error === 'attachment-too-large' ? 'body-file' : v.error, ...(v.detail ? { detail: v.detail } : {}) };
+  const a = v.attachments[0];
+  if (a.size > BODY_FILE_MAX) return { error: 'body-file', detail: a.name };
+  const f = opt.fsImpl || fs;
+  try {
+    const buf = f.readFileSync(a.path);
+    if (buf.includes(0)) return { error: 'body-file', detail: a.name };   // binary: attach it instead
+    return { text: buf.toString('utf8') };
+  } catch { return { error: 'attachment-missing', detail: a.name }; }
+}
+
+module.exports = { readBodyFile, BODY_FILE_MAX, validateAttachments, readAttachments, FILE_MAX, TOTAL_MAX, COUNT_MAX };

@@ -13,6 +13,7 @@ const BODY_MAX = 12000;          // characters of a mail's text given to a model
 const SUBJECT_MAX = 200;
 const NAME_MAX = 120;
 const DRAFT_BODY_MAX = 20000;
+const DRAFT_BODY_FILE_MAX = 200000;   // a body read from a file by the app (body_file): nobody re-types it
 const DRAFT_RECIPIENTS_MAX = 10;
 
 // zero-width, joiners, word joiner and invisible operators, BOM, soft hyphen; bidi embeddings, overrides and isolates
@@ -112,8 +113,9 @@ const domainOf = (a) => String(a).split('@')[1] || '';
  * A draft from a model → { draft } | { error: 'to' | 'address' | 'too-many' | 'subject' | 'body' | 'too-large' }.
  * No CR/LF can reach a header; recipients are bare addresses, unique; the body is plain text.
  * @param {{ to?: unknown, cc?: unknown, subject?: unknown, body?: unknown }} f
+ * @param {{ bodyMax?: number }} [opt] bodyMax: the longest body allowed (a body read from a file may be longer)
  */
-function checkDraft(f) {
+function checkDraft(f, opt = {}) {
   const list = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[,;]/) : []).map((x) => String(x).trim()).filter(Boolean);
   const rawTo = list(f?.to);
   const rawCc = list(f?.cc);
@@ -128,7 +130,7 @@ function checkDraft(f) {
   if (!subject || subject.length > 300) return { error: 'subject' };
   const body = String(f?.body ?? '').replace(/\r\n?/g, '\n').replace(INVISIBLE, '').replace(TAGS, '').replace(CONTROL, '');
   if (!body.trim()) return { error: 'body' };
-  if (body.length > DRAFT_BODY_MAX) return { error: 'too-large' };
+  if (body.length > (opt.bodyMax || DRAFT_BODY_MAX)) return { error: 'too-large' };
   return { draft: { to: uniqTo, cc: uniqCc, subject, body } };
 }
 
@@ -215,6 +217,7 @@ function withMcpDeny(json, dir, home = require('os').homedir()) {
 }
 
 module.exports = {
+  DRAFT_BODY_FILE_MAX,
   ASK_TOOLS, MAIL_CLIENT_DENY, guardSettings, withMcpDeny,
   BODY_MAX, SUBJECT_MAX, DRAFT_BODY_MAX, DRAFT_RECIPIENTS_MAX, INJECTION_PATTERNS,
   cleanText, cleanLine, flagsOf, wrapForModel, addressOf, checkDraft, draftWarnings,
