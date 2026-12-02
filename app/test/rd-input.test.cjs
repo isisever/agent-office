@@ -62,7 +62,8 @@ test('modifier tracking sets flags and releaseAll clears stuck state', () => {
   inj.handle({ k: 'button', down: true, b: 2 });
   n.calls.length = 0; inj.releaseAll();
   assert.deepStrictEqual(n.calls[0], ['button', 2, false, 0, 0, 1]);
-  assert.deepStrictEqual(n.calls[1], ['setFlags', 0]);
+  assert.ok(n.calls.some((c) => c[0] === 'key' && c[2] === false), 'held keys are released');
+  assert.deepStrictEqual(n.calls[n.calls.length - 1], ['setFlags', 0]);
 });
 test('unicode text (Turkish) is passed through intact', () => {
   const n = fakeNative(); const inj = createInjector({ native: n, platform: 'win32', getDisplay: () => D });
@@ -150,4 +151,19 @@ test('createHostInput injects mapped input, mirrors the clipboard both ways and 
   assert.strictEqual(clipText, 'from viewer');
   h.stop();
   assert.deepStrictEqual(calls[calls.length - 1], ['flags', 0]);
+});
+
+test('createClipSync copes with an async readText (Promise) and never sends a non-string', async () => {
+  let text = 'old'; const sent = []; const timers = [];
+  const cb = { readText: () => Promise.resolve(text), writeText: (v) => { text = v; } };
+  const c = createClipSync({ clipboard: cb, sendText: (t) => sent.push(t), debounceMs: 0, pollMs: 1, setTimer: (fn, ms) => { const h = setTimeout(fn, ms); timers.push(h); return h; } });
+  c.start();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepStrictEqual(sent, [], 'the baseline is not sent');
+  text = 'new value';
+  await new Promise((r) => setTimeout(r, 60));
+  c.stop();
+  assert.deepStrictEqual(sent, ['new value']);
+  const bad = createClipSync({ clipboard: { readText: () => ({}) }, sendText: (t) => sent.push(t) });
+  assert.doesNotThrow(() => { bad.start(); bad.stop(); });
 });

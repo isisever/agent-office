@@ -14,23 +14,37 @@ function createClipSync(opts) {
   const setT = opts.setTimer || setTimeout, clearT = opts.clearTimer || clearTimeout;
   let last = null, poll = null, pending = null, running = false;
 
-  const read = () => { try { return cb.readText() || ''; } catch { return ''; } };
+  // readText may be sync (string) or async (Promise, seen on Electron 44 in the viewer). withText normalizes both:
+  // fn always receives a string (non-strings become ''), sync reads stay synchronous, and nothing ever throws or
+  // rejects out of a timer callback.
+  function withText(fn) {
+    const done = (v) => { try { fn(typeof v === 'string' ? v : ''); } catch { /* never throw from a timer */ } };
+    let r;
+    try { r = cb.readText(); } catch { return; }
+    if (r && typeof r.then === 'function') r.then(done, () => {}); else done(r);
+  }
   function flush() {
     pending = null;
-    const t = read();
-    if (t === last || t === '') return;
-    last = t;
-    if (Buffer.byteLength(t) > max) return; // too big: remembered (not retried) but never sent
-    if (sendText) sendText(t); else send(packFrame(FRAME.CLIP, Buffer.from(t)));
+    withText((t) => {
+      if (!running || last === null || t === last || t === '') return;
+      last = t;
+      if (Buffer.byteLength(t) > max) return; // too big: remembered (not retried) but never sent
+      if (sendText) sendText(t); else send(packFrame(FRAME.CLIP, Buffer.from(t)));
+    });
   }
   function tick() {
     if (!running) return;
-    if (read() !== last && !pending) pending = setT(flush, debounceMs);
+    withText((t) => { if (running && last !== null && t !== last && !pending) pending = setT(flush, debounceMs); });
     poll = setT(tick, pollMs);
   }
   return {
     /** Start watching; the current clipboard content is the baseline and is not sent. */
-    start() { if (running) return; running = true; last = read(); poll = setT(tick, pollMs); },
+    start() {
+      if (running) return;
+      running = true; last = null;
+      withText((t) => { if (last === null) last = t; }); // a value received before the baseline settles wins
+      poll = setT(tick, pollMs);
+    },
     stop() { running = false; if (poll) clearT(poll); if (pending) clearT(pending); poll = pending = null; },
     /** Payload of a received CLIP frame. Returns true when it was written locally. */
     receive(payload) {

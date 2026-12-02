@@ -50,7 +50,7 @@ function toGlobal(nx, ny, display) {
  */
 function createInjector(opts) {
   const native = opts.native, platform = opts.platform || process.platform, limiter = opts.limiter || new InputLimiter();
-  let pos = { x: 0, y: 0 }, held = new Set(), mods = 0, clicks = { t: 0, b: -1, n: 0, x: 0, y: 0 };
+  let pos = { x: 0, y: 0 }, held = new Set(), heldKeys = new Map(), mods = 0, clicks = { t: 0, b: -1, n: 0, x: 0, y: 0 };
   const dragButton = () => (held.has(0) ? 0 : held.has(2) ? 2 : held.has(1) ? 1 : -1);
   const setMods = (m) => { if (m !== mods) { mods = m; if (native.setFlags) native.setFlags(m); } };
 
@@ -79,6 +79,7 @@ function createInjector(opts) {
           const bit = MODIFIER_BIT[e.code];
           // macOS needs the modifier flags set on the key events themselves; Windows sends modifiers as real key events.
           setMods(bit ? (e.down ? mods | bit : mods & ~bit) : (e.mods & 0x0f) | 0);
+          if (e.down) heldKeys.set(e.code, k); else heldKeys.delete(e.code);
           native.key(k.vk, !!e.down, k.ext);
           return true;
         }
@@ -91,6 +92,8 @@ function createInjector(opts) {
   function releaseAll() {
     for (const b of held) try { native.button(b, false, pos.x, pos.y, 1); } catch { /* ignore */ }
     held = new Set();
+    for (const k of heldKeys.values()) try { native.key(k.vk, false, k.ext); } catch { /* ignore */ }   // key-ups: setFlags(0) does nothing on Windows
+    heldKeys = new Map();
     if (native && native.setFlags) { try { native.setFlags(0); } catch { /* ignore */ } }
     mods = 0;
   }
