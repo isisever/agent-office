@@ -65,8 +65,7 @@ struct CardStyle: ViewModifier {
     content
       .padding(14)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Theme.card, in: shape)
-      .background(active ? Theme.accent.opacity(0.10) : Color.clear, in: shape)
+      .background { ZStack { shape.fill(Theme.card); if active { shape.fill(Theme.accent.opacity(0.10)) } } }
       .overlay(shape.stroke(active ? Theme.accent.opacity(0.75) : Theme.stroke, lineWidth: active ? 1.5 : 1))
   }
 }

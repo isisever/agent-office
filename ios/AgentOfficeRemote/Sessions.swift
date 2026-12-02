@@ -77,8 +77,9 @@ struct ProjectView: View {
     }
     .dismissKeyboardOnTapOutside()
     .background(Theme.background)
-    .refreshable { await link.refreshProject(projectId) }
+    .refreshable { link.requestMembers(projectId); await link.refreshProject(projectId) }
     .onAppear { link.requestMembers(projectId) }
+    .onChange(of: link.isOnline) { on in if on { link.requestMembers(projectId) } }
     .confirmationDialog(running.count == 1 ? NSLocalizedString("Stop 1 running session?", comment: "") : String(format: NSLocalizedString("Stop %lld running sessions?", comment: ""), running.count), isPresented: $stopAllAsk, titleVisibility: .visible) {
       Button("Stop all", role: .destructive) { link.stopAll(projectId) }
       Button("Cancel", role: .cancel) {}
@@ -170,7 +171,7 @@ struct ProjectView: View {
   private func memberRow(_ m: MemberRow) -> some View {
     HStack(spacing: Space.m) {
       Text(String(m.name.prefix(1)).uppercased()).font(.subheadline.weight(.semibold)).foregroundColor(Theme.accent)
-        .frame(width: 32, height: 32).background(Theme.accent.opacity(0.14), in: Circle())
+        .frame(width: 32, height: 32).background(Theme.accent.opacity(0.14), in: Circle()).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 1) {
         Text(m.name).font(.subheadline.weight(.medium)).foregroundColor(Theme.text).lineLimit(1)
         if !m.role.isEmpty { Text(m.role).font(.caption).foregroundColor(Theme.muted).lineLimit(1) }
@@ -182,9 +183,10 @@ struct ProjectView: View {
           Text(busy ? "Working" : "Idle").font(.caption).foregroundColor(busy ? Theme.working : Theme.muted)
         }
       }
-      Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted)
+      Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted).accessibilityHidden(true)
     }
     .padding(.horizontal, 12).padding(.vertical, 9).contentShape(Rectangle())
+    .accessibilityElement(children: .combine)
   }
 
   private func sectionTitle(_ key: LocalizedStringKey) -> some View {
@@ -479,6 +481,7 @@ struct SessionView: View {
   var initialMember: String? = nil   // the Team section: start with this member preselected in "Who?"
   var startsNew = false   // the "New message to this project" card: a send starts a new session
   @State private var composerRequest = ComposerRequest()
+  @State private var seededMember = false   // initialMember is applied once, so a later "Me" choice sticks
   @State private var memberId: String?   // nil = "Me"; the "Who?" choice of the New message screen
   @State private var whoOpen = UserDefaults.standard.bool(forKey: "uiMemberPicker")
   @State private var sentFresh = false   // set from link.freshStarted: the first send of the "New message" screen starts the new session; later ones follow it (the main session)
@@ -595,7 +598,7 @@ struct SessionView: View {
     .onAppear { link.watch(projectId, sid: liveSid); link.requestProject(projectId) }
     .onDisappear { link.unwatch(projectId, sid: liveSid) }
     .onAppear { if !startsNew { LastOpened.set(project: projectId, sid: sid) } }
-    .onAppear { if startsNew { link.resetFreshStarted(projectId); link.requestMembers(projectId); if memberId == nil { memberId = initialMember } } }   // a new visit to the card starts a new session again
+    .onAppear { if startsNew { link.resetFreshStarted(projectId); link.requestMembers(projectId); if !seededMember { seededMember = true; memberId = initialMember } } }   // a new visit to the card starts a new session again
     .onChange(of: link.freshStarted[projectId]) { started in if startsNew { sentFresh = started ?? false; if started == true { LastOpened.set(project: projectId, sid: nil) } } }
     .onAppear { link.projectVisible(projectId, true) }
     .onDisappear { link.projectVisible(projectId, false) }
@@ -622,6 +625,9 @@ struct SessionView: View {
         .padding(Space.m).background(Theme.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
       }
       if startsNew && !sentFresh && !pickerMembers.isEmpty { whoPicker }
+      if startsNew && !sentFresh && memberId != nil && !link.uploads(for: projectId).items.isEmpty {
+        Label("Files are sent to the main session, not to the team member.", systemImage: "info.circle").font(.footnote).foregroundColor(Theme.muted)
+      }
       if stream.parentFallback { Text("Showing parent session — worker transcript not found").font(.footnote).foregroundColor(Theme.muted) }
       if sid?.contains("|") != true { composer }   // a worker's transcript is read-only
     }
@@ -669,7 +675,7 @@ struct SessionView: View {
   private var composer: some View {
     ComposerBar(placeholder: "Message this project", canSendExtra: link.isOnline, busy: link.busy.contains("send:\(projectId)"), uploads: link.uploads(for: projectId), request: $composerRequest) { text, files in
       // the picked session gets the message (the desktop routes it to the tab running that session)
-      link.sendToProject(projectId, text, fresh: startsNew && !sentFresh, attachments: files, sid: followMain ? nil : sid, member: startsNew && !sentFresh ? memberId : nil)
+      link.sendToProject(projectId, text, fresh: startsNew && !sentFresh, attachments: files, sid: followMain ? nil : sid, member: startsNew && !sentFresh ? pickerMembers.first { $0.id == memberId }?.id : nil)
     }
   }
 

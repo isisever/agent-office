@@ -321,6 +321,7 @@ struct ProjectCard: View {
       }
     }
     .card(active: lastProject == project.id)
+    .accessibilityValue(lastProject == project.id ? Text("Current project") : Text(""))
   }
 }
 
