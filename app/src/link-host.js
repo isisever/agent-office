@@ -767,7 +767,7 @@ function setupLink(d) {
     }
     if (!reset && !items.length) return;
     const out = CHAT.linkItems(items);
-    link?.sessPush(r.key, reset ? C.sessBackfill(out) : out, { reset });
+    link?.sessPush(r.key, reset ? C.sessBackfill(out) : out, { reset, ...(r.agent && !s.agent ? { agent: false } : {}) });   // a requested worker transcript that is missing: the parent session, told to the phone
   }
   /** v3.207 One page of older messages for an open read: the first request (no head) returns what the phone's backfill left
    *  out of the loaded window, later ones page back from `head` (src/chat.js linkOlder). Never reads outside the session file. */
@@ -776,8 +776,7 @@ function setupLink(d) {
     if (!r) return reply({ reason: 'unknown-session' });
     const s = sessionWithAgent(r.project, r.sid, r.controller, r.agent);
     if (!s.file) return reply({ reason: C.SESS_REASONS.includes(s.reason) ? s.reason : 'no-session' });
-    if (s.agent) return reply({ reason: 'outdated' });   // a worker's transcript is read whole from its tail: no older pages
-    try { reply(CHAT.linkOlder(s.file, { head, before })); } catch { reply({ reason: 'no-session' }); }
+    try { reply(CHAT.linkOlder(s.file, { head, before }, undefined, s.agent ? { sidechain: true } : {})); } catch { reply({ reason: 'no-session' }); }
   }
   function onSessClosed({ key, why }) {
     const r = readers.get(key);

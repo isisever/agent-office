@@ -343,12 +343,12 @@ function fitSessItem(it, max = SESS_FRAME_BYTES - 256) {
 }
 /** Items → sess-items messages, in order, each at most SESS_FRAME_BYTES as a line; seq counts up from `seq`. A reset
  *  always gives at least one frame (it empties the view). */
-function sessFrames(id, seq, items, reset = false) {
+function sessFrames(id, seq, items, reset = false, parentFallback = false) {
   const room = SESS_FRAME_BYTES - 256;   // the envelope (t, id, seq, reset) and the newline
   const out = [];
   let cur = [];
   let size = 0;
-  const flush = () => { out.push({ t: 'sess-items', id, seq: seq + out.length, items: cur, ...(reset && !out.length ? { reset: true } : {}) }); cur = []; size = 0; };
+  const flush = () => { out.push({ t: 'sess-items', id, seq: seq + out.length, items: cur, ...(reset && !out.length ? { reset: true } : {}), ...(parentFallback ? { agent: false } : {}) }); cur = []; size = 0; };
   for (const raw of Array.isArray(items) ? items : []) {
     const it = fitSessItem(raw, room);
     if (!it) continue;

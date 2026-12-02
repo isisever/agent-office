@@ -145,7 +145,7 @@ struct ClosedWorker: Identifiable, Equatable {
   var canOpen: Bool = false   // the session's transcript is on the Mac
   var aid: String = ""
   /// The stream id of the worker's own transcript ("<session>|<worker>", empty session = the main one); nil when the worker has none.
-  var agentSid: String? { aid.isEmpty || !canOpen ? nil : "\(main ? "" : sid)|\(aid)" }
+  var agentSid: String? { aid.isEmpty || !canOpen ? nil : "\(sid)|\(aid)" }
   var date: Date { Date(timeIntervalSince1970: at > 100_000_000_000 ? Double(at) / 1000 : Double(at)) }
 }
 
@@ -210,6 +210,7 @@ struct Stream: Equatable {
   var olderDone = false      // no older messages are left (or the desktop cannot page)
   var olderLoading = false
   var prependTick = 0        // +1 for every older page that added items (the screen keeps its scroll position on it)
+  var parentFallback = false // the desktop had no transcript for the requested worker and sent the parent session
   var olderCount = 0         // items prepended from older pages: they do not count against the live cap
 }
 
@@ -950,9 +951,10 @@ final class WorkletModel: ObservableObject {
             let items = msg["items"] as? [[String: Any]] else { return }
       var st = streams[key] ?? Stream()
       let seq = msg["seq"] as? Int ?? 0
-      if msg["reset"] as? Bool == true { st.items = []; st.toolResults = [:]; st.olderHead = nil; st.olderDone = false; st.olderLoading = false; st.olderCount = 0; olderBuf[key] = nil }
+      if msg["reset"] as? Bool == true { st.items = []; st.toolResults = [:]; st.olderHead = nil; st.olderDone = false; st.olderLoading = false; st.olderCount = 0; st.parentFallback = false; olderBuf[key] = nil }
       else if seq > st.lastSeq + 1 && st.received { openIds[key] = nil; olderBuf[key] = nil; st.olderLoading = false; streams[key] = st; open(key); return }   // missed a batch: start over
       st.lastSeq = seq; st.received = true; st.ended = nil
+      if msg["agent"] as? Bool == false { st.parentFallback = true }
       attempts[key] = 0
       for it in items { Self.apply(it, to: &st) }
       let cap = 400 + st.olderCount   // loaded older pages do not count against the live cap
@@ -1103,7 +1105,7 @@ final class WorkletModel: ObservableObject {
   private func resetData() {
     projects = []; groups = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; queuedSend = [:]; queuedById = [:]; waitingAcks = [:]; busy = []
     vpnRequests = []; vpnIssue = nil
-    outbox = []; reports = []; reportsLoaded = false; openIds = [:]; olderBuf = [:]; olderSupported = false; closeSupported = false; stopSupported = false; membersSupported = false; members = [:]; wanted = [:]; watched = [:]; pendingAcks = [:]
+    outbox = []; reports = []; reportsLoaded = false; openIds = [:]; olderBuf = [:]; agentSupported = false; olderSupported = false; closeSupported = false; stopSupported = false; membersSupported = false; members = [:]; wanted = [:]; watched = [:]; pendingAcks = [:]
     keepTask?.cancel(); keepTask = nil
   }
 

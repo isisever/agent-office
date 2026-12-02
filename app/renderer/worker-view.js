@@ -11,11 +11,12 @@ export function mountWorkerView({ api, t, onChange = () => {} }) {
   closeBtn.textContent = '✕';
   closeBtn.addEventListener('click', () => close());
   const head = mk('div', 'rv-head');
+  const hint = mk('div', 'rv-hint');
   head.append(title, closeBtn);
   const body = mk('div', 'rv-body');
   const el = mk('div', 'remote-view rv-inline rv-ro worker-view');
   el.hidden = true;
-  el.append(head, body);
+  el.append(head, hint, body);
   (document.getElementById('terminal') || document.body).append(el);
   window.addEventListener('ao:local-select', () => close());
 
@@ -27,7 +28,7 @@ export function mountWorkerView({ api, t, onChange = () => {} }) {
     el.hidden = true;
     onChange();
   }
-  /** @param {{ projectId: string, sessionId: string, agentId: string, label: string }} o */
+  /** @param {{ projectId: string, sessionId: string, agentId: string, label: string, parent?: boolean }} o */
   function open(o) {
     close();
     const host = mk('div', 'chat-host');
@@ -40,6 +41,8 @@ export function mountWorkerView({ api, t, onChange = () => {} }) {
       return r;
     } };
     title.textContent = o.label;
+    hint.textContent = o.parent ? t('studio.workerParent') : '';
+    hint.hidden = !o.parent;
     closeBtn.title = t('hq.remoteView.close');
     closeBtn.setAttribute('aria-label', t('hq.remoteView.close'));
     mine.chat = mountChat(host, { ptyId: '', onTerminal: () => {}, screen: () => [], source });

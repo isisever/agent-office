@@ -486,7 +486,8 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   async function openWorker(/** @type {any} */ g, /** @type {any} */ d, /** @type {string} */ label) {
     if (wview && d.id) {
       const probe = await api.studio.workerRead(g.id, d.sessionId, String(d.id), null).catch(() => null);
-      if (probe?.agent) { picked = g.id; starting = false; teamPage.close(); wview.open({ projectId: g.id, sessionId: d.sessionId, agentId: String(d.id), label }); draw(); return; }
+      // the worker's file, or (agent: false) the parent session's transcript with a hint: both read-only, never a live tab
+      if (probe && !probe.gone) { picked = g.id; starting = false; teamPage.close(); rview?.close(); wview.open({ projectId: g.id, sessionId: d.sessionId, agentId: String(d.id), label, parent: probe.agent === false }); draw(); return; }
     }
     open(g.id, { sessionId: d.sessionId });
   }
@@ -547,6 +548,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const a = e.detail.args;
     e.detail.handled = true;
     document.body.classList.remove('studio-board');
+    wview?.close();
     rview.open(a);
     draw();
   });
@@ -564,7 +566,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const stateText = rs === 'needs' ? t('studio.waitingShort') : rs === 'working' ? t('studio.working') : '';
     const name = s.title || t('studio.untitled');
     return el('button', { type: 'button', class: `st-row st-session${rs === 'needs' ? ' st-needs' : ''}${g.dim ? ' st-dim' : ''}`, title: name, ...(stateText ? { 'aria-label': rowAria(name, stateText) } : {}),
-      onclick: () => { const args = remoteOpenArgs(g, s.remoteSid); if (viewable && rview && args) { rview.open(args); draw(); } } },
+      onclick: () => { const args = remoteOpenArgs(g, s.remoteSid); if (viewable && rview && args) { wview?.close(); rview.open(args); draw(); } } },
       rs === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': stateText }) : null,
       el('span', { class: 'st-title' }, name),
       rs === 'needs' ? needsLabel(stateText, t('studio.waiting')) : null);
@@ -578,7 +580,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const select = () => {
       remoteOpen.add(g.key);
       const args = remoteOpenArgs(g);
-      if (viewable && rview && args) rview.open(args);
+      if (viewable && rview && args) { wview?.close(); rview.open(args); }
       draw();
     };
     if (rview?.isOpen(g.key) && rview.sync({ key: g.key, online: g.online, canSend: g.canSend, status: g.status || 'idle' })) setTimeout(select, 0);   // the machine came back: reopen live
