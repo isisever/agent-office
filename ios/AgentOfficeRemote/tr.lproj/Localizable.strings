@@ -201,3 +201,5 @@
 "Speaking. Tap to interrupt." = "Konuşuyor. Kesmek için dokun.";
 "Start voice conversation" = "Sesli sohbeti başlat";
 "End voice conversation" = "Sesli sohbeti bitir";
+
+"No answer from the Mac, listening again" = "Mac cevap vermedi, yine dinliyorum";

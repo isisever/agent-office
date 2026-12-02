@@ -62,9 +62,9 @@ test('a throwing sink does not break the turn', () => {
 test('main.js settles the phone voice turn on error, stop, exit, non-GUI chats and dropped queue entries', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(src, /VOICE_TURNS\.finish\(id, m, VOICE_SAY\.replyPayload\)/);
-  assert.match(src, /function ctlStop\(r, id\) \{\n  VOICE_TURNS\.abort\(id\)/);
-  assert.match(src, /VOICE_TURNS\.abort\(id\);   \/\/ v3\.215 the session ended mid voice turn/);
-  assert.match(src, /if \(opts && opts\.voice === true\) VOICE_TURNS\.refuse\(opts\.voiceSay\);   \/\/ v3\.215 a terminal tab/);
-  assert.match(src, /VOICE_TURNS\.refuse\(meta\?\.voiceSay\);   \/\/ v3\.215 a dropped voice turn/);
+  assert.match(src, /function ctlStop\(r, id\) \{\n {2}VOICE_TURNS\.abort\(id\)/);
+  assert.match(src, /VOICE_TURNS\.abort\(id\); {3}\/\/ v3\.215 the session ended mid voice turn/);
+  assert.match(src, /if \(opts && opts\.voice === true\) VOICE_TURNS\.refuse\(opts\.voiceSay\); {3}\/\/ v3\.215 a terminal tab/);
+  assert.match(src, /VOICE_TURNS\.refuse\(meta\?\.voiceSay\); {3}\/\/ v3\.215 a dropped voice turn/);
   assert.match(src, /VOICE_TURNS\.begin\(id, opts\.voiceSay\)/);
 });

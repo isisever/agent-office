@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import AudioToolbox
 
 /// Picks the speaking voice: the best installed voice for the language (premium, then enhanced, then default), English as a fallback.
 enum VoicePick {
@@ -39,6 +40,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   @Published private(set) var heard = ""
   @Published var message: String?
 
+  static let waitTimeout: Double = 180   // give up waiting for the Mac after this long
   static let silenceSeconds = 1.4     // no new words for this long = end of speech
   static let resumeDelay = 0.4        // mic stays off this long after the voice stops
   private static let maxEmptyRounds = 3
@@ -51,6 +53,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   private var language = DictationLanguage.defaultId
   private var silence: Task<Void, Never>?
   private var resume: Task<Void, Never>?
+  private var waiting: Task<Void, Never>?
   private var emptyRounds = 0
   private var generation = 0          // bumped on every phase change: late callbacks of an older phase are ignored
 
@@ -72,7 +75,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   /// The end button.
   func end() {
     generation += 1
-    silence?.cancel(); resume?.cancel()
+    silence?.cancel(); resume?.cancel(); waiting?.cancel()
     if dictation.isListening { dictation.stop() }
     synth.stopSpeaking(at: .immediate)
     phase = .off; heard = ""
@@ -147,6 +150,39 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
     phase = .waiting
     heard = text
     link.sendToProject(project, text, sid: sid, voice: true)
+    AudioServicesPlaySystemSound(1113)   // earcon: the turn was handed over
+    watchWaiting(gen: generation)
+  }
+
+  /// While the Mac thinks: a gentle tick every 10 s, "still working" once after 30 s, and a hard stop after waitTimeout so the loop never hangs.
+  private func watchWaiting(gen: Int) {
+    waiting?.cancel()
+    waiting = Task { [weak self] in
+      var elapsed = 0
+      while !Task.isCancelled, elapsed < Int(Self.waitTimeout) {
+        try? await Task.sleep(nanoseconds: 10_000_000_000)
+        elapsed += 10
+        guard !Task.isCancelled else { return }
+        let stop: Bool = await MainActor.run {
+          guard let self, self.generation == gen, self.phase == .waiting else { return true }
+          if elapsed == 30 { self.speakStillWorking() } else if elapsed < Int(Self.waitTimeout) { AudioServicesPlaySystemSound(1104) }
+          return false
+        }
+        if stop { return }
+      }
+      await MainActor.run {
+        guard let self, self.generation == gen, self.phase == .waiting else { return }
+        self.message = String(localized: "No answer from the Mac, listening again")
+        self.generation += 1
+        self.scheduleListen(after: 0.3)
+      }
+    }
+  }
+
+  private func speakStillWorking() {
+    let u = AVSpeechUtterance(string: VoicePick.language(for: language) == "tr-TR" ? "Hâlâ çalışıyorum" : "Still working on it")
+    u.voice = VoicePick.best(language: VoicePick.language(for: language))
+    synth.speak(u)
   }
 
   private func scheduleListen(after seconds: Double) {
@@ -164,6 +200,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   /// The desktop's spoken reply for this project.
   func handleReply(project: String, say: String) {
     guard phase == .waiting, project == self.project else { return }
+    waiting?.cancel()
     let text = say.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { scheduleListen(after: Self.resumeDelay); return }
     generation += 1
@@ -196,6 +233,7 @@ struct VoiceConversationBar: View {
   @ObservedObject var link: WorkletModel
   let project: String
   let sid: String?
+  @Environment(\.scenePhase) private var scenePhase
   @AppStorage(DictationLanguage.storageKey) private var language = DictationLanguage.defaultId
 
   var body: some View {
@@ -225,6 +263,7 @@ struct VoiceConversationBar: View {
     }
     .onReceive(link.$voiceReply) { r in if let r { voice.handleReply(project: r.project, say: r.say) } }
     .onDisappear { voice.end() }
+    .onChange(of: scenePhase) { p in if p != .active { voice.end() } }   // backgrounded: same teardown as leaving the chat
     .alert("Voice", isPresented: Binding(get: { voice.message != nil }, set: { if !$0 { voice.message = nil } })) {
       Button("OK", role: .cancel) {}
     } message: { Text(voice.message ?? "") }
