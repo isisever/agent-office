@@ -48,7 +48,7 @@ const BH = require('./src/budget-held.js'); // v3.133 tasks held for a budget, k
 const PF = require('./src/project-files.js');
 const OD = require('./src/office-directory.js');
 const ST = require('./src/staff.js');
-const TA = require('./src/team-account.js');
+const TAC = require('./src/team-account.js');
 const FM = require('./src/file-match.js');           // v3.109 "@" files and Show in Finder in the chat
 const PHONE_ATTACH = require('./src/phone-attach.js');   // files a phone attaches to a message
 const RW = require('./src/role-wizard.js');
@@ -4771,7 +4771,7 @@ function checkLimits() {
 }
 /**
  * Staff account rule, outside any project: a member's chat line starts on Default and, at a usage limit, moves to the
- * best other account (TA.planLineMove: most remaining quota, not limited), with no approval and no cap on the moves.
+ * best other account (TAC.planLineMove: most remaining quota, not limited), with no approval and no cap on the moves.
  * Every account limited: it waits for the earliest reset (looked at again every tick). A line inside a project is a
  * desk and takes the project's own path above.
  */
@@ -4790,14 +4790,10 @@ function checkTeamLines(now) {
     recordLimitHits(account, hits, now);
     if (!FB.retryGate(retryAt.get(id), { hitAt: hitStamp(hits), now })) continue;
     scanUsage();
-    const stale = Number.isFinite(hit.resetsAt) && hit.resetsAt <= now;
-    if (!stale) {
-      const raw = FB.limitMark({ resets: Number.isFinite(hit.resetsAt) ? [hit.resetsAt] : [], seenAt: hit.at, now });
-      const mark = { ...raw, firmUntil: raw.until };
-      const fam = FB.limitFamily(hit);
-      if (fam) setModelMark(account.id, fam, mark); else setLimitMark(account.id, mark);
-    }
-    const plan = TA.planLineMove({ current: account.id, accounts: fallbackAccounts(), model: r.project.bossModel || null, marks: limitMarks(), modelMarks: modelMarks(), now });
+    const fam = FB.limitFamily(hit);
+    const decision = TAC.decideLineLimit({ hit, current: account.id, accounts: fallbackAccounts(), model: r.project.bossModel || null, marks: fam ? limitMarks() : limitMarks(), modelMarks: modelMarks(), now });
+    if (decision.mark) { if (fam) setModelMark(account.id, fam, decision.mark); else setLimitMark(account.id, decision.mark); }
+    const plan = decision.plan;
     if (!plan.id) { retryAt.set(id, FB.retryEntry({ wait: plan.wait, hitAt: hitStamp(hits), now })); continue; }   // wait for the earliest reset
     const to = accountById(plan.id);
     if (!to) continue;
@@ -4806,7 +4802,7 @@ function checkTeamLines(now) {
     const memberId = TC.staffIdOf(id);
     const sid = lastSid.get(id) || '';
     killPty(id);
-    state = TA.withLineAccount(state, memberId, to.id);
+    state = TAC.withLineAccount(state, memberId, to.id);
     saveState();
     const moved = P.resolvePty(state, id);
     if (moved) moveProjectFiles(moved.project, account);
@@ -4838,7 +4834,7 @@ function onLimit(p, account, hits, now, hitAt = 0) {
   const second = FB.secondModel({ current: model, setting: P.limitModelOf(p), order: P.MODEL_ORDER });
   // the project's own model (the one its home runs): not the second model it may run now
   const own = P.fallbackModelOf(p) ? P.bossModelOf(p) : model;
-  const plan = FB.planLimitMove({ choice: P.backupOf(p), model, own, second, current: account.id, home: p.homeAccount || null, accounts: p.staffOwner ? TA.orderByRemaining(fallbackAccounts(), now) : fallbackAccounts(), marks: limitMarks(), modelMarks: modelMarks(), now });
+  const plan = FB.planLimitMove({ choice: P.backupOf(p), model, own, second, current: account.id, home: p.homeAccount || null, accounts: p.staffOwner ? TAC.orderByRemaining(fallbackAccounts(), now) : fallbackAccounts(), marks: limitMarks(), modelMarks: modelMarks(), now });
   const limit = limitLabel(hits);
   if (!plan.id) {
     const selfFree = !FB.limitedUntil({ usage: usages.get(account.id), mark: limitMarks()[account.id], now }) && !FB.modelLimitedUntil(modelMarks(), account.id, fam, now);

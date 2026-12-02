@@ -38,4 +38,20 @@ function planLineMove({ current, accounts = [], model = null, marks = {}, modelM
   return FB.planLimitMove({ choice: null, model, own: model, second: null, current, home: null, accounts: ordered, marks, modelMarks, now });
 }
 
-module.exports = { lineAccountOf, withLineAccount, orderByRemaining, planLineMove };
+/**
+ * The decision for a member line that hit a usage limit (main.js checkTeamLines). hit: { at, resetsAt }.
+ * -> { stale, mark (null when stale), plan } where plan is planLineMove's answer.
+ */
+function decideLineLimit({ hit, current, accounts, model = null, marks = {}, modelMarks = {}, now = Date.now() }) {
+  const stale = Number.isFinite(hit.resetsAt) && hit.resetsAt <= now;
+  let mark = null;
+  if (!stale) {
+    const raw = FB.limitMark({ resets: Number.isFinite(hit.resetsAt) ? [hit.resetsAt] : [], seenAt: hit.at, now });
+    mark = { ...raw, firmUntil: raw.until };
+  }
+  // the fresh mark counts for the current account before the move is planned (no A->B->A ping-pong)
+  const withMark = mark ? { ...marks, [current]: mark } : marks;
+  return { stale, mark, plan: planLineMove({ current, accounts, model, marks: withMark, modelMarks, now }) };
+}
+
+module.exports = { decideLineLimit, lineAccountOf, withLineAccount, orderByRemaining, planLineMove };

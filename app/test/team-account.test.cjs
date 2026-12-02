@@ -51,3 +51,25 @@ test('lineAccountOf ignores a gone account; moving back to Default clears the ch
   assert.equal(TA.lineAccountOf(state, 'y'), 'a');
   assert.equal(TA.lineAccountOf(TA.withLineAccount(state, 'y', 'default'), 'y'), '');
 });
+
+test('decideLineLimit: marks the limited account, picks the best other, waits when all are limited', () => {
+  const accounts = [acc('default', 100), acc('a', 70), acc('b', 20)];
+  const d = TA.decideLineLimit({ hit: { at: NOW, resetsAt: NOW + 3_600_000 }, current: 'default', accounts, now: NOW });
+  assert.equal(d.stale, false);
+  assert.equal(d.mark.until, NOW + 3_600_000);
+  assert.equal(d.plan.id, 'b');
+  const all = TA.decideLineLimit({ hit: { at: NOW, resetsAt: NOW + 3_600_000 }, current: 'default', accounts: [acc('default', 100), acc('a', 100)], marks: { a: { at: NOW, until: NOW + 7_200_000, firmUntil: NOW + 7_200_000 } }, now: NOW });
+  assert.equal(all.plan.id, undefined);
+  assert.equal(all.plan.wait, NOW + 3_600_000, 'the earliest reset');
+  const stale = TA.decideLineLimit({ hit: { at: NOW - 10, resetsAt: NOW - 5 }, current: 'default', accounts, now: NOW });
+  assert.equal(stale.stale, true);
+  assert.equal(stale.mark, null);
+});
+
+test('main.js checkTeamLines uses decideLineLimit and no approval step', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'main.js'), 'utf8');
+  const body = src.slice(src.indexOf('function checkTeamLines('), src.indexOf('/** A running tab that can restart'));
+  assert.match(body, /TAC\.decideLineLimit\(/);
+  assert.match(body, /TAC\.withLineAccount\(/);
+  assert.doesNotMatch(body, /showMessageBox|confirm\(|dialog\./);
+});

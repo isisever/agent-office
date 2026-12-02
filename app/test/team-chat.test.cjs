@@ -59,7 +59,7 @@ test('a team id resolves to a synthetic project with its own folder', () => {
   P.setTeamRoot(root);
   const state = { projects: [], staff: [{ id: 'm1', name: 'Ada', accountId: 'acc2', model: 'sonnet' }] };
   const r = P.resolvePty(state, 'team:m1');
-  assert.equal(r.project.id, 'team:m1'); assert.equal(r.project.teamLine, 'm1'); assert.equal(r.project.accountId, 'acc2');
+  assert.equal(r.project.id, 'team:m1'); assert.equal(r.project.teamLine, 'm1'); assert.equal(r.project.accountId, undefined, 'outside a project: Default, not the member account');
   assert.equal(r.dir, path.join(root, 'm1')); assert.equal(r.tab, null);
   assert.equal(P.resolvePty(state, 'team:nobody'), null);
   assert.ok(Object.isFrozen(r.project));

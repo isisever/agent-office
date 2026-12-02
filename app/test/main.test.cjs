@@ -4814,20 +4814,15 @@ test('limit policy (v3.111): the home is checked against the project\'s own mode
   assert.deepEqual(PL.bossModelArgs(moved), ['--model', 'claude-sonnet-5-5']);
 });
 
-test('limit policy (v3.111): a desk on its own account does not take the project\'s second model', () => {
+test('limit policy (v3.111): every desk, a member\'s own account or not, follows the project and takes its second model', () => {
   const state = { accounts: [{ id: 'default' }, { id: 'b' }, { id: 'work' }], staff: [{ id: 's1', name: 'Ada', accountId: 'work' }, { id: 's2', name: 'Bo' }],
     projects: [{ id: 'p', dir: '/x', accountId: 'b', homeAccount: 'default', fallbackModel: 'claude-sonnet-5-5', bossModel: 'claude-opus-5-5', tabs: [{ n: 2, staffId: 's1' }, { n: 3, staffId: 's2' }, { n: 4, staffId: 's1' }] }] };
-  const own = PL.resolvePty(state, 'p:2').project;
-  assert.equal(own.accountId, 'work');
-  assert.equal(own.fallbackModel, undefined);
-  assert.deepEqual(PL.bossModelArgs(own), ['--model', 'claude-opus-5-5']);
-  // a desk without an account of its own follows the project, the second model too
-  assert.deepEqual(PL.bossModelArgs(PL.resolvePty(state, 'p:3').project), ['--model', 'claude-sonnet-5-5']);
-  assert.deepEqual(PL.bossModelArgs(PL.resolvePty(state, 'p').project), ['--model', 'claude-sonnet-5-5']);
-  // the member's account equal to the project's: it still does not follow (followsProjectAccount), so no second model
-  const same = { ...state, staff: [{ id: 's1', name: 'Ada', accountId: 'b' }] };
-  assert.equal(PL.followsProjectAccount(same, 'p:4'), false);
-  assert.deepEqual(PL.bossModelArgs(PL.resolvePty(same, 'p:4').project), ['--model', 'claude-opus-5-5']);
+  for (const id of ['p', 'p:2', 'p:3', 'p:4']) {
+    const seen = PL.resolvePty(state, id).project;
+    assert.equal(seen.accountId, 'b', `${id} runs on the project's account`);
+    assert.equal(PL.followsProjectAccount(state, id), true);
+    assert.deepEqual(PL.bossModelArgs(seen), ['--model', 'claude-sonnet-5-5'], `${id} takes the second model`);
+  }
 });
 
 test('limit policy (v3.111): main.js keeps another model\'s hit as a mark only, and types the carry-on only into a ready tab', () => {
