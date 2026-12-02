@@ -13,9 +13,9 @@ const appDir = path.join(__dirname, '..');
 const input = () => import('../src/voice-input.mjs');
 
 test('normalizeSettings: defaults, known values pass, unknown ones fall back', () => {
-  assert.deepEqual(VC.normalizeSettings(undefined), { enabled: true, language: 'auto', model: 'large-v3-turbo-q5_0', sendAfter: false, shortcut: 'ctrl+space', convEnabled: false, convVoice: '', convRate: 1, convAutoListen: true });
+  assert.deepEqual(VC.normalizeSettings(undefined), { enabled: true, language: 'auto', model: 'large-v3-turbo-q5_0', sendAfter: false, shortcut: 'ctrl+space', convEnabled: false, convVoice: '', convRate: 1, convAutoListen: true, convVoiceBargeIn: false });
   assert.deepEqual(VC.normalizeSettings({ enabled: false, language: 'tr', model: 'small-q5_1', sendAfter: true, shortcut: 'off' }),
-    { enabled: false, language: 'tr', model: 'small-q5_1', sendAfter: true, shortcut: 'off', convEnabled: false, convVoice: '', convRate: 1, convAutoListen: true });
+    { enabled: false, language: 'tr', model: 'small-q5_1', sendAfter: true, shortcut: 'off', convEnabled: false, convVoice: '', convRate: 1, convAutoListen: true, convVoiceBargeIn: false });
   const bad = VC.normalizeSettings({ enabled: 'yes', language: 'de', model: 'toString', sendAfter: 1, shortcut: 'cmd+space' });
   assert.deepEqual(bad, VC.normalizeSettings({}));
 });
@@ -477,4 +477,10 @@ test('finish with { mode: "conversation" } falls back to the settings model when
   v.chunk(id, second());
   const r = await v.finish(id, { mode: 'conversation' });
   assert.deepEqual(r, { ok: true, text: 'hello there', model: 'fake' });
+});
+
+test('normalizeSettings: convVoiceBargeIn is a boolean that defaults to false', () => {
+  assert.equal(VC.normalizeSettings({}).convVoiceBargeIn, false);
+  assert.equal(VC.normalizeSettings({ convVoiceBargeIn: true }).convVoiceBargeIn, true);
+  assert.equal(VC.normalizeSettings({ convVoiceBargeIn: 'yes' }).convVoiceBargeIn, false);
 });

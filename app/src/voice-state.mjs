@@ -1,4 +1,5 @@
 // Voice conversation state machine (pure; tested with node --test app/test/voice-state.test.cjs).
+// Optional barge-in (bargeIn: true): the microphone stays open while the reply is spoken and sustained speech stops it.
 // States: off, listening, thinking, speaking, error. Half-duplex: the microphone is closed while the reply is spoken and
 // for GATE_MS after it; a transcript that is the reply echoing back into the microphone is dropped.
 
@@ -25,7 +26,7 @@ function isEcho(heard, spoken) {
 }
 
 /** @returns {{ state: string, spoken: string, gateUntil: number, error: string }} */
-const initial = () => ({ state: 'off', spoken: '', gateUntil: 0, error: '' });
+const initial = (opts = {}) => ({ state: 'off', spoken: '', gateUntil: 0, error: '', bargeIn: opts.bargeIn === true });
 
 /** True when the microphone may be open (listening and past the gate). */
 const micOpen = (m, now) => m.state === 'listening' && now >= m.gateUntil;
@@ -41,6 +42,12 @@ function step(m, ev) {
     case 'toggle':
       if (m.state === 'off' || m.state === 'error') return to({ state: 'listening', error: '', gateUntil: 0 }, [{ type: 'listen' }]);
       return to({ state: 'off', error: '' }, [{ type: 'stop-listen' }, { type: 'stop-speech' }]);
+    case 'config':
+      return to({ bargeIn: ev.bargeIn === true });
+    case 'barge':
+      // talk-over: the mic is already open (it stayed open during speech), so only the speech stops
+      if (m.state !== 'speaking' || !m.bargeIn) return to({}, []);
+      return to({ state: 'listening', gateUntil: 0 }, [{ type: 'stop-speech' }]);
     case 'tap-orb':
       if (m.state === 'speaking') return to({ state: 'listening', gateUntil: 0 }, [{ type: 'stop-speech' }, { type: 'listen' }]);
       return step(m, { type: 'toggle' });
@@ -54,7 +61,8 @@ function step(m, ev) {
     case 'reply':
       if (m.state !== 'thinking') return to({}, []);
       if (!norm(ev.text)) return to({ state: 'listening', gateUntil: 0 }, [{ type: 'listen' }]);
-      return to({ state: 'speaking', spoken: String(ev.text), gateUntil: Number.MAX_SAFE_INTEGER }, [{ type: 'speak', text: String(ev.text) }]);
+      return to({ state: 'speaking', spoken: String(ev.text), gateUntil: Number.MAX_SAFE_INTEGER },
+        m.bargeIn ? [{ type: 'speak', text: String(ev.text) }, { type: 'listen' }] : [{ type: 'speak', text: String(ev.text) }]);
     case 'spoken':
       if (m.state !== 'speaking') return to({}, []);
       return to({ state: 'listening', gateUntil: ev.now + GATE_MS }, [{ type: 'listen' }]);

@@ -5,19 +5,19 @@
 // The state machine (src/voice-state.mjs) decides; this file only does the I/O its effects ask for.
 import { t, onLang } from './i18n.js';
 import { initial, step } from '../src/voice-state.mjs';
-import { createVad, rmsOf } from '../src/voice-vad.mjs';
+import { createVad, createBargeDetector, rmsOf } from '../src/voice-vad.mjs';
 import { detectLang, pickVoice } from '../src/voice-tts.mjs';
 import { clampRate, orbState, blockMs, voiceOptions } from '../src/voice-conv.mjs';
 
 const voiceApi = () => window.agentOffice?.voice || null;
 const THINK_TIMEOUT_MS = 180000;
 
-/** @type {{ convEnabled: boolean, convVoice: string, convRate: number, convAutoListen: boolean }} */
-let conv = { convEnabled: false, convVoice: '', convRate: 1, convAutoListen: true };
+/** @type {{ convEnabled: boolean, convVoice: string, convRate: number, convAutoListen: boolean, convVoiceBargeIn: boolean }} */
+let conv = { convEnabled: false, convVoice: '', convRate: 1, convAutoListen: true, convVoiceBargeIn: false };
 let model = initial();
 /** @type {string} the chat the conversation talks to */
 let chatId = '';
-/** @type {{ id: string, stream: MediaStream, ctx: AudioContext, vad: ReturnType<typeof createVad>, dead: boolean } | null} */
+/** @type {{ id: string, stream: MediaStream, ctx: AudioContext, vad: ReturnType<typeof createVad>, barge: ReturnType<typeof createBargeDetector>, dead: boolean } | null} */
 let cap = null;
 let listenToken = 0;
 let speechToken = 0;
@@ -65,7 +65,7 @@ function dispatch(ev) {
 
 function run(e) {
   switch (e.type) {
-    case 'listen': void startListening(); break;
+    case 'listen': stopCapture(true); void startListening(); break;   // a capture left open during speech is dropped: it holds the spoken reply
     case 'stop-listen': stopCapture(true); break;
     case 'stop-speech': speechToken++; window.speechSynthesis?.cancel(); break;
     case 'send': void sendText(e.text); break;
@@ -89,22 +89,27 @@ async function startListening() {
   const token = ++listenToken;
   const wait = Math.max(0, model.gateUntil - Date.now());
   if (wait && wait < 5000) await new Promise((res) => setTimeout(res, wait));   // the half-duplex gate after speech
-  if (token !== listenToken || model.state !== 'listening') return;
+  const mayListen = () => model.state === 'listening' || (model.state === 'speaking' && model.bargeIn);
+  if (token !== listenToken || !mayListen()) return;
   const v = voiceApi();
   const r = await v?.start().catch(() => null);
-  if (token !== listenToken || model.state !== 'listening') { if (r?.ok) v.cancel(r.id); return; }
+  if (token !== listenToken || !mayListen()) { if (r?.ok) v.cancel(r.id); return; }
   if (!r?.ok) { dispatch({ type: 'error', reason: r?.error || 'failed' }); return; }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     const ctx = new AudioContext();
     await ctx.audioWorklet.addModule(new URL('./voice-worklet.js', import.meta.url).href);
     const node = new AudioWorkletNode(ctx, 'voice-capture');
-    const c = { id: r.id, stream, ctx, vad: createVad(), dead: false };
+    const c = { id: r.id, stream, ctx, vad: createVad(), barge: createBargeDetector(), dead: false };
     if (token !== listenToken) { for (const tr of stream.getTracks()) tr.stop(); ctx.close().catch(() => {}); v.cancel(r.id); return; }
     node.port.onmessage = (ev) => {
       if (c.dead || !(ev.data instanceof ArrayBuffer)) return;
       v.chunk(c.id, ev.data);
       const pcm = new Int16Array(ev.data);
+      if (model.state === 'speaking') {   // barge-in: the reply is being spoken, only watch for sustained speech
+        if (c.barge.feed(rmsOf(pcm), blockMs(pcm.length))) { c.vad = createVad(); dispatch({ type: 'barge' }); }
+        return;
+      }
       const verdict = c.vad.feed(rmsOf(pcm), blockMs(pcm.length));
       if (verdict === 'end') void endTurn(c);
       else if (verdict === 'timeout') { stopCapture(true); dispatch({ type: 'reset' }); }   // nobody spoke: end the conversation
@@ -211,7 +216,9 @@ function applyConv(s) {
     convVoice: String(s.convVoice || ''),
     convRate: clampRate(s.convRate ?? 1),
     convAutoListen: s.convAutoListen !== false,
+    convVoiceBargeIn: s.convVoiceBargeIn === true,
   };
+  if (model.bargeIn !== conv.convVoiceBargeIn) model = { ...model, bargeIn: conv.convVoiceBargeIn };
   if (!conv.convEnabled && model.state !== 'off') end();
   paint();
 }
@@ -247,6 +254,8 @@ function renderRows() {
   rows.rateValue.textContent = `${clampRate(rows.rate.value).toFixed(2)}x`;
   rows.autoLabel.textContent = t('voice.conv.autoListen');
   rows.auto.checked = conv.convAutoListen;
+  rows.bargeLabel.textContent = t('voice.conv.bargeIn');
+  rows.barge.checked = conv.convVoiceBargeIn;
 }
 
 /** The conversation rows (Settings → Voice); null without the voice bridge. */
@@ -264,7 +273,11 @@ export function conversationControls() {
       onchange: (e) => save({ convRate: clampRate(e.target.value) }) });
     const autoLabel = h('span', {});
     const auto = h('input', { type: 'checkbox', class: 'sb-check', onchange: (e) => save({ convAutoListen: e.target.checked }) });
+    const bargeLabel = h('span', {});
+    const barge = h('input', { type: 'checkbox', class: 'sb-check', onchange: (e) => save({ convVoiceBargeIn: e.target.checked }) });
     rows = {
+      bargeLabel, barge,
+      bargeRow: h('label', { class: 'sb-botcolor sb-langrow' }, bargeLabel, barge),
       enabledLabel, enabled, voiceLabel, voice, rateLabel, rate, rateValue, autoLabel, auto,
       enabledRow: h('label', { class: 'sb-botcolor sb-langrow' }, enabledLabel, enabled),
       voiceRow: h('div', { class: 'sb-botcolor sb-langrow' }, voiceLabel, voice),
@@ -280,5 +293,5 @@ export function conversationControls() {
 
 export function conversationRows() {
   const r = conversationControls();
-  return r ? [r.enabledRow, r.voiceRow, r.rateRow, r.autoRow] : [];
+  return r ? [r.enabledRow, r.voiceRow, r.rateRow, r.autoRow, r.bargeRow] : [];
 }
