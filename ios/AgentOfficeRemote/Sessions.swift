@@ -180,7 +180,7 @@ struct ProjectView: View {
           Text(w.label).font(.caption.weight(.medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
           Spacer(minLength: 0)
           Text(relativeTime(w.date)).font(.caption2).foregroundColor(Theme.muted)
-        }.padding(.leading, Space.l)
+        }.padding(.leading, Space.l + Space.m)
       }
       let more = detail.closedTotal - detail.closedWorkers.count - detail.closedSessions.count
       if more > 0 {
@@ -205,7 +205,7 @@ struct ProjectView: View {
         Text(w.label).font(.caption.weight(.medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
         Spacer(minLength: 0)
         Text("Running").font(.caption2).foregroundColor(Theme.working)
-      }.padding(.leading, Space.l)
+      }.padding(.leading, Space.l + Space.m)
     }
   }
 
@@ -236,6 +236,7 @@ struct ProjectView: View {
         if s.canOpen { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted) }
       }
       .card()
+      .padding(.leading, Space.m)   // sessions read as children of their project
   }
 }
 

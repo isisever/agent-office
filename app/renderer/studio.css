@@ -987,7 +987,12 @@ body.studio #studio-sidebar .st-acct {
 body.studio #studio-sidebar .st-proj .st-spin, body.studio #studio-sidebar .st-proj .st-wait { flex: 0 0 auto; margin-top: 8px; }
 body.studio #studio-sidebar .st-group-head:focus-visible, body.studio #studio-sidebar .st-caret:focus-visible { outline: 2px solid var(--st-accent); outline-offset: -2px; }
 /* sessions sit one small step in, not a nesting container; session titles wrap too */
-body.studio #studio-sidebar .st-group .st-session { padding-left: 28px; }
+body.studio #studio-sidebar .st-group .st-session { padding-left: 14px; }
+/* sessions read as children of their project: indented block with a faint guide line, dimmer smaller titles */
+body.studio #studio-sidebar .st-group .st-session, body.studio #studio-sidebar .st-group .st-sub { margin-left: 16px; margin-bottom: 0; border-left: 1px solid var(--st-select); border-radius: 0 6px 6px 0; }
+body.studio #studio-sidebar .st-group .st-sub { padding-left: 14px; }
+body.studio #studio-sidebar .st-group .st-session .st-title { font-size: 12.5px; color: var(--st-muted); font-weight: 400; }
+body.studio #studio-sidebar .st-group .st-session.active .st-title, body.studio #studio-sidebar .st-group .st-session:hover .st-title { color: var(--st-text); }
 body.studio #studio-sidebar .st-group .st-session .st-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.3; padding: 3px 0; }
 /* group headings are light section labels */
 body.studio #studio-sidebar .st-sect-head { font-weight: 600; font-size: 12px; line-height: 1.2; color: var(--st-text); text-transform: none; letter-spacing: 0; background: none; }
