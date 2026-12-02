@@ -146,6 +146,20 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   headTitle.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); renameStart(); } });
   document.getElementById('titlebar')?.append(header);
   document.getElementById('body')?.prepend(bar);
+  // Collapsible sidebar, like the scene's arrow: the state is kept per viewer in localStorage; the strip stays to reopen
+  const SIDE_KEY = 'studioSidebarCollapsed';
+  const sideToggle = /** @type {HTMLButtonElement} */ (el('button', { id: 'studio-sidebar-toggle', type: 'button', hidden: true }));
+  const setSideCollapsed = (/** @type {boolean} */ collapsed) => {
+    document.body.classList.toggle('studio-side-collapsed', collapsed);
+    try { localStorage.setItem(SIDE_KEY, collapsed ? '1' : '0'); } catch { /* storage off */ }
+    sideToggle.textContent = collapsed ? '\u25B6' : '\u25C0';
+    sideToggle.title = sideToggle.ariaLabel = collapsed ? t('studio.showSidebar') : t('studio.hideSidebar');
+    bar.toggleAttribute('inert', collapsed);
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 220);   // refit the terminal once the width settled
+  };
+  sideToggle.addEventListener('click', () => setSideCollapsed(!document.body.classList.contains('studio-side-collapsed')));
+  bar.after(sideToggle);
+  try { setSideCollapsed(localStorage.getItem(SIDE_KEY) === '1'); } catch { setSideCollapsed(false); }
   document.getElementById('terminal')?.append(start);
   // v3.122 Studio's Settings page (renderer/studio-settings.js), in the main region over the chat
   const settingsPage = mountSettingsPage({
@@ -1385,7 +1399,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       on = Boolean(value);
       document.body.classList.toggle('studio', on);
       if (!on) { document.body.classList.remove('studio-board'); closePalette(); hidePanel(); settingsPage.close(); teamPage.close(); }
-      bar.hidden = !on;
+      bar.hidden = !on; sideToggle.hidden = !on;
       header.hidden = !on;
       menu.hidden = true;
       starting = false;
