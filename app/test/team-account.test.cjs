@@ -73,3 +73,64 @@ test('main.js checkTeamLines uses decideLineLimit and no approval step', () => {
   assert.match(body, /TAC\.withLineAccount\(/);
   assert.doesNotMatch(body, /showMessageBox|confirm\(|dialog\./);
 });
+
+test('unknown usage ranks after accounts with a known reading', () => {
+  const order = TA.orderByRemaining([acc('unk', null), acc('full', 90), acc('empty', 5)], NOW).map((a) => a.id);
+  assert.deepEqual(order, ['empty', 'full', 'unk']);
+  const marks = { default: { at: NOW, until: NOW + 3_600_000, firmUntil: NOW + 3_600_000 } };
+  assert.equal(TA.planLineMove({ current: 'default', accounts: [acc('default', 100), acc('unk', null), acc('full', 90)], marks, now: NOW }).id, 'full');
+});
+
+test('self reset: no other account free but the current one is free again -> selfFree (also when the hit is stale)', () => {
+  const hit = { at: NOW - 10_000, resetsAt: NOW - 1000, type: null, text: '' };   // already reset
+  const d = TA.decideLineLimit({ hit, current: 'default', accounts: [acc('default', 10)], model: null, now: NOW });
+  assert.equal(d.stale, true);
+  assert.equal(d.plan.id, undefined);
+  assert.equal(d.selfFree, true);
+  const live = { at: NOW, resetsAt: NOW + 3_600_000, type: null, text: '' };
+  const d2 = TA.decideLineLimit({ hit: live, current: 'default', accounts: [acc('default', 100)], model: null, now: NOW });
+  assert.equal(d2.selfFree, false, 'still limited: wait');
+  assert.ok(d2.plan.wait);
+});
+
+test('null line model: a model-only hit moves A->B once and does not ping-pong back to A', () => {
+  const hit = { at: NOW, resetsAt: NOW + 3_600_000, type: 'opus', text: "You've hit your Opus limit" };
+  const accounts = [acc('a', 50), acc('b', 40)];
+  const fam = require('../src/fallback.js').limitFamily(hit);
+  const d1 = TA.decideLineLimit({ hit, current: 'a', accounts, model: null, now: NOW });
+  if (!fam) { assert.equal(d1.plan.id, 'b'); return; }
+  assert.equal(d1.plan.id, 'b');
+  const FB = require('../src/fallback.js');
+  const modelMarks = { [FB.modelMarkKey('a', fam)]: d1.mark };
+  const hitB = { at: NOW + 5000, resetsAt: NOW + 3_600_000, type: 'opus', text: hit.text };
+  const d2 = TA.decideLineLimit({ hit: hitB, current: 'b', accounts, model: null, modelMarks, now: NOW + 5000 });
+  assert.notEqual(d2.plan?.id, 'a', 'A is still limited for that model');
+});
+
+test('another model family hit keeps the line in place (sub-agent limit)', () => {
+  const FB = require('../src/fallback.js');
+  const hit = { at: NOW, resetsAt: NOW + 3_600_000, type: 'opus', text: "You've hit your Opus limit" };
+  if (!FB.limitFamily(hit)) return;
+  const d = TA.decideLineLimit({ hit, current: 'a', accounts: [acc('a', 50), acc('b', 40)], model: 'claude-sonnet-4-5', now: NOW });
+  assert.equal(d.keep, true);
+  assert.ok(d.mark, 'the mark is kept');
+});
+
+test('teamAccounts persistence round-trip drops gone accounts and Default', () => {
+  const accounts = [{ id: 'default' }, { id: 'a' }];
+  const raw = JSON.parse(JSON.stringify(TA.withLineAccount({ accounts }, 's-1', 'a').teamAccounts));
+  assert.deepEqual(TA.normalizeTeamAccounts({ ...raw, 's-2': 'gone', 's-3': 'default', 's-4': 7 }, accounts), { 's-1': 'a' });
+  assert.deepEqual(TA.normalizeTeamAccounts(null, accounts), {});
+  assert.deepEqual(TA.normalizeTeamAccounts([1], accounts), {});
+});
+
+test('migration: personal workspaces move to Default once; normal projects untouched; second run is a no-op', () => {
+  const s0 = { projects: [{ id: 'p', accountId: 'work' }, { id: 'me', staffOwner: 's-1', accountId: 'work', homeAccount: 'default' }, { id: 'me2', staffOwner: 's-2' }] };
+  const s1 = TA.migratePersonal(s0);
+  assert.equal(s1.personalAcctMigrated, true);
+  assert.equal(s1.projects[0].accountId, 'work');
+  assert.equal(s1.projects[1].accountId, 'default');
+  assert.equal(s1.projects[1].homeAccount, undefined);
+  const s2 = TA.migratePersonal({ ...s1, projects: [{ ...s1.projects[1], accountId: 'work' }] });
+  assert.equal(s2.projects[0].accountId, 'work', 'flag set: no repeat');
+});

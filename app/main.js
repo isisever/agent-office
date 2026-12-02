@@ -4765,7 +4765,7 @@ function checkLimits() {
       if (FB.retryGate(retryAt.get(p.id), { hitAt: hitStamp(hits), now })) onLimit(p, account, hits, now, hitStamp(hits));
     } else if (stuckShown.has(p.id) && !FB.limitedUntil({ usage: usages.get(account.id), mark: limitMarks()[account.id], now })) {
       clearStuck(p);   // the limit reset: the strip goes
-    } else if (returning && p.homeAccount) maybeReturn(p, account, now);
+    } else if (returning && p.homeAccount && !p.staffOwner) maybeReturn(p, account, now);
   }
   if (fallbackOn()) checkTeamLines(now);
 }
@@ -4790,25 +4790,36 @@ function checkTeamLines(now) {
     recordLimitHits(account, hits, now);
     if (!FB.retryGate(retryAt.get(id), { hitAt: hitStamp(hits), now })) continue;
     scanUsage();
-    const fam = FB.limitFamily(hit);
-    const decision = TAC.decideLineLimit({ hit, current: account.id, accounts: fallbackAccounts(), model: r.project.bossModel || null, marks: fam ? limitMarks() : limitMarks(), modelMarks: modelMarks(), now });
-    if (decision.mark) { if (fam) setModelMark(account.id, fam, decision.mark); else setLimitMark(account.id, decision.mark); }
+    const model = currentModel(r.project, account, [id]);
+    const decision = TAC.decideLineLimit({ hit, current: account.id, accounts: fallbackAccounts(), model, marks: limitMarks(), modelMarks: modelMarks(), now });
+    if (decision.mark) { if (decision.family) setModelMark(account.id, decision.family, decision.mark); else setLimitMark(account.id, decision.mark); }
+    if (decision.keep) { limitDone.add(`${id}|${hit.at}`); continue; }   // another model's own limit: the line stays
     const plan = decision.plan;
-    if (!plan.id) { retryAt.set(id, FB.retryEntry({ wait: plan.wait, hitAt: hitStamp(hits), now })); continue; }   // wait for the earliest reset
+    if (!plan.id) {
+      if (decision.selfFree) {   // the current account resets first: the line carries on where it is
+        if (tabStateOf(id) === 'ready' && typePrompt(id, R.UNFINISHED_PROMPT)) { limitDone.add(`${id}|${hit.at}`); retryAt.delete(id); }
+        continue;
+      }
+      retryAt.set(id, FB.retryEntry({ wait: plan.wait, hitAt: hitStamp(hits), now }));   // wait for the earliest reset
+      continue;
+    }
     const to = accountById(plan.id);
     if (!to) continue;
     limitDone.add(`${id}|${hit.at}`);
     retryAt.delete(id);
-    const memberId = TC.staffIdOf(id);
-    const sid = lastSid.get(id) || '';
-    killPty(id);
-    state = TAC.withLineAccount(state, memberId, to.id);
-    saveState();
-    const moved = P.resolvePty(state, id);
-    if (moved) moveProjectFiles(moved.project, account);
-    startPty(id, { resume: true, ...(validSid(sid) ? { sessionId: validSid(sid) } : {}), prompt: R.UNFINISHED_PROMPT });
-    notify(r.project.name, T('main.fallbackSwitchedTo', { from: accountName(account), to: accountName(to), limit: limitLabel(hits), model: modelLabel(r.project.bossModel || null), why: T('main.fallbackWhySame', { model: modelLabel(r.project.bossModel || null) }) }), id);
+    moveTeamLine(id, account, to);
+    notify(r.project.name, T('main.fallbackSwitchedTo', { from: accountName(account), to: accountName(to), limit: limitLabel(hits), model: modelLabel(model), why: T('main.fallbackWhySame', { model: modelLabel(model) }) }), id);
   }
+}
+/** Restart a member's chat line on another account (its conversation resumes there). */
+function moveTeamLine(id, from, to) {
+  const sid = lastSid.get(id) || '';
+  killPty(id);
+  state = TAC.withLineAccount(state, TC.staffIdOf(id), to.id);
+  saveState();
+  const moved = P.resolvePty(state, id);
+  if (moved) moveProjectFiles(moved.project, from);
+  startPty(id, { resume: true, ...(validSid(sid) ? { sessionId: validSid(sid) } : {}), prompt: R.UNFINISHED_PROMPT });
 }
 // v3.111 owner policy, fully automatic (FB.planLimitMove): the explicit backup, then the same model on the other
 // accounts in order, then the second model (the project's setting; default the next model below) on them, else wait
@@ -4834,7 +4845,7 @@ function onLimit(p, account, hits, now, hitAt = 0) {
   const second = FB.secondModel({ current: model, setting: P.limitModelOf(p), order: P.MODEL_ORDER });
   // the project's own model (the one its home runs): not the second model it may run now
   const own = P.fallbackModelOf(p) ? P.bossModelOf(p) : model;
-  const plan = FB.planLimitMove({ choice: P.backupOf(p), model, own, second, current: account.id, home: p.homeAccount || null, accounts: p.staffOwner ? TAC.orderByRemaining(fallbackAccounts(), now) : fallbackAccounts(), marks: limitMarks(), modelMarks: modelMarks(), now });
+  const plan = FB.planLimitMove({ choice: p.staffOwner ? null : P.backupOf(p), model, own, second, current: account.id, home: p.staffOwner ? null : p.homeAccount || null, accounts: p.staffOwner ? TAC.orderByRemaining(fallbackAccounts(), now) : fallbackAccounts(), marks: limitMarks(), modelMarks: modelMarks(), now });
   const limit = limitLabel(hits);
   if (!plan.id) {
     const selfFree = !FB.limitedUntil({ usage: usages.get(account.id), mark: limitMarks()[account.id], now }) && !FB.modelLimitedUntil(modelMarks(), account.id, fam, now);
@@ -6415,6 +6426,7 @@ ipcMain.handle('accounts:remove', (_e, id) => {
   const from = accountById(id);
   const r = A.removeAccount(state, id);
   if (r.state === state || !from) return;
+  const lines = [...terms.keys()].filter((k) => TC.isTeamLineId(k) && TAC.lineAccountOf(state, TC.staffIdOf(k)) === id);   // member lines running on it
   killPty(A.loginPtyId(id));
   auths.delete(id);
   usages.delete(id);
@@ -6422,6 +6434,13 @@ ipcMain.handle('accounts:remove', (_e, id) => {
   try { fs.rmSync(path.join(usageRoot(), id), { recursive: true, force: true }); } catch {}
   commit(r.state.staff ? { ...r.state, staff: ST.dropAccount(r.state.staff, id) } : r.state, { accounts: true });   // v3.83 its members use their projects' accounts
   for (const pid of r.moved) moveProject(pid, from);
+  state = { ...state, teamAccounts: TAC.normalizeTeamAccounts(state.teamAccounts, state.accounts) };
+  for (const k of lines) {   // staff account rule: a running line moves to the best remaining account
+    const plan = TAC.planLineMove({ current: id, accounts: fallbackAccounts(), marks: limitMarks(), modelMarks: modelMarks() });
+    const to = (plan.id && accountById(plan.id)) || accountById('default');
+    if (to) moveTeamLine(k, from, to);
+  }
+  saveState();
 });
 
 ipcMain.handle('accounts:refreshAuth', async (_e, id) => {
@@ -9054,6 +9073,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   const mig = MS.migrateConnections(raw.projects, raw.mcpServers);
   const base = P.normalizeState({ ...raw, projects: mig.projects });
   state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(SP.cleanIds(raw.subagentPacks) ? { subagentPacks: SP.cleanIds(raw.subagentPacks) } : {}), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}), ...(VPN.normalizeConsent(raw.vpnConsent).length ? { vpnConsent: VPN.normalizeConsent(raw.vpnConsent), ...(typeof raw.vpnConsentMac === 'string' ? { vpnConsentMac: raw.vpnConsentMac.slice(0, 80) } : {}) } : {}), ...(AUTHN.normalizeMeta(raw.authenticator).length ? { authenticator: AUTHN.normalizeMeta(raw.authenticator), ...(typeof raw.authenticatorMac === 'string' ? { authenticatorMac: raw.authenticatorMac.slice(0, 80) } : {}) } : {}), ...(Object.keys(VMFA.normalizeMfa(raw.vpnMfa)).length ? { vpnMfa: VMFA.normalizeMfa(raw.vpnMfa), ...(typeof raw.vpnMfaMac === 'string' ? { vpnMfaMac: raw.vpnMfaMac.slice(0, 80) } : {}) } : {}) };
+  state = TAC.migratePersonal({ ...state, teamAccounts: TAC.normalizeTeamAccounts(raw.teamAccounts, state.accounts), personalAcctMigrated: raw.personalAcctMigrated === true });   // staff account rules
   state = { ...state, depsAttempt: DEPS.normalizeAttempt(raw.depsAttempt) || undefined };   // first-run setup: a failed attempt turns auto-install off
   state = { ...state, voice: VC.normalizeSettings(raw.voice) };   // v3.119 voice input settings
   for (const id of GS.cleanTermTabs(raw.termTabs, state.projects.flatMap((p) => P.ptyIdsOf(p)))) termTabs.add(id);   // v3.110
