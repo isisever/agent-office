@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createWinFirewall, addRuleArgs, rulePrograms, ruleCovers, skipReason, RULE_NAME } = require('../src/win-firewall.js');
+const { createWinFirewall, addRuleArgs, rulePrograms, ruleCovers, skipReason, elevatedScript, RULE_NAME, UAC_DECLINED } = require('../src/win-firewall.js');
 
 const mk = (codes, over = {}) => {
   const calls = [];
@@ -33,8 +33,9 @@ test('rule missing: one elevated add, with the installer rule spec, and not repe
   assert.strictEqual(calls.length, 2);
   const script = Buffer.from(calls[1][1][3], 'base64').toString('utf16le');
   assert.ok(script.includes('-Verb RunAs'));
-  assert.ok(script.includes(addRuleArgs('C:\\Users\\a b\\Agent Office.exe')));
-  assert.match(script, /profile=private,domain protocol=UDP/);
+  const inner = Buffer.from(/'-EncodedCommand','([^']+)'/.exec(script)[1], 'base64').toString('utf16le');
+  assert.ok(inner.includes(addRuleArgs('C:\\Users\\a b\\Agent Office.exe')));
+  assert.match(inner, /profile=private,domain protocol=UDP/);
   assert.strictEqual(await fw.ensure(), 'skipped');   // still missing, but asked already
   assert.strictEqual(calls.length, 3);                // only the check ran again
 });
@@ -80,4 +81,42 @@ test('skipReason: declined is final, the same version is not retried, a new vers
 test('an exec that throws never throws out of ensure', async () => {
   const fw = createWinFirewall({ platform: 'win32', exec: async () => { throw new Error('boom'); }, execPath: 'x', version: '1', stateFile: path.join(os.tmpdir(), 'wfw-none', 's.json') });
   assert.strictEqual(await fw.ensure(), 'skipped');
+});
+
+const exe = 'C:\\Users\\a b\\Agent Office.exe';
+
+test('German-labeled output: a rule with our name and the same path is present, a clearly different clean path is not', () => {
+  const de = (p) => `Regelname:                            Agent Office P2P\r\nAktiviert:                            Ja\r\nProgramm:                             ${p}\r\nProtokoll:                            UDP\r\n`;
+  assert.strictEqual(ruleCovers({ code: 0, out: de(exe) }, exe), true);
+  assert.strictEqual(ruleCovers({ code: 0, out: de('C:\\Old\\Agent Office.exe') }, exe), false);
+  assert.strictEqual(ruleCovers({ code: 0, out: 'Regelname: Agent Office P2P\r\nAktiviert: Ja\r\n' }, exe), true, 'no parsable program line: by name');
+});
+
+test('garbled or non-ASCII path output never reads as a mismatch', () => {
+  const user = 'C:\\Users\\Sava\u015f\\AppData\\Local\\Programs\\Agent Office\\Agent Office.exe';
+  assert.strictEqual(ruleCovers({ code: 0, out: VERBOSE(user.replace('\u015f', '\ufffd')) }, user), true, 'replacement char from OEM decoding');
+  assert.strictEqual(ruleCovers({ code: 0, out: VERBOSE(user.replace('\u015f', '?')) }, user), true);
+  assert.strictEqual(ruleCovers({ code: 0, out: VERBOSE('C:\\Users\\Sava\u00fe\\x.exe') }, exe), true, 'garbled shown path');
+});
+
+test('the elevated script deletes the rule by name before adding it', () => {
+  const script = elevatedScript(exe);
+  const b64 = /'-EncodedCommand','([^']+)'/.exec(script)[1];
+  const inner = Buffer.from(b64, 'base64').toString('utf16le');
+  const del = inner.indexOf(`delete rule name="${RULE_NAME}"`);
+  const add = inner.indexOf('add rule');
+  assert.ok(del >= 0 && add > del, inner);
+  assert.ok(inner.includes(addRuleArgs(exe)));
+  assert.ok(script.includes(`exit ${UAC_DECLINED}`));
+});
+
+test('only a genuine UAC decline is remembered; a netsh failure retries next launch', async () => {
+  const f = mk([1, 1]);   // check misses, elevated add fails with code 1
+  assert.strictEqual(await f.fw.ensure(), 'failed');
+  assert.strictEqual(fs.existsSync(f.stateFile), false, 'failure not stored');
+  const again = createWinFirewall({ platform: 'win32', exec: async (file) => ({ code: file === 'netsh' ? 1 : 0 }), execPath: exe, version: '1.0.0', stateFile: f.stateFile });
+  assert.strictEqual(await again.ensure(), 'added', 'retried');
+  const d = mk([1, UAC_DECLINED]);
+  assert.strictEqual(await d.fw.ensure(), 'declined');
+  assert.strictEqual(JSON.parse(fs.readFileSync(d.stateFile, 'utf8')).result, 'declined');
 });
