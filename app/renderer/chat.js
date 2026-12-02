@@ -15,7 +15,7 @@ import { limitFlow } from '../src/chat-superseded.mjs';
 import { findPending, staleAfterTurn } from '../src/chat-pending.mjs';
 import { blocks as mdBlocks } from '../src/chat-md.mjs';
 import { pathNodes, markCode, linkFiles } from './file-links-ui.js';
-import { chipInfo, addChips, dropText, withMentions, splitMentions, pickerState, managerOffNote, modelChoices, modeChoices } from '../src/composer.mjs';
+import { enterSubmits, chipInfo, addChips, dropText, withMentions, splitMentions, pickerState, managerOffNote, modelChoices, modeChoices } from '../src/composer.mjs';
 import { icon } from './studio-icons.js';
 import { mountMailCard } from './mail-card.js';
 import { modePicker } from './mode-picker.js';
@@ -1459,6 +1459,8 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     fitInput();
     input.focus();
   }
+  let composedAt = 0;   // when the input method last committed text
+  input.addEventListener('compositionend', () => { composedAt = Date.now(); });
   input.addEventListener('input', () => { fitInput(); note(''); updateSlash(); updateAt(); });
   input.addEventListener('blur', () => setTimeout(() => { closeSlash(); closeAt(); }, 150));
   input.addEventListener('keydown', (e) => {
@@ -1478,7 +1480,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       }
     }
     // Enter sends, Shift+Enter is a new line; not while an input method is composing (Turkish/CJK IMEs)
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
+    if (enterSubmits(e, Date.now() - composedAt)) { e.preventDefault(); submit(); }
     else if (e.key === 'Escape' && replying) { e.preventDefault(); replyTo(''); }
     else if (e.key === 'Escape' && gui?.live.busy && (!studioOn() || !input.value.trim())) { e.preventDefault(); interrupt(); }   // v3.120 Studio: only from an empty input   // v3.108 Esc stops the turn, as in the terminal
   });

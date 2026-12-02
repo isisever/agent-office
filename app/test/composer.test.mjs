@@ -198,3 +198,13 @@ test('pickerState: a bypass-locked chat whose session reports another mode is fl
   // without a lock the reported mode wins over the last set one
   assert.equal(pickerState({ live: { busy: false }, asks: [] }, { mode: 'plan', reportedMode: 'acceptEdits' }).mode, 'acceptEdits');
 });
+
+test('enterSubmits: a plain Enter sends; Shift+Enter, composing, keyCode 229 and an Enter right after compositionend do not', () => {
+  assert.equal(C.enterSubmits({ key: 'Enter' }), true);
+  assert.equal(C.enterSubmits({ key: 'Enter', shiftKey: true }), false);
+  assert.equal(C.enterSubmits({ key: 'Enter', isComposing: true }), false);
+  assert.equal(C.enterSubmits({ key: 'Enter', isComposing: false, keyCode: 229 }), false);
+  assert.equal(C.enterSubmits({ key: 'Enter', keyCode: 13 }, 20), false);
+  assert.equal(C.enterSubmits({ key: 'Enter', keyCode: 13 }, 500), true);
+  assert.equal(C.enterSubmits({ key: 'a' }), false);
+});

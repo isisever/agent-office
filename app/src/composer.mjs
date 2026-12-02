@@ -200,3 +200,15 @@ export function selectPlan({ shownKey, key, focused, value, want, force = false 
   const rebuild = shownKey !== key;
   return { rebuild, setValue: rebuild || value !== want };
 }
+
+/**
+ * Does this Enter keydown submit the composer? Not Shift+Enter, and not one that belongs to an input method:
+ * isComposing, keyCode 229, or a keydown right after compositionend (some IMEs fire compositionend first, so the
+ * commit Enter arrives with isComposing false).
+ * @param {{ key: string, shiftKey?: boolean, isComposing?: boolean, keyCode?: number }} e
+ * @param {number} [sinceCompositionEnd] ms since the last compositionend (Infinity when none)
+ */
+export function enterSubmits(e, sinceCompositionEnd = Infinity) {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return false;
+  return !(sinceCompositionEnd < 100);
+}
