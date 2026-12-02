@@ -2095,3 +2095,5 @@ body.studio .chat-row .voice-orb:focus-visible { outline: 2px solid var(--st-acc
 @media (prefers-reduced-motion: reduce) { .voice-orb-core { animation: none !important; } }
 .voice-rate { width: 120px; }
 .st-set-range { width: 160px; }
+/* the spoken line of a voice reply: a subtle quote above the reply text */
+body.studio .chat-say { margin: 0 0 8px; padding: 0 0 0 10px; border-left: 2px solid var(--st-line, rgba(127,127,127,.35)); color: var(--st-dim, rgba(127,127,127,.9)); font-style: italic; font-size: .92em; line-height: 1.5; }

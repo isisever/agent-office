@@ -114,7 +114,9 @@ function chatItems(text, { sidechain = false } = {}) {
         const k = `${key}:${n}`;
         if (b?.type === 'text' && String(b.text || '').trim()) {
           // v3.170 the <say> block is never shown raw: it becomes `say` (the spoken lead line), the rest stays the text
-          const sx = j.isApiErrorMessage ? { say: '', rest: String(b.text), found: false } : VS.extractSay(b.text);
+          // only a closed leading block of a voice turn (the latest user line in this read carried the instruction; none seen: unknown, treated as voice)
+          const lastUser = [...out].reverse().find((o) => o.kind === 'user');
+          const sx = j.isApiErrorMessage || (lastUser && !lastUser.voice) ? { say: '', rest: String(b.text), found: false } : VS.extractSay(b.text);
           const body = sx.rest.trim() || sx.say;
           if (body) out.push({ key: k, at, kind: j.isApiErrorMessage ? 'error' : 'assistant', text: cut(body, TEXT_MAX), ...(sx.say && sx.rest.trim() ? { say: sx.say } : {}) });
         }

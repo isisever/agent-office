@@ -8,7 +8,7 @@
 import { t, hasText } from './i18n.js';
 import { fillAvatar } from './avatar-view.js';
 import { micButton } from './voice.js';
-import { orbButton } from './voice-conversation.js';
+import { orbButton, endConversationFor } from './voice-conversation.js';
 import { templatesButton } from './templates-ui.js';
 import { isFreeOption, liveStatus, openOnScreen, screenKey, mustUseTerminal } from '../src/tui-menu.mjs';
 import { slashQuery, matchCommands } from '../src/slash-match.mjs';
@@ -510,7 +510,11 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       if (it.images) body.append(h('div', { class: 'chat-images dim' }, t('chat.images', { count: it.images })));
       return message('user', it.text, body, ro);
     }
-    if (it.kind === 'assistant') return message('assistant', it.text, mdBody(it.text, ro || source ? null : runButton), ro);
+    if (it.kind === 'assistant') {
+      const body = mdBody(it.text, ro || source ? null : runButton);
+      if (it.say) body.prepend(h('blockquote', { class: 'chat-say' }, it.say));   // the spoken line of a voice reply, above the text
+      return message('assistant', it.text, body, ro);
+    }
     if (it.kind === 'error') return message('error', it.text, textBody(it.text), ro);
     if (it.kind === 'tool') {
       // v3.109 a file the tool worked on: Show in Finder (main allows only a path inside the tab's folder)
@@ -1539,6 +1543,6 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     paste: () => pasteFromMenu(),
     /** v3.112 a line under the input (why the Terminal button did not switch). */
     note: (text) => note(String(text || '')),
-    destroy() { mailCard.destroy(); offBash?.(); offVpnReq?.(); offVpnDone?.(); window.clearInterval(vpnTick); for (const id of bashRuns.keys()) api.chat.bashStop(id); shown = false; window.clearInterval(timer); window.clearInterval(menuTimer); document.removeEventListener('click', closeMore); el.remove(); },
+    destroy() { endConversationFor(ptyId); mailCard.destroy(); offBash?.(); offVpnReq?.(); offVpnDone?.(); window.clearInterval(vpnTick); for (const id of bashRuns.keys()) api.chat.bashStop(id); shown = false; window.clearInterval(timer); window.clearInterval(menuTimer); document.removeEventListener('click', closeMore); el.remove(); },
   };
 }

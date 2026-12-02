@@ -49,3 +49,52 @@ test('toggle off, errors and empty replies', () => {
   assert.equal(S.step(thinking, { type: 'reply', text: '  ' }).model.state, 'listening');
   assert.equal(S.step(on, { type: 'transcript', text: '  ', now: 5 }).model.state, 'listening');
 });
+
+test('a short confirmation is not dropped as an echo of a line that contains it', () => {
+  const said = 'Bunun için net bir "evet" demen gerekiyor.';
+  for (const word of ['Evet.', 'Evet', 'Başla.', 'Hayır', 'yes']) {
+    const m = { ...S.initial(), state: 'listening', spoken: said + ' Başlayayım mı? Shall I start? yes' };
+    const r = S.step(m, { type: 'transcript', text: word, now: 5000 });
+    assert.equal(r.effects.some((e) => e.type === 'send'), true, word);
+  }
+  assert.equal(S.isEcho('Evet.', said), false);
+  assert.equal(S.isEcho('Başla.', 'Başlayayım mı?'), false);
+  assert.equal(S.isEcho('net bir evet demen gerekiyor', said), true);   // a real echo is still dropped
+});
+
+test('barge-in: with bargeIn the mic opens during speech and talk-over stops the reply', () => {
+  const m0 = S.initial({ bargeIn: true });
+  const r = run([{ type: 'toggle' }, { type: 'transcript', text: 'bugün ne var', now: 0 }, { type: 'reply', text: 'Hiçbir şey yok.' }], m0);
+  assert.deepEqual(types(r).slice(-2), ['speak', 'listen']);
+  const b = S.step(r.model, { type: 'barge', now: 100 });
+  assert.equal(b.model.state, 'listening');
+  assert.deepEqual(b.effects.map((e) => e.type), ['stop-speech']);
+  assert.equal(S.micOpen(b.model, 100), true);
+  // the echo drop still applies to what the open mic heard of the reply itself
+  assert.equal(S.step(b.model, { type: 'transcript', text: 'hiçbir şey yok', now: 200 }).effects[0].why, 'echo');
+});
+test('barge-in off: no listen during speech and a barge event is ignored', () => {
+  const r = run([{ type: 'toggle' }, { type: 'transcript', text: 'a b', now: 0 }, { type: 'reply', text: 'Cevap burada.' }]);
+  assert.deepEqual(types(r).slice(-1), ['speak']);
+  assert.deepEqual(S.step(r.model, { type: 'barge', now: 1 }).effects, []);
+  assert.equal(S.step(r.model, { type: 'barge', now: 1 }).model.state, 'speaking');
+});
+test('barge detector needs sustained loud speech', async () => {
+  const { createBargeDetector } = await import('../src/voice-vad.mjs');
+  const d = createBargeDetector();
+  assert.equal(d.feed(0.2, 100), false);
+  assert.equal(d.feed(0.01, 100), false);   // a pause resets
+  assert.equal(d.feed(0.2, 100), false);
+  assert.equal(d.feed(0.2, 100), false);
+  assert.equal(d.feed(0.2, 100), true);
+});
+
+test('reply-error: back to listening with auto-listen, else idle, never speaking', () => {
+  const thinking = run([{ type: 'toggle' }, { type: 'transcript', text: 'bugün ne var', now: 1000 }]).model;
+  const a = S.step(thinking, { type: 'reply-error', autoListen: true });
+  assert.equal(a.model.state, 'listening');
+  assert.ok(!types(a).includes('speak'));
+  const b = S.step(thinking, { type: 'reply-error', autoListen: false });
+  assert.equal(b.model.state, 'off');
+  assert.equal(S.step(S.initial(), { type: 'reply-error', autoListen: true }).model.state, 'off');
+});

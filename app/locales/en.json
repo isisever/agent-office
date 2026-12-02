@@ -2415,6 +2415,7 @@
       "voiceAuto": "Best available",
       "rate": "Speaking speed",
       "autoListen": "Listen again after replies",
+      "bargeIn": "Interrupt by speaking (headphones)",
       "error": "Voice conversation stopped: {reason}",
       "orb": {
         "idle": "Start voice conversation",

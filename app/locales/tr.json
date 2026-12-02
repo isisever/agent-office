@@ -2387,6 +2387,7 @@
       "voiceAuto": "En iyi olan",
       "rate": "Konuşma hızı",
       "autoListen": "Yanıttan sonra tekrar dinle",
+      "bargeIn": "Konuşarak sözünü kes (kulaklıkla)",
       "error": "Sesli sohbet durdu: {reason}",
       "orb": {
         "idle": "Sesli sohbeti başlat",
