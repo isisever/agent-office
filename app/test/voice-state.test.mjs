@@ -1,6 +1,6 @@
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const S = require('../src/voice-state.js');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as S from '../src/voice-state.mjs';
 
 const run = (events, m = S.initial()) => events.reduce((acc, ev) => { const r = S.step(acc.model, ev); return { model: r.model, effects: [...acc.effects, ...r.effects] }; }, { model: m, effects: [] });
 const types = (r) => r.effects.map((e) => e.type);

@@ -1,7 +1,7 @@
 // Voice conversation state machine (pure; tested with node --test app/test/voice-state.test.cjs).
 // States: off, listening, thinking, speaking, error. Half-duplex: the microphone is closed while the reply is spoken and
 // for GATE_MS after it; a transcript that is the reply echoing back into the microphone is dropped.
-'use strict';
+
 
 const GATE_MS = 400;
 
@@ -61,4 +61,4 @@ function step(m, ev) {
   }
 }
 
-module.exports = { GATE_MS, initial, step, micOpen, isEcho, norm };
+export { GATE_MS, initial, step, micOpen, isEcho, norm };
