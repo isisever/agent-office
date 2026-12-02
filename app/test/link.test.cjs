@@ -1186,7 +1186,7 @@ test('v3.101 own: one state per device, every gate derives from it, and only the
   const raw = [{ pub: pubA, name: 'A', allowHandoff: true, allowAccounts: true },
     { pub: pubB, name: 'B', own: false, allowHandoff: true, allowAccounts: true, allowCommands: true, allowManage: true, allowSessions: true, trusted: true }];
   const d = C.normalizeDevices(raw);
-  assert.deepEqual(Object.keys(d[1]).sort(), ['addedAt', 'allowAccounts', 'allowHandoff', 'allowRemoteDesktop', 'name', 'own', 'pub']);   // the old switches are dropped
+  assert.deepEqual(Object.keys(d[1]).sort(), ['addedAt', 'allowAccounts', 'allowHandoff', 'allowRemoteDesktop', 'name', 'own', 'pub', 'shareClipboard']);   // the old switches are dropped
   for (const gate of ['mayCommand', 'mayRunUnattended', 'mayManage', 'maySessions', 'mayHandoff', 'mayAccounts']) {
     assert.equal(C[gate](d, S, pubA), true, `${gate} paired`);
     assert.equal(C[gate](d, S, pubB), false, `${gate} paused`);   // whatever the old switches in the file say

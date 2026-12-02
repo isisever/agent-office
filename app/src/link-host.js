@@ -130,14 +130,14 @@ function setupLink(d) {
     if (!got) { const e = new Error('the keys file is not a link keys file'); fail('keys-format', e); throw e; }
     const k = guard('keys-format', () => JSON.parse(got.payload));
     if (!S.isLinkKeys(k)) { const e = new Error('the keys file is malformed'); fail('keys-format', e); throw e; }
-    return { publicKey: Buffer.from(k.publicKey, 'hex'), secretKey: Buffer.from(k.secretKey, 'hex'), secrets: k.secrets || {}, own: k.own, ownV: k.ownV, ctl: Array.isArray(k.ctl) ? k.ctl : [], legacy: got.legacy };
+    return { publicKey: Buffer.from(k.publicKey, 'hex'), secretKey: Buffer.from(k.secretKey, 'hex'), secrets: k.secrets || {}, own: k.own, ownV: k.ownV, ctl: Array.isArray(k.ctl) ? k.ctl : [], rd: Array.isArray(k.rd) ? k.rd : [], rdc: Array.isArray(k.rdc) ? k.rdc : [], legacy: got.legacy };
   }
   /**
    * v3.101 The own record (own.bin, keychain-encrypted like keys.bin): the migration marker with the current own and
    * paused sets. An older app rewrites keys.bin without the marker and knows nothing of this file, so it is what tells
    * a rolled-back keys.bin from a first upgrade. → state 'none' (no file), 'bad' (unreadable or malformed) or 'ok'.
    * v3.102: a record without the header of its purpose (or with another one's) is 'bad'; `legacy`: it had no header yet.
-   * @returns {{ state: 'none' | 'bad' | 'ok', own: string[], ctl?: string[], rd?: string[], legacy?: boolean }} own: the keys the record lists as own (empty unless 'ok')
+   * @returns {{ state: 'none' | 'bad' | 'ok', own: string[], ctl?: string[], rd?: string[], rdc?: string[], legacy?: boolean }} own: the keys the record lists as own (empty unless 'ok')
    */
   function loadOwnRecord() {
     if (!S.present(ownFile)) return { state: 'none', own: [], ctl: [] };
@@ -146,11 +146,11 @@ function setupLink(d) {
       if (!got) return { state: 'bad', own: [] };
       const r = JSON.parse(got.payload);
       if (!S.isOwnRecord(r) || r.v !== C.OWN_VERSION) return { state: 'bad', own: [] };
-      return { state: 'ok', own: r.own.filter((k) => C.isHex(k, 32)), ctl: Array.isArray(r.ctl) ? r.ctl.filter((k) => C.isHex(k, 32)) : [], rd: Array.isArray(r.rd) ? r.rd.filter((k) => C.isHex(k, 32)) : [], legacy: got.legacy };
+      return { state: 'ok', own: r.own.filter((k) => C.isHex(k, 32)), ctl: Array.isArray(r.ctl) ? r.ctl.filter((k) => C.isHex(k, 32)) : [], rd: Array.isArray(r.rd) ? r.rd.filter((k) => C.isHex(k, 32)) : [], rdc: Array.isArray(r.rdc) ? r.rdc.filter((k) => C.isHex(k, 32)) : [], legacy: got.legacy };
     } catch { return { state: 'bad', own: [] }; }
   }
   // v3.121 written only when a phone is paired: without one both files keep the exact bytes of earlier versions
-  const ctlSet = (devices) => ({ ...(C.ctlKeys(devices).length ? { ctl: C.ctlKeys(devices) } : {}), ...(C.rdKeys(devices).length ? { rd: C.rdKeys(devices) } : {}) });   // v3.212 rd: the devices allowed to remote-control this machine
+  const ctlSet = (devices) => ({ ...(C.ctlKeys(devices).length ? { ctl: C.ctlKeys(devices) } : {}), ...(C.rdKeys(devices).length ? { rd: C.rdKeys(devices) } : {}), ...(C.noClipKeys(devices).length ? { rdc: C.noClipKeys(devices) } : {}) });   // rdc: clipboard-off devices   // v3.212 rd: the devices allowed to remote-control this machine
   function save({ name, devices, secrets }) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (!S.plainDir(dir)) throw new Error('the link folder is not a plain folder');
@@ -181,7 +181,7 @@ function setupLink(d) {
       const moved = migrate ? C.migrateOwn(saved.devices, keys.secrets) : null;
       const sealedOwn = Array.isArray(keys.own) ? keys.own : [];
       const ownSet = rec.state === 'bad' ? [] : rec.state === 'none' ? sealedOwn : marked ? sealedOwn.filter((k) => rec.own.includes(k)) : rec.own;
-      link = new C_Link({ keyPair: { publicKey: keys.publicKey, secretKey: keys.secretKey }, name: saved.name || os.hostname().replace(/\.local$/, ''), devices: moved ? moved.devices : C.sealOwn(saved.devices, ownSet, rec.state === 'ok' ? (keys.ctl || []).filter((k) => (/** @type {any} */ (rec).ctl || []).includes(k)) : [], rec.state === 'ok' ? (keys.rd || []).filter((k) => (/** @type {any} */ (rec).rd || []).includes(k)) : []), secrets: keys.secrets, resultsFile, reportsFile: path.join(dir, 'reports-out.json'), tasksFile: path.join(dir, 'tasks-out.json'), seenFile: path.join(dir, 'tasks-seen.json'), app: typeof d.app.getVersion === 'function' ? d.app.getVersion() : '' });
+      link = new C_Link({ keyPair: { publicKey: keys.publicKey, secretKey: keys.secretKey }, name: saved.name || os.hostname().replace(/\.local$/, ''), devices: moved ? moved.devices : C.sealOwn(saved.devices, ownSet, rec.state === 'ok' ? (keys.ctl || []).filter((k) => (/** @type {any} */ (rec).ctl || []).includes(k)) : [], rec.state === 'ok' ? (keys.rd || []).filter((k) => (/** @type {any} */ (rec).rd || []).includes(k)) : [], [...new Set([...(keys.rdc || []), ...(/** @type {any} */ (rec).rdc || [])])]), secrets: keys.secrets, resultsFile, reportsFile: path.join(dir, 'reports-out.json'), tasksFile: path.join(dir, 'tasks-out.json'), seenFile: path.join(dir, 'tasks-seen.json'), app: typeof d.app.getVersion === 'function' ? d.app.getVersion() : '' });
       link.confirmPair = async (name) => (d.confirmPair ? (await d.confirmPair(name)) === true : false);   // no dialog wired = no pairing
       link.on('persist', save);
       if (d.push) {   // phone push (src/phone-push.js): push-token / push-off / app-state, a dropped link, an unpaired phone
@@ -953,6 +953,7 @@ function setupLink(d) {
   ipc('link:setPaused', (l, id, on) => { l.setOwn(String(id), on !== true); });
   ipc('link:remove', async (l, id) => { for (const k of [...opStatus.keys()]) if (k.startsWith(`${id}/`)) opStatus.delete(k); const r = await l.remove(String(id)); try { d.onForget?.(String(id)); } catch { /* the group cleanup never blocks a forget */ } return r; });
   ipc('link:projOp', (_l, id, project, op) => { projOp(String(id), String(project), String(op)); });   // v3.33: the outcome comes in a later view
+  ipc('link:setShareClipboard', (l, id, on) => l.setShareClipboard(String(id), on === true));   // v3.212 host clipboard switch for one device (default ON)
   ipc('link:setAllowRemoteDesktop', (l, id, on) => l.setAllowRemoteDesktop(String(id), on === true));   // v3.212 sealed switch, default OFF
   ipc('link:setRdOnPair', (_l, on) => { rdPair?.set(on === true); });
   ipc('link:setAllowHandoff', (l, id, on) => l.setAllowHandoff(String(id), on === true));

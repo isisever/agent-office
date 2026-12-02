@@ -281,7 +281,7 @@ class Link extends EventEmitter {
   }
 
   addDevice(pub, name, secret, kind = null) {
-    const device = kind === 'controller' ? { pub, name: C.deviceName(name), addedAt: this.now(), own: false, allowHandoff: false, allowAccounts: false, allowRemoteDesktop: false, kind: 'controller', ctl: true } : { pub, name: C.deviceName(name), addedAt: this.now(), own: true, allowHandoff: false, allowAccounts: false, allowRemoteDesktop: false };   // v3.101 pairing IS "this is my own computer"; handoffs and sign-in keep their own opt-ins (OFF)
+    const device = kind === 'controller' ? { pub, name: C.deviceName(name), addedAt: this.now(), own: false, allowHandoff: false, allowAccounts: false, allowRemoteDesktop: false, shareClipboard: true, kind: 'controller', ctl: true } : { pub, name: C.deviceName(name), addedAt: this.now(), own: true, allowHandoff: false, allowAccounts: false, allowRemoteDesktop: false, shareClipboard: true };   // v3.101 pairing IS "this is my own computer"; handoffs and sign-in keep their own opt-ins (OFF)
     this.devices = [...this.devices.filter((d) => d.pub !== pub), device];
     this.secrets[pub] = secret;
     this.swarm?.join(C.pairTopic(secret), { server: true, client: true });
@@ -1479,6 +1479,12 @@ class Link extends EventEmitter {
     if (on !== true) this.dropRd(pub, 'revoked', true);
     this.emit('change');
   }
+  /** v3.212 Whether this machine shares its clipboard with remote desktop sessions of a device (default ON; sealed as a restriction). */
+  setShareClipboard(pub, on) {
+    this.devices = this.devices.map((d) => (d.pub === pub && d.kind !== 'controller' ? { ...d, shareClipboard: on === true } : d));
+    this.persist();
+    this.emit('change');
+  }
   /** Sessions with a device: id -> { pub, role: 'host' | 'viewer', state: 'pending' | 'live' }. */
   rdOf(pub) { return [...(this.rdSessions ||= new Map())].filter(([, s]) => s.pub === pub); }
   /** End every remote desktop session with a device (and tell it, when the link is still up and `tell`). */
@@ -1486,6 +1492,7 @@ class Link extends EventEmitter {
     for (const [id, s] of this.rdOf(pub)) {
       this.rdSessions.delete(id);
       if (s.timer) clearTimeout(s.timer);
+      if (s.resolve) s.resolve({ ok: false, reason });   // a pending viewer open must not hang
       const conn = this.conns.get(pub);
       if (tell && conn && reason !== 'offline' && reason !== 'removed') this.write(conn, { t: 'rd-end', id, reason });
       this.emit('rd-end', { device: { pub }, id, role: s.role, reason });
@@ -1526,7 +1533,7 @@ class Link extends EventEmitter {
     if (!this.peerHas(d.pub, 'rd')) return;
     this.rdSessions ||= new Map();
     if (m.t === 'rd-open') {
-      const deny = (reason) => this.write(conn, { t: 'rd-deny', id: m.id, reason });
+      const deny = (reason) => { this.emit('rd-denied', { device: d, id: m.id, reason }); this.write(conn, { t: 'rd-deny', id: m.id, reason }); };   // link-level refusals reach the audit log
       const dev = C.trusted(this.devices, this.secrets, d.pub);
       if (!dev || dev.kind === 'controller') return deny('not-allowed');
       if (!C.isOwn(this.devices, this.secrets, d.pub)) return deny('paused');
@@ -1666,7 +1673,7 @@ class Link extends EventEmitter {
       phones: this.devices.filter((d) => d.kind === 'controller').map((d) => ({ id: d.pub, name: d.name, addedAt: d.addedAt, online: this.ctlConns.has(d.pub), sealed: d.ctl === true })),
       devices: C.offices(this.devices).map((d) => {
         const peer = this.peers.get(d.pub);
-        return { id: d.pub, name: d.name, addedAt: d.addedAt, own: d.own === true, allowHandoff: d.allowHandoff, allowAccounts: d.allowAccounts, allowRemoteDesktop: d.allowRemoteDesktop === true, online: this.conns.has(d.pub),
+        return { id: d.pub, name: d.name, addedAt: d.addedAt, own: d.own === true, allowHandoff: d.allowHandoff, allowAccounts: d.allowAccounts, allowRemoteDesktop: d.allowRemoteDesktop === true, shareClipboard: d.shareClipboard !== false, online: this.conns.has(d.pub),
           trustsUs: this.peerTrusts.has(d.pub) ? this.peerTrusts.get(d.pub) : null,   // v3.97 null = unknown (offline, or an older Agent Office there)
           // v3.31/v3.32: null = no hello yet; v 1 = an older Agent Office there (no caps)
           v: peer ? peer.v : null, app: peer?.app || '', caps: peer?.caps || [], res: this.peerRes.get(d.pub) || null, catalog: this.peerCatalog.get(d.pub) || null, accounts: this.peerAccounts.get(d.pub) || null };

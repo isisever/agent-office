@@ -525,9 +525,9 @@ function normalizeDevices(raw) {
   for (const d of Array.isArray(raw) ? raw : []) {
     if (!d || !isHex(d.pub, 32) || out.some((o) => o.pub === d.pub)) continue;
     out.push({ pub: d.pub, name: deviceName(d.name), addedAt: isInt(d.addedAt) ? d.addedAt : 0, own: d.own !== false,
-      allowHandoff: d.allowHandoff === true, allowAccounts: d.allowAccounts === true, allowRemoteDesktop: false,   // v3.212 allowRemoteDesktop is only ever set from the sealed set (sealOwn); their own opt-ins, both OFF by default
+      allowHandoff: d.allowHandoff === true, allowAccounts: d.allowAccounts === true, shareClipboard: true, allowRemoteDesktop: false,   // v3.212 allowRemoteDesktop is only ever set from the sealed set (sealOwn); their own opt-ins, both OFF by default
       // v3.121 a phone controller is never `own` (never a remote office); `ctl` is its sealed state (see sealOwn)
-      ...(d.kind === 'controller' ? { kind: 'controller', own: false, allowHandoff: false, allowAccounts: false, allowRemoteDesktop: false, ctl: d.ctl !== false } : {}) });
+      ...(d.kind === 'controller' ? { kind: 'controller', own: false, allowHandoff: false, allowAccounts: false, allowRemoteDesktop: false, shareClipboard: true, ctl: d.ctl !== false } : {}) });
   }
   return out;
 }
@@ -541,14 +541,17 @@ const ownKeys = (devices) => devices.filter((d) => d.own === true && d.kind !== 
  * file, written only by the app: at pairing, at resume, and once by the migration). Anything else, and a sealed set
  * that is missing or malformed, reads as paused.
  */
-function sealOwn(raw, sealed, sealedCtl = [], sealedRd = []) {
+function sealOwn(raw, sealed, sealedCtl = [], sealedRd = [], sealedNoClip = []) {
+  const noClip = new Set(Array.isArray(sealedNoClip) ? sealedNoClip.filter((k) => isHex(k, 32)) : []);   // v3.212 devices whose clipboard is NOT shared (a restriction: absent = shared)
   const rd = new Set(Array.isArray(sealedRd) ? sealedRd.filter((k) => isHex(k, 32)) : []);
   const ok = new Set(Array.isArray(sealed) ? sealed.filter((k) => isHex(k, 32)) : []);
   const ctl = new Set(Array.isArray(sealedCtl) ? sealedCtl.filter((k) => isHex(k, 32)) : []);
   // v3.121 a controller is sealed the same way, in its own set: an entry devices.json alone claims is inert
-  return normalizeDevices(raw).map((d) => (d.kind === 'controller' ? { ...d, ctl: d.ctl && ctl.has(d.pub) } : { ...d, own: d.own && ok.has(d.pub), allowRemoteDesktop: ok.has(d.pub) && d.own && rd.has(d.pub) }));
+  return normalizeDevices(raw).map((d) => (d.kind === 'controller' ? { ...d, ctl: d.ctl && ctl.has(d.pub) } : { ...d, own: d.own && ok.has(d.pub), allowRemoteDesktop: ok.has(d.pub) && d.own && rd.has(d.pub), shareClipboard: !noClip.has(d.pub) }));
 }
 /** v3.212 The keys of the devices allowed to remote-control this machine (sealed like the own set; devices.json alone cannot grant it). */
+/** v3.212 The keys of the devices whose clipboard is not shared with this machine's remote desktop sessions. */
+const noClipKeys = (devices) => devices.filter((d) => d.kind !== 'controller' && d.shareClipboard === false).map((d) => d.pub);
 const rdKeys = (devices) => devices.filter((d) => d.kind !== 'controller' && d.own === true && d.allowRemoteDesktop === true).map((d) => d.pub);
 /** v3.212 May this device open a remote desktop session here? Paired, not paused, and the switch (default OFF) is on. */
 const mayRemoteDesktop = (devices, secrets, remotePub) => isOwn(devices, secrets, remotePub) && trusted(devices, secrets, remotePub)?.allowRemoteDesktop === true;
@@ -656,7 +659,7 @@ module.exports = {
   makeCode, normalizeCode, pairSecrets, pairProof, proofOk, pairTopic, hex, isHex, MAX_NAME,
   cleanLine, sanitizeCommand, markedCommand, markedTask, cleanReport, fitReport, REPORT_MAX, REPORT2_MAX, REPORT2_COMMITS, TRUNC_MARK, TASK_STATES, WAIT_STATES, TASK_TTL_MAX, deviceName, RateLimiter,
   cleanSnapshot, groupsOf, cleanGroups, groupLine, validateMessage, validatePair, LineReader, encode,
-  normalizeDevices, ownKeys, sealOwn, ctlKeys, isController, offices, migrateOwn, isOwn, isPaused, OWN_VERSION, PAIR_CONFIRM_MS, trusted, mayCommand, mayRunUnattended, mayHandoff, mayManage, mayAccounts, maySessions, rdKeys, mayRemoteDesktop, RD_DENY_REASONS, RD_END_REASONS,
+  normalizeDevices, ownKeys, sealOwn, noClipKeys, ctlKeys, isController, offices, migrateOwn, isOwn, isPaused, OWN_VERSION, PAIR_CONFIRM_MS, trusted, mayCommand, mayRunUnattended, mayHandoff, mayManage, mayAccounts, maySessions, rdKeys, mayRemoteDesktop, RD_DENY_REASONS, RD_END_REASONS,
   SESS_REASONS, SESS_BACKFILL_ITEMS, SESS_BACKFILL_BYTES, SESS_FRAME_BYTES, SESS_FRAME_ITEMS, SESS_FRAMES_PER_SEC, SESS_PER_DEVICE, SESS_PER_CONTROLLER, SESS_IDLE_MS, SESS_QUEUE_MAX, SESS_OPENS_PER_MIN,
   ctlHqStatus, ctlTurn,
   cleanSessItem, fitSessItem, sessFrames, sessBackfill, snapshotOf, snapshotFor, logEntry,

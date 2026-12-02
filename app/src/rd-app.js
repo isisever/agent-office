@@ -35,14 +35,14 @@ function create(deps) {
   }
   let hostApi = null; let viewerApi = null;
   function attach(link) {
-    hostApi = host.createHost({ link, dht: getDht, electron, userData, t: (k, v) => T(k.replace(/^rd\./, 'main.rd.'), v), setTrayItem, openSetup, perms });
+    hostApi = host.createHost({ link, shareClipboard: (device) => link.devices?.find((d) => d.pub === device?.pub)?.shareClipboard !== false, dht: getDht, electron, userData, t: (k, v) => T(k.replace(/^rd\./, 'main.rd.'), v), setTrayItem, openSetup, perms });
     viewerApi = viewer.createViewer({ link, dht: getDht, electron, userData });
   }
-  ipcMain.handle('rd:connect', async (_e, id) => {
+  ipcMain.handle('rd:connect', async (_e, id, opts) => {
     const link = deps.getLink(); const dv = link?.devices?.find((d) => d.pub === String(id));
     if (!dv || !viewerApi) return { ok: false, reason: 'offline' };
     const disp = electron.screen.getPrimaryDisplay();
-    return viewerApi.connect(dv.pub, dv.name, { w: disp.size.width, h: disp.size.height, dpr: disp.scaleFactor || 1 });
+    return viewerApi.connect(dv.pub, dv.name, { w: disp.size.width, h: disp.size.height, dpr: disp.scaleFactor || 1 }, { clip: opts?.clip !== false });
   });
   ipcMain.handle('rd:disconnectAll', () => { hostApi?.end(); viewerApi?.end(); });
   return { attach, perms, openSetup, getDht, destroy: () => { try { dht?.destroy(); } catch { /* gone */ } } };
