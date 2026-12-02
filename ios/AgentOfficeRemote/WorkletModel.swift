@@ -399,6 +399,7 @@ final class WorkletModel: ObservableObject {
 
   func unpair() {
     Keychain.remove("paired")
+    LastOpened.clear()
     paired = nil
     resetData()
     send(["t": "forget"])

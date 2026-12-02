@@ -178,3 +178,5 @@
 "Stop %lld running sessions?" = "Çalışan %lld oturum durdurulsun mu?";
 "Pinned" = "Sabitlenenler";
 "No group" = "Grupsuz";
+"Current session" = "Geçerli oturum";
+"Current project" = "Geçerli proje";
