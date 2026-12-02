@@ -685,6 +685,7 @@ class Link extends EventEmitter {
   /** did this phone say it speaks 'attach' (file upload frames)? */
   attach(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('attach')); }
   ctl3(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('ctl3')); }
+  stopOps(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('stop-ops')); }
   ctl2(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('ctl2')); }
   /** A device asks to read one of our projects' sessions: only while it is paired and not paused (v3.101). */
   receiveSessOpen(conn, d, m) {
@@ -1141,6 +1142,14 @@ class Link extends EventEmitter {
       if (!this.queryLimiter.take(d.pub)) return reply([], true);   // limited: true tells the phone to keep its list
       if (!this.listenerCount('ctl-board')) return reply([]);
       this.emit('ctl-board', { device: d, id: m.id, limit: m.limit, reply });
+    } else if (m.t === 'ctl-stop-task' || m.t === 'ctl-stop-all') {   // cap 'stop-ops' (needs 'ctl2'): stop one task / every task of one project
+      if (!this.ctl2(d.pub) || !this.stopOps(d.pub)) return onInvalid();
+      const op = m.t.slice(4);
+      const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op, status, ...(reason ? { reason } : {}) }); };
+      if (m.project.includes(':')) return ack('rejected', 'unknown-project');
+      if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');
+      if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
+      this.emit('ctl-op', { device: d, op, id: m.id, project: m.project, ...(m.task ? { task: m.task } : {}), reply: (r) => (r === 'ok' ? ack('done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
     } else if (m.t === 'ctl-send' || m.t === 'ctl-answer' || m.t === 'ctl-stop' || m.t === 'ctl-retry') {   // v3.178 cap 'ctl2': a phone drives any project
       if (!this.ctl2(d.pub)) return onInvalid();
       const op = m.t.slice(4);
