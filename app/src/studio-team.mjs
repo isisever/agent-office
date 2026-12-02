@@ -98,9 +98,9 @@ export function whoLabel(name, role, max = 28) {
   return `${name} \u00b7 ${r.length > max ? `${r.slice(0, max - 1).trimEnd()}\u2026` : r}`;
 }
 
-/** The phone's picker rows for a project: the same members and role labels as the desktop's Who? picker, without Me. */
-export function phoneMembers(staff, projectId, projects, presets = [], lang = 'en') {
-  return whoOptions(staff, projectId, projects, presets, lang).filter((o) => o.value !== 'me').map((o) => ({ id: o.value, name: o.name, role: o.role || '' }));
+/** The phone's picker rows for a project: the same members and role labels as the desktop's Who? picker, without Me. busyOf(projectId, staffId) → boolean adds an optional `busy` flag (the member's desk is working). */
+export function phoneMembers(staff, projectId, projects, presets = [], lang = 'en', busyOf = null) {
+  return whoOptions(staff, projectId, projects, presets, lang).filter((o) => o.value !== 'me').map((o) => ({ id: o.value, name: o.name, role: o.role || '', ...(busyOf ? { busy: busyOf(projectId, o.value) === true } : {}) }));
 }
 
 /**

@@ -1130,8 +1130,8 @@ final class WorkletModel: ObservableObject {
     }
     closeSupported = true; stopSupported = true; membersSupported = true
     members["p1"] = MemberRow.decode([
-      ["id": "m1", "name": "Ada", "role": "UX Designer"],
-      ["id": "m2", "name": "Linus", "role": "Backend Engineer"],
+      ["id": "m1", "name": "Ada", "role": "UX Designer", "busy": true],
+      ["id": "m2", "name": "Linus", "role": "Backend Engineer", "busy": false],
       ["id": "m3", "name": "Grace", "role": ""],
     ])
     paired = PairedDesktop(["pub": String(repeating: "a", count: 64), "secret": String(repeating: "b", count: 64), "name": "Studio MacBook Pro"])

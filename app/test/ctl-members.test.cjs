@@ -39,3 +39,14 @@ test('phoneMembers: the desktop Who? list without Me, with the role label', asyn
   assert.deepEqual(phoneMembers(staff, 'g', projects), []);
   assert.deepEqual(phoneMembers(staff, 'nope', projects), []);
 });
+
+test('ctl-members rows carry an optional busy flag (phoneMembers busyOf), absent without it', async () => {
+  const { phoneMembers } = await import('../src/studio-team.mjs');
+  const projects = [{ id: 'a', name: 'Alpha' }];
+  const staff = [{ id: 'm1', name: 'Ada', projects: 'all', role: {} }, { id: 'm2', name: 'Bo', projects: 'all', role: {} }];
+  const rows = phoneMembers(staff, 'a', projects, [], 'en', (pid, sid) => sid === 'm1');
+  assert.deepEqual(rows.map((r) => r.busy), [true, false]);
+  const r = W.validateCtl({ t: 'ctl-members', id: 'm1', project: 'a', members: [{ id: 'm1', name: 'Ada', busy: true }, { id: 'm2', name: 'Bo', busy: 'yes' }] });
+  assert.equal(r.members[0].busy, true);
+  assert.equal('busy' in r.members[1], false);
+});

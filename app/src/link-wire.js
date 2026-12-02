@@ -126,7 +126,7 @@ const CTL_MEMBERS = 100;
 /** v3.210 one team member row for the phone's picker: id, name (<= 80) and role (<= 60, '' when none). */
 function cleanCtlMember(r) {
   if (!r || typeof r !== 'object' || !isId(r.id) || typeof r.name !== 'string') return null;
-  return { id: r.id, name: r.name.slice(0, 80), role: typeof r.role === 'string' ? r.role.slice(0, 60) : '' };
+  return { id: r.id, name: r.name.slice(0, 80), role: typeof r.role === 'string' ? r.role.slice(0, 60) : '', ...(typeof r.busy === 'boolean' ? { busy: r.busy } : {}) };   // busy: optional, old phones ignore it
 }
 const CTL_BOARD_STATES = ['needs-approval', 'awaiting-consent', 'blocked', 'failed', 'expired', 'lost', 'rejected'];
 const CTL_BOARD_ACTIONS = ['retry', 'dismiss', 'allow', 'decline'];

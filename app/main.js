@@ -4184,7 +4184,7 @@ function startLink() {
     ctlMembers: async (projectId) => {   // v3.210 cap 'members': the project's team members for the phone's picker (same list as the desktop's Who?)
       if (!teamOn()) return [];
       const ST2 = await import('./src/studio-team.mjs');
-      return ST2.phoneMembers(state.staff || [], String(projectId), state.projects, presetRoles(), uiLang());
+      return ST2.phoneMembers(state.staff || [], String(projectId), state.projects, presetRoles(), uiLang(), (pid, sid) => deskStateOf(pid, sid) === 'busy');
     },
     ctlBoard: (limit) => BM.needsYouRows(loadHqBoard(), limit),   // v3.181 the HQ tasks waiting on the person, for the phone's Needs-you strip
     ctlReports: ctlReportsList,   // v3.121 the newest HQ reports for a phone controller
