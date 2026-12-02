@@ -62,7 +62,8 @@ test('asks clear promptly: result, withdrawn request, exit and a superseding sen
 
 test('iOS controller sends ctl2 messages only to a desktop that advertised ctl2', () => {
   const C = require('../../ios/core/controller.js');
-  assert.deepEqual([...C.CTL2_ONLY].sort(), ['ctl-answer', 'ctl-away', 'ctl-proj', 'ctl-retry', 'ctl-send', 'ctl-stop', 'ctl-vpn-cancel', 'ctl-vpn-code']);
+  assert.deepEqual([...C.CTL2_ONLY].sort(), ['ctl-answer', 'ctl-away', 'ctl-close', 'ctl-members', 'ctl-proj', 'ctl-retry', 'ctl-send', 'ctl-stop', 'ctl-stop-all', 'ctl-stop-task', 'ctl-vpn-cancel', 'ctl-vpn-code']);
+  for (const t of ['ctl-close', 'ctl-stop-task', 'ctl-stop-all', 'ctl-stop', 'ctl-members', 'ctl-attach-cancel']) assert.ok(C.SENDABLE.has(t), `${t} must pass the SENDABLE allowlist`);
   const { CtlClient } = require('../../ios/core/ctl-client.js');
   const self = { onEvent() {}, peerCaps: null };
   CtlClient.prototype.handle.call(self, { t: 'hello', v: 2, caps: ['ctl', 'sess'] });
