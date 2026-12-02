@@ -49,6 +49,9 @@
       "preload.js",
       "renderer/**/*",
       "src/**/*",
+      "native/rd-input/index.js",
+      "native/rd-input/package.json",
+      "native/rd-input/build/Release/*.node",
       "locales/*.json",
       "whats-new/*.json",
       "package.json",
@@ -62,6 +65,7 @@
     ],
     "asarUnpack": [
       "src/cmd-mod/**",
+      "native/rd-input/**",
       "node_modules/node-pty/**",
       "node_modules/sodium-native/**",
       "node_modules/udx-native/**"

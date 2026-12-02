@@ -10,9 +10,9 @@ const { makeCode, pairSecrets, pairProof, proofOk, pairTopic } = W.createWire(cr
 // v3.31: 2 = hello carries the app version and capabilities; a v1 peer gets no message type it does not know
 const PROTOCOL = 2;
 // what a peer may say it understands (hello.caps); unknown names are dropped
-const CAPS = ['res', 'catalog', 'manage', 'accounts', 'report', 'task-status', 'report2', 'revive', 'sess', 'ctl'];   // v3.121 'ctl': a phone controller
+const CAPS = ['res', 'catalog', 'manage', 'accounts', 'report', 'task-status', 'report2', 'revive', 'sess', 'ctl', 'rd'];   // v3.121 'ctl': a phone controller
 // what this build sends and understands (v3.32: res and catalog)
-const OUR_CAPS = ['res', 'catalog', 'report', 'manage', 'accounts', 'task-status', 'report2', 'revive', 'sess'];   // v3.48 'task-status' (task-status/task-query/task-cancel, cmd.ttl), 'report2' (larger reports, prs/artifacts/transcriptRef); v3.35 adds 'report', v3.33 'manage' (proj-op), v3.34 'accounts' (login relay)
+const OUR_CAPS = ['res', 'catalog', 'report', 'manage', 'accounts', 'task-status', 'report2', 'revive', 'sess', 'rd'];   // v3.212 'rd' (remote desktop control plane); v3.48 'task-status' (task-status/task-query/task-cancel, cmd.ttl), 'report2' (larger reports, prs/artifacts/transcriptRef); v3.35 adds 'report', v3.33 'manage' (proj-op), v3.34 'accounts' (login relay)
 // v3.33 what a device allowed to manage may do to a project's boss tab here (proj-op), and why it may be refused
 const PROJ_OPS = ['start', 'wake', 'sleep', 'stop'];
 const PROJ_OP_REASONS = ['not-allowed', 'unknown-project', 'engine', 'busy', 'locked', 'rate-limited', 'removed', 'offline', 'no-manage', 'timeout', 'failed'];
@@ -111,6 +111,9 @@ class RateLimiter {
 
 const STATUS = ['working', 'idle', 'approval'];
 const CMD_STATUS = ['queued', 'delivered', 'rejected'];
+const RD_DENY_REASONS = ['not-allowed', 'paused', 'busy', 'no-screen-permission', 'no-accessibility', 'locked', 'off', 'rate-limited'];
+const RD_END_REASONS = ['user', 'host-user', 'removed', 'offline', 'idle', 'error', 'revoked'];
+const rdDim = (n) => (Number.isInteger(n) && n >= 0 && n <= 16384 ? n : 0);
 const REASONS = ['cancelled', 'not-allowed', 'unknown-project', 'engine', 'not-running', 'too-large', 'empty', 'not-text', 'rate-limited', 'queue-full', 'expired', 'removed', 'logged-out', 'offline', 'no-report', 'locked', 'stopped-here'];   // v3.35 reasons go only to peers with cap 'report'
 
 const MAX_TABS = 20;
@@ -440,6 +443,16 @@ function validateMessage(m) {
       const accounts = cleanAccounts(m.accounts);
       return accounts ? { t: 'acct-view', accounts, shared: m.shared !== false } : null;
     }
+    // v3.212 remote desktop control plane, only to/from a peer with cap 'rd' (media runs on its own stream)
+    case 'rd-open':
+      return isId(m.id) ? { t: 'rd-open', id: m.id, want: { input: m.want?.input !== false, clip: m.want?.clip !== false, os: ['darwin', 'win32', 'linux'].includes(m.want?.os) ? m.want.os : undefined }, view: { w: rdDim(m.view?.w), h: rdDim(m.view?.h), dpr: Math.min(4, Math.max(1, Number(m.view?.dpr) || 1)) } } : null;
+    case 'rd-accept':
+      return isId(m.id) && isHex(m.server, 32) && isHex(m.token, 32) && (m.os === 'darwin' || m.os === 'win32' || m.os === 'linux')
+        ? { t: 'rd-accept', id: m.id, server: m.server, token: m.token, os: m.os, displays: (Array.isArray(m.displays) ? m.displays : []).slice(0, 8).map((x) => ({ id: String(x?.id ?? '').slice(0, 40), w: rdDim(x?.w), h: rdDim(x?.h), scale: Math.min(8, Math.max(1, Number(x?.scale) || 1)), primary: x?.primary === true })) } : null;
+    case 'rd-deny':
+      return isId(m.id) && RD_DENY_REASONS.includes(m.reason) ? { t: 'rd-deny', id: m.id, reason: m.reason } : null;
+    case 'rd-end':
+      return isId(m.id) && RD_END_REASONS.includes(m.reason) ? { t: 'rd-end', id: m.id, reason: m.reason } : null;
     case 'login-start':
       return isId(m.id) && isId(m.account) ? { t: 'login-start', id: m.id, account: m.account } : null;
     case 'login-url':   // the host allowlist is checked by the receiver's handler (a bad URL fails the login there)
@@ -503,7 +516,7 @@ function validateMessage(m) {
 
 // --- the trust list (devices.json; the secrets live apart, encrypted)
 
-/** @typedef {{ pub: string, name: string, addedAt: number, own: boolean, allowHandoff: boolean, allowAccounts: boolean }} Device */
+/** @typedef {{ pub: string, name: string, addedAt: number, own: boolean, allowHandoff: boolean, allowAccounts: boolean, allowRemoteDesktop?: boolean }} Device */
 // v3.101 a paired device is the person's own computer: ONE state per device, `own` (false = paused). Every check below
 // derives from it. The per-device switches of earlier versions (allowCommands, allowManage, allowSessions, trusted) are
 // gone and ignored when read from an older devices.json.
@@ -512,9 +525,9 @@ function normalizeDevices(raw) {
   for (const d of Array.isArray(raw) ? raw : []) {
     if (!d || !isHex(d.pub, 32) || out.some((o) => o.pub === d.pub)) continue;
     out.push({ pub: d.pub, name: deviceName(d.name), addedAt: isInt(d.addedAt) ? d.addedAt : 0, own: d.own !== false,
-      allowHandoff: d.allowHandoff === true, allowAccounts: d.allowAccounts === true,   // their own opt-ins, both OFF by default
+      allowHandoff: d.allowHandoff === true, allowAccounts: d.allowAccounts === true, shareClipboard: true, allowRemoteDesktop: false,   // v3.212 allowRemoteDesktop is only ever set from the sealed set (sealOwn); their own opt-ins, both OFF by default
       // v3.121 a phone controller is never `own` (never a remote office); `ctl` is its sealed state (see sealOwn)
-      ...(d.kind === 'controller' ? { kind: 'controller', own: false, allowHandoff: false, allowAccounts: false, ctl: d.ctl !== false } : {}) });
+      ...(d.kind === 'controller' ? { kind: 'controller', own: false, allowHandoff: false, allowAccounts: false, allowRemoteDesktop: false, shareClipboard: true, ctl: d.ctl !== false } : {}) });
   }
   return out;
 }
@@ -528,12 +541,20 @@ const ownKeys = (devices) => devices.filter((d) => d.own === true && d.kind !== 
  * file, written only by the app: at pairing, at resume, and once by the migration). Anything else, and a sealed set
  * that is missing or malformed, reads as paused.
  */
-function sealOwn(raw, sealed, sealedCtl = []) {
+function sealOwn(raw, sealed, sealedCtl = [], sealedRd = [], sealedNoClip = []) {
+  const noClip = new Set(Array.isArray(sealedNoClip) ? sealedNoClip.filter((k) => isHex(k, 32)) : []);   // v3.212 devices whose clipboard is NOT shared (a restriction: absent = shared)
+  const rd = new Set(Array.isArray(sealedRd) ? sealedRd.filter((k) => isHex(k, 32)) : []);
   const ok = new Set(Array.isArray(sealed) ? sealed.filter((k) => isHex(k, 32)) : []);
   const ctl = new Set(Array.isArray(sealedCtl) ? sealedCtl.filter((k) => isHex(k, 32)) : []);
   // v3.121 a controller is sealed the same way, in its own set: an entry devices.json alone claims is inert
-  return normalizeDevices(raw).map((d) => (d.kind === 'controller' ? { ...d, ctl: d.ctl && ctl.has(d.pub) } : { ...d, own: d.own && ok.has(d.pub) }));
+  return normalizeDevices(raw).map((d) => (d.kind === 'controller' ? { ...d, ctl: d.ctl && ctl.has(d.pub) } : { ...d, own: d.own && ok.has(d.pub), allowRemoteDesktop: ok.has(d.pub) && d.own && rd.has(d.pub), shareClipboard: !noClip.has(d.pub) }));
 }
+/** v3.212 The keys of the devices allowed to remote-control this machine (sealed like the own set; devices.json alone cannot grant it). */
+/** v3.212 The keys of the devices whose clipboard is not shared with this machine's remote desktop sessions. */
+const noClipKeys = (devices) => devices.filter((d) => d.kind !== 'controller' && d.shareClipboard === false).map((d) => d.pub);
+const rdKeys = (devices) => devices.filter((d) => d.kind !== 'controller' && d.own === true && d.allowRemoteDesktop === true).map((d) => d.pub);
+/** v3.212 May this device open a remote desktop session here? Paired, not paused, and the switch (default OFF) is on. */
+const mayRemoteDesktop = (devices, secrets, remotePub) => isOwn(devices, secrets, remotePub) && trusted(devices, secrets, remotePub)?.allowRemoteDesktop === true;
 /** v3.121 The keys of the paired phone controllers (sealed next to the own set). */
 const ctlKeys = (devices) => devices.filter((d) => d.kind === 'controller' && d.ctl === true).map((d) => d.pub);
 /** v3.121 May this device act as a phone controller here (read the controller view, type HQ turns)? */
@@ -638,7 +659,7 @@ module.exports = {
   makeCode, normalizeCode, pairSecrets, pairProof, proofOk, pairTopic, hex, isHex, MAX_NAME,
   cleanLine, sanitizeCommand, markedCommand, markedTask, cleanReport, fitReport, REPORT_MAX, REPORT2_MAX, REPORT2_COMMITS, TRUNC_MARK, TASK_STATES, WAIT_STATES, TASK_TTL_MAX, deviceName, RateLimiter,
   cleanSnapshot, groupsOf, cleanGroups, groupLine, validateMessage, validatePair, LineReader, encode,
-  normalizeDevices, ownKeys, sealOwn, ctlKeys, isController, offices, migrateOwn, isOwn, isPaused, OWN_VERSION, PAIR_CONFIRM_MS, trusted, mayCommand, mayRunUnattended, mayHandoff, mayManage, mayAccounts, maySessions,
+  normalizeDevices, ownKeys, sealOwn, noClipKeys, ctlKeys, isController, offices, migrateOwn, isOwn, isPaused, OWN_VERSION, PAIR_CONFIRM_MS, trusted, mayCommand, mayRunUnattended, mayHandoff, mayManage, mayAccounts, maySessions, rdKeys, mayRemoteDesktop, RD_DENY_REASONS, RD_END_REASONS,
   SESS_REASONS, SESS_BACKFILL_ITEMS, SESS_BACKFILL_BYTES, SESS_FRAME_BYTES, SESS_FRAME_ITEMS, SESS_FRAMES_PER_SEC, SESS_PER_DEVICE, SESS_PER_CONTROLLER, SESS_IDLE_MS, SESS_QUEUE_MAX, SESS_OPENS_PER_MIN,
   ctlHqStatus, ctlTurn,
   cleanSessItem, fitSessItem, sessFrames, sessBackfill, snapshotOf, snapshotFor, logEntry,

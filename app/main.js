@@ -4205,8 +4205,10 @@ function startLink() {
   clearInterval(machineTimer);
   machineTimer = setInterval(() => { try { const m = machineData(); linkHost?.publishMachine(m.res, m.catalog, relayAccounts()); } catch (e) { console.error('link res:', e.message); } }, 10000);
   machineTimer.unref?.();
+  const rdApp = require('./src/rd-app.js').create({ electron: require('electron'), T, userData: app.getPath('userData'), getLink: () => linkHost?.link() });
   linkHost = LH.setupLink({
     ensureFirewall: () => winFirewall.ensure(),   // Windows: one elevated netsh add when the P2P rule is missing (src/win-firewall.js)
+    rd: rdApp,
     app, safeStorage, ipcMain, send, T, push: phonePush,
     notify: (title, body) => notify(title, body, null),
     projects: () => state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p) })),
