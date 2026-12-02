@@ -124,6 +124,8 @@ export function mountRemoteView({ api, t, inline = false, onChange = () => {} })
     open, close,
     active: () => Boolean(cur),
     isOpen: (/** @type {string} */ key) => Boolean(cur && cur.key === key),
+    /** True when this exact remote session (machine key + session id) is the one shown. */
+    isOpenSession: (/** @type {string} */ key, /** @type {string} */ sid) => Boolean(cur && cur.key === key && sid && cur.sid === sid),
     /** The row's live status ('approval' shows where it is answered). */
     update(/** @type {string} */ status) { if (cur && cur.status !== status) { cur.status = status; draw(); } },
     /** v3.158 the row's live state: true when the machine came back online (the caller reopens the view). */

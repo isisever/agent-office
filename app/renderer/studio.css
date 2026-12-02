@@ -526,6 +526,8 @@ body.studio.st-chat-needs #terminal { box-shadow: inset 0 0 0 2px var(--st-attn-
 @media (prefers-reduced-motion: reduce) { body.studio #studio-sidebar .st-needs.st-needs-new { animation: none; } }
 body.studio #studio-sidebar .st-time { flex: none; margin-left: auto; color: var(--st-faint); font: 400 11px/1 var(--st-font); }
 body.studio #studio-sidebar .st-session:hover .st-time { visibility: hidden; }   /* keeps its width: hover must never reflow the title */
+body.studio #studio-sidebar .st-member { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--st-faint); font: 400 11px/1 var(--st-font); }
+body.studio #studio-sidebar .st-member small { font-size: 10px; opacity: .8; }
 body.studio #studio-sidebar .st-group.compact .st-group-head { cursor: pointer; gap: 8px; }
 body.studio #studio-sidebar .st-group.compact .st-group-head.on { background: var(--st-select); }
 body.studio #studio-sidebar .st-sub-name { display: block; color: var(--st-muted); font-weight: 400; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -985,7 +987,13 @@ body.studio #studio-sidebar .st-acct {
 body.studio #studio-sidebar .st-proj .st-spin, body.studio #studio-sidebar .st-proj .st-wait { flex: 0 0 auto; margin-top: 8px; }
 body.studio #studio-sidebar .st-group-head:focus-visible, body.studio #studio-sidebar .st-caret:focus-visible { outline: 2px solid var(--st-accent); outline-offset: -2px; }
 /* sessions sit one small step in, not a nesting container; session titles wrap too */
-body.studio #studio-sidebar .st-group .st-session { padding-left: 28px; }
+body.studio #studio-sidebar .st-group .st-session { padding-left: 14px; }
+/* sessions read as children of their project: indented block with a faint guide line, dimmer smaller titles */
+body.studio #studio-sidebar .st-group .st-session, body.studio #studio-sidebar .st-group .st-sub { margin-left: 16px; margin-bottom: 0; border-left: 1px solid color-mix(in srgb, var(--st-muted) 38%, transparent); border-radius: 0 6px 6px 0; }
+body.studio #studio-sidebar .st-group .st-session.st-recent { padding-left: 22px; }
+body.studio #studio-sidebar .st-group .st-sub { padding-left: 14px; }
+body.studio #studio-sidebar .st-group .st-session .st-title { font-size: 12.5px; color: var(--st-muted); font-weight: 400; }
+body.studio #studio-sidebar .st-group .st-session.active .st-title, body.studio #studio-sidebar .st-group .st-session:hover .st-title { color: var(--st-text); }
 body.studio #studio-sidebar .st-group .st-session .st-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.3; padding: 3px 0; }
 /* group headings are light section labels */
 body.studio #studio-sidebar .st-sect-head { font-weight: 600; font-size: 12px; line-height: 1.2; color: var(--st-text); text-transform: none; letter-spacing: 0; background: none; }
@@ -1088,6 +1096,7 @@ body.studio #studio-sidebar .st-mach { color: var(--st-faint); }
 body.studio #studio-sidebar .st-rcmd { display: flex; gap: 4px; padding: 2px 8px 4px 28px; }
 body.studio #studio-sidebar .st-rcmd input { flex: 1 1 0; min-width: 0; font: 400 12px/1.3 var(--st-font); }
 body.studio #studio-sidebar .st-remote-group .st-sub { padding-left: 28px; }
+body.studio #studio-sidebar .st-remote-group .st-sub { margin-left: 0; border-left: 0; border-radius: 0; }   /* status lines are not session rows */
 body.studio #studio-sidebar .st-rowact:disabled { opacity: .4; cursor: default; }
 body.studio #studio-sidebar .st-rowact:focus-visible { outline: 2px solid var(--st-accent, currentColor); outline-offset: -2px; }
 
@@ -1234,3 +1243,10 @@ body.studio .chat-mail-note:not([hidden]):not(.sent) { overflow-wrap: anywhere; 
 
 /* a pinned project keeps its place in its group, first, with a small pin before its name */
 body.studio #studio-sidebar .st-project .st-pin { font-size: 10px; opacity: 0.8; margin-right: 2px; }
+
+/* the active session and its project are unmistakable: accent bar + tint + full-color title; the project keeps a marker even when collapsed */
+body.studio #studio-sidebar .st-group .st-session.active { border-left-color: var(--st-accent); box-shadow: inset 2px 0 0 var(--st-accent); }
+body.studio #studio-sidebar .st-group .st-session.active:not(.st-needs) { background: color-mix(in srgb, var(--st-accent) 13%, transparent); }
+body.studio #studio-sidebar .st-group .st-session.active .st-title { color: var(--st-text); font-weight: 600; }
+body.studio #studio-sidebar .st-group-head.active .st-project { color: var(--st-accent-ink); font-weight: 700; }
+body.studio #studio-sidebar .st-group-head.active .st-project::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--st-accent); vertical-align: 1px; }

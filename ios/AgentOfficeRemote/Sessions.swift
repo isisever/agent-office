@@ -221,7 +221,7 @@ struct ProjectView: View {
         Text(w.label).font(.caption.weight(.medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
         Spacer(minLength: 0)
         Text("Running").font(.caption2).foregroundColor(Theme.working)
-      }.padding(.leading, Space.l)
+      }.padding(.leading, Space.l + Space.m)
     }
   }
 
@@ -232,13 +232,19 @@ struct ProjectView: View {
     }
   }
 
+  @AppStorage(LastOpened.projectKey) private var lastProject = ""
+  @AppStorage(LastOpened.sessionKey) private var lastSession = ""
+  private func isCurrent(_ s: ProjectSession) -> Bool { lastProject == projectId && lastSession == (s.main ? "main" : s.id) }
   private func rowLabel(_ s: ProjectSession) -> some View {
       HStack(spacing: Space.m) {
         if s.sleeping { Image(systemName: "moon.zzz").font(.caption).foregroundColor(Theme.muted).frame(width: 9) }
         else { Circle().fill(s.running ? Theme.working : Theme.idle.opacity(0.5)).frame(width: 9, height: 9) }
         VStack(alignment: .leading, spacing: 3) {
           Text(s.title.isEmpty ? String(localized: "Untitled session") : s.title)
-            .font(.subheadline.weight(.medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+            .font(.subheadline.weight(isCurrent(s) ? .bold : .medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+          if !s.staff.isEmpty {
+            Label(s.role.isEmpty ? s.staff : "\(s.staff) · \(s.role)", systemImage: "person.fill").font(.caption).foregroundColor(Theme.muted).lineLimit(1)
+          }
           Text(s.running ? String(localized: "Running") : relativeTime(s.date)).font(.caption).foregroundColor(s.running ? Theme.working : Theme.muted)
         }
         Spacer(minLength: 0)
@@ -246,9 +252,13 @@ struct ProjectView: View {
           Button { link.stopTask(projectId, s.id) } label: { Image(systemName: "stop.circle.fill").font(.title3).foregroundColor(Theme.danger) }
             .buttonStyle(.borderless).accessibilityLabel("Stop session")
         }
+        if isCurrent(s) { Image(systemName: "checkmark.circle.fill").foregroundColor(Theme.accent).accessibilityLabel("Current session") }
         if s.canOpen { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted) }
       }
+      .overlay(alignment: .leading) { if isCurrent(s) { Capsule().fill(Theme.accent).frame(width: 3).padding(.vertical, 6) } }
+      .background(isCurrent(s) ? Theme.accent.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
       .card()
+      .padding(.leading, Space.m)   // sessions read as children of their project
   }
 }
 
@@ -399,6 +409,15 @@ private enum SessionRow: Identifiable {
   }
 }
 
+/// The session the phone opened last (project id + session id; "main" for a project's main session), kept locally so the lists can mark where the person is.
+enum LastOpened {
+  static let projectKey = "lastOpened.project", sessionKey = "lastOpened.session"
+  static func set(project: String, sid: String?) {
+    UserDefaults.standard.set(project, forKey: projectKey); UserDefaults.standard.set(sid ?? "main", forKey: sessionKey)
+  }
+  static func clear() { UserDefaults.standard.removeObject(forKey: projectKey); UserDefaults.standard.removeObject(forKey: sessionKey) }
+}
+
 struct SessionView: View {
   @ObservedObject var link: WorkletModel
   let projectId: String
@@ -521,8 +540,9 @@ struct SessionView: View {
     .safeAreaInset(edge: .bottom) { bottom }
     .onAppear { link.watch(projectId, sid: liveSid); link.requestProject(projectId) }
     .onDisappear { link.unwatch(projectId, sid: liveSid) }
+    .onAppear { if !startsNew { LastOpened.set(project: projectId, sid: sid) } }
     .onAppear { if startsNew { link.resetFreshStarted(projectId); link.requestMembers(projectId) } }   // a new visit to the card starts a new session again
-    .onChange(of: link.freshStarted[projectId]) { started in if startsNew { sentFresh = started ?? false } }
+    .onChange(of: link.freshStarted[projectId]) { started in if startsNew { sentFresh = started ?? false; if started == true { LastOpened.set(project: projectId, sid: nil) } } }
     .onAppear { link.projectVisible(projectId, true) }
     .onDisappear { link.projectVisible(projectId, false) }
   }

@@ -276,6 +276,7 @@ struct OfficeView: View {
 
 struct ProjectCard: View {
   let project: Project
+  @AppStorage(LastOpened.projectKey) private var lastProject = ""
 
   private var icon: String {
     switch project.status {
@@ -301,6 +302,7 @@ struct ProjectCard: View {
       VStack(alignment: .leading, spacing: 6) {
         HStack {
           if project.pin > 0 { Image(systemName: "pin.fill").font(.caption).foregroundColor(Theme.muted).accessibilityLabel("Pinned") }
+          if lastProject == project.id { Circle().fill(Theme.accent).frame(width: 7, height: 7).accessibilityLabel("Current project") }
           Text(project.name).font(.headline).lineLimit(1)
           Spacer(minLength: Space.s)
           StatusPill(status: project.status)

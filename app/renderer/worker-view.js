@@ -51,5 +51,5 @@ export function mountWorkerView({ api, t, onChange = () => {} }) {
     el.hidden = false;
     onChange();
   }
-  return { open, close, active: () => Boolean(cur) };
+  return { open, close, active: () => Boolean(cur), isOpenAgent: (/** @type {string} */ projectId, /** @type {string} */ agentId) => Boolean(cur && cur.projectId === projectId && cur.agentId === agentId) };
 }

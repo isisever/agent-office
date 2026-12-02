@@ -117,6 +117,8 @@ struct ProjectSession: Identifiable, Equatable {
   var canOpen: Bool = true     // v3.209: false = no transcript on the Mac (worker-only row); never opened from the phone
   var today: Bool = false      // a session outside the open tabs whose workers delivered today: never in Recent
   var closed: Bool = false     // cap 'closed-rows': a session the person closed on the Mac (listed under Closed sessions)
+  var staff: String = ""       // the team member this session belongs to (a desk); empty for a plain session
+  var role: String = ""        // that member's role (small, secondary)
   var sleeping: Bool = false   // a tab the Mac put to sleep: listed under "inactive sessions", opened read-only
   func withWorkers(_ n: Int, failed: Int, list: [[String: Any]] = []) -> ProjectSession {
     var c = self; c.workers = n; c.failedWorkers = failed
@@ -395,6 +397,7 @@ final class WorkletModel: ObservableObject {
   func exitDemo() {
     guard isDemo else { return }
     isDemo = false
+    LastOpened.clear()
     paired = nil
     resetData()
     board = []; macOutdated = false; awayOn = false; awayIssue = nil
@@ -407,6 +410,7 @@ final class WorkletModel: ObservableObject {
 
   func unpair() {
     Keychain.remove("paired")
+    LastOpened.clear()
     paired = nil
     resetData()
     send(["t": "forget"])
@@ -1019,7 +1023,7 @@ final class WorkletModel: ObservableObject {
       }
       let list = (proj["sessions"] as? [[String: Any]] ?? []).compactMap { d -> ProjectSession? in
         guard let sid = d["sid"] as? String else { return nil }
-        return ProjectSession(id: sid, title: d["title"] as? String ?? "", at: d["at"] as? Int ?? 0, running: d["running"] as? Bool ?? false, main: d["main"] as? Bool ?? false, canOpen: d["canOpen"] as? Bool ?? true, today: d["today"] as? Bool ?? false, closed: d["closed"] as? Bool ?? false, sleeping: d["sleeping"] as? Bool ?? false)
+        return ProjectSession(id: sid, title: d["title"] as? String ?? "", at: d["at"] as? Int ?? 0, running: d["running"] as? Bool ?? false, main: d["main"] as? Bool ?? false, canOpen: d["canOpen"] as? Bool ?? true, today: d["today"] as? Bool ?? false, closed: d["closed"] as? Bool ?? false, staff: d["staff"] as? String ?? "", role: d["role"] as? String ?? "", sleeping: d["sleeping"] as? Bool ?? false)
           .withWorkers(d["workers"] as? Int ?? 0, failed: d["failed"] as? Int ?? 0, list: d["list"] as? [[String: Any]] ?? [])
       }
       // a session id is one row: a repeated id (two tabs resolving to one session) would show one title twice and break the list's identity

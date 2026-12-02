@@ -4397,6 +4397,15 @@ Three new caps in `W.CTL_CAPS` (sent in the desktop's hello; an older phone neve
 - **Titles are per session.** A session id is shown by one tab only (`STU.claimSession`, first tab owns it until it ends); `listSessions` also drops a duplicate id, so two rows never show one title. A non-owner tab of a duplicate session id reports `sessionId: ''` (and an empty title). Closing the main tab clears its saved session id, is refused while a dispatched task is open there, and drops the same per-tab state as `dropTab`.
 - **Pin order.** Only projects are pinned (not single sessions). Pinned projects form one leading "Pinned" section (`pinSections`, `pinned: true`, in pin order); a pinned project leaves its own group (shown once), and a group whose members are all pinned keeps its heading with its full count. The other projects follow in their groups.
 
+## Session rows name their member (optional fields `staff`, `role`)
+
+A session that belongs to a team member (a desk: a tab started for a member, by the picker, HQ or `deskStart`) is listed with the member, so the person sees WHICH member it is.
+
+- Phone `ctl-proj` rows (open, sleeping and `closed: true` rows) gain optional `staff` (the member's name) and `role` (the member's role name, omitted when empty). Plain sessions carry neither; older phones ignore both fields. No new cap.
+- Studio `listSessions`: running rows keep `staffId` and gain `staff`/`role`; recent and closed entries gain them too. The renderer shows the name with the role small and secondary.
+- A closed or recent entry keeps the member's `staffId` (`studioRecent`, optional, backward compatible) so it still names the member after the tab is gone; a member removed since gives no `staff`.
+- iOS: `ProjectSession.staff` / `.role`; the project screen row shows "Name · Role" under the title.
+
 ## Stop ops (cap `stop-ops`)
 
 A phone that advertises `ctl2` and `stop-ops` may stop running work of one project (never HQ or personal workspaces).

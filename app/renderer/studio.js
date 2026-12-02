@@ -414,8 +414,12 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   document.addEventListener('mousedown', (e) => { if (!ctx.hidden && !(e.target instanceof Node && ctx.contains(e.target))) closeCtx(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ctx.hidden) closeCtx(); });
   window.addEventListener('blur', closeCtx);
+  /** The member a session belongs to: name with the role small beside it (rows carry `staff` and `role` when it is a desk). */
+  function memberTag(/** @type {any} */ s) {
+    return s.staff && s.staff !== s.title ? el('span', { class: 'st-member', title: [s.staff, s.role].filter(Boolean).join(' · ') }, s.staff, s.role ? el('small', {}, ` · ${s.role}`) : null) : null;
+  }
   function sessionRow(/** @type {any} */ g, /** @type {any} */ s, /** @type {number} */ i, /** @type {string} */ name) {
-    const active = hooks.activePty() === s.ptyId;
+    const active = hooks.activePty() === s.ptyId && !rview?.active() && !wview?.active();
     const rs = sessionRowState(s);
     const live = stateEl(s);
     const key = `run:${s.ptyId}`;
@@ -427,6 +431,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       rs === 'working' ? live : null,
       rs === 'asleep' ? el('span', { class: 'st-moon', 'aria-hidden': 'true' }, icon('moon', 11)) : null,
       titleEl(key, name, s.sessionId || '', s.ptyId),
+      memberTag(s),
       rs === 'needs' ? live : null,
       s.at ? el('span', { class: 'st-time' }, rel(s.at)) : null,
       stopBtn(g, s),
@@ -494,7 +499,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   function workerRow(/** @type {any} */ g, /** @type {any} */ d) {
     const label = String(d.description || '').replace(/\s+/g, ' ').trim() || d.type || t('studio.untitled');
     const ok = d.isOk !== false;
-    return el('div', { class: 'st-row st-session st-recent st-worker', title: `${label}\n${new Date(d.doneAt).toLocaleString()}`, ...(d.sessionId ? { onclick: () => openWorker(g, d, label) } : {}) },
+    return el('div', { class: `st-row st-session st-recent st-worker${wview?.isOpenAgent(g.id, String(d.id)) ? ' active' : ''}`, title: `${label}\n${new Date(d.doneAt).toLocaleString()}`, ...(d.sessionId ? { onclick: () => openWorker(g, d, label) } : {}) },
       el('span', { class: ok ? 'st-check' : 'st-worker-failed', role: 'img', 'aria-label': t(ok ? 'studio.workerDone' : 'studio.workerFailed') }, ok ? icon('check', 11) : '!'),
       el('span', { class: 'st-title' }, label), el('span', { class: 'st-time' }, rel(d.doneAt)));
   }
@@ -502,7 +507,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const key = `rec:${r.sessionId}`;
     return el('div', { class: 'st-row st-session st-recent', title: `${r.title || ''}\n${new Date(r.at).toLocaleString()}`.trim(), onclick: () => { if (renaming?.key !== key) open(g.id, { sessionId: r.sessionId }); },
       oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, r.title || '', r.sessionId, '') },
-      titleEl(key, r.title || t('studio.untitled'), r.sessionId, ''), r.at ? el('span', { class: 'st-time' }, rel(r.at)) : null);
+      titleEl(key, r.title || t('studio.untitled'), r.sessionId, ''), memberTag(r), r.at ? el('span', { class: 'st-time' }, rel(r.at)) : null);
   }
   /** v3.150 One flat project row: caret, name (wraps), small account tag, state, session count, hover "+". Sessions only while expanded. */
   function groupEl(/** @type {any} */ g, /** @type {boolean} */ tags, /** @type {string} */ color = '') {
@@ -511,7 +516,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const hs = projectHeadState(v, g);
     const stateText = hs === 'needs' || hs === 'needs-child' ? (v.waitingCount > 1 ? t('studio.waitingCount', { n: String(v.waitingCount) }) : t('studio.waitingShort')) : hs === 'working' ? t('studio.working') : hs === 'done' ? t('studio.doneUnseen') : '';
     const sub = [tags && g.account ? g.account : '', v.count && !v.expanded ? t('studio.sessionsSub', { n: String(v.count) }) : ''].filter(Boolean).join(' · ');
-    const head = el('div', { class: `st-group-head st-proj${g.active ? ' active' : ''}${g.current ? ' current' : ''}${hs === 'needs' ? ' st-needs' : ''}${hs === 'needs' && fadeNow.has(g.id) ? ' st-needs-new' : ''}${hs === 'needs-child' ? ' st-needs-child' : ''}${hs === 'done' ? ' st-done' : ''}`, title: g.name,
+    const head = el('div', { class: `st-group-head st-proj${g.active && !rview?.active() && !wview?.active() ? ' active' : ''}${g.current ? ' current' : ''}${hs === 'needs' ? ' st-needs' : ''}${hs === 'needs' && fadeNow.has(g.id) ? ' st-needs-new' : ''}${hs === 'needs-child' ? ' st-needs-child' : ''}${hs === 'done' ? ' st-done' : ''}`, title: g.name,
       ...(stateText ? { 'aria-label': rowAria(g.name, stateText) } : {}) },
       v.expandable
         ? el('button', { class: 'st-caret', 'aria-expanded': String(v.expanded), title: g.name, onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); toggle(); } }, icon('chevron', 12))
@@ -565,7 +570,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const rs = sessionRowState(s);
     const stateText = rs === 'needs' ? t('studio.waitingShort') : rs === 'working' ? t('studio.working') : '';
     const name = s.title || t('studio.untitled');
-    return el('button', { type: 'button', class: `st-row st-session${rs === 'needs' ? ' st-needs' : ''}${g.dim ? ' st-dim' : ''}`, title: name, ...(stateText ? { 'aria-label': rowAria(name, stateText) } : {}),
+    return el('button', { type: 'button', class: `st-row st-session${rview?.isOpenSession(g.key, s.remoteSid) ? ' active' : ''}${rs === 'needs' ? ' st-needs' : ''}${g.dim ? ' st-dim' : ''}`, title: name, ...(stateText ? { 'aria-label': rowAria(name, stateText) } : {}),
       onclick: () => { const args = remoteOpenArgs(g, s.remoteSid); if (viewable && rview && args) { wview?.close(); rview.open(args); draw(); } } },
       rs === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': stateText }) : null,
       el('span', { class: 'st-title' }, name),
@@ -585,7 +590,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     };
     if (rview?.isOpen(g.key) && rview.sync({ key: g.key, online: g.online, canSend: g.canSend, status: g.status || 'idle' })) setTimeout(select, 0);   // the machine came back: reopen live
     const toggle = () => { if (remoteOpen.has(g.key)) remoteOpen.delete(g.key); else remoteOpen.add(g.key); draw(); };
-    const head = el('div', { class: `st-group-head st-proj st-remote${rview?.isOpen(g.key) ? ' current' : ''}${g.dim ? ' st-dim' : ''}${rst === 'needs' ? ' st-needs' : ''}${rst === 'needs' && fadeNow.has(`r:${g.key}`) ? ' st-needs-new' : ''}`, ...(rText ? { 'aria-label': rowAria(g.name, rText) } : {}), title: g.dim ? `${g.name} · ${t('studio.remote.offline', { machine: g.machine })}` : `${g.name} · ${t('studio.remote.runsOn', { machine: g.machine })}` },
+    const head = el('div', { class: `st-group-head st-proj st-remote${rview?.isOpen(g.key) ? ' current active' : ''}${g.dim ? ' st-dim' : ''}${rst === 'needs' ? ' st-needs' : ''}${rst === 'needs' && fadeNow.has(`r:${g.key}`) ? ' st-needs-new' : ''}`, ...(rText ? { 'aria-label': rowAria(g.name, rText) } : {}), title: g.dim ? `${g.name} · ${t('studio.remote.offline', { machine: g.machine })}` : `${g.name} · ${t('studio.remote.runsOn', { machine: g.machine })}` },
       el('button', { class: 'st-caret', 'aria-expanded': String(open), title: g.name, onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); toggle(); } }, icon('chevron', 12)),
       el('span', { class: 'st-proj-text', onclick: select },
         el('span', { class: 'st-project' }, g.name),
@@ -942,7 +947,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       el('div', { class: 'st-row st-pin', title: t('studio.mailTitle'), onclick: () => hooks.showPanel('#sb-panel-mail') }, icon('mail'), el('span', { class: 'st-title' }, t('studio.mail'))),
       el('div', { class: 'st-row st-pin', onclick: () => openBoard('routines') }, icon('clock'), el('span', { class: 'st-title' }, t('studio.routines'))),
       el('div', { class: 'st-row st-pin', title: `${modLabel}K`, onclick: () => openPalette() }, icon('command'), el('span', { class: 'st-title' }, t('studio.commands')), el('span', { class: 'st-key' }, `${modLabel}K`)));
-    lists.replaceChildren(...projectsList(studioGroups(view.projects, { query, currentId: rview?.active() ? '' : currentId(), ordered: true })));
+    lists.replaceChildren(...projectsList(studioGroups(view.projects, { query, currentId: rview?.active() || wview?.active() ? '' : currentId(), ordered: true })));
     if (revealScroll) { const row = lists.querySelector(`[data-project-id="${attrEsc(revealScroll)}"]`); if (row) { revealScroll = ''; /** @type {any} */ (row).scrollIntoView?.({ block: 'nearest' }); } }
     // paired machines: read-only (a remote target is send-as-task plus a read-only view, from HQ's board)
     machines.replaceChildren(...(devices.length ? [el('div', { class: 'st-head' }, t('studio.machines')),

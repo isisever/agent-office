@@ -15,6 +15,14 @@ function sessionRows({ main = '', mainTitle = '', busy = false, recent = [], now
   return out.slice(0, 30);
 }
 
+/** The member a session belongs to (a desk), as optional row fields `staff` (name) and `role`; none for a plain session. */
+function memberFields(o) {
+  const staff = typeof o?.staff === 'string' ? o.staff.trim().slice(0, 80) : '';
+  if (!staff) return {};
+  const role = typeof o.role === 'string' ? o.role.trim().slice(0, 80) : '';
+  return { staff, ...(role ? { role } : {}) };
+}
+
 /** The phone's list: only the sessions open on the desktop (one row per open tab, main first), never history. */
 function openSessionRows(open = [], now = Date.now()) {
   const seen = new Set();
@@ -22,7 +30,7 @@ function openSessionRows(open = [], now = Date.now()) {
   for (const o of open) {
     if (!o || !o.sid || seen.has(o.sid)) continue;
     seen.add(o.sid);
-    const row = { sid: o.sid, title: String(o.title || (o.main ? 'Current session' : 'Session')).slice(0, 80), at: now, running: Boolean(o.busy), main: Boolean(o.main) };
+    const row = { sid: o.sid, title: String(o.title || (o.main ? 'Current session' : 'Session')).slice(0, 80), at: now, running: Boolean(o.busy), main: Boolean(o.main), ...memberFields(o) };
     if (o.main) out.unshift(row); else out.push(row);
   }
   return out.slice(0, 30);
@@ -43,7 +51,7 @@ function sleepingRows(asleep = [], info = new Map(), taken = new Set()) {
     seen.add(a.sid);
     const row = info.get(a.sid);
     if (!row) continue;   // a tab in another folder or account: this project's history does not hold it, so the phone could not open it
-    out.push({ sid: a.sid, title: String(row.title || row.prompt || 'Session').slice(0, 80), at: Number(row.at) || 0, running: false, main: false, sleeping: true });
+    out.push({ sid: a.sid, title: String(row.title || row.prompt || 'Session').slice(0, 80), at: Number(row.at) || 0, running: false, main: false, sleeping: true, ...memberFields(a) });
   }
   return out;
 }
