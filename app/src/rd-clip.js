@@ -5,11 +5,11 @@
 const { FRAME, MAX_CLIP_BYTES, packFrame } = require('./rd-core');
 
 /**
- * opts: clipboard ({readText, writeText}), send(frameBuffer), maxBytes, debounceMs, pollMs,
+ * opts: clipboard ({readText, writeText}), send(frameBuffer) or sendText(text), maxBytes, debounceMs, pollMs,
  *       setTimer/clearTimer (injectable for tests).
  */
 function createClipSync(opts) {
-  const cb = opts.clipboard, send = opts.send, max = opts.maxBytes || MAX_CLIP_BYTES;
+  const cb = opts.clipboard, send = opts.send, sendText = opts.sendText, max = opts.maxBytes || MAX_CLIP_BYTES;
   const debounceMs = opts.debounceMs ?? 250, pollMs = opts.pollMs ?? 500;
   const setT = opts.setTimer || setTimeout, clearT = opts.clearTimer || clearTimeout;
   let last = null, poll = null, pending = null, running = false;
@@ -21,7 +21,7 @@ function createClipSync(opts) {
     if (t === last || t === '') return;
     last = t;
     if (Buffer.byteLength(t) > max) return; // too big: remembered (not retried) but never sent
-    send(packFrame(FRAME.CLIP, Buffer.from(t)));
+    if (sendText) sendText(t); else send(packFrame(FRAME.CLIP, Buffer.from(t)));
   }
   function tick() {
     if (!running) return;

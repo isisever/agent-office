@@ -123,3 +123,32 @@ test('clipboard: oversize outgoing and incoming are refused', () => {
 test('clipboard: stop cancels timers', () => {
   const h = clipHarness('a'); h.s.start(); h.s.stop(); assert.strictEqual(h.timers.length, 0);
 });
+
+test('mapShortcutEvent swaps Cmd and Ctrl across macOS and other platforms', () => {
+  const { mapShortcutEvent } = require('../src/rd-session');
+  const mac = { k: 'key', down: true, code: 'KeyC', mods: 8 };
+  assert.deepStrictEqual(mapShortcutEvent(mac, 'darwin', 'win32'), { k: 'key', down: true, code: 'KeyC', mods: 2 });
+  assert.strictEqual(mapShortcutEvent({ k: 'key', down: true, code: 'MetaLeft', mods: 8 }, 'darwin', 'win32').code, 'ControlLeft');
+  assert.deepStrictEqual(mapShortcutEvent({ k: 'key', down: true, code: 'KeyV', mods: 3 }, 'win32', 'darwin'), { k: 'key', down: true, code: 'KeyV', mods: 9 });
+  assert.strictEqual(mapShortcutEvent({ k: 'key', down: true, code: 'ControlLeft', mods: 2 }, 'win32', 'darwin').code, 'MetaLeft');
+  const same = { k: 'key', down: true, code: 'KeyC', mods: 8 };
+  assert.strictEqual(mapShortcutEvent(same, 'darwin', 'darwin'), same);
+  assert.strictEqual(mapShortcutEvent(same, 'linux', 'win32'), same);
+});
+
+test('createHostInput injects mapped input, mirrors the clipboard both ways and releases on stop', () => {
+  const { createHostInput } = require('../src/rd-session');
+  const calls = [], sent = [];
+  const native = { move() {}, button() {}, wheel() {}, text() {}, setFlags: (m) => calls.push(['flags', m]), key: (...a) => calls.push(['key', ...a]) };
+  let clipText = 'start';
+  const clipboard = { readText: () => clipText, writeText: (t) => { clipText = t; } };
+  const timers = [];
+  const electron = { clipboard, screen: { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 100, height: 100 } }) } };
+  const h = createHostInput({ electron, stream: { send: (t, p) => sent.push([t, p.toString()]) }, native, clipboard, viewerOs: process.platform === 'darwin' ? 'win32' : 'darwin' });
+  h.onInputEvent({ k: 'key', down: true, code: 'KeyC', mods: 8 });
+  assert.ok(calls.some((c) => c[0] === 'key'));
+  h.onClipboard('from viewer');
+  assert.strictEqual(clipText, 'from viewer');
+  h.stop();
+  assert.deepStrictEqual(calls[calls.length - 1], ['flags', 0]);
+});

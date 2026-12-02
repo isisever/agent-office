@@ -445,7 +445,7 @@ function validateMessage(m) {
     }
     // v3.212 remote desktop control plane, only to/from a peer with cap 'rd' (media runs on its own stream)
     case 'rd-open':
-      return isId(m.id) ? { t: 'rd-open', id: m.id, want: { input: m.want?.input !== false, clip: m.want?.clip !== false }, view: { w: rdDim(m.view?.w), h: rdDim(m.view?.h), dpr: Math.min(4, Math.max(1, Number(m.view?.dpr) || 1)) } } : null;
+      return isId(m.id) ? { t: 'rd-open', id: m.id, want: { input: m.want?.input !== false, clip: m.want?.clip !== false, os: ['darwin', 'win32', 'linux'].includes(m.want?.os) ? m.want.os : undefined }, view: { w: rdDim(m.view?.w), h: rdDim(m.view?.h), dpr: Math.min(4, Math.max(1, Number(m.view?.dpr) || 1)) } } : null;
     case 'rd-accept':
       return isId(m.id) && isHex(m.server, 32) && isHex(m.token, 32) && (m.os === 'darwin' || m.os === 'win32')
         ? { t: 'rd-accept', id: m.id, server: m.server, token: m.token, os: m.os, displays: (Array.isArray(m.displays) ? m.displays : []).slice(0, 8).map((x) => ({ id: String(x?.id ?? '').slice(0, 40), w: rdDim(x?.w), h: rdDim(x?.h), scale: Math.min(8, Math.max(1, Number(x?.scale) || 1)), primary: x?.primary === true })) } : null;

@@ -1,7 +1,7 @@
 'use strict';
 // v3.212 Remote desktop, controlled side (main process). startCapture() owns the hidden capture window that encodes the
 // primary display and pushes frames onto the stream; createHost() ties it to the link (rd-open -> accept/deny), the
-// always-on banner, the tray item and the audit log. Input and clipboard go to ./rd-input-stub (the injection module).
+// always-on banner, the tray item and the audit log. Input and clipboard go to ./rd-session (real injection + clipboard); ./rd-input-stub stays the no-op default for tests and the loopback.
 const path = require('path');
 const fs = require('fs');
 const R = require('./rd-core');
@@ -52,6 +52,7 @@ async function startCapture({ stream, electron, input = inputStub, onEnd }) {
     ipcMain.removeListener('rd:cap-config', onCfg); ipcMain.removeListener('rd:cap-chunk', onChunk);
     try { win.destroy(); } catch { /* gone */ }
     try { stream.close(); } catch { /* gone */ }
+    try { input.stop?.(); } catch { /* gone */ }
     onEnd?.();
   };
   return { stop, displays: [{ id: 0, w: Math.round(disp.size.width * sf), h: Math.round(disp.size.height * sf), scale: sf }] };
@@ -93,7 +94,7 @@ function createHost(deps) {
       const hs = await require('./rd-stream').hostStream({ dht: deps.dht(), controllerPub: device.pub,
         onSession: async (stream) => {
           try {
-            sess = await startCapture({ stream, electron, input: deps.input || inputStub, onEnd: () => { if (live?.id === id) link.rdEnd(id, 'error'); } });
+            sess = await startCapture({ stream, electron, input: deps.input || require('./rd-session').createHostInput({ electron, stream, viewerOs: want?.os }), onEnd: () => { if (live?.id === id) link.rdEnd(id, 'error'); } });
             closeBanner = openBanner(electron, device.name, () => link.rdEnd(id, 'host-user'), electron.ipcMain, { msg: t('rd.beingControlled', { name: device.name }), btn: t('rd.disconnect') });
             deps.setTrayItem(t('rd.beingControlled', { name: device.name }), () => link.rdEnd(id, 'host-user'));
           } catch (e) { console.error('rd capture:', e.message); link.rdEnd(id, 'error'); }
