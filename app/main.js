@@ -4179,6 +4179,11 @@ function startLink() {
     awayState: (sink) => { awaySink = sink; sink(away.isActive()); },
     ctlAsks: (sink) => { ctlAsksSink = sink; ctlAsksKey = ''; pushCtlAsks(); },
     ctlProj: ctlProjSessions,   // v3.178 a phone's project screen: running + recent sessions
+    ctlMembers: async (projectId) => {   // v3.210 cap 'members': the project's team members for the phone's picker (same list as the desktop's Who?)
+      if (!teamOn()) return [];
+      const ST2 = await import('./src/studio-team.mjs');
+      return ST2.phoneMembers(state.staff || [], String(projectId), state.projects, presetRoles(), uiLang());
+    },
     ctlBoard: (limit) => BM.needsYouRows(loadHqBoard(), limit),   // v3.181 the HQ tasks waiting on the person, for the phone's Needs-you strip
     ctlReports: ctlReportsList,   // v3.121 the newest HQ reports for a phone controller
     stoppedHere: (id) => stoppedHere.get(String(id)) || 0,   // v3.99 the person's own stop: no remote revive for 10 minutes
@@ -7476,7 +7481,7 @@ function ctlAttach(device, m) {
   return m.t === 'ctl-attach-chunk' ? phoneUploads.chunk(device, m) : phoneUploads.end(device, m);
 }
 /** v3.178 a phone's ctl-send / ctl-answer / ctl-stop → 'ok' or an ack refusal reason. */
-function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, delivered, sid }) {
+function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer, late, delivered, sid }) {
   id = String(id);
   let viaSid = false;
   let wakePid = null;   // a sleeping tab to wake, only once the message has passed every check
@@ -7498,6 +7503,11 @@ function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, 
   if (!r || (op !== 'answer' && ((r.tab && !viaSid) || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID))) return 'unknown-project';   // HQ goes only through ctl-hq; a personal workspace is never remote
   if (op !== 'answer' && P.engineOf(r.project) !== 'claude') return 'engine';
   const t = terms.get(id);
+  // v3.210 a phone's new session as a team member (the desktop's Who? picker): an unknown or not allowed id is ignored (a normal session)
+  if (op === 'send' && fresh === true && !viaSid && typeof member === 'string' && member && !attachments) {
+    const m = teamOn() ? memberById(member) : null;
+    if (m && ST.mayWork(m, r.project) && String(text || '').trim()) return ctlDeskStart(r.project.id, m.id, text);
+  }
   if (op === 'send' && attachments) {   // a phone's files: saved under the app's folder and mentioned as @paths in the message
     const paths = phoneUploads.take(device, attachments);
     if (!paths) return 'bad-attachment';
@@ -7513,6 +7523,19 @@ function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, 
     return res;
   }   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
   return ctlOpNow(op, id, { askId, answer }, r, t);
+}
+/** v3.210 starts the member's desk and sends the phone's first prompt to it (the desktop's start-as-member path; retried while the chat starts). */
+async function ctlDeskStart(projectId, staffId, text) {
+  if (!win || !isLoaded) return 'wait';
+  const d = await openDesk(projectId, staffId);
+  if (!d || !d.ok) return 'failed';
+  const t0 = Date.now();
+  for (;;) {
+    const res = chatSend(d.id, text, []);
+    if (res === 'ok') return 'ok';
+    if (res !== 'not-running' || Date.now() - t0 > 20000) return 'failed';
+    await new Promise((r) => setTimeout(r, 400));
+  }
 }
 /** A tab a phone's new session may replace: a GUI chat tab by its own state (no open ask, no turn running), a terminal tab by its pid file (idleSession). */
 function ctlTabIdle(id, t) {

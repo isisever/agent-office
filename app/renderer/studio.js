@@ -18,7 +18,7 @@ import { modePicker } from './mode-picker.js';
 import { meterView, amountText } from '../src/economy-view.mjs';
 import { mountSettingsPage } from './studio-settings.js';
 import { mountTeamPage } from './studio-team.js';
-import { teamGroups, projectTeam, whoOptions, whoPlan } from '../src/studio-team.mjs';
+import { teamGroups, projectTeam, whoOptions, whoLabel, whoPlan } from '../src/studio-team.mjs';
 import { hasText } from './i18n.js';
 import { anchorAbove } from '../src/menu-anchor.mjs';
 import { accountChoices, accountToSet, pickerUseful } from '../src/studio-account-picker.mjs';
@@ -922,11 +922,11 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     startWtLabel.textContent = t('studio.start.worktree');
     // v3.122 Who?: Me, or a team member allowed on this project (team mode on)
     const td = teamInfo();
-    const whoList = td?.teamMode ? whoOptions(td.staff, startProject.value, td.projects) : [];
+    const whoList = td?.teamMode ? whoOptions(td.staff, startProject.value, td.projects, td.presets, td.lang) : [];
     const keepWho = startWho.value;
     // a picked member who is no longer valid stays picked (sending refuses with a note), never silently Me
     const staleName = keepWho && keepWho !== 'me' && !whoList.some((o) => o.value === keepWho) ? (startWho.selectedOptions[0]?.textContent || keepWho) : '';
-    syncSelect(startWho, [...whoList.map((o) => ({ value: o.value, label: o.value === 'me' ? t('studio.team.me') : o.name })),
+    syncSelect(startWho, [...whoList.map((o) => ({ value: o.value, label: o.value === 'me' ? t('studio.team.me') : whoLabel(o.name, o.role) })),
       ...(staleName ? [{ value: keepWho, label: staleName }] : [])],
     staleName || whoList.some((o) => o.value === keepWho) ? keepWho : 'me');
     setProp(startWho, 'hidden', whoList.length < 2 && !staleName);

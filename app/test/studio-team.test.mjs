@@ -1,7 +1,7 @@
 // Studio's Team section and Who? picker (contract v3.122): node --test app/test/studio-team.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { initials, memberState, teamGroups, projectTeam, whoOptions, whoPlan, deskTarget, deskSendStep, deskSend } from '../src/studio-team.mjs'
+import { initials, memberState, teamGroups, projectTeam, whoOptions, whoLabel, whoPlan, deskTarget, deskSendStep, deskSend } from '../src/studio-team.mjs'
 
 const projects = [{ id: 'hq', hq: true }, { id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }, { id: 'own', staffOwner: 'm1' }]
 const staff = [
@@ -102,4 +102,11 @@ test('projectTeam: only members allowed on the project, with that project desk s
   assert.deepEqual(projectTeam(o, 'hq'), [])
   assert.deepEqual(projectTeam(o, 'c'), [])
   assert.deepEqual(projectTeam({ ...o, staff: [] }, 'a'), [])
+})
+
+test('whoLabel: the role follows the name, long roles are cut, no role adds nothing', () => {
+  assert.equal(whoLabel('Ada', ''), 'Ada')
+  assert.equal(whoLabel('Ada', 'UX Designer'), 'Ada \u00b7 UX Designer')
+  assert.ok(whoLabel('Ada', 'x'.repeat(60)).endsWith('\u2026'))
+  assert.equal(whoOptions([{ id: 'x', name: 'X', projects: 'all', role: { name: 'QA' } }], 'a', projects)[1].role, 'QA')
 })

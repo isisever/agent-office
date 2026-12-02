@@ -220,7 +220,7 @@ function setupLink(d) {
         }, () => reply('rejected', 'failed'));
       });
       if (d.ctlAttach) link.on('ctl-attach', ({ device, msg, reply }) => { Promise.resolve().then(() => d.ctlAttach(device.pub, msg)).then((r) => reply(r), () => reply('failed')); });
-      if (d.ctlOp) link.on('ctl-op', ({ device, op, project, text, fresh, sid, attachments, askId, answer, late, delivered, reply }) => { Promise.resolve().then(() => d.ctlOp(op, project, { text, fresh, sid, attachments, device: device?.pub, askId, answer, late, delivered })).then((r) => reply(r), () => reply('failed')); });
+      if (d.ctlOp) link.on('ctl-op', ({ device, op, project, text, fresh, member, sid, attachments, askId, answer, late, delivered, reply }) => { Promise.resolve().then(() => d.ctlOp(op, project, { text, fresh, member, sid, attachments, device: device?.pub, askId, answer, late, delivered })).then((r) => reply(r), () => reply('failed')); });
       if (d.ctlVpnCode) link.on('ctl-vpn-code', ({ req, code, reply }) => { Promise.resolve().then(() => d.ctlVpnCode(req, code)).then((r) => reply(r), () => reply('failed')); });
       if (d.ctlVpn) d.ctlVpn((list) => link.setVpnAsks(list));   // the app calls this with its open VPN code requests whenever they change
       if (d.ctlVpnCancel) link.on('ctl-vpn-cancel', ({ req, reply }) => { Promise.resolve().then(() => d.ctlVpnCancel(req)).then((r) => reply(r), () => reply('failed')); });
@@ -228,6 +228,7 @@ function setupLink(d) {
       if (d.awayState) d.awayState((on) => link.setAway(on));   // the app calls this whenever Away mode changes
       if (d.ctlAsks) d.ctlAsks((list) => link.setCtlAsks(list));   // the app calls this with its open asks whenever they change
       if (d.ctlProj) link.on('ctl-proj', ({ project, sleeping, workersToday, workersClosed, reply }) => { Promise.resolve().then(() => d.ctlProj(project, { sleeping: sleeping === true, workersToday: workersToday === true, workersClosed: workersClosed === true })).then((r) => reply(r?.sessions, r?.pending, r?.closedCount), () => reply([])); });
+      if (d.ctlMembers) link.on('ctl-members', ({ project, reply }) => { Promise.resolve().then(() => d.ctlMembers?.(project)).then(reply, () => reply([])); });   // v3.210
       if (d.ctlBoard) link.on('ctl-board', ({ limit, reply }) => { Promise.resolve().then(() => d.ctlBoard?.(limit)).then(reply, () => reply([])); });   // v3.181
       if (d.ctlReports) link.on('ctl-reports', ({ limit, reply }) => { Promise.resolve().then(() => d.ctlReports?.(limit)).then(reply, () => reply([])); });
       link.on('report', ({ device, id, report }) => d.onReport?.({ id, machine: device.name, pub: device.pub, report }));

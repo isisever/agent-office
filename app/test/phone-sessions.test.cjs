@@ -79,7 +79,7 @@ test('the wire keeps the sid of ctl-send and the host passes it on', () => {
   assert.equal(W.validateCtl({ t: 'ctl-send', id: 'a1', project: 'p1', text: 'hi', sid: 's-2' }).sid, 's-2');
   assert.equal(W.validateCtl({ t: 'ctl-send', id: 'a1', project: 'p1', text: 'hi' }).sid, undefined);
   assert.equal(W.validateCtl({ t: 'ctl-send', id: 'a1', project: 'p1', text: 'hi', sid: 'bad id!' }).sid, undefined);
-  assert.match(fs.readFileSync(path.join(__dirname, '../src/link-host.js'), 'utf8'), /fresh, sid, attachments/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../src/link-host.js'), 'utf8'), /fresh, member, sid, attachments/);
 });
 
 test('two open sessions in one project: a send naming the second lands in the second tab', () => {
