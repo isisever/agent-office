@@ -415,7 +415,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   window.addEventListener('blur', closeCtx);
   /** The member a session belongs to: name with the role small beside it (rows carry `staff` and `role` when it is a desk). */
   function memberTag(/** @type {any} */ s) {
-    return s.staff ? el('span', { class: 'st-member', title: [s.staff, s.role].filter(Boolean).join(' · ') }, s.staff, s.role ? el('small', {}, ` · ${s.role}`) : null) : null;
+    return s.staff && s.staff !== s.title ? el('span', { class: 'st-member', title: [s.staff, s.role].filter(Boolean).join(' · ') }, s.staff, s.role ? el('small', {}, ` · ${s.role}`) : null) : null;
   }
   function sessionRow(/** @type {any} */ g, /** @type {any} */ s, /** @type {number} */ i, /** @type {string} */ name) {
     const active = hooks.activePty() === s.ptyId;

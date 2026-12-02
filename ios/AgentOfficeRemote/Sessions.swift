@@ -184,7 +184,7 @@ struct ProjectView: View {
       }
       let more = detail.closedTotal - detail.closedWorkers.count - detail.closedSessions.count
       if more > 0 {
-        Text("+\(more) more").font(.caption).foregroundColor(Theme.muted).padding(.leading, Space.l)
+        Text("+\(more) more").font(.caption).foregroundColor(Theme.muted).padding(.leading, Space.l + Space.m)
       }
     }
   }

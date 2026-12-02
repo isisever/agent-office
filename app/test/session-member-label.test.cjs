@@ -42,3 +42,10 @@ test('main.js feeds the member into the phone rows', () => {
   const fn = src.slice(src.indexOf('function ctlProjSessions'), src.indexOf("ipcMain.handle('chat:sessions'"));
   assert.ok((fn.match(/memberRowFields\(/g) || []).length >= 3);
 });
+
+test('listSessions emits no staff/role for an unknown or deleted staffId', () => {
+  const kept = S.normalizeRecent([{ projectId: 'p', sessionId: '22222222-2222-4222-8222-222222222222', title: 't', at: 1, staffId: 'gone' }], ['p']);
+  const projects = [{ id: 'p', name: 'P', dir: '/w', tabs: [{ n: 2, staffId: 'gone' }] }];
+  const out = S.listSessions({ projects, status: [], recent: kept, staff: [], memberOf: () => ({}) });
+  for (const r of [out[0].running[1], out[0].recent[0]]) { assert.ok(!('staff' in r)); assert.ok(!('role' in r)); }
+});

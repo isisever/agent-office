@@ -7756,13 +7756,14 @@ function ctlOpenSessions(projectId) {
     return { sid: validSid(t.sessionId?.() || '') || chatSession(pid, tr, configDir), t, tr, configDir };
   }, projectId);
 }
-/** v3.178 the sessions of one project for a phone: exactly the tabs open on the desktop (a closed tab or an ended session is not listed), the main one first. */
 /** A member's name and role as row fields (`staff`, `role`) for a desk's staff id; {} for none or an unknown member. */
 function memberRowFields(staffId) {
   const m = staffId ? memberById(staffId) : null;
   if (!m) return {};
-  return { staff: m.name, role: ST.memberRole(m, presetRoles()).name || '' };
+  const role = ST.memberRole(m, presetRoles()).name || '';
+  return { staff: m.name, ...(role ? { role } : {}) };
 }
+/** v3.178 the sessions of one project for a phone: exactly the tabs open on the desktop (a closed tab or an ended session is not listed), the main one first. */
 function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = false, workersClosed = false, closedRows = false } = {}) {
   id = String(id);
   const r = P.resolvePty(state, id);
