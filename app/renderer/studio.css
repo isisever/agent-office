@@ -1297,20 +1297,16 @@ body.studio.studio-side-collapsed #studio-sidebar {
   flex: 0 0 0; width: 0; min-width: 0; max-width: 0; padding: 0; margin: 0; opacity: 0; overflow: hidden; border: 0; visibility: hidden;
 }
 #studio-sidebar-toggle { display: none; }
-/* open: a quiet chevron inside the sidebar, top-right, on the "New session" row; closed: top-left of the main area (no gutter) */
 /* Studio: the sidebar is flush with the window's left and bottom edges; only the chat column keeps its right spacing */
 body.studio #body { position: relative; padding: 0 var(--pad) 0 0; }
 body.studio.studio-side-collapsed #body { gap: 0; }   /* no gutter where the hidden sidebar was */
 body.studio #studio-sidebar { position: relative; }
+/* The toggle is the first item of the top toolbar (#studio-header): always visible, open or collapsed, on every OS */
 body.studio #studio-sidebar-toggle {
-  display: inline-grid; place-items: center; position: absolute; top: 10px; right: 0; width: 24px; height: 30px; padding: 0; margin: 0;
-  border: 0; border-radius: var(--st-radius-s) 0 0 var(--st-radius-s); background: none; color: var(--st-muted); cursor: pointer; z-index: 3;
+  display: inline-grid; place-items: center; flex: 0 0 26px; width: 26px; height: 26px; padding: 0; margin: 0;
+  border: 0; border-radius: var(--st-radius-s); background: none; color: var(--st-muted); cursor: pointer; -webkit-app-region: no-drag;
   transition: background-color .12s ease, color .12s ease;
 }
-body.studio #studio-sidebar-toggle .st-icon { transform: rotate(180deg); }   /* points left: hide */
-/* closed: a flex item in the top bar row, left of the breadcrumb, clickable inside the drag region */
-body.studio.studio-side-collapsed #studio-sidebar-toggle { position: static; flex: 0 0 24px; height: 24px; border-radius: var(--st-radius-s); -webkit-app-region: no-drag; }
-body.studio.studio-side-collapsed #studio-sidebar-toggle .st-icon { transform: none; }   /* points right: show */
 body.studio #studio-sidebar-toggle:hover { background: var(--st-hover); color: var(--st-text); }
 body.studio #studio-sidebar-toggle[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { body.studio #studio-sidebar .st-needs.st-needs-new { animation: none; } }

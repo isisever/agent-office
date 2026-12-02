@@ -8468,7 +8468,7 @@ function buildMenu() {
       { label: T('main.paste'), accelerator: keys.paste, click: () => send('edit:paste') },
       withKey({ role: 'selectAll', label: T('main.selectAll') }, keys.selectAll),   // Windows/Linux: Ctrl+Shift+A, so plain Ctrl+A reaches the shell
     ] },
-    { label: T('main.view'), submenu: [{ label: sceneHidden ? T('main.showOffice') : T('main.hideOffice'), accelerator: 'CmdOrCtrl+Alt+O', click: () => send('scene:toggle') }, { type: 'separator' }, { role: 'reload', label: T('main.reload') }, { role: 'toggleDevTools', label: T('main.devTools') }, { type: 'separator' }, { role: 'togglefullscreen', label: T('main.fullscreen') }] },
+    { label: T('main.view'), submenu: [{ label: T('main.toggleSidebar'), accelerator: 'CmdOrCtrl+Shift+B', click: () => send('sidebar:toggle') }, { label: sceneHidden ? T('main.showOffice') : T('main.hideOffice'), accelerator: 'CmdOrCtrl+Alt+O', click: () => send('scene:toggle') }, { type: 'separator' }, { role: 'reload', label: T('main.reload') }, { role: 'toggleDevTools', label: T('main.devTools') }, { type: 'separator' }, { role: 'togglefullscreen', label: T('main.fullscreen') }] },
     { role: 'windowMenu', label: T('main.window') },
     { role: 'help', label: T('main.helpMenu'), submenu: [{ label: T('main.whatsNew'), click: () => send('whatsNew:open') }] },   // v3.123
   ]));

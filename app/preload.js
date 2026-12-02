@@ -201,6 +201,9 @@ contextBridge.exposeInMainWorld('agentOffice', {
     resumeUnfinished: () => ipcRenderer.invoke('work:resumeUnfinished'), // v3.8: { resumed: [{ id, name }], skipped: [{ id, name }] }
     onResumed: listen('work:resumed'),                  // the same result after the menu item
   },
+  sidebar: {
+    onToggle: listen('sidebar:toggle'),                 // the View menu's Show / Hide sidebar (Ctrl/Cmd+Shift+B)
+  },
   scene: {
     onToggle: listen('scene:toggle'),                   // the View menu's Hide / Show office
     sendHidden: (hidden) => ipcRenderer.send('scene:hidden', Boolean(hidden)), // keeps the menu label current

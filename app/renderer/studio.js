@@ -149,17 +149,20 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   document.getElementById('body')?.prepend(bar);
   // Collapsible sidebar, like the scene's arrow: the state is kept per viewer in localStorage; the strip stays to reopen
   const SIDE_KEY = 'studioSidebarCollapsed';
+  const sideToggleKey = (/Mac/i.test(navigator.platform) ? 'Cmd' : 'Ctrl') + '+Shift+B';   // the View menu's accelerator (main.js)
   const sideToggle = /** @type {HTMLButtonElement} */ (el('button', { id: 'studio-sidebar-toggle', type: 'button', hidden: true }));
   const setSideCollapsed = (/** @type {boolean} */ collapsed) => {
     document.body.classList.toggle('studio-side-collapsed', collapsed);
     try { localStorage.setItem(SIDE_KEY, collapsed ? '1' : '0'); } catch { /* storage off */ }
-    sideToggle.replaceChildren(icon('chevron', 14));
-    (collapsed ? document.getElementById('titlebar') : bar)?.[collapsed ? 'prepend' : 'append'](sideToggle);   // open: inside the sidebar's top-right; closed: top-left of the main area
-    sideToggle.title = sideToggle.ariaLabel = collapsed ? t('studio.showSidebar') : t('studio.hideSidebar');
+    sideToggle.replaceChildren(icon('sidebar', 16));
+    // One toggle that never moves: first item of the top toolbar, outside the sidebar, so it stays when collapsed
+    if (sideToggle.parentElement !== header) header.prepend(sideToggle);
+    sideToggle.title = sideToggle.ariaLabel = t(collapsed ? 'studio.showSidebarTip' : 'studio.hideSidebarTip', { key: sideToggleKey });
     bar.toggleAttribute('inert', collapsed);
     setTimeout(() => window.dispatchEvent(new Event('resize')), 220);   // refit the terminal once the width settled
   };
-  sideToggle.addEventListener('click', () => setSideCollapsed(!document.body.classList.contains('studio-side-collapsed')));
+  const flipSide = () => setSideCollapsed(!document.body.classList.contains('studio-side-collapsed'));
+  sideToggle.addEventListener('click', flipSide);
   try { setSideCollapsed(localStorage.getItem(SIDE_KEY) === '1'); } catch { setSideCollapsed(false); }
   document.getElementById('terminal')?.append(start);
   // v3.122 Studio's Settings page (renderer/studio-settings.js), in the main region over the chat
@@ -1409,6 +1412,8 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       if (on) { timer = window.setInterval(refresh, REFRESH_MS); refresh(); }
     },
     isOn: () => on,
+    /** The View menu's Show / Hide sidebar while Studio is on. */
+    toggleSidebar: () => flipSide(),
     /** The Office changed (projects, tabs, the active session): redraw with fresh data. */
     changed() { if (!on) return; clearTimeout(soon); soon = window.setTimeout(refresh, 250); },
     /** ⌘N, ⌘K, ⌘1…9 (src/studio-keys.mjs) */
