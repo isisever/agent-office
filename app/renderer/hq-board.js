@@ -33,7 +33,7 @@ import { remoteOpenArgs, OPEN_REMOTE_EVENT } from '../src/studio-remote-chat.mjs
 import { micButton } from './voice.js';
 import { templatesManager } from './templates-ui.js';
 import { mountBoardView } from './board-view.js';
-import { progressLine, actionsFor } from '../src/board-view.mjs';
+import { progressLine, actionsFor, keepReport } from '../src/board-view.mjs';
 
 const ENGINE_NAMES = { claude: 'Claude Code', agy: 'Antigravity', commandcode: 'Command Code', opencode: 'OpenCode' };
 
@@ -86,9 +86,14 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
   const drafts = new Map();         // typed commands per row, kept across live updates
   const placeRemote = () => { const pl = document.getElementById('sb-projects'); if (pl && remoteList.parentElement !== pl.parentElement) pl.after(remoteList); };
 
+  // Report texts live here, not on the task objects: every board push replaces the tasks and would drop them.
+  const reportTexts = new Map();
   async function showReport(task) {
     openReport = openReport === task.id ? '' : task.id;
-    if (openReport) { task.text = await api.hq.report(task.id); if (!task.read) view = await api.hq.markRead(task.id); }
+    if (openReport) {
+      reportTexts.set(task.id, keepReport(reportTexts.get(task.id), await api.hq.report(task.id).catch(() => null)));
+      if (!task.read) view = await api.hq.markRead(task.id);
+    }
     render();
   }
   // --- v3.47 Routines: list under the HQ row; the editor and history replace the Board while one is open
@@ -304,7 +309,7 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
       waitLine(x),
       stageLine(x),
       taskActions(x),
-      openReport === x.id ? el('pre', { class: 'hq-report' }, x.text || t('hq.noReport')) : null);
+      openReport === x.id ? el('pre', { class: 'hq-report' }, reportTexts.get(x.id) || t('hq.noReport')) : null);
   }
   // v3.131 the board of orders and conversations (renderer/board-view.js): an order card opens its tasks drawn by taskEl
   const bv = api.board ? mountBoardView({
@@ -561,6 +566,12 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
     for (const [id, row] of stripRows) if (!seen.has(id)) { row.remove(); stripRows.delete(id); }
   }
   function render() {
+    // A re-render rebuilds the report boxes; keep each one's scroll position.
+    const scrolls = [...document.querySelectorAll('.hq-report')].map((n) => n.scrollTop);
+    renderNow();
+    document.querySelectorAll('.hq-report').forEach((n, i) => { if (scrolls[i]) n.scrollTop = scrolls[i]; });
+  }
+  function renderNow() {
     const tasks = view.board.tasks || [];
     dot.className = `sb-dot${view.running ? ' on' : ''}`;
     const on = view.settings?.enabled !== false;

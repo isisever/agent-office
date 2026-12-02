@@ -234,3 +234,8 @@ export function dropAction(card, target) {
   if (target === 'done' && (card.kind === 'order' || card.column === 'review')) return 'done';
   return 'none';
 }
+
+/** A report text that was loaded stays; a missing, empty or failed refetch never replaces it with the empty state. */
+export function keepReport(previous, fetched) {
+  return typeof fetched === "string" && fetched ? fetched : (typeof previous === "string" ? previous : "");
+}
