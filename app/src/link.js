@@ -28,7 +28,9 @@ class Link extends EventEmitter {
     this.keyPair = o.keyPair;
     this.pub = C.hex(o.keyPair.publicKey);
     this.name = C.deviceName(o.name);
-    this.devices = C.normalizeDevices(o.devices);
+    // normalizeDevices resets the sealed-only switches to their defaults; the caller (link-host) passes devices that went through C.sealOwn, so carry those two over
+    const given = /** @type {Map<any, any>} */ (new Map((Array.isArray(o.devices) ? o.devices : []).map((d) => [d?.pub, d])));
+    this.devices = C.normalizeDevices(o.devices).map((d) => { const g = given.get(d.pub); return d.kind === 'controller' || !g ? d : /** @type {any} */ ({ ...d, allowRemoteDesktop: d.own && g.allowRemoteDesktop === true, shareClipboard: g.shareClipboard !== false }); });
     this.secrets = { ...(o.secrets || {}) };
     this.bootstrap = o.bootstrap;
     this.now = o.now || Date.now;
@@ -1548,7 +1550,7 @@ class Link extends EventEmitter {
         accept: (info) => {
           if (this.rdSessions.get(m.id) !== rec || !C.mayRemoteDesktop(this.devices, this.secrets, d.pub)) return false;   // revoked while the host prepared
           rec.state = 'live'; clearTimeout(rec.timer); rec.timer = null;
-          this.write(this.conns.get(d.pub), { t: 'rd-accept', id: m.id, server: info.server, token: info.token, os: info.os, displays: info.displays || [] });
+          this.write(this.conns.get(d.pub), { t: 'rd-accept', id: m.id, server: info.server, token: info.token, os: info.os, clip: info.clip !== false, displays: info.displays || [] });
           return true;
         },
         deny: (reason) => { if (this.rdSessions.get(m.id) === rec) { this.rdSessions.delete(m.id); clearTimeout(rec.timer); this.write(this.conns.get(d.pub), { t: 'rd-deny', id: m.id, reason }); } } });
@@ -1558,7 +1560,7 @@ class Link extends EventEmitter {
       clearTimeout(s.timer); s.timer = null;
       if (m.t === 'rd-deny') { this.rdSessions.delete(m.id); s.resolve({ ok: false, reason: m.reason }); return; }
       s.state = 'live';
-      s.resolve({ ok: true, id: m.id, accept: { server: m.server, token: m.token, os: m.os, displays: m.displays } });
+      s.resolve({ ok: true, id: m.id, accept: { server: m.server, token: m.token, os: m.os, clip: m.clip !== false, displays: m.displays } });
       this.emit('rd-accepted', { device: d, id: m.id, accept: m });
     } else if (m.t === 'rd-end') {
       const s = this.rdSessions.get(m.id);
