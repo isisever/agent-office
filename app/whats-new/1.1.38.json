@@ -1,0 +1,41 @@
+{
+  "version": "1.1.38",
+  "items": [
+    {
+      "id": "team-member-chat-studio",
+      "experience": "both",
+      "title": {
+        "en": "Chat with team members in Studio",
+        "tr": "Studio'da ekip üyeleriyle sohbet"
+      },
+      "body": {
+        "en": "Clicking a Team member in Studio now opens a real chat with the member's avatar, name and role in the header, instead of a terminal placeholder.",
+        "tr": "Studio'da bir Team üyesine tıklamak artık terminal yer tutucusu yerine başlıkta üyenin avatarı, adı ve rolü olan gerçek bir sohbet açar."
+      }
+    },
+    {
+      "id": "studio-sidebar-collapse",
+      "experience": "both",
+      "title": {
+        "en": "Collapsible Studio sidebar",
+        "tr": "Daraltılabilir Studio kenar çubuğu"
+      },
+      "body": {
+        "en": "Hide the Studio sidebar with the chevron at the top left to give the chat the full width. Your choice is remembered.",
+        "tr": "Sohbete tüm genişliği vermek için Studio kenar çubuğunu sol üstteki okla gizleyin. Tercihiniz hatırlanır."
+      }
+    },
+    {
+      "id": "phone-team-tab",
+      "experience": "both",
+      "title": {
+        "en": "Team on the phone",
+        "tr": "Telefonda Team"
+      },
+      "body": {
+        "en": "The Agent Office Remote app gets a Team tab next to Office and HQ: see your team members with their avatars and chat with them from your phone (requires the latest iOS app).",
+        "tr": "Agent Office Remote uygulamasında Office ve HQ'nun yanında bir Team sekmesi var: ekip üyelerinizi avatarlarıyla görün ve telefondan onlarla sohbet edin (en son iOS uygulaması gerekir)."
+      }
+    }
+  ]
+}
