@@ -12,6 +12,7 @@ import {
   factsLine,
   factsSeed,
   isRefusedCall,
+  isVoiceConfirm,
   REPEAT_DENY_TEXT,
   repeatNote,
   verifyBlock,
@@ -1415,6 +1416,8 @@ async function nestedOf($: EngineInterface): Promise<boolean> {
 // unless AGENT_OFFICE_FINISH_JUDGE=0 or `isJudged` is false (the hook's .catch after a failure or a slow judge)
 async function guardStop<R extends { block?: string }>($: EngineInterface, e: StopInput, answer: R, isJudged: boolean): Promise<R> {
   if (answer.block || isNested) return answer
+  // a voice turn that waits for the person's "yes" is never pushed on (harness.ts isVoiceConfirm)
+  if (isVoiceConfirm(typeof e.last_assistant_message === 'string' ? e.last_assistant_message : '')) return answer
   // the verification gate first (no model call); a stop it blocks is not judged again
   const unverified = verifyOn && !e.agent_id && !isWaiting(e) ? verifyBlock('', e) : undefined
   if (unverified) return { ...answer, block: unverified }
