@@ -708,7 +708,8 @@ class Link extends EventEmitter {
     this.emit('change');
   }
   /** Items (already link-safe: chat.js linkItems) for a live subscription: cut into frames and sent in order, at most
-   *  SESS_FRAMES_PER_SEC. reset: the view starts over (frames still waiting are dropped). → false when it is not live. */
+   *  SESS_FRAMES_PER_SEC. reset: the view starts over (frames still waiting are dropped). → false when it is not live.
+   *  @param {string} key @param {any[]} items @param {{ reset?: boolean, agent?: boolean }} [opts] */
   sessPush(key, items, { reset = false, agent } = {}) {
     const s = this.sessOut.get(key);
     if (!s) return false;
