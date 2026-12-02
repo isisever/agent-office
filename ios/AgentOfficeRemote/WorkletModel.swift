@@ -273,6 +273,8 @@ final class WorkletModel: ObservableObject {
   private var openIds: [String: String] = [:]          // stream key -> the sess-open request id
   private var olderBuf: [String: (rid: String, st: Stream)] = [:]   // stream key -> the frames of the older page being received
   @Published private(set) var stopSupported = false    // the desktop advertised cap 'stop-ops'
+  @Published private(set) var membersSupported = false   // the desktop advertised cap 'members' (team picker on the New message screen)
+  @Published private(set) var members: [String: [MemberRow]] = [:]   // project id -> members of its team (ctl-members)
   @Published private(set) var closeSupported = false   // the desktop advertised cap 'sess-close-op'
   @Published private(set) var olderSupported = false   // the desktop advertised cap 'sess-older'
   private var wanted: [String: (project: String, sid: String?)] = [:]
@@ -654,7 +656,13 @@ final class WorkletModel: ObservableObject {
     try? await Task.sleep(nanoseconds: 700_000_000)
   }
 
-  func sendToProject(_ project: String, _ text: String, fresh: Bool = false, attachments: [String] = [], sid: String? = nil) {
+  /// Asks who can start a new session in this project (cap 'members'); the answer fills `members`.
+  func requestMembers(_ project: String) {
+    guard isOnline, membersSupported else { return }
+    send(["t": "send", "msg": ["t": "ctl-members", "id": newId("m"), "project": project]])
+  }
+
+  func sendToProject(_ project: String, _ text: String, fresh: Bool = false, attachments: [String] = [], sid: String? = nil, member: String? = nil) {
     var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if t.isEmpty && !attachments.isEmpty { t = String(localized: "See the attached file.") }   // the desktop refuses an empty text
     guard !t.isEmpty else { return }
@@ -663,6 +671,7 @@ final class WorkletModel: ObservableObject {
     var body: [String: Any] = ["t": "ctl-send", "project": project, "text": t]
     if !attachments.isEmpty { body["attachments"] = attachments }
     if let sid, !fresh { body["sid"] = sid }   // the open session this message is for
+    if fresh, let member, attachments.isEmpty, membersSupported { body["member"] = member }   // started as this team member; absent = "Me"
     if fresh { body["fresh"] = true }   // the "New message to this project" card: start a new session, not the main one
     request(PendingAck(op: "send", project: project, text: t, fresh: fresh), body, busyKey: "send:\(project)")
   }
@@ -968,6 +977,7 @@ final class WorkletModel: ObservableObject {
       olderSupported = (msg["caps"] as? [String] ?? []).contains("sess-older")
       closeSupported = (msg["caps"] as? [String] ?? []).contains("sess-close-op")
       stopSupported = (msg["caps"] as? [String] ?? []).contains("stop-ops")
+      membersSupported = (msg["caps"] as? [String] ?? []).contains("members")
     case "sess-end":
       guard let id = msg["id"] as? String, let key = openIds.first(where: { $0.value == id })?.key else { return }
       openIds[key] = nil
@@ -976,6 +986,8 @@ final class WorkletModel: ObservableObject {
       streams[key, default: Stream()].ended = msg["reason"] as? String ?? "ended"
       streams[key]?.received = false
       scheduleReopen(key)
+    case "ctl-members":
+      if let project = msg["project"] as? String { members[project] = MemberRow.decode(msg["members"]) }
     case "ctl-proj":
       macOutdated = false
       guard let project = msg["project"] as? String else { return }
@@ -1076,7 +1088,7 @@ final class WorkletModel: ObservableObject {
   private func resetData() {
     projects = []; groups = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; queuedSend = [:]; queuedById = [:]; waitingAcks = [:]; busy = []
     vpnRequests = []; vpnIssue = nil
-    outbox = []; reports = []; reportsLoaded = false; openIds = [:]; olderBuf = [:]; olderSupported = false; closeSupported = false; stopSupported = false; wanted = [:]; watched = [:]; pendingAcks = [:]
+    outbox = []; reports = []; reportsLoaded = false; openIds = [:]; olderBuf = [:]; olderSupported = false; closeSupported = false; stopSupported = false; membersSupported = false; members = [:]; wanted = [:]; watched = [:]; pendingAcks = [:]
     keepTask?.cancel(); keepTask = nil
   }
 
@@ -1095,7 +1107,12 @@ final class WorkletModel: ObservableObject {
       if scene == "error" { pairError = "expired" }
       return
     }
-    closeSupported = true; stopSupported = true
+    closeSupported = true; stopSupported = true; membersSupported = true
+    members["p1"] = MemberRow.decode([
+      ["id": "m1", "name": "Ada", "role": "UX Designer"],
+      ["id": "m2", "name": "Linus", "role": "Backend Engineer"],
+      ["id": "m3", "name": "Grace", "role": ""],
+    ])
     paired = PairedDesktop(["pub": String(repeating: "a", count: 64), "secret": String(repeating: "b", count: 64), "name": "Studio MacBook Pro"])
     state = "online"
     projects = [

@@ -36,3 +36,21 @@ enum ProjectGrouping {
     return out
   }
 }
+
+/// One team member the "New message" screen can start a session as (cap 'members'; ctl-members answer rows).
+struct MemberRow: Identifiable, Equatable {
+  let id: String
+  let name: String
+  let role: String   // "" when the member has none
+
+  /// Decodes the `members` array of a ctl-members answer; rows without an id or a name are dropped, a repeated id is kept once.
+  static func decode(_ raw: Any?) -> [MemberRow] {
+    var seen = Set<String>()
+    var out: [MemberRow] = []
+    for case let row as [String: Any] in (raw as? [Any]) ?? [] {
+      guard let id = row["id"] as? String, !id.isEmpty, let name = row["name"] as? String, !name.isEmpty, seen.insert(id).inserted else { continue }
+      out.append(MemberRow(id: id, name: name, role: (row["role"] as? String) ?? ""))
+    }
+    return out
+  }
+}

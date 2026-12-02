@@ -7,6 +7,7 @@ struct ProjectView: View {
   let projectId: String
   // Demo/screenshot hook: launch with `-uiSession YES` to open the first running session.
   @State private var showFirst = UserDefaults.standard.bool(forKey: "uiSession")
+  @State private var showNew = UserDefaults.standard.bool(forKey: "uiMemberPicker")   // demo/screenshot hook: open the New message screen with the "Who?" picker expanded
 
   private var project: Project? { link.projects.first { $0.id == projectId } }
   private var detail: ProjectDetail { link.details[projectId] ?? ProjectDetail() }
@@ -84,6 +85,9 @@ struct ProjectView: View {
     } message: { s in Text(s.title.isEmpty ? String(localized: "Untitled session") : s.title) }
     .navigationTitle(project?.name ?? "")
     .navigationBarTitleDisplayMode(.inline)
+    .navigationDestination(isPresented: $showNew) {
+      SessionView(link: link, projectId: projectId, sid: nil, title: project?.name ?? "", startsNew: true)
+    }
     .navigationDestination(isPresented: $showFirst) {
       if let s = running.first ?? detail.sessions.first(where: { !$0.sleeping && $0.canOpen }) { SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title) }
     }
@@ -386,6 +390,8 @@ struct SessionView: View {
   let title: String
   var startsNew = false   // the "New message to this project" card: a send starts a new session
   @State private var composerRequest = ComposerRequest()
+  @State private var memberId: String?   // nil = "Me"; the "Who?" choice of the New message screen
+  @State private var whoOpen = UserDefaults.standard.bool(forKey: "uiMemberPicker")
   @State private var sentFresh = false   // set from link.freshStarted: the first send of the "New message" screen starts the new session; later ones follow it (the main session)
   @State private var followMain = false   // a send goes to the main tab, so the reply is read from its session
   @State private var olderAnchor: String?   // the item that was first before older messages were loaded (an item key, mapped to its row afterwards: step rows change id when they merge)
@@ -499,7 +505,7 @@ struct SessionView: View {
     .safeAreaInset(edge: .bottom) { bottom }
     .onAppear { link.watch(projectId, sid: liveSid); link.requestProject(projectId) }
     .onDisappear { link.unwatch(projectId, sid: liveSid) }
-    .onAppear { if startsNew { link.resetFreshStarted(projectId) } }   // a new visit to the card starts a new session again
+    .onAppear { if startsNew { link.resetFreshStarted(projectId); link.requestMembers(projectId) } }   // a new visit to the card starts a new session again
     .onChange(of: link.freshStarted[projectId]) { started in if startsNew { sentFresh = started ?? false } }
     .onAppear { link.projectVisible(projectId, true) }
     .onDisappear { link.projectVisible(projectId, false) }
@@ -525,16 +531,54 @@ struct SessionView: View {
         .font(.footnote.weight(.medium)).foregroundColor(Theme.danger)
         .padding(Space.m).background(Theme.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
       }
+      if startsNew && !sentFresh && !pickerMembers.isEmpty { whoPicker }
       composer
     }
     .padding(.horizontal, Space.l).padding(.vertical, Space.s)
     .background(Theme.background.opacity(0.96))
   }
 
+  private var pickerMembers: [MemberRow] { link.membersSupported ? (link.members[projectId] ?? []) : [] }
+
+  /// "Who?": Me (default) or one team member; the name is the main line and the role a muted second line.
+  private var whoPicker: some View {
+    let current = pickerMembers.first { $0.id == memberId }
+    return VStack(alignment: .leading, spacing: 0) {
+      Button { withAnimation { whoOpen.toggle() } } label: {
+        HStack(spacing: Space.s) {
+          Text("Who?").font(.footnote).foregroundColor(Theme.muted)
+          Text(current?.name ?? String(localized: "Me")).font(.footnote.weight(.semibold))
+          Spacer(minLength: 0)
+          Image(systemName: whoOpen ? "chevron.down" : "chevron.up").font(.caption2).foregroundColor(Theme.muted)
+        }.padding(Space.m).contentShape(Rectangle())
+      }.buttonStyle(.plain)
+      if whoOpen {
+        VStack(alignment: .leading, spacing: 0) {
+          whoRow(id: nil, name: String(localized: "Me"), role: "")
+          ForEach(pickerMembers) { whoRow(id: $0.id, name: $0.name, role: $0.role) }
+        }
+      }
+    }
+    .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
+  }
+
+  private func whoRow(id: String?, name: String, role: String) -> some View {
+    Button { memberId = id; withAnimation { whoOpen = false } } label: {
+      HStack(spacing: Space.s) {
+        VStack(alignment: .leading, spacing: 1) {
+          Text(name).font(.subheadline)
+          if !role.isEmpty { Text(role).font(.caption).foregroundColor(Theme.muted).lineLimit(1).truncationMode(.tail) }
+        }
+        Spacer(minLength: 0)
+        if memberId == id { Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundColor(Theme.accent) }
+      }.padding(.horizontal, Space.m).padding(.vertical, Space.s).contentShape(Rectangle())
+    }.buttonStyle(.plain)
+  }
+
   private var composer: some View {
     ComposerBar(placeholder: "Message this project", canSendExtra: link.isOnline, busy: link.busy.contains("send:\(projectId)"), uploads: link.uploads(for: projectId), request: $composerRequest) { text, files in
       // the picked session gets the message (the desktop routes it to the tab running that session)
-      link.sendToProject(projectId, text, fresh: startsNew && !sentFresh, attachments: files, sid: followMain ? nil : sid)
+      link.sendToProject(projectId, text, fresh: startsNew && !sentFresh, attachments: files, sid: followMain ? nil : sid, member: startsNew && !sentFresh ? memberId : nil)
     }
   }
 

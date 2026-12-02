@@ -40,4 +40,9 @@ checkSections("unknown group falls to ungrouped", ProjectGrouping.sections(rows:
 let tr = [ProjectGroup(name: "İş", color: ""), ProjectGroup(name: "IOS", color: ""), ProjectGroup(name: "ışık", color: "")]
 checkSections("Turkish letters match exactly", ProjectGrouping.sections(rows: [("1", "İş"), ("2", "IOS"), ("3", "ışık"), ("4", "iş")], groups: tr),
   [ProjectSection(name: "", color: "", ids: ["4"]), ProjectSection(name: "İş", color: "", ids: ["1"]), ProjectSection(name: "IOS", color: "", ids: ["2"]), ProjectSection(name: "ışık", color: "", ids: ["3"])])
+// member rows of a ctl-members answer
+let memberRaw: [[String: Any]] = [["id": "m1", "name": "Ada", "role": "UX Designer"], ["id": "m2", "name": "Linus"], ["id": "", "name": "x"], ["id": "m1", "name": "dup"], ["name": "no id"]]
+let decodedMembers = MemberRow.decode(memberRaw)
+if decodedMembers != [MemberRow(id: "m1", name: "Ada", role: "UX Designer"), MemberRow(id: "m2", name: "Linus", role: "")] { failures += 1; print("FAIL member rows: \(decodedMembers)") } else { print("ok   member rows") }
+if !MemberRow.decode(nil).isEmpty { failures += 1; print("FAIL member rows nil") } else { print("ok   member rows nil") }
 exit(failures == 0 ? 0 : 1)
