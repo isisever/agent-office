@@ -94,7 +94,7 @@ const QR = require('./src/qr.js');
 const HQ = require('./src/hq.js');
 const { ctlRetry } = require('./src/ctl-retry.js');
 const { stopTargets } = require('./src/ctl-stop.js');
-const ST = require('./src/stop-tasks.js');
+const STOPT = require('./src/stop-tasks.js');
 const HQA = require('./src/hq-answer.js');
 const TMA = require('./src/teammate-actions.js');
 const HO = require('./src/hq-order.js');
@@ -7380,7 +7380,7 @@ ipcMain.handle('studio:stopTasks', (e, projectId, ptyId) => {
 });
 ipcMain.handle('studio:runningCount', (e, projectId) => {
   const p = fromWin(e) && typeof projectId === 'string' ? P.findProject(state, projectId) : null;
-  return p && !p.hq && !p.staffOwner ? ST.runningCount(stopTabsOf(p)) : 0;
+  return p && !p.hq && !p.staffOwner ? STOPT.runningCount(stopTabsOf(p)) : 0;
 });
 ipcMain.handle('chat:interrupt', (_e, id) => {
   const t = terms.get(String(id));
@@ -7636,7 +7636,7 @@ function stopTabsOf(project) {
 /** Stops one tab (`only` = its pty id) or every running tab of the project. Never touches another project. Returns how many tabs were stopped. */
 function stopTasks(project, only) {
   let n = 0;
-  for (const { pid, how } of ST.stopPlan(stopTabsOf(project), only)) {
+  for (const { pid, how } of STOPT.stopPlan(stopTabsOf(project), only)) {
     const x = terms.get(pid);
     if (how === 'interrupt') { if (x?.interrupt()) n++; }
     else if (x?.write) { x.write('\x1b'); noteInput(pid, '\x1b'); n++; }
