@@ -152,13 +152,13 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const setSideCollapsed = (/** @type {boolean} */ collapsed) => {
     document.body.classList.toggle('studio-side-collapsed', collapsed);
     try { localStorage.setItem(SIDE_KEY, collapsed ? '1' : '0'); } catch { /* storage off */ }
-    sideToggle.textContent = collapsed ? '\u25B6' : '\u25C0';
+    sideToggle.replaceChildren(icon('chevron', 14));
+    (collapsed ? document.getElementById('titlebar') : bar)?.[collapsed ? 'prepend' : 'append'](sideToggle);   // open: inside the sidebar's top-right; closed: top-left of the main area
     sideToggle.title = sideToggle.ariaLabel = collapsed ? t('studio.showSidebar') : t('studio.hideSidebar');
     bar.toggleAttribute('inert', collapsed);
     setTimeout(() => window.dispatchEvent(new Event('resize')), 220);   // refit the terminal once the width settled
   };
   sideToggle.addEventListener('click', () => setSideCollapsed(!document.body.classList.contains('studio-side-collapsed')));
-  bar.after(sideToggle);
   try { setSideCollapsed(localStorage.getItem(SIDE_KEY) === '1'); } catch { setSideCollapsed(false); }
   document.getElementById('terminal')?.append(start);
   // v3.122 Studio's Settings page (renderer/studio-settings.js), in the main region over the chat
