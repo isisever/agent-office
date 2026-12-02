@@ -1,0 +1,17 @@
+{
+  "version": "1.1.37",
+  "items": [
+    {
+      "id": "office-team",
+      "experience": "both",
+      "title": {
+        "en": "Office Team: chat agents across your projects",
+        "tr": "Office Team: projeleriniz arasında sohbet eden ajanlar"
+      },
+      "body": {
+        "en": "A new Team section under HQ (sidebar and Studio) lists team members as chats with avatars (mascots or an uploaded photo). Each member is a cross-project chat agent: it answers about the projects it may access, says when it has no access, asks \"do you mean X?\" when a project name is unclear, and can hand work to its own desk. Per-member permissions cover projects, approval mode (the stricter of member and project wins; Full needs per-project confirmation) and tool limits (shell, web, file edits, MCP). The phone Team tab comes later.",
+        "tr": "HQ altında yeni bir Team bölümü (kenar çubuğu ve Studio) ekip üyelerini avatarlarıyla (maskotlar veya yüklenen fotoğraf) sohbet olarak listeler. Her üye projeler arası çalışan bir sohbet ajanıdır: erişebildiği projeleri yanıtlar, erişimi yoksa söyler, proje adı belirsizse \"X'i mi kastediyorsunuz?\" diye sorar ve işi kendi masasına devredebilir. Üye başına izinler projeleri, onay modunu (üye ve projeden daha sıkı olan geçerlidir; Full her proje için ayrı onay ister) ve araç sınırlarını (kabuk, web, dosya düzenleme, MCP) kapsar. Telefondaki Team sekmesi daha sonra gelecek."
+      }
+    }
+  ]
+}
