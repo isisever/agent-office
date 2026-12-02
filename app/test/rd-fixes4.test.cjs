@@ -152,3 +152,30 @@ test('host: an oversize outgoing clip is audited as clip-skipped dir=out, rate l
   assert.equal(a.length, 1, 'second skip inside the window is not audited');
   assert.equal(a[0].bytes, R.MAX_CLIP_TEXT_BYTES + 5);
 });
+
+// A3: the media socket closing must not be logged as 'offline' when the viewer disconnected on purpose
+{
+  const mk = (online) => {
+    const audits = []; const hostStreams = [];
+    const link = new EventEmitter(); link.rdEnd = (id, reason) => link.emit('rd-end', { id, role: 'host', reason }); link.conns = new Map(online ? [[A, {}]] : []);
+    class Win extends EventEmitter { constructor() { super(); this.webContents = Object.assign(new EventEmitter(), { id: 1, send() {} }); } setAlwaysOnTop() {} setVisibleOnAllWorkspaces() {} loadFile() { return Promise.resolve(); } showInactive() {} destroy() {} }
+    const electron = { BrowserWindow: Win, ipcMain: new EventEmitter(), desktopCapturer: { getSources: async () => [{ id: 's', display_id: '1' }] }, screen: { getPrimaryDisplay: () => ({ id: 1, scaleFactor: 1, size: { width: 100, height: 100 }, workArea: { x: 0, y: 0, width: 100, height: 100 } }) } };
+    createHost({ link, electron, userData: os.tmpdir(), t: (k) => k, setTrayItem() {}, openSetup() {}, perms: () => ({ screen: 'granted', accessibility: true }), dht: () => ({}), audit: (ev, f) => audits.push({ ev, ...f }), closeGraceMs: 20,
+      hostStream: async (o) => { hostStreams.push(o); return { server: 'ab'.repeat(32), token: 'cd'.repeat(32), close() {} }; }, input: { onInputEvent() {}, onClipboard() {}, stop() {} } });
+    link.emit('rd-open', { device: { pub: A, name: 'Peer' }, id: 'o1', want: { input: true, clip: true }, accept: () => true, deny() {} });
+    return { link, audits, hostStreams };
+  };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  test('host: viewer disconnect (socket close then rd-end user) is audited as user, not offline', async () => {
+    const h = mk(true); await wait(5); h.hostStreams[0].onClose(); h.link.rdEnd('o1', 'user'); await wait(60);
+    assert.deepEqual(h.audits.filter((a) => a.ev === 'end').map((a) => a.reason), ['user']);
+  });
+  test('host: socket closed with the peer link gone is audited as offline', async () => {
+    const h = mk(false); await wait(5); h.hostStreams[0].onClose(); await wait(60);
+    assert.deepEqual(h.audits.filter((a) => a.ev === 'end').map((a) => a.reason), ['offline']);
+  });
+  test('host: socket closed while the peer link is still up is an error, not offline', async () => {
+    const h = mk(true); await wait(5); h.hostStreams[0].onClose(); await wait(60);
+    assert.deepEqual(h.audits.filter((a) => a.ev === 'end').map((a) => a.reason), ['error']);
+  });
+}

@@ -101,6 +101,7 @@ function createHost(deps) {
   const finish = (reason) => {
     if (!live) return; const s = live; live = null;
     audit('end', { id: s.id, peer: s.peer, pub: s.pub, role: 'host', reason, ...s.stats });
+    if (reason === 'offline') console.error(`rd: session ${s.id} with ${s.peer} ended: peer link dropped (offline)`);
     try { s.stop(); } catch { /* ended */ } try { s.closeBanner(); } catch { /* ended */ } try { s.closeServer(); } catch { /* ended */ }
     deps.setTrayItem(null);
   };
@@ -145,7 +146,9 @@ function createHost(deps) {
           } catch (e) { console.error('rd capture:', e.message); link.rdEnd(id, 'error'); }
         },
         onIdle: () => { if (live?.id === id) link.rdEnd(id, 'idle'); },
-        onClose: () => { if (live?.id === id) link.rdEnd(id, 'offline'); },
+        // The media socket closing is NOT proof the peer link dropped: a viewer-initiated disconnect closes the socket just before its
+        // control-plane rd-end ('user') arrives. Wait a short grace; if nothing ended the session, 'offline' only when the peer link is really gone.
+        onClose: () => { setTimeout(() => { if (live?.id !== id) return; const up = typeof link.isOnline === 'function' ? link.isOnline(device.pub) : Boolean(link.conns?.has?.(device.pub)); link.rdEnd(id, up ? 'error' : 'offline'); }, deps.closeGraceMs ?? 1500).unref?.(); },
         onExpire: () => { if (live?.id === id) link.rdEnd(id, 'error'); } });
       const disp = electron.screen.getPrimaryDisplay(); const sf = disp.scaleFactor || 1;
       if (opening === id) opening = null;
