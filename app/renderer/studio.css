@@ -1254,3 +1254,19 @@ body.studio #studio-sidebar .st-group .st-session.active:not(.st-needs) { backgr
 body.studio #studio-sidebar .st-group .st-session.active .st-title { color: var(--st-text); font-weight: 600; }
 body.studio #studio-sidebar .st-group-head.active .st-project { color: var(--st-accent-ink); font-weight: 700; }
 body.studio #studio-sidebar .st-group-head.active .st-project::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--st-accent); vertical-align: 1px; }
+
+/* team member avatars (mascot / photo) */
+body.studio #studio-team .st-team-avatar.has-avatar { background: none; overflow: hidden; }
+.st-team-avatar img, .sb-avatar-preview img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.sb-avatar-picker { display: flex; flex-direction: column; gap: 8px; }
+.sb-avatar-top { display: flex; align-items: center; gap: 8px; }
+.sb-avatar-preview { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; overflow: hidden; background: rgba(128,128,128,.18); font-weight: 600; }
+.sb-avatar-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.sb-avatar-cell { padding: 2px; border: 2px solid transparent; border-radius: 8px; background: none; cursor: pointer; line-height: 0; }
+.sb-avatar-cell.on, .sb-avatar-swatch.on { border-color: currentColor; }
+.sb-avatar-colors { display: flex; flex-wrap: wrap; gap: 6px; }
+.sb-avatar-swatch { width: 20px; height: 20px; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
+.st-who-avatar { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; overflow: hidden; flex: none; }
+.st-who-avatar[hidden] { display: none; }
+.sb-avatar.has-avatar { background: none; overflow: hidden; display: inline-grid; place-items: center; }
+.sb-avatar.has-avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }

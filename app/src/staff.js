@@ -11,6 +11,7 @@ const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;          // preset role ids
 const STAFF_ID_RE = /^s-[0-9a-f]{6,16}$/;
 const PROJECT_ID_RE = /^[\w-]{1,64}$/;
 const STAFF_MAX = 50;
+const { sanitizeAvatar } = require('./avatar-core.js');
 const NAME_MAX = 40;
 const DEPT_MAX = 30;
 const DESC_MAX = 400;
@@ -153,6 +154,7 @@ function normalizeMember(raw, { projectIds = null, accountIds = null, presetIds 
     ...(model ? { model } : {}), ...(fallbackModel && fallbackModel !== model ? { fallbackModel } : {}),
     ...(Object.keys(packMap(raw.skillPacks)).length ? { skillPacks: packMap(raw.skillPacks) } : {}), ...(tools.length ? { tools } : {}), ...(raw.leanMcp === true ? { leanMcp: true } : {}), ...(mail.length ? { mail } : {}), projects,
     ...(Object.keys(personalDraft(raw.personal)).length ? { personal: personalDraft(raw.personal) } : {}),
+    ...(sanitizeAvatar(raw.avatar) ? { avatar: sanitizeAvatar(raw.avatar) } : {}),
   };
 }
 

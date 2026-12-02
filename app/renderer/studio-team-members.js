@@ -4,6 +4,7 @@
 // member popup as a side sheet (every field, its save and main's checks); Remove asks first, then staff:remove.
 
 import { icon } from './studio-icons.js';
+import { fillAvatar } from './avatar-view.js';
 import { memberCards } from '../src/studio-team-page.mjs';
 import { resolveScope, SCOPE_KEY, projectMembers, groupByProject } from '../src/team-view.mjs';
 
@@ -59,7 +60,7 @@ export function drawMembers(v) {
     } }, t('studio.teamPage.remove'));
     return el('div', { class: 'st-team-card st-team-member', 'data-id': m.id },
       el('div', { class: 'st-team-card-top' },
-        el('span', { class: 'st-avatar st-team-avatar', 'aria-hidden': 'true' }, m.initials),
+        (() => { const a = el('span', { class: 'st-avatar st-team-avatar', 'aria-hidden': 'true' }); fillAvatar(a, m.avatar, m.initials, 34); return a; })(),
         el('span', { class: 'st-team-card-name' }, m.name, el('span', { class: 'st-team-card-sub' }, m.role)),
         el('span', { class: `st-team-state ${m.state}`, title: stateText(m.state) }, el('span', { class: `st-member-state ${m.state}` }), stateText(m.state))),
       line('team', t('staff.department'), m.department ? dept(m.department) : ''),

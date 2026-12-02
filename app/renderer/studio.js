@@ -18,6 +18,7 @@ import { modePicker } from './mode-picker.js';
 import { meterView, amountText } from '../src/economy-view.mjs';
 import { mountSettingsPage } from './studio-settings.js';
 import { mountTeamPage } from './studio-team.js';
+import { fillAvatar } from './avatar-view.js';
 import { teamGroups, projectTeam, whoOptions, whoLabel, whoPlan } from '../src/studio-team.mjs';
 import { hasText } from './i18n.js';
 import { anchorAbove } from '../src/menu-anchor.mjs';
@@ -117,11 +118,12 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const startMode = /** @type {HTMLSelectElement} */ (el('select', { class: 'st-start-pick' }));
   const startWho = /** @type {HTMLSelectElement} */ (el('select', { class: 'st-start-pick st-start-who' }));   // v3.122 Who? Me or a member
   const startSend = /** @type {HTMLButtonElement} */ (el('button', { class: 'st-start-send', type: 'submit' }, icon('send', 16)));
+  const startWhoAv = el('span', { class: 'st-who-avatar', hidden: true, 'aria-hidden': 'true' });   // the picked member's avatar
   const startNote = el('div', { class: 'st-start-note', role: 'status' });
   const startForm = el('form', { class: 'st-start-box', onsubmit: (/** @type {Event} */ e) => { e.preventDefault(); sendStart(); } },
     startText,
     el('div', { class: 'st-start-row' },
-      startProject, startWho, startAccount, el('label', { class: 'st-start-wt' }, startWorktree, startWtLabel),
+      startProject, startWhoAv, startWho, startAccount, el('label', { class: 'st-start-wt' }, startWorktree, startWtLabel),
       el('span', { class: 'st-start-gap' }), startModel, startMode, startSend));
   const startModeUi = modePicker(startMode);
   let fullAccessDefault = false;   // prefs.fullAccessDefault: the start screen preselects Full access
@@ -1008,6 +1010,10 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       ...(staleName ? [{ value: keepWho, label: staleName }] : [])],
     staleName || whoList.some((o) => o.value === keepWho) ? keepWho : 'me');
     setProp(startWho, 'hidden', whoList.length < 2 && !staleName);
+    const whoPicked = whoList.find((o) => o.value === startWho.value);
+    startWhoAv.replaceChildren();
+    startWhoAv.hidden = !whoPicked?.avatar || startWho.hidden;
+    if (whoPicked?.avatar) fillAvatar(startWhoAv, whoPicked.avatar, null, 22);
     setProp(startWho, 'title', t('studio.team.who'));
     drawStartModels(proj?.id || '');
     setProp(startModel, 'title', t('chat.pick.modelTitle'));
