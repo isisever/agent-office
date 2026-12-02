@@ -35,6 +35,8 @@ checkSections("older desktop: flat list", ProjectGrouping.sections(rows: rows, g
 checkSections("pinned form their own leading section in pin order", ProjectGrouping.sections(rows: [("a", "g"), ("b", "g"), ("c", "g"), ("d", nil), ("e", nil)], groups: [ProjectGroup(name: "g", color: "")], pins: ["e": 1, "c": 2, "b": 3]),
   [ProjectSection(name: "", color: "", ids: ["e", "c", "b"], pinned: true), ProjectSection(name: "", color: "", ids: ["d"]), ProjectSection(name: "g", color: "", ids: ["a"])])
 checkSections("pinned in a flat list", ProjectGrouping.sections(rows: [("a", nil), ("b", nil)], groups: [], pins: ["b": 1]), [ProjectSection(name: "", color: "", ids: ["b"], pinned: true), ProjectSection(name: "", color: "", ids: ["a"])])
+checkSections("a group whose members are all pinned keeps its header (like the desktop)", ProjectGrouping.sections(rows: [("a", "g"), ("b", nil)], groups: [ProjectGroup(name: "g", color: "")], pins: ["a": 1]),
+  [ProjectSection(name: "", color: "", ids: ["a"], pinned: true), ProjectSection(name: "", color: "", ids: ["b"]), ProjectSection(name: "g", color: "", ids: [])])
 checkSections("empty", ProjectGrouping.sections(rows: [], groups: gs), [])
 checkSections("unknown group falls to ungrouped", ProjectGrouping.sections(rows: [("x", "ghost")], groups: gs), [ProjectSection(name: "", color: "", ids: ["x"])])
 let tr = [ProjectGroup(name: "İş", color: ""), ProjectGroup(name: "IOS", color: ""), ProjectGroup(name: "ışık", color: "")]

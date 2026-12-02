@@ -208,6 +208,7 @@ struct OfficeView: View {
               ForEach(Array(sections.enumerated()), id: \.offset) { _, s in
                 if s.pinned { GroupHeader(name: NSLocalizedString("Pinned", comment: "Header of the pinned projects group"), color: "", count: s.ids.count) }
                 else if !s.name.isEmpty { GroupHeader(name: s.name, color: s.color, count: s.ids.count) }
+                else if sections.contains(where: { $0.pinned }) { GroupHeader(name: NSLocalizedString("No group", comment: "Header of the ungrouped projects below the pinned ones"), color: "", count: s.ids.count) }
                 ForEach(s.ids, id: \.self) { id in
                   if let p = link.projects.first(where: { $0.id == id }) {
                     NavigationLink { ProjectView(link: link, projectId: p.id) } label: { ProjectCard(project: p) }.buttonStyle(.plain)

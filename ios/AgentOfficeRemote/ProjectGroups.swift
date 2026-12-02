@@ -26,10 +26,11 @@ enum ProjectGrouping {
     let rest = rows.filter { (pins[$0.id] ?? 0) <= 0 }
     var out: [ProjectSection] = []
     if !pinnedIds.isEmpty { out.append(ProjectSection(name: "", color: "", ids: pinnedIds, pinned: true)) }
-    return out + plainSections(rows: rest, groups: groups)
+    return out + plainSections(rows: rest, groups: groups, keep: Set(rows.compactMap { $0.group }))
   }
 
-  private static func plainSections(rows: [(id: String, group: String?)], groups: [ProjectGroup]) -> [ProjectSection] {
+  /// `keep` = group names that have members even when all are pinned: like the desktop, such a group keeps its (empty) header.
+  private static func plainSections(rows: [(id: String, group: String?)], groups: [ProjectGroup], keep: Set<String> = []) -> [ProjectSection] {
     if groups.isEmpty { return rows.isEmpty ? [] : [ProjectSection(name: "", color: "", ids: rows.map { $0.id })] }
     var free: [String] = []
     var by: [String: [String]] = [:]
@@ -39,7 +40,7 @@ enum ProjectGrouping {
     }
     var out: [ProjectSection] = []
     if !free.isEmpty { out.append(ProjectSection(name: "", color: "", ids: free)) }
-    for g in groups { if let ids = by[g.name] { out.append(ProjectSection(name: g.name, color: g.color, ids: ids)) } }
+    for g in groups { if let ids = by[g.name] { out.append(ProjectSection(name: g.name, color: g.color, ids: ids)) } else if keep.contains(g.name) { out.append(ProjectSection(name: g.name, color: g.color, ids: [])) } }
     return out
   }
 }

@@ -7538,7 +7538,7 @@ function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer
   // v3.210 a phone's new session as a team member (the desktop's Who? picker): an unknown or not allowed id is ignored (a normal session)
   if (op === 'send' && fresh === true && !viaSid && typeof member === 'string' && member && !attachments) {
     const m = teamOn() ? memberById(member) : null;
-    if (m && ST.mayWork(m, r.project) && String(text || '').trim()) return ctlDeskStart(r.project.id, m.id, text);
+    if (m && ST.mayWork(m, r.project) && String(text || '').trim()) return ctlDeskStart(r.project.id, m.id, text, { late, delivered });
   }
   if (op === 'send' && attachments) {   // a phone's files: saved under the app's folder and mentioned as @paths in the message
     const paths = phoneUploads.take(device, attachments);
@@ -7591,9 +7591,9 @@ function ctlClose(id, sid) {
   return 'ok';
 }
 /** v3.210 starts the member's desk and sends the phone's first prompt to it (the desktop's start-as-member path; retried while the chat starts). */
-async function ctlDeskStart(projectId, staffId, text) {
+async function ctlDeskStart(projectId, staffId, text, cbs) {
   if (!win || !isLoaded) return 'wait';
-  return CTLO.deskStart({ openDesk, submit: (key, t, meta) => ctlQueue.submit(key, t, meta) }, projectId, staffId, text);
+  return CTLO.deskStart({ openDesk, submit: (key, t, meta) => ctlQueue.submit(key, t, meta) }, projectId, staffId, text, cbs);
 }
 const mainCloseDeps = () => ({
   P, getState: () => state, setState: (s) => { state = s; }, commit, rememberClosed, killPty, lastSid, forgetRevive,

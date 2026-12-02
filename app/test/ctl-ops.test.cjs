@@ -58,3 +58,13 @@ test('desk start goes through the queue: delivered when idle, queued when busy, 
   assert.equal(sent[1][1], 'again');
   assert.equal(await deskStart({ ...deps, openDesk: async () => ({ ok: false }) }, 'a', 'm1', 'x'), 'failed');
 });
+
+test('desk start passes the phone late/delivered callbacks to the queue', async () => {
+  const got = [];
+  const deps = { openDesk: async () => ({ ok: true, id: 'a:3' }), submit: (k, t, m) => { got.push(m); return 'queued'; } };
+  const late = () => {}, delivered = () => {};
+  await deskStart(deps, 'a', 'm1', 'hi', { late, delivered });
+  assert.deepEqual(got[0], { fresh: true, late, delivered });
+  assert.equal(got[0].late, late);
+  assert.equal(got[0].delivered, delivered);
+});
