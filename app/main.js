@@ -36,8 +36,7 @@ const RP = require('./src/resume-pick.js');
 const CTLS = require('./src/ctl-sessions.js');
 const CHAT = require('./src/chat.js');
 const VOICE_SAY = require('./src/voice-say.js');
-const voiceSinks = new Map();   // v3.214 chat id -> a phone's reply callback for its voice turn (ctl-send with voice: true)
-const voiceTurns = new Set();   // chat ids whose running turn was sent with { voice: true }: its result becomes a voice:reply
+const VOICE_TURNS = require('./src/voice-turn.js').createVoiceTurns();   // v3.215 chat id -> the running voice turn (a phone's ctl-send with voice: true); it settles once, with a reply or an empty one
 const GS = require('./src/gui-session.js');   // v3.108 GUI chat: the SDK protocol
 const GP = require('./src/gui-proc.js');
 const LM = require('./src/live-model.js');
@@ -1707,7 +1706,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   guiProc?.onMessage((m) => {
     if (terms.get(id) !== guiProc) return;
     if (m && (m.type === 'result' || m.type === 'control_cancel_request')) setImmediate(pushCtlAsks);   // v3.178 a finished turn or a withdrawn request clears the phones' ask now, not on the next attention tick
-    if (m && m.type === 'result' && voiceTurns.delete(id) && m.is_error !== true && typeof m.result === 'string') { const vp = VOICE_SAY.replyPayload(id, m.result); const sink = voiceSinks.get(id); voiceSinks.delete(id); if (sink) { try { sink(vp); } catch (e) { console.error('voice sink:', e.message); } } else send('voice:reply', vp); }   // v3.212 the turn's final reply for the voice conversation
+    if (m && m.type === 'result') { const vt = VOICE_TURNS.finish(id, m, VOICE_SAY.replyPayload); if (vt && !vt.routed && m.is_error !== true) send('voice:reply', vt.payload); }   // v3.212 the turn's final reply for the voice conversation (v3.215 an error or a stopped turn settles an empty reply for the phone)
     const a = activity.get(id);
     if (a) a.at = Date.now();
     const text = GS.errorText(m);
@@ -1755,6 +1754,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
         // a refused revive (deliberate exit, setting off) must not make the manual restart send the prompt
         if (RV.keepsDiedNote(res.reason)) diedBusyTabs.set(id, last || markSid || '');
       }
+      VOICE_TURNS.abort(id);   // v3.215 the session ended mid voice turn: the phone is told "no reply"
       stoppedHere.set(id, Date.now());   // v3.99 ended in the tab itself: a paired machine's task does not start it again for 10 minutes
       activity.delete(id);
       send('pty:exit', id, exitCode);
@@ -7260,7 +7260,7 @@ function chatSend(id, text, images, opts) {
   // v3.108 a GUI tab has no draft and no menu a text could answer: its open cards are answered on their own
   const gui = Boolean(terms.get(id)?.gui);
   const why = CHAT.sendRefused({ text: body || (img.images.length ? 'image' : ''), running: terms.has(id), locked: handoffLocked(id), draft: !gui && Boolean(activity.get(id)?.draft), permission: !gui && attention.get(r.project.id) === 'permission' });
-  if (why) { if (why === 'locked') lockedNotice(id); return why; }
+  if (why) { if (why === 'locked') lockedNotice(id); if (opts && opts.voice === true && !['busy', 'locked', 'not-running'].includes(why)) VOICE_TURNS.refuse(opts.voiceSay); return why; }   // v3.215 a hard refusal settles the phone's voice turn empty
   attachedFiles.add(id, ATT.sentPaths(body));   // v3.121 the @paths the person sent from this composer may open as chips
   if (P.isHqId(id)) { hqLastKey = Date.now(); hqMintTyped(); }
   if (gui || !img.images.length) {
@@ -7269,12 +7269,13 @@ function chatSend(id, text, images, opts) {
     // v3.170 voice mode (GUI chats only): the person's words, then the hidden [voice-mode] instruction
     const voiceTurn = gui && opts && opts.voice === true;
     const sent = voiceTurn ? VOICE_SAY.withVoiceInstruction(body) : body;
-    if (voiceTurn) { voiceTurns.add(id); if (typeof opts.voiceSay === 'function') voiceSinks.set(id, opts.voiceSay); else voiceSinks.delete(id); } else { voiceTurns.delete(id); voiceSinks.delete(id); }
-    if (!typePrompt(id, ctx + sent, { images: img.images, supersede: true })) return 'not-running';   // v3.166 only the person's composer supersedes open cards
+    if (voiceTurn) VOICE_TURNS.begin(id, opts.voiceSay); else VOICE_TURNS.abort(id);   // a typed message takes the turn over: a phone waiting on the voice turn is told "no reply"
+    if (!typePrompt(id, ctx + sent, { images: img.images, supersede: true })) { if (voiceTurn) VOICE_TURNS.abort(id); return 'not-running'; }   // v3.166 only the person's composer supersedes open cards
     if (ctx) bashPending.delete(id);
     boardNoteRequest(id, r, body);
     return 'ok';
   }
+  if (opts && opts.voice === true) VOICE_TURNS.refuse(opts.voiceSay);   // v3.215 a terminal tab has no spoken reply: the phone goes back to listening
   // a terminal tab: each image goes to a file of the app's (0600) and in as @path, which Claude Code attaches
   const paths = saveChatImages(img.images);
   if (!paths) return 'image-save';
@@ -7766,7 +7767,7 @@ function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer
     // the phone's files are only consumed once the message is really delivered (now, or later from the queue)
     if (wakePid) wake(wakePid);
     const res = ctlQueue.submit(id, text, { late, delivered: files ? () => { settle(true); delivered?.(); } : delivered, fresh: fresh === true, ...(voice === true && typeof voiceSay === 'function' ? { voice: true, voiceSay } : {}) });
-    if (res === 'ok') settle(true); else if (res !== 'queued') settle(false);
+    if (res === 'ok') settle(true); else if (res !== 'queued') { settle(false); if (voice === true) VOICE_TURNS.refuse(voiceSay); }   // v3.215 refused: no spoken reply will come
     return res;
   }   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
   return ctlOpNow(op, id, { askId, answer }, r, t);
@@ -7831,11 +7832,13 @@ function ctlSendNow(id, text, meta) {
       if (!win || !isLoaded || handoffLocked(id) || !String(text || '').trim()) return 'wait';
       boardNoteRequest(id, r, text);
       startPty(id, { prompt: text, forcePrompt: true });
+      if (meta?.voice === true) VOICE_TURNS.refuse(meta.voiceSay);   // v3.215 a fresh session's first turn is not a voice turn: the phone listens again
       return 'ok';
     }
     if (!t && win && isLoaded && !handoffLocked(id) && String(text || '').trim()) {   // not running: start/resume it with this message like the GUI would
       boardNoteRequest(id, r, text);
       startPty(id, { resume: true, prompt: text, forcePrompt: true });
+      if (meta?.voice === true) VOICE_TURNS.refuse(meta.voiceSay);   // v3.215 same: the resume prompt is not tracked as a voice turn
       return 'ok';
     }
     if (handoffLocked(id)) return 'wait';   // locked: chatSend would print a notice into the tab on every drain tick
@@ -7852,6 +7855,7 @@ const ctlQueue = createCtlQueue({
   // a message acked 'queued' that is later dropped is told to the phone that sent it (meta = its late-reject callback)
   onDrop: (key, text, reason, meta) => {
     console.error(`phone message for ${key} dropped (${reason}):`, String(text).slice(0, 80));
+    VOICE_TURNS.refuse(meta?.voiceSay);   // v3.215 a dropped voice turn: the phone stops waiting for its spoken reply
     try { meta?.late?.(reason === 'expired' ? 'stale' : reason); } catch (e) { console.error('ctl late reject:', e.message); }
   },
   // a message the phone was told is queued has now reached the session: tell the phone so it drops its "Queued" label
@@ -7884,6 +7888,7 @@ function ctlHqNow(text) {
 }
 /** A phone's Stop: interrupts the busy GUI turns of the project, or sends Esc to a terminal tab (src/ctl-stop.js). */
 function ctlStop(r, id) {
+  VOICE_TURNS.abort(id);   // v3.215 a stopped voice turn gives the phone an empty reply now instead of a 180 s wait
   const tabs = P.ptyIdsOf(r.project).map((pid) => { const x = terms.get(pid); return x ? { pid, gui: Boolean(x.gui), busy: Boolean(x.gui && x.live?.().busy) } : null; }).filter(Boolean);
   if (!tabs.some((x) => x.pid === id)) return 'not-running';
   let done = false;
