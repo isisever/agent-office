@@ -270,7 +270,8 @@ const holdsOffId = ({ approved, request, minter, openRoutine }) => !approved && 
  * - the live id minted from the prompt the person typed (their turn): 'none'.
  * - an id the person typed less than INITIATIVE_MS ago, in a later turn (a report arrived, the id is no longer the
  *   live one): 'follow': no dialog, bound by followRefusal (refused with its reason, never asked).
- * - any other id: 'none'.
+ * - an id typed longer than INITIATIVE_MS ago: 'follow' too (followRefusal refuses it as request-expired).
+ * - any other (unknown) id: 'none'.
  * The dialog now appears only when the person turned `askBeforeDispatch` on.
  */
 function consentFor({ ask = false, remote, request, minter, routineNoAsk = false, now = Date.now() }) {
@@ -278,7 +279,10 @@ function consentFor({ ask = false, remote, request, minter, routineNoAsk = false
   if (ask === true) return 'app';
   if (!isStr(request) || request === ADHOC) return 'none';
   if (minter?.isLive?.(request)) return 'none';
-  return typedWithin(minter, request, now) ? 'follow' : 'none';
+  if (typedWithin(minter, request, now)) return 'follow';
+  // a typed id past its window is still bound by followRefusal (refused as request-expired); only an id the app never
+  // saw typed (unknown) goes through unattended
+  return (minter?.typedAt?.(request) || 0) > 0 ? 'follow' : 'none';
 }
 
 /**

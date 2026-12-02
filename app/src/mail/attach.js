@@ -104,11 +104,14 @@ function readAttachments(stored, opt = {}) {
   return { files };
 }
 
-const BODY_FILE_MAX = 400 * 1024;
+const BODY_FILE_CHARS = 200000;                 // the body's own character cap (guard DRAFT_BODY_FILE_MAX)
+const BODY_FILE_MAX = BODY_FILE_CHARS * 4;      // bytes: 200,000 characters of 4-byte UTF-8 would still fit (800 KB)
 
 /**
  * The text of a mail body kept in a file (mail_draft body_file): the same path checks as an attachment (absolute,
- * regular file, no secrets folders), read here so the model never has to copy a long text into a tool call.
+ * regular file, no secrets folders), read here so the model never has to copy a long text into a tool call. The file
+ * is opened without following a symlink and read from the SAME descriptor that was fstat-checked (no swap between
+ * check and read); invalid UTF-8 and binary content are refused.
  * @returns {{ text?: string, error?: string, detail?: string }}
  */
 function readBodyFile(file, opt = {}) {
@@ -118,11 +121,21 @@ function readBodyFile(file, opt = {}) {
   const a = v.attachments[0];
   if (a.size > BODY_FILE_MAX) return { error: 'body-file', detail: a.name };
   const f = opt.fsImpl || fs;
+  let fd;
   try {
-    const buf = f.readFileSync(a.path);
-    if (buf.includes(0)) return { error: 'body-file', detail: a.name };   // binary: attach it instead
-    return { text: buf.toString('utf8') };
-  } catch { return { error: 'attachment-missing', detail: a.name }; }
+    fd = f.openSync(a.path, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+    const st = f.fstatSync(fd);
+    if (!st.isFile()) return { error: 'attachment-not-file', detail: a.name };
+    if (st.nlink > 1) return { error: 'attachment-blocked', detail: a.name };
+    if (String(st.dev) !== String(a.dev) || String(st.ino) !== String(a.ino)) return { error: 'attachment-changed', detail: a.name };
+    if (st.size > BODY_FILE_MAX) return { error: 'body-file', detail: a.name };
+    const buf = f.readFileSync(fd);
+    if (buf.length > BODY_FILE_MAX || buf.includes(0)) return { error: 'body-file', detail: a.name };   // too big, or binary: attach it instead
+    let text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return { error: 'body-file', detail: a.name }; }   // not UTF-8: never silently replaced
+    if (text.length > BODY_FILE_CHARS) return { error: 'body-file', detail: a.name };
+    return { text };
+  } catch { return { error: 'attachment-missing', detail: a.name }; } finally { if (fd !== undefined) try { f.closeSync(fd); } catch { /* already closed */ } }
 }
 
-module.exports = { readBodyFile, BODY_FILE_MAX, validateAttachments, readAttachments, FILE_MAX, TOTAL_MAX, COUNT_MAX };
+module.exports = { readBodyFile, BODY_FILE_MAX, BODY_FILE_CHARS, validateAttachments, readAttachments, FILE_MAX, TOTAL_MAX, COUNT_MAX };

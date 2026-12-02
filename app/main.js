@@ -3193,7 +3193,7 @@ async function hqDispatch(args, { approved = false, excludeId = '', waitingId = 
   // v3.91 fix: the row is stamped `consented` only when the person's consent is known: consentFor needed none (their
   // own typed turn, a routine's own no-ask setting), the dialog was accepted, or the caller says so (consentGiven).
   // Never a row HQ sent on its own in a later turn.
-  let consented = approved ? consentGiven && !sentByInitiative : consent === 'none';
+  let consented = approved ? consentGiven && !sentByInitiative : consent === 'none' && (fromQueue?.typed === true || hqMinter.isRoutine(request) || hqMinter.isLive(request));   // never adhoc/unknown
   if (consent === 'follow') {
     // decided and counted in one step: an overlapping dispatch sees the higher count before this task is queued
     const took = HQ.takeInitiative(loadHqBoard(), followArgs(false));
@@ -3404,7 +3404,7 @@ async function hqDispatchStages(args, request, rrun) {
   if (consent === 'app' && !(await confirmHqStages(stages))) return no('declined');
   for (const s of stages) {
     if (byInitiative) s.byInitiative = true;
-    else s.consented = true;   // the dialog was accepted, or the person's own typed turn needed none
+    else if (consent === 'app' || hqMinter.isLive(request)) s.consented = true;   // the dialog was accepted, or the person's own live typed turn needed none (never adhoc/unknown)
     if (s.remote && consent !== 'app') s.noDialog = true;   // v3.99 the person is told when it is sent
     if (consent === 'app') s.asked = true;   // accepted in the dialog: no second dialog at release
   }
