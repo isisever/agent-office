@@ -179,3 +179,21 @@ test('host: an oversize outgoing clip is audited as clip-skipped dir=out, rate l
     assert.deepEqual(h.audits.filter((a) => a.ev === 'end').map((a) => a.reason), ['error']);
   });
 }
+
+test('host refusal (clip false) survives validateMessage and reaches the viewer as clip off', async () => {
+  const C = require('../src/link-core.js');
+  const base = { t: 'rd-accept', id: 'i1', server: 'ab'.repeat(32), token: 'cd'.repeat(32), os: 'darwin', displays: [] };
+  const refused = C.validateMessage({ ...base, clip: false });
+  assert.equal(refused.clip, false, 'the validator keeps the host refusal');
+  assert.equal(C.validateMessage(base).clip, true, 'absent clip stays granted (older hosts)');
+  assert.equal(C.validateMessage({ ...base, clip: true }).clip, true);
+  // the same derivation link.js and createViewer apply to the validated message
+  const accept = { clip: refused.clip !== false };
+  const e = viewerEnv();
+  const v = await openViewer({ stream: e.stream, electron: e.electron, title: 't', clip: true && accept.clip });
+  const ready = e.sentToRenderer.find((a) => a[0] === 'rd:view-ready');
+  assert.deepEqual(ready[1], { clip: false, clipAvail: false });
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.equal(e.polls(), 0, 'no clipboard watcher');
+  v.close();
+});

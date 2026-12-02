@@ -448,7 +448,7 @@ function validateMessage(m) {
       return isId(m.id) ? { t: 'rd-open', id: m.id, want: { input: m.want?.input !== false, clip: m.want?.clip !== false, os: ['darwin', 'win32', 'linux'].includes(m.want?.os) ? m.want.os : undefined }, view: { w: rdDim(m.view?.w), h: rdDim(m.view?.h), dpr: Math.min(4, Math.max(1, Number(m.view?.dpr) || 1)) } } : null;
     case 'rd-accept':
       return isId(m.id) && isHex(m.server, 32) && isHex(m.token, 32) && (m.os === 'darwin' || m.os === 'win32' || m.os === 'linux')
-        ? { t: 'rd-accept', id: m.id, server: m.server, token: m.token, os: m.os, displays: (Array.isArray(m.displays) ? m.displays : []).slice(0, 8).map((x) => ({ id: String(x?.id ?? '').slice(0, 40), w: rdDim(x?.w), h: rdDim(x?.h), scale: Math.min(8, Math.max(1, Number(x?.scale) || 1)), primary: x?.primary === true })) } : null;
+        ? { t: 'rd-accept', id: m.id, server: m.server, token: m.token, os: m.os, clip: m.clip !== false, displays: (Array.isArray(m.displays) ? m.displays : []).slice(0, 8).map((x) => ({ id: String(x?.id ?? '').slice(0, 40), w: rdDim(x?.w), h: rdDim(x?.h), scale: Math.min(8, Math.max(1, Number(x?.scale) || 1)), primary: x?.primary === true })) } : null;
     case 'rd-deny':
       return isId(m.id) && RD_DENY_REASONS.includes(m.reason) ? { t: 'rd-deny', id: m.id, reason: m.reason } : null;
     case 'rd-end':

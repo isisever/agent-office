@@ -46,7 +46,7 @@ async function openViewer({ stream, electron, title, onClosed, hostOs, sync = tr
     onClosed?.();
   }
   win.on('closed', close);
-  await win.loadFile(path.join(RENDERER, 'rd-viewer.html'));
+  try { await win.loadFile(path.join(RENDERER, 'rd-viewer.html')); } catch (e) { close(); throw e; }   // do not leak the poller, IPC listeners, stream and window
   win.webContents.send('rd:view-ready', { clip: clipOn, clipAvail });
   return { close, win };
 }
