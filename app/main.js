@@ -48,6 +48,7 @@ const BH = require('./src/budget-held.js'); // v3.133 tasks held for a budget, k
 const PF = require('./src/project-files.js');
 const OD = require('./src/office-directory.js');
 const ST = require('./src/staff.js');
+const TA = require('./src/team-account.js');
 const FM = require('./src/file-match.js');           // v3.109 "@" files and Show in Finder in the chat
 const PHONE_ATTACH = require('./src/phone-attach.js');   // files a phone attaches to a message
 const RW = require('./src/role-wizard.js');
@@ -4766,6 +4767,52 @@ function checkLimits() {
       clearStuck(p);   // the limit reset: the strip goes
     } else if (returning && p.homeAccount) maybeReturn(p, account, now);
   }
+  if (fallbackOn()) checkTeamLines(now);
+}
+/**
+ * Staff account rule, outside any project: a member's chat line starts on Default and, at a usage limit, moves to the
+ * best other account (TA.planLineMove: most remaining quota, not limited), with no approval and no cap on the moves.
+ * Every account limited: it waits for the earliest reset (looked at again every tick). A line inside a project is a
+ * desk and takes the project's own path above.
+ */
+function checkTeamLines(now) {
+  for (const id of [...terms.keys()]) {
+    if (!TC.isTeamLineId(id)) continue;
+    const r = P.resolvePty(state, id);
+    if (!r) continue;
+    const account = A.accountOf(state, r.project);
+    let hit = transcriptLimit(id, r.dir, account.configDir);
+    const w = ptyLimit.get(id);
+    if (!hit && w?.guiHit && terms.get(id)?.gui) hit = w.guiHit;
+    if (!hit && w?.hitAt && now - w.hitAt < 60000 && FB.limitedUntil({ usage: usages.get(account.id), now }) > 0) hit = { at: w.hitAt, resetsAt: null, type: null, text: '' };
+    if (!hit || limitDone.has(`${id}|${hit.at}`)) continue;
+    const hits = [{ id, hit }];
+    recordLimitHits(account, hits, now);
+    if (!FB.retryGate(retryAt.get(id), { hitAt: hitStamp(hits), now })) continue;
+    scanUsage();
+    const stale = Number.isFinite(hit.resetsAt) && hit.resetsAt <= now;
+    if (!stale) {
+      const raw = FB.limitMark({ resets: Number.isFinite(hit.resetsAt) ? [hit.resetsAt] : [], seenAt: hit.at, now });
+      const mark = { ...raw, firmUntil: raw.until };
+      const fam = FB.limitFamily(hit);
+      if (fam) setModelMark(account.id, fam, mark); else setLimitMark(account.id, mark);
+    }
+    const plan = TA.planLineMove({ current: account.id, accounts: fallbackAccounts(), model: r.project.bossModel || null, marks: limitMarks(), modelMarks: modelMarks(), now });
+    if (!plan.id) { retryAt.set(id, FB.retryEntry({ wait: plan.wait, hitAt: hitStamp(hits), now })); continue; }   // wait for the earliest reset
+    const to = accountById(plan.id);
+    if (!to) continue;
+    limitDone.add(`${id}|${hit.at}`);
+    retryAt.delete(id);
+    const memberId = TC.staffIdOf(id);
+    const sid = lastSid.get(id) || '';
+    killPty(id);
+    state = TA.withLineAccount(state, memberId, to.id);
+    saveState();
+    const moved = P.resolvePty(state, id);
+    if (moved) moveProjectFiles(moved.project, account);
+    startPty(id, { resume: true, ...(validSid(sid) ? { sessionId: validSid(sid) } : {}), prompt: R.UNFINISHED_PROMPT });
+    notify(r.project.name, T('main.fallbackSwitchedTo', { from: accountName(account), to: accountName(to), limit: limitLabel(hits), model: modelLabel(r.project.bossModel || null), why: T('main.fallbackWhySame', { model: modelLabel(r.project.bossModel || null) }) }), id);
+  }
 }
 // v3.111 owner policy, fully automatic (FB.planLimitMove): the explicit backup, then the same model on the other
 // accounts in order, then the second model (the project's setting; default the next model below) on them, else wait
@@ -4791,7 +4838,7 @@ function onLimit(p, account, hits, now, hitAt = 0) {
   const second = FB.secondModel({ current: model, setting: P.limitModelOf(p), order: P.MODEL_ORDER });
   // the project's own model (the one its home runs): not the second model it may run now
   const own = P.fallbackModelOf(p) ? P.bossModelOf(p) : model;
-  const plan = FB.planLimitMove({ choice: P.backupOf(p), model, own, second, current: account.id, home: p.homeAccount || null, accounts: fallbackAccounts(), marks: limitMarks(), modelMarks: modelMarks(), now });
+  const plan = FB.planLimitMove({ choice: P.backupOf(p), model, own, second, current: account.id, home: p.homeAccount || null, accounts: p.staffOwner ? TA.orderByRemaining(fallbackAccounts(), now) : fallbackAccounts(), marks: limitMarks(), modelMarks: modelMarks(), now });
   const limit = limitLabel(hits);
   if (!plan.id) {
     const selfFree = !FB.limitedUntil({ usage: usages.get(account.id), mark: limitMarks()[account.id], now }) && !FB.modelLimitedUntil(modelMarks(), account.id, fam, now);
@@ -5786,7 +5833,7 @@ function ensurePersonal(m) {
   // before, but the person sees Claude Code's trust dialog for it
   const appMade = PD.appMadeFolder(dir, Boolean(made));
   const active = state.activeId;
-  const r = P.addProject(state, dir, { ...(m.accountId ? { accountId: m.accountId } : {}) });
+  const r = P.addProject(state, dir);   // staff account rule: outside any project a member starts on Default and moves at a usage limit
   commit({ ...r.state, activeId: active ?? r.state.activeId, projects: r.state.projects.map((p) => (p.id === r.project.id ? { ...p, staffOwner: m.id, ...(appMade ? { appMade: true } : {}) } : p)) });
   // v3.88 the permission switches the person chose in the member's popup before the workspace existed: applied with
   // the project's own setters, then gone from the member (off when never chosen)
