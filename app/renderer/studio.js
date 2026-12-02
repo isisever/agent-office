@@ -552,7 +552,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const rs = sessionRowState(s);
     const stateText = rs === 'needs' ? t('studio.waitingShort') : rs === 'working' ? t('studio.working') : '';
     const name = s.title || t('studio.untitled');
-    return el('button', { type: 'button', class: `st-row st-session${rs === 'needs' ? ' st-needs' : ''}${g.dim ? ' st-dim' : ''}`, title: name, ...(stateText ? { 'aria-label': rowAria(name, stateText) } : {}),
+    return el('button', { type: 'button', class: `st-row st-session${rview?.isOpenSession(g.key, s.remoteSid) ? ' active' : ''}${rs === 'needs' ? ' st-needs' : ''}${g.dim ? ' st-dim' : ''}`, title: name, ...(stateText ? { 'aria-label': rowAria(name, stateText) } : {}),
       onclick: () => { const args = remoteOpenArgs(g, s.remoteSid); if (viewable && rview && args) { rview.open(args); draw(); } } },
       rs === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': stateText }) : null,
       el('span', { class: 'st-title' }, name),

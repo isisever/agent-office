@@ -526,7 +526,7 @@ struct SessionView: View {
     .onDisappear { link.unwatch(projectId, sid: liveSid) }
     .onAppear { if !startsNew { LastOpened.set(project: projectId, sid: sid) } }
     .onAppear { if startsNew { link.resetFreshStarted(projectId); link.requestMembers(projectId) } }   // a new visit to the card starts a new session again
-    .onChange(of: link.freshStarted[projectId]) { started in if startsNew { sentFresh = started ?? false } }
+    .onChange(of: link.freshStarted[projectId]) { started in if startsNew { sentFresh = started ?? false; if started == true { LastOpened.set(project: projectId, sid: nil) } } }
     .onAppear { link.projectVisible(projectId, true) }
     .onDisappear { link.projectVisible(projectId, false) }
   }

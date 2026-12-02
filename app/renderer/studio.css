@@ -1245,7 +1245,8 @@ body.studio .chat-mail-note:not([hidden]):not(.sent) { overflow-wrap: anywhere; 
 body.studio #studio-sidebar .st-project .st-pin { font-size: 10px; opacity: 0.8; margin-right: 2px; }
 
 /* the active session and its project are unmistakable: accent bar + tint + full-color title; the project keeps a marker even when collapsed */
-body.studio #studio-sidebar .st-group .st-session.active { border-left-color: var(--st-accent); box-shadow: inset 2px 0 0 var(--st-accent); background: color-mix(in srgb, var(--st-accent) 13%, transparent); }
+body.studio #studio-sidebar .st-group .st-session.active { border-left-color: var(--st-accent); box-shadow: inset 2px 0 0 var(--st-accent); }
+body.studio #studio-sidebar .st-group .st-session.active:not(.st-needs) { background: color-mix(in srgb, var(--st-accent) 13%, transparent); }
 body.studio #studio-sidebar .st-group .st-session.active .st-title { color: var(--st-text); font-weight: 600; }
 body.studio #studio-sidebar .st-group-head.active .st-project { color: var(--st-accent-ink); font-weight: 700; }
 body.studio #studio-sidebar .st-group-head.active .st-project::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--st-accent); vertical-align: 1px; }

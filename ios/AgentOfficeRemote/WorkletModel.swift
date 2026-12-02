@@ -387,6 +387,7 @@ final class WorkletModel: ObservableObject {
   func exitDemo() {
     guard isDemo else { return }
     isDemo = false
+    LastOpened.clear()
     paired = nil
     resetData()
     board = []; macOutdated = false; awayOn = false; awayIssue = nil
