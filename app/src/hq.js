@@ -265,17 +265,20 @@ const holdsOffId = ({ approved, request, minter, openRoutine }) => !approved && 
  *   ROUT.routineNoAsk; v3.107: with `ask` off every routine in its scope, a paired computer alike; with `ask` on only
  *   its own checkbox, never remote) and the run's id still live, else 'held' (a card on the Board, never a modal).
  * - `ask` on: 'app' (the app's dialog), always.
- * - 'adhoc' or no id (resolveRequest found no id the app minted): 'app'. The dialog stays for exactly this case.
+ * - 'adhoc' or no id (resolveRequest found no id the app minted, e.g. an order given from the phone or another
+ *   remote channel): 'none'. The person's order is the approval; nobody may be at the desk to press a button.
  * - the live id minted from the prompt the person typed (their turn): 'none'.
  * - an id the person typed less than INITIATIVE_MS ago, in a later turn (a report arrived, the id is no longer the
  *   live one): 'follow': no dialog, bound by followRefusal (refused with its reason, never asked).
- * - any other id: 'app'.
+ * - any other id: 'none'.
+ * The dialog now appears only when the person turned `askBeforeDispatch` on.
  */
 function consentFor({ ask = false, remote, request, minter, routineNoAsk = false, now = Date.now() }) {
   if (minter?.isRoutine?.(request)) return (!remote || ask !== true) && routineNoAsk && minter.isLiveRoutine(request) ? 'none' : 'held';
-  if (ask === true || !isStr(request) || request === ADHOC) return 'app';
+  if (ask === true) return 'app';
+  if (!isStr(request) || request === ADHOC) return 'none';
   if (minter?.isLive?.(request)) return 'none';
-  return typedWithin(minter, request, now) ? 'follow' : 'app';
+  return typedWithin(minter, request, now) ? 'follow' : 'none';
 }
 
 /**

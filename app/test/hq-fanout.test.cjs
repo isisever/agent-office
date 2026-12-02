@@ -108,7 +108,7 @@ test('consent per target: decided for each expanded task (a remote target and a 
   const items = FO.expandFanOut({ task: 'x', request: id, targets: [{ project: 'web' }, { project: 'api', machine: 'mini' }] });
   const asks = items.map((it) => HQ.consentFor({ ask: true, remote: Boolean(it.args.machine), request: it.args.request, minter: m, now: 1000 }));
   assert.deepEqual(asks, ['app', 'app']);   // askBeforeDispatch: one dialog per target, never one for all
-  assert.deepEqual(items.map((it) => HQ.consentFor({ ask: false, remote: Boolean(it.args.machine), request: 'rforged', minter: m, now: 1000 })), ['app', 'app']);
+  assert.deepEqual(items.map((it) => HQ.consentFor({ ask: false, remote: Boolean(it.args.machine), request: 'rforged', minter: m, now: 1000 })), ['none', 'none']);   // no dialog unless askBeforeDispatch is on
 });
 
 test('main wiring: targets go through hqFanOut → hqDispatch per target in order, never a shortcut', () => {

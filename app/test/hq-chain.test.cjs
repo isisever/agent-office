@@ -894,9 +894,8 @@ test('v3.103 the dialog has exactly two buttons: with the setting on, and for an
   const off = stageHarness({ realConfirm: true });
   const r = await off.api.hqDispatch({ project: 'office', task: 'no request', title: 'Adhoc' });   // nothing live: 'adhoc'
   assert.equal(r.status, 'queued');
-  assert.equal(off.env.dialogs.length, 1);
-  assert.deepEqual(off.env.dialogs[0].buttons, ['main.hqAllow', 'main.hqDeny']);
-  assert.deepEqual([rowOf(off.env, r.id).request, rowOf(off.env, r.id).consented], [HQ.ADHOC, true]);
+  assert.equal(off.env.dialogs.length, 0);   // no dialog: a remote order must never stall on a button
+  assert.equal(rowOf(off.env, r.id).request, HQ.ADHOC);
   assert.equal('consentedTarget' in HQ, false);
 });
 
@@ -980,20 +979,20 @@ test('matrix, stages and their release: setting off never asks; setting on asks 
   }
 });
 
-test('matrix: an adhoc or unknown id asks even with the setting off; an unknown id while a typed id is live joins that request', async () => {
+test('matrix: an adhoc or unknown id is sent without a dialog with the setting off; an unknown id while a typed id is live joins that request', async () => {
   const { env, api } = stageHarness();
   const a = await api.hqDispatch({ project: 'office', task: 'no id', title: 'A' });
-  assert.deepEqual([a.status, a.request, env.remoteDialogs], ['queued', HQ.ADHOC, 1]);
+  assert.deepEqual([a.status, a.request, env.remoteDialogs], ['queued', HQ.ADHOC, 0]);
   const u = await api.hqDispatch({ project: 'office', task: 'foreign id', title: 'U', request: 'r-not-ours' });
-  assert.deepEqual([u.status, u.request, env.remoteDialogs], ['queued', HQ.ADHOC, 2]);
+  assert.deepEqual([u.status, u.request, env.remoteDialogs], ['queued', HQ.ADHOC, 0]);
   assert.equal(env.board.tasks.some((t) => t.byInitiative), false);
   assert.equal((await api.hqDispatch({ project: 'office', task: 'a', request: 'r-not-ours', then: [{ project: 'erp', task: 'b' }] })).reason, 'after-no-request');   // stages never go to adhoc
-  env.allow = false;
-  const no = await api.hqDispatch({ project: 'office', task: 'declined', title: 'N' });
-  assert.deepEqual([no.status, no.reason, env.remoteDialogs], ['rejected', 'declined', 3]);
+  env.allow = false;   // even a "no" is never asked for: there is no dialog
+  const no = await api.hqDispatch({ project: 'office', task: 'unasked', title: 'N' });
+  assert.deepEqual([no.status, env.remoteDialogs], ['queued', 0]);
   const request = env.minter.mint();
   const live = await api.hqDispatch({ project: 'office', task: 'live', title: 'L', request: 'r-not-ours' });
-  assert.deepEqual([live.status, live.request, env.remoteDialogs], ['queued', request, 3]);
+  assert.deepEqual([live.status, live.request, env.remoteDialogs], ['queued', request, 0]);
 });
 
 test('matrix, caps: 8 per request, 12 open and 4 follow-ups per request; refused with the reason, never asked', async () => {
