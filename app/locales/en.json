@@ -3,8 +3,6 @@
   "studio": {
     "showSidebarTip": "Show sidebar ({key})",
     "hideSidebarTip": "Hide sidebar ({key})",
-    "hideSidebar": "Hide sidebar",
-    "showSidebar": "Show sidebar",
     "changeAccount": "Change account",
     "sleepNow": "Sleep",
     "stopTask": "Stop this task",

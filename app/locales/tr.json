@@ -3,8 +3,6 @@
   "studio": {
     "showSidebarTip": "Kenar çubuğunu göster ({key})",
     "hideSidebarTip": "Kenar çubuğunu gizle ({key})",
-    "hideSidebar": "Kenar çubuğunu gizle",
-    "showSidebar": "Kenar çubuğunu göster",
     "changeAccount": "Hesabı değiştir",
     "sleepNow": "Uyut",
     "stopTask": "Bu görevi durdur",

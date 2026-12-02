@@ -13,7 +13,7 @@ test('sidebar toggle persists its state and uses locale labels', () => {
   assert.match(js, /'studio\.hideSidebarTip'/)
   for (const lang of ['en', 'tr']) {
     const j = JSON.parse(fs.readFileSync(new URL(`../locales/${lang}.json`, import.meta.url), 'utf8'))
-    assert.ok(j.studio.hideSidebar && j.studio.showSidebar, lang)
+    assert.ok(j.studio.hideSidebarTip && j.studio.showSidebarTip, lang)
   }
 })
 
