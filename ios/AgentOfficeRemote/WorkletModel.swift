@@ -54,6 +54,7 @@ struct Project: Identifiable, Equatable {
   var attention: String?      // permission | done
   var tool: String?
   var group: String? = nil    // the desktop's group name; nil when ungrouped or an older desktop
+  var pin: Int = 0            // cap 'pins': 1-based place in the desktop's pin order; 0 = not pinned
 }
 
 /// One row of the HQ "Needs you" strip: a lost or blocked HQ task, or a project waiting for an approval.
@@ -114,6 +115,7 @@ struct ProjectSession: Identifiable, Equatable {
   var workerList: [WorkerItem] = []
   var canOpen: Bool = true     // v3.209: false = no transcript on the Mac (worker-only row); never opened from the phone
   var today: Bool = false      // a session outside the open tabs whose workers delivered today: never in Recent
+  var closed: Bool = false     // cap 'closed-rows': a session the person closed on the Mac (listed under Closed sessions)
   var sleeping: Bool = false   // a tab the Mac put to sleep: listed under "inactive sessions", opened read-only
   func withWorkers(_ n: Int, failed: Int, list: [[String: Any]] = []) -> ProjectSession {
     var c = self; c.workers = n; c.failedWorkers = failed
@@ -149,7 +151,8 @@ extension ProjectDetail {
     sessions.flatMap { s in s.workerList.filter { $0.state != "running" }.map { ClosedWorker(id: "\(s.id)#\($0.id)", label: $0.label, failed: $0.state == "failed", at: $0.at) } }
       .sorted { $0.at > $1.at }
   }
-  var closedTotal: Int { closedCount ?? closedWorkers.count }
+  var closedSessions: [ProjectSession] { sessions.filter { $0.closed }.sorted { $0.at > $1.at } }
+  var closedTotal: Int { closedCount ?? (closedWorkers.count + closedSessions.count) }
 }
 
 struct AskOption: Equatable, Hashable {
@@ -269,6 +272,7 @@ final class WorkletModel: ObservableObject {
   private var pending = Data()
   private var openIds: [String: String] = [:]          // stream key -> the sess-open request id
   private var olderBuf: [String: (rid: String, st: Stream)] = [:]   // stream key -> the frames of the older page being received
+  @Published private(set) var closeSupported = false   // the desktop advertised cap 'sess-close-op'
   @Published private(set) var olderSupported = false   // the desktop advertised cap 'sess-older'
   private var wanted: [String: (project: String, sid: String?)] = [:]
   private var attempts: [String: Int] = [:]
@@ -681,6 +685,12 @@ final class WorkletModel: ObservableObject {
     request(PendingAck(op: "stop", project: project), ["t": "ctl-stop", "project": project], busyKey: "stop:\(project)")
   }
 
+  /// Closes one non-running session on the Mac (cap sess-close-op); the project list is asked again when the Mac answers.
+  func closeSession(_ project: String, _ sid: String) {
+    guard isOnline, closeSupported, !busy.contains("close:\(project)") else { return }
+    request(PendingAck(op: "close", project: project), ["t": "ctl-close", "project": project, "sid": sid], busyKey: "close:\(project)")
+  }
+
   /// Away mode: black out and lock the Mac (on) or unlock it again (off). The real state arrives as ctl-away-state.
   func setAway(_ on: Bool) {
     guard isOnline, !busy.contains("away") else { return }
@@ -759,6 +769,10 @@ final class WorkletModel: ObservableObject {
       busy.remove("vpn:\(a.project)")
       vpnIssue = status == "rejected" && a.op == "vpn-code" ? WorkletModel.vpnRefusal(reason) : nil
       if status != "rejected" { vpnRequests.removeAll { $0.id == a.project } }
+    case "close":
+      busy.remove("close:\(a.project)")
+      if isDemo, status != "rejected" { return }
+      requestProject(a.project)
     case "away":
       busy.remove("away")
       awayIssue = status == "rejected" ? WorkletModel.awayRefusal(reason) : nil
@@ -935,6 +949,7 @@ final class WorkletModel: ObservableObject {
       streams[key] = st
     case "peer-caps":
       olderSupported = (msg["caps"] as? [String] ?? []).contains("sess-older")
+      closeSupported = (msg["caps"] as? [String] ?? []).contains("sess-close-op")
     case "sess-end":
       guard let id = msg["id"] as? String, let key = openIds.first(where: { $0.value == id })?.key else { return }
       openIds[key] = nil
@@ -957,7 +972,7 @@ final class WorkletModel: ObservableObject {
       }
       let list = (proj["sessions"] as? [[String: Any]] ?? []).compactMap { d -> ProjectSession? in
         guard let sid = d["sid"] as? String else { return nil }
-        return ProjectSession(id: sid, title: d["title"] as? String ?? "", at: d["at"] as? Int ?? 0, running: d["running"] as? Bool ?? false, main: d["main"] as? Bool ?? false, canOpen: d["canOpen"] as? Bool ?? true, today: d["today"] as? Bool ?? false, sleeping: d["sleeping"] as? Bool ?? false)
+        return ProjectSession(id: sid, title: d["title"] as? String ?? "", at: d["at"] as? Int ?? 0, running: d["running"] as? Bool ?? false, main: d["main"] as? Bool ?? false, canOpen: d["canOpen"] as? Bool ?? true, today: d["today"] as? Bool ?? false, closed: d["closed"] as? Bool ?? false, sleeping: d["sleeping"] as? Bool ?? false)
           .withWorkers(d["workers"] as? Int ?? 0, failed: d["failed"] as? Int ?? 0, list: d["list"] as? [[String: Any]] ?? [])
       }
       // a session id is one row: a repeated id (two tabs resolving to one session) would show one title twice and break the list's identity
@@ -1037,13 +1052,13 @@ final class WorkletModel: ObservableObject {
     guard let id = p["id"] as? String, let status = p["status"] as? String else { return nil }
     return Project(id: id, name: p["name"] as? String ?? "?", engine: p["engine"] as? String ?? "claude", status: status,
                    working: p["working"] as? Int ?? 0, sessions: p["sessions"] as? Int ?? 0,
-                   attention: p["attention"] as? String, tool: p["tool"] as? String, group: p["group"] as? String)
+                   attention: p["attention"] as? String, tool: p["tool"] as? String, group: p["group"] as? String, pin: p["pin"] as? Int ?? 0)
   }
 
   private func resetData() {
     projects = []; groups = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; queuedSend = [:]; queuedById = [:]; waitingAcks = [:]; busy = []
     vpnRequests = []; vpnIssue = nil
-    outbox = []; reports = []; reportsLoaded = false; openIds = [:]; olderBuf = [:]; olderSupported = false; wanted = [:]; watched = [:]; pendingAcks = [:]
+    outbox = []; reports = []; reportsLoaded = false; openIds = [:]; olderBuf = [:]; olderSupported = false; closeSupported = false; wanted = [:]; watched = [:]; pendingAcks = [:]
     keepTask?.cancel(); keepTask = nil
   }
 
@@ -1067,7 +1082,7 @@ final class WorkletModel: ObservableObject {
     projects = [
       Project(id: "p1", name: "agent-office", engine: "claude", status: "approval", working: 0, sessions: 2, attention: "permission", tool: "Bash npm test"),
       Project(id: "p2", name: "clawd-office", engine: "claude", status: "working", working: 2, sessions: 3, attention: nil, tool: "Edit link.js"),
-      Project(id: "p3", name: "nodesyai-connect", engine: "agy", status: "idle", working: 0, sessions: 1, attention: "done", tool: nil),
+      Project(id: "p3", name: "nodesyai-connect", engine: "agy", status: "idle", working: 0, sessions: 1, attention: "done", tool: nil, pin: 1),
       Project(id: "p4", name: "docs-site", engine: "opencode", status: "idle", working: 0, sessions: 0, attention: nil, tool: nil),
     ]
     hasView = true; hqStatus = "working"; delivered = 12
@@ -1099,7 +1114,8 @@ final class WorkletModel: ObservableObject {
       ProjectSession(id: "s2", title: "Add the project screen to the iOS app", at: now - 7_200_000, running: true, main: false),
       ProjectSession(id: "s3", title: "Why does the pairing QR expire early?", at: now - 86_400_000, running: false, main: false),
       ProjectSession(id: "s4", title: "Release notes for 0.22.54", at: now - 172_800_000, running: false, main: false),
-    ], loaded: true, failed: false)
+      ProjectSession(id: "s5", title: "Draft the phone session list notes", at: now - 259_200_000, running: false, main: false, closed: true),
+    ], loaded: true, failed: false, closedCount: 1)
     asks["p1"] = [Ask(id: "k1", project: "p1", kind: "permission", tool: "Bash", detail: "npm test -- --runInBand", options: [], at: now - 20_000)]
     details["p2"] = ProjectDetail(sessions: [ProjectSession(id: "t1", title: "Polish the viewer smoke test", at: now - 60_000, running: true, main: true)], loaded: true, failed: false)
     outbox = [OutMessage(id: "o1", text: "Pause nodesyai-connect for now", at: Date(), status: .queued, reason: nil)]

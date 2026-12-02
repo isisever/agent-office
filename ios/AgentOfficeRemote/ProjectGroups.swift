@@ -17,8 +17,13 @@ struct ProjectSection: Equatable {
 /// order the desktop listed it. `rows` is (id, group) in the order wanted inside a section. Without `groups` (an older
 /// desktop) there is one flat section, so the list looks as before.
 enum ProjectGrouping {
-  static func sections(rows: [(id: String, group: String?)], groups: [ProjectGroup]) -> [ProjectSection] {
-    if groups.isEmpty { return rows.isEmpty ? [] : [ProjectSection(name: "", color: "", ids: rows.map { $0.id })] }
+  /// `pins` maps a project id to its 1-based place in the desktop's pin order (cap 'pins'); pinned projects come first inside their section, in pin order.
+  static func sections(rows: [(id: String, group: String?)], groups: [ProjectGroup], pins: [String: Int] = [:]) -> [ProjectSection] {
+    func pinFirst(_ ids: [String]) -> [String] {
+      let pinned = ids.filter { (pins[$0] ?? 0) > 0 }.sorted { (pins[$0] ?? 0) < (pins[$1] ?? 0) }
+      return pinned + ids.filter { (pins[$0] ?? 0) <= 0 }
+    }
+    if groups.isEmpty { return rows.isEmpty ? [] : [ProjectSection(name: "", color: "", ids: pinFirst(rows.map { $0.id }))] }
     var free: [String] = []
     var by: [String: [String]] = [:]
     for r in rows {
@@ -26,8 +31,8 @@ enum ProjectGrouping {
       if g.isEmpty || !groups.contains(where: { $0.name == g }) { free.append(r.id) } else { by[g, default: []].append(r.id) }
     }
     var out: [ProjectSection] = []
-    if !free.isEmpty { out.append(ProjectSection(name: "", color: "", ids: free)) }
-    for g in groups { if let ids = by[g.name] { out.append(ProjectSection(name: g.name, color: g.color, ids: ids)) } }
+    if !free.isEmpty { out.append(ProjectSection(name: "", color: "", ids: pinFirst(free))) }
+    for g in groups { if let ids = by[g.name] { out.append(ProjectSection(name: g.name, color: g.color, ids: pinFirst(ids))) } }
     return out
   }
 }

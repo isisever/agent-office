@@ -192,7 +192,7 @@ struct OfficeView: View {
 
   /// Sections in the desktop's order (ungrouped first); one flat section when the desktop sends no groups.
   private var sections: [ProjectSection] {
-    ProjectGrouping.sections(rows: sorted.map { ($0.id, $0.group) }, groups: link.groups)
+    ProjectGrouping.sections(rows: sorted.map { ($0.id, $0.group) }, groups: link.groups, pins: Dictionary(uniqueKeysWithValues: link.projects.map { ($0.id, $0.pin) }))
   }
 
   var body: some View {
@@ -298,6 +298,7 @@ struct ProjectCard: View {
         .background(c.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
       VStack(alignment: .leading, spacing: 6) {
         HStack {
+          if project.pin > 0 { Image(systemName: "pin.fill").font(.caption).foregroundColor(Theme.muted).accessibilityLabel("Pinned") }
           Text(project.name).font(.headline).lineLimit(1)
           Spacer(minLength: Space.s)
           StatusPill(status: project.status)

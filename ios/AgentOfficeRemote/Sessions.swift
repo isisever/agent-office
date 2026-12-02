@@ -12,10 +12,13 @@ struct ProjectView: View {
   private var detail: ProjectDetail { link.details[projectId] ?? ProjectDetail() }
   private var running: [ProjectSession] { detail.sessions.filter { $0.running } }
   /// Worker-only rows (no transcript) stay out of the list unless a worker is still running; their ended workers live under "Closed sessions".
-  private var recent: [ProjectSession] { detail.sessions.filter { !$0.running && !$0.sleeping && ($0.workerList.contains { $0.state == "running" } || ($0.canOpen && !$0.today)) } }
-  private var inactive: [ProjectSession] { detail.sessions.filter { $0.sleeping && !$0.running } }
+  private var recent: [ProjectSession] { detail.sessions.filter { !$0.running && !$0.sleeping && !$0.closed && ($0.workerList.contains { $0.state == "running" } || ($0.canOpen && !$0.today)) } }
+  private var inactive: [ProjectSession] { detail.sessions.filter { $0.sleeping && !$0.running && !$0.closed } }
   @State private var showInactive = false
   @State private var showClosed = false
+  @State private var closeTarget: ProjectSession?
+
+  private var closeConfirmShown: Binding<Bool> { Binding(get: { closeTarget != nil }, set: { if !$0 { closeTarget = nil } }) }
 
   var body: some View {
     ScrollView {
@@ -65,6 +68,10 @@ struct ProjectView: View {
     .dismissKeyboardOnTapOutside()
     .background(Theme.background)
     .refreshable { await link.refreshProject(projectId) }
+    .confirmationDialog("Close this session?", isPresented: closeConfirmShown, titleVisibility: .visible, presenting: closeTarget) { s in
+      Button("Close session", role: .destructive) { link.closeSession(projectId, s.id) }
+      Button("Cancel", role: .cancel) {}
+    } message: { s in Text(s.title.isEmpty ? String(localized: "Untitled session") : s.title) }
     .navigationTitle(project?.name ?? "")
     .navigationBarTitleDisplayMode(.inline)
     .navigationDestination(isPresented: $showFirst) {
@@ -124,6 +131,11 @@ struct ProjectView: View {
     .buttonStyle(.plain)
     .accessibilityValue(showClosed ? Text("Expanded") : Text("Collapsed"))
     if showClosed {
+      ForEach(detail.closedSessions) { s in
+        if s.canOpen {
+          NavigationLink { SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title) } label: { rowLabel(s) }.buttonStyle(.plain)
+        } else { rowLabel(s) }
+      }
       ForEach(detail.closedWorkers) { w in
         HStack(spacing: Space.s) {
           Image(systemName: w.failed ? "xmark.circle.fill" : "checkmark.circle.fill").font(.caption).foregroundColor(w.failed ? Theme.danger : Theme.idle.opacity(0.7))
@@ -132,7 +144,7 @@ struct ProjectView: View {
           Text(relativeTime(w.date)).font(.caption2).foregroundColor(Theme.muted)
         }.padding(.leading, Space.l)
       }
-      let more = detail.closedTotal - detail.closedWorkers.count
+      let more = detail.closedTotal - detail.closedWorkers.count - detail.closedSessions.count
       if more > 0 {
         Text("+\(more) more").font(.caption).foregroundColor(Theme.muted).padding(.leading, Space.l)
       }
@@ -145,8 +157,9 @@ struct ProjectView: View {
         SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title)
       } label: { rowLabel(s) }
       .buttonStyle(.plain)
+      .contextMenu { closeMenu(s) }
     } else {
-      rowLabel(s)
+      rowLabel(s).contextMenu { closeMenu(s) }
     }
     ForEach(s.workerList.filter { $0.state == "running" }) { w in
       HStack(spacing: Space.s) {
@@ -155,6 +168,13 @@ struct ProjectView: View {
         Spacer(minLength: 0)
         Text("Running").font(.caption2).foregroundColor(Theme.working)
       }.padding(.leading, Space.l)
+    }
+  }
+
+  /// Close is offered for non-running, non-closed sessions only when the Mac advertised cap sess-close-op; it always asks first.
+  @ViewBuilder private func closeMenu(_ s: ProjectSession) -> some View {
+    if link.closeSupported && !s.running && !s.closed {
+      Button(role: .destructive) { closeTarget = s } label: { Label("Close session", systemImage: "xmark.circle") }
     }
   }
 
