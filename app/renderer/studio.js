@@ -675,16 +675,23 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   }
   const clearMarks = () => lists.querySelectorAll('.st-drop-before, .st-drop-after, .st-drop-into').forEach((e) => e.classList.remove('st-drop-before', 'st-drop-after', 'st-drop-into'));
   const endDrag = () => { dragId = ''; dragRemoteKey = ''; clearMarks(); draw(); };
-  /** Makes a project's card draggable by its head; a drop on the card puts the dragged project before / after it. */
-  function withDrag(/** @type {HTMLElement} */ node, /** @type {any} */ g) {
+  /** Opens the project menu from a card's head (right click, Shift+F10 / the ContextMenu key); the Pinned rows need it too, or they cannot be unpinned. */
+  function withMenu(/** @type {HTMLElement} */ node, /** @type {any} */ g) {
     const head = /** @type {HTMLElement | null} */ (node.querySelector('.st-group-head'));
     if (!head) return node;
     head.dataset.projectId = g.id;
     head.addEventListener('contextmenu', (e) => { e.preventDefault(); projectMenu(g, e.clientX, e.clientY); });
-    head.addEventListener('keydown', (e) => {   // Shift+F10 / the ContextMenu key on the head or its caret
+    head.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) return;
       if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); const r = head.getBoundingClientRect(); projectMenu(g, r.left, r.bottom, true); }
     });
+    return node;
+  }
+  /** Makes a project's card draggable by its head; a drop on the card puts the dragged project before / after it. */
+  function withDrag(/** @type {HTMLElement} */ node, /** @type {any} */ g) {
+    const head = /** @type {HTMLElement | null} */ (node.querySelector('.st-group-head'));
+    if (!head) return node;
+    withMenu(node, g);
     if (query) return node;
     head.draggable = true;
     head.addEventListener('dragstart', (e) => { dragId = g.id; if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', g.id); } });
@@ -903,7 +910,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       if (name || !query) revealScroll = want;
     }
     return [heading, ...fresh, ...sections.flatMap((sec) => {
-      if (sec.pinned) return [el('div', { class: 'st-sect-head st-sect-fixed st-sect-pinned' }, el('span', { class: 'st-sect-name' }, t('studio.pinned'))), ...sec.items.map((g) => groupEl(g, tags, ''))];
+      if (sec.pinned) return [el('div', { class: 'st-sect-head st-sect-fixed st-sect-pinned' }, el('span', { class: 'st-sect-name' }, t('studio.pinned'))), ...sec.items.map((g) => withMenu(groupEl(g, tags, ''), g))];
       const cards = (!query && sec.name && closedSect.has(sec.name)) ? [] : sec.items.map((g) => (g.remote ? remoteEl(g, sec.color) : withDrag(groupEl(g, tags, sec.color), g)));
       return flat ? cards : [sectionHead(sec), ...cards];
     }), ...(remote.length && !flat ? [el('div', { class: 'st-sect-head st-sect-fixed' }, el('span', { class: 'st-sect-name' }, t('studio.remote.heading')))] : []), ...remote];

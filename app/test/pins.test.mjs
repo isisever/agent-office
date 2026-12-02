@@ -78,3 +78,24 @@ test('stateFile: last unpin removes pinned from the saved file and it does not r
   assert.equal('pinned' in saved, false);
   assert.equal('pinned' in P.normalizeState(saved), false);
 });
+
+test('unpin: the project leaves Pinned, returns to its own group, and stays out across a save and reload', () => {
+  let s = PIN.setPinned(PIN.setPinned(mk(), 'a', true), 'c', true);
+  s = PIN.setPinned(s, 'a', false);
+  const secs = pinSections(s.projects.filter((p) => !p.staffOwner), s.pinned || []);
+  assert.deepEqual(secs.find((x) => x.pinned).items.map((p) => p.id), ['c']);
+  assert.deepEqual(secs.find((x) => x.name === 'MY').items.map((p) => p.id), ['a', 'b']);
+  // last unpin: the key is omitted, and the state file must not bring the old list back
+  s = PIN.setPinned(s, 'c', false);
+  const file = P.stateFile({ pinned: ['a', 'c'] }, s);
+  assert.equal(JSON.parse(JSON.stringify(file)).pinned, undefined);
+  assert.equal(P.normalizeState(JSON.parse(JSON.stringify(file)), {}).pinned, undefined);
+  assert.equal(pinSections(s.projects.filter((p) => !p.staffOwner), file.pinned || []).some((x) => x.pinned), false);
+});
+
+test('studio.js: Pinned rows get the project menu (the only Unpin entry point)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../renderer/studio.js', import.meta.url), 'utf8');
+  assert.match(src, /withMenu\(groupEl\(g, tags, ''\), g\)/);
+  assert.match(src, /function withDrag[\s\S]{0,300}withMenu\(node, g\)/);
+});
