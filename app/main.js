@@ -36,6 +36,7 @@ const RP = require('./src/resume-pick.js');
 const CTLS = require('./src/ctl-sessions.js');
 const CHAT = require('./src/chat.js');
 const VOICE_SAY = require('./src/voice-say.js');
+const voiceSinks = new Map();   // v3.214 chat id -> a phone's reply callback for its voice turn (ctl-send with voice: true)
 const voiceTurns = new Set();   // chat ids whose running turn was sent with { voice: true }: its result becomes a voice:reply
 const GS = require('./src/gui-session.js');   // v3.108 GUI chat: the SDK protocol
 const GP = require('./src/gui-proc.js');
@@ -1706,7 +1707,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   guiProc?.onMessage((m) => {
     if (terms.get(id) !== guiProc) return;
     if (m && (m.type === 'result' || m.type === 'control_cancel_request')) setImmediate(pushCtlAsks);   // v3.178 a finished turn or a withdrawn request clears the phones' ask now, not on the next attention tick
-    if (m && m.type === 'result' && voiceTurns.delete(id) && m.is_error !== true && typeof m.result === 'string') send('voice:reply', VOICE_SAY.replyPayload(id, m.result));   // v3.212 the turn's final reply for the voice conversation
+    if (m && m.type === 'result' && voiceTurns.delete(id) && m.is_error !== true && typeof m.result === 'string') { const vp = VOICE_SAY.replyPayload(id, m.result); const sink = voiceSinks.get(id); voiceSinks.delete(id); if (sink) { try { sink(vp); } catch (e) { console.error('voice sink:', e.message); } } else send('voice:reply', vp); }   // v3.212 the turn's final reply for the voice conversation
     const a = activity.get(id);
     if (a) a.at = Date.now();
     const text = GS.errorText(m);
@@ -7268,7 +7269,7 @@ function chatSend(id, text, images, opts) {
     // v3.170 voice mode (GUI chats only): the person's words, then the hidden [voice-mode] instruction
     const voiceTurn = gui && opts && opts.voice === true;
     const sent = voiceTurn ? VOICE_SAY.withVoiceInstruction(body) : body;
-    if (voiceTurn) voiceTurns.add(id); else voiceTurns.delete(id);
+    if (voiceTurn) { voiceTurns.add(id); if (typeof opts.voiceSay === 'function') voiceSinks.set(id, opts.voiceSay); else voiceSinks.delete(id); } else { voiceTurns.delete(id); voiceSinks.delete(id); }
     if (!typePrompt(id, ctx + sent, { images: img.images, supersede: true })) return 'not-running';   // v3.166 only the person's composer supersedes open cards
     if (ctx) bashPending.delete(id);
     boardNoteRequest(id, r, body);
@@ -7714,7 +7715,7 @@ function ctlAttach(device, m) {
   return m.t === 'ctl-attach-chunk' ? phoneUploads.chunk(device, m) : phoneUploads.end(device, m);
 }
 /** v3.178 a phone's ctl-send / ctl-answer / ctl-stop → 'ok' or an ack refusal reason. */
-function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer, late, delivered, sid, task }) {
+function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer, late, delivered, sid, task, voice, voiceSay }) {
   id = String(id);
   if (op === 'stop-task' || op === 'stop-all') return ctlStopOps(op, id, task);
   if (op === 'new-session') return ctlNewSession(id, device);
@@ -7764,7 +7765,7 @@ function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer
   if (op === 'send') {
     // the phone's files are only consumed once the message is really delivered (now, or later from the queue)
     if (wakePid) wake(wakePid);
-    const res = ctlQueue.submit(id, text, { late, delivered: files ? () => { settle(true); delivered?.(); } : delivered, fresh: fresh === true });
+    const res = ctlQueue.submit(id, text, { late, delivered: files ? () => { settle(true); delivered?.(); } : delivered, fresh: fresh === true, ...(voice === true && typeof voiceSay === 'function' ? { voice: true, voiceSay } : {}) });
     if (res === 'ok') settle(true); else if (res !== 'queued') settle(false);
     return res;
   }   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
@@ -7838,7 +7839,7 @@ function ctlSendNow(id, text, meta) {
       return 'ok';
     }
     if (handoffLocked(id)) return 'wait';   // locked: chatSend would print a notice into the tab on every drain tick
-    const res = chatSend(id, text, []);
+    const res = chatSend(id, text, [], meta?.voice === true ? { voice: true, voiceSay: meta.voiceSay } : undefined);
     const map = { 'too-long': 'too-large', permission: 'busy', draft: 'busy', unsupported: 'engine' };
     if (res === 'ok') return 'ok';
     const why = map[res] || (['not-running', 'locked', 'empty', 'busy', 'too-large'].includes(res) ? res : 'failed');

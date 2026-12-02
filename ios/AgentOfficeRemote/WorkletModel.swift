@@ -291,6 +291,9 @@ final class WorkletModel: ObservableObject {
   @Published private(set) var team: [TeamMember] = []   // ctl-team answer
   @Published private(set) var avatars: [String: Data] = [:]   // photo sha -> JPEG bytes (ctl-avatar), cached for the app run
   private var avatarAsked = Set<String>()
+  @Published private(set) var voiceSupported = false   // the desktop advertised cap 'voice': hands-free conversation
+  @Published private(set) var voiceReply: VoiceReply?   // the latest spoken reply (ctl-voice), seq makes equal replies distinct
+  private var voiceSeq = 0
   @Published private(set) var membersSupported = false   // the desktop advertised cap 'members' (team picker on the New message screen)
   @Published private(set) var members: [String: [MemberRow]] = [:]   // project id -> members of its team (ctl-members)
   @Published private(set) var closeSupported = false   // the desktop advertised cap 'sess-close-op'
@@ -699,7 +702,7 @@ final class WorkletModel: ObservableObject {
     send(["t": "send", "msg": ["t": "ctl-avatar", "id": newId("a"), "hash": hash]])
   }
 
-  func sendToProject(_ project: String, _ text: String, fresh: Bool = false, attachments: [String] = [], sid: String? = nil, member: String? = nil) {
+  func sendToProject(_ project: String, _ text: String, fresh: Bool = false, attachments: [String] = [], sid: String? = nil, member: String? = nil, voice: Bool = false) {
     var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if t.isEmpty && !attachments.isEmpty { t = String(localized: "See the attached file.") }   // the desktop refuses an empty text
     guard !t.isEmpty else { return }
@@ -709,6 +712,7 @@ final class WorkletModel: ObservableObject {
     if !attachments.isEmpty { body["attachments"] = attachments }
     if let sid, !fresh { body["sid"] = sid }   // the open session this message is for
     if fresh, let member, attachments.isEmpty, membersSupported { body["member"] = member }   // started as this team member; absent = "Me"
+    if voice { body["voice"] = true }   // cap 'voice': the Mac sends the spoken reply back as ctl-voice
     if fresh { body["fresh"] = true }   // the "New message to this project" card: start a new session, not the main one
     request(PendingAck(op: "send", project: project, text: t, fresh: fresh), body, busyKey: "send:\(project)")
   }
@@ -1041,6 +1045,7 @@ final class WorkletModel: ObservableObject {
       newSessionSupported = (msg["caps"] as? [String] ?? []).contains("new-session")
       agentSupported = (msg["caps"] as? [String] ?? []).contains("sess-agent")
       membersSupported = (msg["caps"] as? [String] ?? []).contains("members")
+      voiceSupported = (msg["caps"] as? [String] ?? []).contains("voice")
       teamSupported = TeamIds.isAvailable(caps: msg["caps"] as? [String] ?? [])
       if teamSupported { requestTeam() } else { team = [] }
     case "ctl-team":
@@ -1098,6 +1103,8 @@ final class WorkletModel: ObservableObject {
       if list.isEmpty { vpnIssue = nil }
     case "ctl-away-state":
       awayOn = msg["on"] as? Bool ?? false
+    case "ctl-voice":
+      if let project = msg["project"] as? String, let say = msg["say"] as? String { voiceSeq += 1; voiceReply = VoiceReply(seq: voiceSeq, project: project, say: say) }
     case "ctl-ack":
       guard let id = msg["id"] as? String else { break }
       if msg["op"] as? String == "attach" { uploadCenters.values.first { $0.owns(id) }?.ack(id, status: msg["status"] as? String ?? "rejected", reason: msg["reason"] as? String); break }
@@ -1251,3 +1258,6 @@ final class WorkletModel: ObservableObject {
 enum UIDeviceName {
   static var value: String { "iPhone" }
 }
+
+/// One spoken reply from the Mac for a project (ctl-voice).
+struct VoiceReply: Equatable { let seq: Int; let project: String; let say: String }

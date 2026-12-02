@@ -1,0 +1,244 @@
+import SwiftUI
+import AVFoundation
+
+/// Picks the speaking voice: the best installed voice for the language (premium, then enhanced, then default), English as a fallback.
+enum VoicePick {
+  /// The language to speak: the dictation language, "system" follows the phone (Turkish when it prefers Turkish).
+  static func language(for dictationId: String) -> String {
+    switch dictationId {
+    case "tr-TR", "en-US": return dictationId
+    default: return Locale.preferredLanguages.contains { $0.hasPrefix("tr") } ? "tr-TR" : "en-US"
+    }
+  }
+
+  static func rank(_ q: AVSpeechSynthesisVoiceQuality) -> Int {
+    switch q {
+    case .premium: return 3
+    case .enhanced: return 2
+    default: return 1
+    }
+  }
+
+  static func best(language: String) -> AVSpeechSynthesisVoice? {
+    let prefix = String(language.prefix(2))
+    let all = AVSpeechSynthesisVoice.speechVoices()
+    func pick(_ match: (AVSpeechSynthesisVoice) -> Bool) -> AVSpeechSynthesisVoice? {
+      all.filter(match).max { rank($0.quality) < rank($1.quality) }
+    }
+    return pick { $0.language == language } ?? pick { $0.language.hasPrefix(prefix) }
+      ?? pick { $0.language == "en-US" } ?? pick { $0.language.hasPrefix("en") }
+  }
+}
+
+/// Hands-free conversation with one project: listen (on-device dictation) -> end of speech -> send with the voice flag
+/// -> speak the `say` reply -> listen again. Half-duplex: the microphone is off while speaking and 400 ms after.
+@MainActor
+final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+  enum Phase { case off, listening, waiting, speaking }
+  @Published private(set) var phase: Phase = .off
+  @Published private(set) var heard = ""
+  @Published var message: String?
+
+  static let silenceSeconds = 1.4     // no new words for this long = end of speech
+  static let resumeDelay = 0.4        // mic stays off this long after the voice stops
+  private static let maxEmptyRounds = 3
+
+  let dictation = Dictation()
+  private let synth = AVSpeechSynthesizer()
+  private var link: WorkletModel?
+  private var project = ""
+  private var sid: String?
+  private var language = DictationLanguage.defaultId
+  private var silence: Task<Void, Never>?
+  private var resume: Task<Void, Never>?
+  private var emptyRounds = 0
+  private var generation = 0          // bumped on every phase change: late callbacks of an older phase are ignored
+
+  var isActive: Bool { phase != .off }
+
+  override init() {
+    super.init()
+    synth.delegate = self
+  }
+
+  func start(link: WorkletModel, project: String, sid: String?, language: String) {
+    guard phase == .off else { return }
+    guard link.isOnline else { message = String(localized: "Not sent, offline"); return }
+    self.link = link; self.project = project; self.sid = sid; self.language = language
+    emptyRounds = 0
+    listen()
+  }
+
+  /// The end button.
+  func end() {
+    generation += 1
+    silence?.cancel(); resume?.cancel()
+    if dictation.isListening { dictation.stop() }
+    synth.stopSpeaking(at: .immediate)
+    phase = .off; heard = ""
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  }
+
+  /// A tap on the screen: while speaking it cuts the voice and listens at once; while listening it sends what was heard now.
+  func tap() {
+    switch phase {
+    case .speaking:
+      generation += 1
+      synth.stopSpeaking(at: .immediate)
+      listen()
+    case .listening:
+      finishUtterance()
+    default: break
+    }
+  }
+
+  // MARK: listening
+
+  private func listen() {
+    generation += 1
+    let gen = generation
+    silence?.cancel(); resume?.cancel()
+    phase = .listening
+    heard = ""
+    let binding = Binding<String>(get: { [weak self] in self?.heard ?? "" }, set: { [weak self] new in self?.onHeard(new, gen: gen) })
+    if dictation.isListening { dictation.stop() }
+    dictation.toggle(text: binding, language: language)
+    // Dictation ends by itself on its own end-of-speech or on an error: watch for that.
+    Task { [weak self] in
+      try? await Task.sleep(nanoseconds: 600_000_000)
+      await self?.watchDictation(gen: gen)
+    }
+  }
+
+  private func watchDictation(gen: Int) async {
+    while generation == gen, phase == .listening {
+      if dictation.message != nil { message = dictation.message; dictation.message = nil; end(); return }
+      if !dictation.isListening { finishUtterance(); return }
+      try? await Task.sleep(nanoseconds: 300_000_000)
+    }
+  }
+
+  private func onHeard(_ text: String, gen: Int) {
+    guard generation == gen, phase == .listening else { return }
+    heard = text
+    silence?.cancel()
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    silence = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: UInt64(Self.silenceSeconds * 1_000_000_000))
+      guard !Task.isCancelled else { return }
+      await MainActor.run { if self?.generation == gen { self?.finishUtterance() } }
+    }
+  }
+
+  private func finishUtterance() {
+    guard phase == .listening else { return }
+    silence?.cancel()
+    let text = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+    if dictation.isListening { dictation.stop() }
+    generation += 1
+    if text.isEmpty {
+      emptyRounds += 1
+      if emptyRounds >= Self.maxEmptyRounds { end(); return }   // nobody is talking: leave the mode
+      scheduleListen(after: 0.3)
+      return
+    }
+    emptyRounds = 0
+    guard let link, link.isOnline else { message = String(localized: "Not sent, offline"); end(); return }
+    phase = .waiting
+    heard = text
+    link.sendToProject(project, text, sid: sid, voice: true)
+  }
+
+  private func scheduleListen(after seconds: Double) {
+    resume?.cancel()
+    let gen = generation
+    resume = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+      guard !Task.isCancelled else { return }
+      await MainActor.run { if let self, self.generation == gen, self.phase != .off { self.listen() } }
+    }
+  }
+
+  // MARK: speaking
+
+  /// The desktop's spoken reply for this project.
+  func handleReply(project: String, say: String) {
+    guard phase == .waiting, project == self.project else { return }
+    let text = say.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else { scheduleListen(after: Self.resumeDelay); return }
+    generation += 1
+    phase = .speaking
+    do {
+      let session = AVAudioSession.sharedInstance()
+      try session.setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+      try session.setActive(true)
+    } catch { /* speak anyway; the system keeps the previous session */ }
+    let utterance = AVSpeechUtterance(string: text)
+    utterance.voice = VoicePick.best(language: VoicePick.language(for: language))
+    utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+    synth.speak(utterance)
+  }
+
+  nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    Task { @MainActor in
+      guard self.phase == .speaking else { return }
+      self.generation += 1
+      // Half-duplex: release the playback session, wait 400 ms so the room tail is gone, then open the microphone.
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+      self.scheduleListen(after: Self.resumeDelay)
+    }
+  }
+}
+
+/// The conversation controls of a project screen: start button, then a status bar with tap-to-interrupt and an end button.
+struct VoiceConversationBar: View {
+  @ObservedObject var voice: VoiceConversation
+  @ObservedObject var link: WorkletModel
+  let project: String
+  let sid: String?
+  @AppStorage(DictationLanguage.storageKey) private var language = DictationLanguage.defaultId
+
+  var body: some View {
+    Group {
+      if voice.isActive {
+        HStack(spacing: Space.s) {
+          Button { voice.tap() } label: {
+            HStack(spacing: Space.s) {
+              Image(systemName: icon).foregroundColor(Theme.accent)
+              Text(status).font(.subheadline).foregroundColor(Theme.muted).lineLimit(2)
+              Spacer(minLength: 0)
+            }.contentShape(Rectangle())
+          }.buttonStyle(.plain)
+          Button { voice.end() } label: {
+            Text("End").font(.subheadline.weight(.semibold)).foregroundColor(Theme.onAccent)
+              .padding(.horizontal, Space.m).padding(.vertical, 8).background(Theme.danger, in: Capsule())
+          }.accessibilityLabel(Text("End voice conversation"))
+        }
+        .padding(Space.s).background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
+      } else if link.voiceSupported {
+        Button { voice.start(link: link, project: project, sid: sid, language: language) } label: {
+          Label("Talk", systemImage: "waveform").font(.subheadline.weight(.semibold))
+            .foregroundColor(Theme.accent).padding(.horizontal, Space.m).padding(.vertical, 8)
+            .background(Theme.card, in: Capsule())
+        }.accessibilityLabel(Text("Start voice conversation"))
+      }
+    }
+    .onReceive(link.$voiceReply) { r in if let r { voice.handleReply(project: r.project, say: r.say) } }
+    .onDisappear { voice.end() }
+    .alert("Voice", isPresented: Binding(get: { voice.message != nil }, set: { if !$0 { voice.message = nil } })) {
+      Button("OK", role: .cancel) {}
+    } message: { Text(voice.message ?? "") }
+  }
+
+  private var icon: String {
+    switch voice.phase { case .listening: return "mic.fill"; case .waiting: return "ellipsis"; case .speaking: return "speaker.wave.2.fill"; case .off: return "waveform" }
+  }
+  private var status: String {
+    switch voice.phase {
+    case .listening: return voice.heard.isEmpty ? String(localized: "Listening...") : voice.heard
+    case .waiting: return String(localized: "Thinking...")
+    case .speaking: return String(localized: "Speaking. Tap to interrupt.")
+    case .off: return ""
+    }
+  }
+}

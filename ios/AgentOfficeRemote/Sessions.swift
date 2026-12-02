@@ -710,9 +710,12 @@ struct SessionView: View {
   }
 
   private var composer: some View {
+    VStack(alignment: .leading, spacing: Space.xs) {
+    if teamMember == nil { VoiceConversationBar(voice: voice, link: link, project: projectId, sid: followMain ? nil : sid) }
     ComposerBar(placeholder: teamMember.map { LocalizedStringKey("Message \($0.name)") } ?? "Message this project", canSendExtra: link.isOnline, busy: link.busy.contains("send:\(projectId)"), uploads: link.uploads(for: projectId), request: $composerRequest) { text, files in
       // the picked session gets the message (the desktop routes it to the tab running that session)
       link.sendToProject(projectId, text, fresh: startsNew && !sentFresh, attachments: files, sid: followMain ? nil : sid, member: startsNew && !sentFresh ? pickerMembers.first { $0.id == memberId }?.id : nil)
+    }
     }
   }
 
