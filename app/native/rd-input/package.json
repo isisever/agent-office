@@ -1,0 +1,12 @@
+{
+  "name": "rd-input",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Native input injection for Agent Office remote desktop (CGEvent on macOS, SendInput on Windows)",
+  "main": "index.js",
+  "gypfile": true,
+  "dependencies": { "node-addon-api": "^7.1.1" },
+  "devDependencies": { "node-gyp": "^10.0.0" },
+  "scripts": { "build": "node-gyp rebuild" }
+}
