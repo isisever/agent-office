@@ -83,6 +83,7 @@ const OCA = require('./src/oc-auth.js');
 const LH = require('./src/link-host.js');
 const LC = require('./src/link-core.js');
 const LW = require('./src/link-wire.js');
+const CTLO = require('./src/ctl-ops.js');
 const { createCtlQueue, serializeQueue, loadQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
 const VPN = require('./src/vpn.js');
@@ -6402,7 +6403,7 @@ function rememberClosed(project, tab) {
 // the tab stays and its claude continues from its last session. → { closed, restarted? }
 ipcMain.handle('tabs:close', async (_e, projectId, n) => {
   const p = P.findProject(state, projectId);
-  if (p && n === P.MAIN_TAB && win && !p.hq) {   // the main tab cannot be removed: its session goes to Closed and it starts fresh
+  if (p && n === P.MAIN_TAB && win && !p.hq && !p.staffOwner && P.engineOf(p) === 'claude') {   // (only a Claude, non-personal tab lands under Closed) the main tab cannot be removed: its session goes to Closed and it starts fresh
     if (guiTaskOpen(p.id)) {   // a dispatched HQ, phone or routine task runs here: closing would cut it off
       await dialog.showMessageBox(win, { type: 'info', message: T('main.closeTabConfirm'), detail: T('main.closeMainBusy') });
       return { closed: false, busy: true };
@@ -6412,15 +6413,8 @@ ipcMain.handle('tabs:close', async (_e, projectId, n) => {
       message: T('main.closeTabConfirm'), detail: T('main.closeMainDetail'),
     });
     if (r.response !== 0) return { closed: false };
-    rememberClosed(p, { n: P.MAIN_TAB, dir: p.dir });
-    killPty(p.id);
-    lastSid.delete(p.id);
-    forgetRevive(p.id);   // pty:restart must not revive the closed session
-    for (const m of [deskTail, pendingFails, guiPicks]) m.delete(p.id);
-    attachedFiles.forget(p.id);
-    asleep.set(p.id, {});   // asleep {} = start fresh: the next wake opens a new session, not the closed one
-    state = P.setDeskSession(state, p.id, P.MAIN_TAB, '');   // a restart must not resume it (startMissing → pickResume)
-    commit(state);
+    if (guiTaskOpen(p.id)) return { closed: false, busy: true };   // a task arrived while the dialog was open
+    CTLO.closeMainTab(mainCloseDeps(), p);
     return { closed: true };
   }
   const tab = P.tabsOf(p).find((t) => t.n === n);
@@ -7585,11 +7579,8 @@ function ctlClose(id, sid) {
   if (!pid) return 'stale';
   const n = pid === r.project.id ? P.MAIN_TAB : Number(String(pid).split(':')[1]);
   if (n === P.MAIN_TAB) {
-    rememberClosed(r.project, { n: P.MAIN_TAB, dir: r.project.dir });
-    killPty(r.project.id);
-    lastSid.delete(r.project.id);
-    asleep.set(r.project.id, {});
-    commit(state);
+    if (guiTaskOpen(r.project.id)) return 'busy';
+    CTLO.closeMainTab(mainCloseDeps(), r.project);
     return 'ok';
   }
   const tab = P.tabsOf(r.project).find((t) => t.n === n);
@@ -7602,16 +7593,12 @@ function ctlClose(id, sid) {
 /** v3.210 starts the member's desk and sends the phone's first prompt to it (the desktop's start-as-member path; retried while the chat starts). */
 async function ctlDeskStart(projectId, staffId, text) {
   if (!win || !isLoaded) return 'wait';
-  const d = await openDesk(projectId, staffId);
-  if (!d || !d.ok) return 'failed';
-  const t0 = Date.now();
-  for (;;) {
-    const res = chatSend(d.id, text, []);
-    if (res === 'ok') return 'ok';
-    if (res !== 'not-running' || Date.now() - t0 > 20000) return 'failed';
-    await new Promise((r) => setTimeout(r, 400));
-  }
+  return CTLO.deskStart({ openDesk, submit: (key, t, meta) => ctlQueue.submit(key, t, meta) }, projectId, staffId, text);
 }
+const mainCloseDeps = () => ({
+  P, getState: () => state, setState: (s) => { state = s; }, commit, rememberClosed, killPty, lastSid, forgetRevive,
+  perProjectMaps: [deskTail, pendingFails, guiPicks], attachedFiles, asleep,
+});
 /** A tab a phone's new session may replace: a GUI chat tab by its own state (no open ask, no turn running), a terminal tab by its pid file (idleSession). */
 function ctlTabIdle(id, t) {
   if (!t) return false;
@@ -7698,8 +7685,8 @@ function stopTabsOf(project) {
     const x = terms.get(pid);
     if (!x) return null;
     const sid = chatFiles.get(pid)?.sid;
-    const workers = sid ? (office()?.readSession(sid)?.workers || []).filter((w) => w && w.doneAt === undefined).length : 0;
-    return { pid, gui: Boolean(x.gui), busy: x.gui ? Boolean(x.live?.().busy) : tabLive(pid) === 'busy', workers };
+    const running = sid ? (office()?.readSession(sid)?.workers || []).filter((w) => w && w.doneAt === undefined) : [];
+    return { pid, gui: Boolean(x.gui), busy: x.gui ? Boolean(x.live?.().busy) : tabLive(pid) === 'busy', workers: running.length, workerIds: running.map((w) => w.id).filter((i) => typeof i === 'string') };
   }).filter(Boolean);
 }
 /** Stops one tab (`only` = its pty id) or every running tab of the project. Never touches another project. Returns how many tabs were stopped. */
@@ -7719,14 +7706,9 @@ function ctlStopOps(op, id, task) {
   if (P.engineOf(r.project) !== 'claude') return 'engine';
   let only;
   if (op === 'stop-task') {
-    const tabs = stopTabsOf(r.project);
-    const hit = ctlOpenSessions(String(id)).find((o) => o.sid === task);
-    only = hit?.pid || (tabs.some((x) => x.pid === task) ? task : undefined);
-    if (!only) {   // a worker id: the session that owns it is the only running tab that has workers
-      const owners = tabs.filter((x) => (x.workers || 0) > 0);
-      if (owners.length !== 1) return 'not-running';
-      only = owners[0].pid;
-    }
+    const res = CTLO.resolveStopTarget({ task, openSessions: ctlOpenSessions(String(id)), tabs: stopTabsOf(r.project) });
+    if (res.error) return 'stale';   // a stale id never stops another session
+    only = res.only;
   }
   return stopTasks(r.project, only) > 0 ? 'ok' : 'not-running';
 }
