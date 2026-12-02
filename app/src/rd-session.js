@@ -40,17 +40,19 @@ function primaryBounds(electron) {
 
 /**
  * Host side. Returns the sink rd-host's startCapture expects: { onInputEvent, onClipboard, stop }.
- * opts: electron, stream, viewerOs (for the Cmd/Ctrl mapping; unknown = no mapping), native/clipboard (test seams).
+ * opts: electron, stream, allowInput/shareClip (default true; from the controller's want and the host setting), viewerOs (for the Cmd/Ctrl mapping; unknown = no mapping), native/clipboard (test seams).
  */
 function createHostInput(opts) {
   const { electron, stream } = opts;
   const native = opts.native === undefined ? loadNative() : opts.native;
   const clipboard = opts.clipboard || electron.clipboard;
   const injector = native ? createInjector({ native, getDisplay: () => primaryBounds(electron) }) : null;
-  const clip = clipboard ? createClipSync({ clipboard, sendText: (t) => { try { stream.send(R.FRAME.CLIP, Buffer.from(t)); } catch { /* stream gone */ } } }) : null;
+  const allowInput = opts.allowInput !== false;
+  const shareClip = opts.shareClip !== false;
+  const clip = clipboard && shareClip ? createClipSync({ clipboard, sendText: (t) => { try { stream.send(R.FRAME.CLIP, Buffer.from(t)); } catch { /* stream gone */ } } }) : null;
   clip?.start();
   return {
-    onInputEvent: (e) => { injector?.handle(opts.viewerOs ? mapShortcutEvent(e, opts.viewerOs, process.platform) : e); },
+    onInputEvent: (e) => { if (!allowInput) return; injector?.handle(opts.viewerOs ? mapShortcutEvent(e, opts.viewerOs, process.platform) : e); },
     onClipboard: (text) => { clip?.receive(Buffer.from(text)); },
     stop: () => { clip?.stop(); injector?.releaseAll(); },
     available: Boolean(native),

@@ -332,7 +332,7 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
   /** @param {Promise<any>} p */
   function apply(p) { p.then((v) => { if (v) { view = v; render(); } }).catch((e) => console.error(e)); }
 
-  api.link?.onChange((/** @type {any} */ v) => { view = v; render(); });
+  api.link?.onChange((/** @type {any} */ v) => { if ((v?.devices?.length || 0) > (view?.devices?.length || 0)) { rdOnPair = false; api.link.setRdOnPair?.(false); } view = v; render(); });   // a new device = the pairing consumed the checkbox
   api.link?.get().then((/** @type {any} */ v) => { view = v; render(); }).catch(() => {});
   onLang(render);
   setInterval(() => { if (view.pairing) renderDevices(); }, 30000);

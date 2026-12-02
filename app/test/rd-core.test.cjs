@@ -51,7 +51,7 @@ test('rd-* wire messages are validated', () => {
   assert.equal(C.validateMessage({ t: 'rd-deny', id, reason: 'nope' }), null);
   assert.equal(C.validateMessage({ t: 'rd-deny', id, reason: 'no-accessibility' }).reason, 'no-accessibility');
   assert.equal(C.validateMessage({ t: 'rd-accept', id, server: 'zz', token: 'ab'.repeat(32), os: 'darwin' }), null);
-  assert.equal(C.validateMessage({ t: 'rd-accept', id, server: 'ab'.repeat(32), token: 'cd'.repeat(32), os: 'linux' }), null);
+  assert.ok(C.validateMessage({ t: 'rd-accept', id, server: 'ab'.repeat(32), token: 'cd'.repeat(32), os: 'linux' }) !== null);   // linux hosts are accepted
   assert.equal(C.validateMessage({ t: 'rd-end', id, reason: 'host-user' }).t, 'rd-end');
   assert.ok(C.CAPS.includes('rd') && C.OUR_CAPS.includes('rd'));
 });

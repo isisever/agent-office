@@ -321,6 +321,7 @@ class Link extends EventEmitter {
       const seenCheck = this.peerHas(device.pub, 'task-status');   // before the peer is forgotten
       this.forgetPeer(device.pub);
       this.dropLogins(device.pub);
+      this.dropRd(device.pub, 'offline');   // the media stream must not outlive the link connection
       for (const [id, o] of [...this.projOps]) if (o.pub === device.pub) this.endProjOp(id, { ok: false, reason: 'offline' });
       // its answers came on this connection: a command still sent or queued will never hear its outcome
       // (a task's record is the same object: the tasks-out rules below decide it)

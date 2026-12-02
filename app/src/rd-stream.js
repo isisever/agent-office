@@ -6,25 +6,32 @@ const crypto = require('crypto');
 const { tokenProof, checkProof, FrameReader, packFrame } = require('./rd-core');
 
 const HANDSHAKE_MS = 8000;
+const TOKEN_MS = 30000;          // spec 3.7: the token is single use and valid for 30 s
+const IDLE_MS = 30 * 60 * 1000;  // no frame from the controller for 30 min ends the session
 
 /** Controlled side. → { server: hex, token: hex, close() }. onStream(frames emitter) gets { send(type, payload), onFrame, close }. */
-async function hostStream({ dht, controllerPub, onSession, onClose }) {
+async function hostStream({ dht, controllerPub, onSession, onClose, onExpire, tokenMs = TOKEN_MS, idleMs = IDLE_MS }) {
   const kp = dht.constructor.keyPair ? dht.constructor.keyPair(crypto.randomBytes(32)) : null;
   const token = crypto.randomBytes(32).toString('hex');
   const serverPub = kp.publicKey.toString('hex');
   let used = false;
   const server = dht.createServer({ firewall: (remotePublicKey) => used || !Buffer.from(remotePublicKey).equals(Buffer.from(controllerPub, 'hex')) });
+  let expiry = setTimeout(() => { if (used) return; used = true; try { server.close().catch(() => {}); } catch { /* gone */ } onExpire?.(); }, tokenMs);
+  expiry.unref?.();
   server.on('connection', (sock) => {
     if (used) return sock.destroy();
     const reader = new FrameReader();
     let authed = false;
     const timer = setTimeout(() => { if (!authed) sock.destroy(); }, HANDSHAKE_MS);
     const handlers = [];
+    let idle = null;
+    const bump = () => { if (idle) clearTimeout(idle); idle = setTimeout(() => sock.destroy(), idleMs); idle.unref?.(); };
     sock.on('data', (chunk) => {
       try {
+        if (authed) bump();
         if (!authed) {   // the first 32 bytes must be the proof; wrong or late = close (and the token is spent)
           if (chunk.length < 32 || !checkProof(token, controllerPub, serverPub, chunk.subarray(0, 32))) { used = true; return sock.destroy(); }
-          authed = true; used = true; clearTimeout(timer);
+          authed = true; used = true; clearTimeout(timer); clearTimeout(expiry); bump();
           onSession({ send: (type, payload) => sock.write(packFrame(type, payload)), onFrame: (fn) => handlers.push(fn), close: () => sock.destroy() });
           chunk = chunk.subarray(32);
           if (!chunk.length) return;
@@ -33,10 +40,10 @@ async function hostStream({ dht, controllerPub, onSession, onClose }) {
       } catch { sock.destroy(); }
     });
     sock.on('error', () => {});
-    sock.on('close', () => { clearTimeout(timer); onClose?.(); });
+    sock.on('close', () => { clearTimeout(timer); if (idle) clearTimeout(idle); onClose?.(); });
   });
   await server.listen(kp);
-  return { server: serverPub, token, close: () => server.close().catch(() => {}) };
+  return { server: serverPub, token, close: () => { clearTimeout(expiry); used = true; return server.close().catch(() => {}); } };
 }
 
 /** Controlling side: connect with our link key pair, send the proof first. */

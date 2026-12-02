@@ -46,7 +46,7 @@ function createViewer(deps) {
   const { link, electron, userData } = deps;
   const audit = auditLogger(userData);
   let live = null;
-  const finish = (reason) => { if (!live) return; const s = live; live = null; audit(`rd end id=${s.id} peer=${s.peer} role=viewer reason=${reason}`); s.close(); };
+  const finish = (reason) => { if (!live) return; const s = live; live = null; audit('end', { id: s.id, peer: s.peer, role: 'viewer', reason }); s.close(); };
   link.on('rd-end', ({ id, role, reason }) => { if (role === 'viewer' && live?.id === id) finish(reason); });
   async function connect(pub, name, view) {
     if (live) return { ok: false, reason: 'busy' };
@@ -54,9 +54,9 @@ function createViewer(deps) {
     if (!r.ok) return r;
     try {
       const stream = await require('./rd-stream').connectStream({ dht: deps.dht(), keyPair: link.keyPair, server: r.accept.server, token: r.accept.token });
-      const v = await openViewer({ stream, electron, title: name, hostOs: r.accept.os, onClosed: () => { if (live?.id === r.id) { const id = r.id; live = null; audit(`rd end id=${id} peer=${name} role=viewer reason=user`); link.rdEnd(id, 'user'); } } });
+      const v = await openViewer({ stream, electron, title: name, hostOs: r.accept.os, onClosed: () => { if (live?.id === r.id) { const id = r.id; live = null; audit('end', { id, peer: name, role: 'viewer', reason: 'user' }); link.rdEnd(id, 'user'); } } });
       live = { id: r.id, peer: name, close: v.close };
-      audit(`rd start id=${r.id} peer=${name} pub=${String(pub).slice(0, 12)} role=viewer`);
+      audit('start', { id: r.id, peer: name, pub: String(pub).slice(0, 32), role: 'viewer' });
       return { ok: true };
     } catch { link.rdEnd(r.id, 'error'); return { ok: false, reason: 'error' }; }
   }
