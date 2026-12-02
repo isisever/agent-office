@@ -58,3 +58,14 @@ test('F: stray <say> tags are removed from the shown text and the speech, keepin
   assert.equal(extractSay('<say>Hi.</say>\n\nBody <say>x</say>').rest, 'Body x');
   assert.doesNotMatch(speechFor('Intro <say>stray</say> end.').text, /</);
 });
+
+test('a Stop while nothing is in flight sets no late-result guard: the next voice turn result is settled, not discarded', () => {
+  const q = createTurnQueue();
+  assert.deepEqual(q.abortTurns('c', { late: true }), []);
+  q.push('c', true);
+  assert.equal(q.settleTurn('c', { type: 'result', result: 'Real reply.' }).payload.say, 'Real reply.');
+  q.push('c', true);
+  assert.equal(q.abortTurns('c', { late: true }).length, 1);   // a turn was in flight: its late result is still dropped
+  q.push('c', true);
+  assert.equal(q.settleTurn('c', { type: 'result', result: 'late' }), null);
+});

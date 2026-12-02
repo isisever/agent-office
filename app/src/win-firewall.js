@@ -10,9 +10,9 @@ const fs = require('node:fs');
 
 const RULE_NAME = 'Agent Office P2P';
 
-/** The netsh arguments of the add (shared text with installer.nsh). @param {string} program */
+/** The netsh arguments of the add, run by PowerShell: the path is single-quoted (any ' doubled) so `$` and backticks are never expanded. @param {string} program */
 function addRuleArgs(program) {
-  return `advfirewall firewall add rule name="${RULE_NAME}" dir=in action=allow program="${program}" enable=yes profile=private,domain protocol=UDP`;
+  return `advfirewall firewall add rule name="${RULE_NAME}" dir=in action=allow program='${String(program).replace(/'/g, "''")}' enable=yes profile=private,domain protocol=UDP`;
 }
 
 const UAC_DECLINED = 1223;   // ERROR_CANCELLED: what a declined UAC prompt reports
