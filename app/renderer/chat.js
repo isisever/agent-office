@@ -510,7 +510,11 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       if (it.images) body.append(h('div', { class: 'chat-images dim' }, t('chat.images', { count: it.images })));
       return message('user', it.text, body, ro);
     }
-    if (it.kind === 'assistant') return message('assistant', it.text, mdBody(it.text, ro || source ? null : runButton), ro);
+    if (it.kind === 'assistant') {
+      const body = mdBody(it.text, ro || source ? null : runButton);
+      if (it.say) body.prepend(h('blockquote', { class: 'chat-say' }, it.say));   // the spoken line of a voice reply, above the text
+      return message('assistant', it.text, body, ro);
+    }
     if (it.kind === 'error') return message('error', it.text, textBody(it.text), ro);
     if (it.kind === 'tool') {
       // v3.109 a file the tool worked on: Show in Finder (main allows only a path inside the tab's folder)
