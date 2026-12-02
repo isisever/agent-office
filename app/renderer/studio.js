@@ -430,7 +430,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const head = el('div', { class: 'st-sub st-closed-head', role: 'button', tabindex: '0', 'aria-expanded': String(!shut),
       onclick: () => { toggleKey(recentCollapsed, k); try { localStorage.setItem(RECENT_KEY, JSON.stringify([...recentCollapsed])); } catch { /* storage off */ } refresh(); },
       onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); /** @type {HTMLElement} */ (e.currentTarget).click(); } } },
-    `${shut ? '▸' : '▾'} ${t('studio.recent')} (${g.recent.length})`);
+    el('span', { class: 'st-head-chev', 'aria-hidden': 'true' }, icon('chevron', 12)), `${t('studio.recent')} (${g.recent.length})`);
     return [head, ...(shut ? [] : g.recent.map((/** @type {any} */ r) => recentRow(g, r)))];
   }
   const closedSessions = (/** @type {any} */ g) => (Array.isArray(g.closed) ? g.closed : []);
@@ -440,7 +440,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const open = closedOpen.has(g.id);
     const head = el('div', { class: 'st-sub st-closed-head', role: 'button', tabindex: '0', 'aria-expanded': String(open),
       onclick: () => { if (open) closedOpen.delete(g.id); else closedOpen.add(g.id); try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...closedOpen])); } catch { /* storage off */ } refresh(); } },
-    `${open ? '▾' : '▸'} ${t('studio.closedSessions')} (${list.length + wk.length})`);
+    el('span', { class: 'st-head-chev', 'aria-hidden': 'true' }, icon('chevron', 12)), `${t('studio.closedSessions')} (${list.length + wk.length})`);
     const items = [...list.map((/** @type {any} */ r) => recentRow(g, r)), ...wk.map(workerRow)];
     const more = items.length - CLOSED_SHOW;
     return [head, ...(open ? [...items.slice(0, CLOSED_SHOW), ...(more > 0 ? [el('div', { class: 'st-row st-session st-recent st-more' }, el('span', { class: 'st-title' }, t('studio.closedMore', { n: more })))] : [])] : [])];

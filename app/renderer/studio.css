@@ -201,6 +201,10 @@ body.studio #studio-sidebar .st-group.current .st-session.active { font-weight: 
 body.studio #studio-sidebar .st-sub {
   padding: 6px 0 2px 30px; font: 500 10.5px/1 var(--st-font); text-transform: none; letter-spacing: 0; color: var(--st-faint); opacity: 1;
 }
+body.studio #studio-sidebar .st-closed-head { display: flex; align-items: center; gap: 2px; margin-left: -4px; cursor: pointer; }
+body.studio #studio-sidebar .st-head-chev { display: inline-grid; place-items: center; width: 22px; height: 16px; flex: none; color: var(--st-muted); }
+body.studio #studio-sidebar .st-head-chev .st-icon { transition: transform .15s ease; }
+body.studio #studio-sidebar .st-closed-head[aria-expanded="true"] .st-head-chev .st-icon { transform: rotate(90deg); }
 /* footer: the account row */
 body.studio #studio-sidebar .st-account { gap: 8px; margin-top: 6px; padding: 8px 4px 0; border-top: 1px solid var(--st-border); }
 body.studio #studio-sidebar .st-avatar {
