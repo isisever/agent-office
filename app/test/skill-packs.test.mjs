@@ -17,8 +17,9 @@ const REPO = path.join(HERE, '..', '..');
 const ROOT = path.join(REPO, 'skill-packs');
 const packs = SP.loadPacks(ROOT);
 const ids = (list) => list.map((p) => p.id);
-const DEFAULT_ON = ['karpathy', 'ui-ux-pro-max', 'superpowers', 'skill-creator', 'design-dna', 'anthropic-skills'];
-const DEFAULT_OFF = ['caveman', 'taste-skill', 'scroll-craft'];
+const DEFAULT_ON = ['karpathy', 'ui-ux-pro-max', 'skill-creator', 'design-dna', 'anthropic-skills'];
+const WITH_SP = ['karpathy', 'ui-ux-pro-max', 'superpowers', 'skill-creator', 'design-dna', 'anthropic-skills'];
+const DEFAULT_OFF = ['superpowers', 'caveman', 'taste-skill', 'scroll-craft'];
 
 test('skill packs: the nine packs ship, defaults as decided', () => {
   assert.deepEqual(ids(packs).sort(), [...DEFAULT_ON, ...DEFAULT_OFF].sort());
@@ -38,13 +39,13 @@ test('skill packs: launch args = exactly one --plugin-dir per enabled pack', () 
 const dirFor = (pack, without) => `/u/${SP.copyName(pack.id, without)}`;
 const dirsOf = (args) => args.filter((_, i) => i % 2 === 1);
 test('skill packs: session args per project (override, manager-off boss tab, owned, failed copy)', () => {
-  const state = P.normalizeState({ projects: [{ id: 'a', dir: '/a' }, { id: 'b', dir: '/b', skillPacks: { karpathy: false, caveman: true } }] });
+  const state = { ...P.normalizeState({ projects: [{ id: 'a', dir: '/a' }, { id: 'b', dir: '/b', skillPacks: { karpathy: false, caveman: true } }] }), skillPacks: { superpowers: true } };
   const [a, b] = state.projects;
   const ra = SP.sessionPacks({ state, project: a, packs, dirFor });
-  assert.deepEqual(ra.ids, DEFAULT_ON);
-  assert.deepEqual(ra.args, DEFAULT_ON.flatMap((id) => ['--plugin-dir', `/u/${id}`]));
+  assert.deepEqual(ra.ids, WITH_SP);
+  assert.deepEqual(ra.args, WITH_SP.flatMap((id) => ['--plugin-dir', `/u/${id}`]));
   const rb = SP.sessionPacks({ state, project: b, packs, dirFor });
-  assert.deepEqual(rb.ids, [...DEFAULT_ON.filter((x) => x !== 'karpathy'), 'caveman']);
+  assert.deepEqual(rb.ids, [...WITH_SP.filter((x) => x !== 'karpathy'), 'caveman']);
   // the manager-mode boss tab does not get superpowers (managerOff); a worker tab of the same project does
   const boss = SP.sessionPacks({ state, project: a, packs, boss: true, dirFor });
   assert.ok(!boss.ids.includes('superpowers') && boss.skipped.some((x) => x.id === 'superpowers' && x.reason === 'manager'));
@@ -59,7 +60,7 @@ test('skill packs: session args per project (override, manager-off boss tab, own
   assert.deepEqual(ro.skipped.find((x) => x.id === 'anthropic-skills').skills, ['canvas-design', 'mcp-builder']);
   // a pack whose copy failed is left out, the others still load
   const rf = SP.sessionPacks({ state, project: a, packs, dirFor: (p, w) => (p.id === 'karpathy' ? null : p.id === 'design-dna' ? (() => { throw new Error('disk'); })() : dirFor(p, w)) });
-  assert.deepEqual(rf.ids, DEFAULT_ON.filter((x) => x !== 'karpathy' && x !== 'design-dna'));
+  assert.deepEqual(rf.ids, WITH_SP.filter((x) => x !== 'karpathy' && x !== 'design-dna'));
   assert.equal(rf.args.length, rf.ids.length * 2);
   // main.js uses this assembly next to its own plugin
   const main = fs.readFileSync(path.join(HERE, '..', 'main.js'), 'utf8');
@@ -335,7 +336,7 @@ test('decisive briefs: manager and HQ instructions win over a skill that says st
 });
 
 test('skill packs: a desk drops manager-off packs unless its member turned the pack on', () => {
-  const state = P.normalizeState({ projects: [{ id: 'a', dir: '/a' }] });
+  const state = { ...P.normalizeState({ projects: [{ id: 'a', dir: '/a' }] }), skillPacks: { superpowers: true } };
   const a = state.projects[0];
   const desk = SP.sessionPacks({ state, project: a, packs, desk: true, dirFor });
   assert.ok(!desk.ids.includes('superpowers') && desk.skipped.some((x) => x.id === 'superpowers' && x.reason === 'desk'));
@@ -403,4 +404,16 @@ test('sub-agent packs: setters keep project and app-wide values apart and ignore
   assert.deepEqual(SP.setSubagentPacks(st, null, ['b'], SUB).subagentPacks, ['b']);
   assert.equal(SP.setSubagentPacks(st, null, 'boss', SUB), st);   // 'boss' is a project-only value
   assert.equal(SP.setSubagentPacks(st, 'p1', 'junk', SUB), st);
+});
+
+test('skill packs: superpowers is off by default and an explicit true turns it on', () => {
+  assert.equal(packs.find((p) => p.id === 'superpowers').defaultOn, false);
+  assert.ok(!ids(SP.enabledPacks({}, null, packs)).includes('superpowers'));
+  const g = { ...P.normalizeState({ projects: [{ id: 'a', dir: '/a' }] }), skillPacks: { superpowers: true } };
+  assert.ok(ids(SP.enabledPacks(g, g.projects[0], packs)).includes('superpowers'));
+  const s = P.normalizeState({ projects: [{ id: 'b', dir: '/b', skillPacks: { superpowers: true } }, { id: 'c', dir: '/c' }] });
+  assert.ok(ids(SP.enabledPacks(s, s.projects[0], packs)).includes('superpowers'));
+  assert.ok(!ids(SP.enabledPacks(s, s.projects[1], packs)).includes('superpowers'));
+  const on = SP.setProjectPack(s, 'c', 'superpowers', 'on', packs);
+  assert.ok(ids(SP.enabledPacks(on, on.projects[1], packs)).includes('superpowers'));
 });
