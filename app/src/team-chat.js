@@ -100,7 +100,7 @@ function sessionArgsFor(root, staffId, hasTranscript) {
 
 /** Last visible chat line of a transcript (.jsonl), tail only; '' when none. */
 function lastPreview(file, max = 90) {
-  let text = '';
+  let text = ''; let mine = false;
   try {
     const fd = fs.openSync(file, 'r');
     try {
@@ -114,11 +114,11 @@ function lastPreview(file, max = 90) {
         if (o?.type !== 'user' && o?.type !== 'assistant') continue;
         const c = o.message?.content;
         const s = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x) => x?.type === 'text').map((x) => x.text).join(' ') : '';
-        if (s && !s.startsWith('<')) text = (o.type === 'user' ? 'You: ' : '') + s.replace(/\s+/g, ' ').trim();
+        if (s && !s.startsWith('<')) { text = s.replace(/\s+/g, ' ').trim(); mine = o.type === 'user'; }
       }
     } finally { fs.closeSync(fd); }
   } catch { /* no transcript */ }
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  return { text: text.length > max ? `${text.slice(0, max - 1)}…` : text, mine };
 }
 
 module.exports = { lastPreview, TEAM_PREFIX, SERVER, DENIED_OFFICE_TOOLS, isTeamLineId, teamLineId, staffIdOf, teamDirOf, teamLineProject, memberChatPrompt, buildMemberChatArgs, readSid, writeSid, sessionArgsFor };

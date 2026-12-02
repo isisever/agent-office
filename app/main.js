@@ -5142,14 +5142,16 @@ const staffKnown = () => ({
 ipcMain.handle('staff:list', () => ({ teamMode: state.teamMode === true, presets: presetRoles(), departments: ST.DEPARTMENTS, staff: state.staff || [] }));
 // Office Team (Phase 3c): the member chat list (name, role, avatar, last line) and opening a member's chat line
 ipcMain.handle('team:chats', () => (state.staff || []).map((m) => {
-  let preview = ''; let at = 0;
+  let preview = ''; let mine = false; let at = 0;
   try {
     const r = P.resolvePty(state, TC.teamLineId(m.id));
     const sid = TC.readSid(teamRoot(), m.id);
-    const file = r && sid ? TIO.findTranscriptIn(r.dir, sid, A.accountOf(state, r.project).configDir, app.getPath('home')) : '';
-    if (file) { preview = TC.lastPreview(file); at = fs.statSync(file).mtimeMs; }
+    const found = r && sid ? TIO.findTranscriptIn(r.dir, sid, A.accountOf(state, r.project).configDir, app.getPath('home')) : null;
+    if (found) { ({ text: preview, mine } = TC.lastPreview(found.file)); at = fs.statSync(found.file).mtimeMs; }
   } catch { /* no chat yet */ }
-  return { id: m.id, name: m.name, role: m.role || '', avatar: m.avatar || null, preview, at, running: terms.has(TC.teamLineId(m.id)) };
+  const def = m.role?.preset ? presetRoles().find((d) => d.id === m.role.preset) : null;
+  const role = m.role?.name || def?.name?.[uiLang()] || def?.name?.en || '';
+  return { id: m.id, name: m.name, role, avatar: m.avatar || null, preview, mine, at, running: terms.has(TC.teamLineId(m.id)) };
 }));
 ipcMain.handle('team:open', (_e, staffId) => {
   const m = typeof staffId === 'string' ? memberById(staffId) : null;

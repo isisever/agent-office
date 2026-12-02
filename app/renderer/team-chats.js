@@ -47,7 +47,7 @@ export function mountTeamChats({ t, api, onOpen, onManage, size = 30 }) {
       top.append(name, role);
       const prev = document.createElement('span');
       prev.className = 'tc-preview';
-      prev.textContent = m.preview || t('teamChats.noChat');
+      prev.textContent = m.preview ? (m.mine ? `${t('teamChats.you')}: ${m.preview}` : m.preview) : t('teamChats.noChat');
       body.append(top, prev);
       const manage = document.createElement('button');
       manage.className = 'tc-manage';
