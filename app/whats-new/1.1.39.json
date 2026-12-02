@@ -1,0 +1,17 @@
+{
+  "version": "1.1.39",
+  "items": [
+    {
+      "id": "studio-sidebar-flush",
+      "experience": "both",
+      "title": {
+        "en": "Cleaner Studio sidebar",
+        "tr": "Daha temiz Studio kenar çubuğu"
+      },
+      "body": {
+        "en": "The Studio sidebar now sits flush against the left and bottom edges of the window. The collapse button moved next to New session, and when the sidebar is hidden the expand button sits in the top bar, left of the breadcrumb.",
+        "tr": "Studio kenar çubuğu artık pencerenin sol ve alt kenarına bitişik duruyor. Daraltma düğmesi Yeni oturum'un yanına taşındı; kenar çubuğu gizliyken açma düğmesi üst çubukta, yol çubuğunun solunda yer alır."
+      }
+    }
+  ]
+}
