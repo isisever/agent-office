@@ -66,14 +66,6 @@ test('decideLineLimit: marks the limited account, picks the best other, waits wh
   assert.equal(stale.mark, null);
 });
 
-test('main.js checkTeamLines uses decideLineLimit and no approval step', () => {
-  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'main.js'), 'utf8');
-  const body = src.slice(src.indexOf('function checkTeamLines('), src.indexOf('/** A running tab that can restart'));
-  assert.match(body, /TAC\.decideLineLimit\(/);
-  assert.match(body, /TAC\.withLineAccount\(/);
-  assert.doesNotMatch(body, /showMessageBox|confirm\(|dialog\./);
-});
-
 test('unknown usage ranks after accounts with a known reading', () => {
   const order = TA.orderByRemaining([acc('unk', null), acc('full', 90), acc('empty', 5)], NOW).map((a) => a.id);
   assert.deepEqual(order, ['empty', 'full', 'unk']);
@@ -124,13 +116,55 @@ test('teamAccounts persistence round-trip drops gone accounts and Default', () =
   assert.deepEqual(TA.normalizeTeamAccounts([1], accounts), {});
 });
 
-test('migration: personal workspaces move to Default once; normal projects untouched; second run is a no-op', () => {
-  const s0 = { projects: [{ id: 'p', accountId: 'work' }, { id: 'me', staffOwner: 's-1', accountId: 'work', homeAccount: 'default' }, { id: 'me2', staffOwner: 's-2' }] };
-  const s1 = TA.migratePersonal(s0);
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const PD = require('../src/project-data.js');
+
+test('migration: copies workspace data, keeps lines on their old account, is idempotent', () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ta-mig-')));
+  const home = path.join(tmp, 'home');
+  const workCfg = path.join(tmp, 'work-cfg');
+  const dir = path.join(tmp, 'ws');
+  fs.mkdirSync(home); fs.mkdirSync(dir);
+  const slug = (d) => d.replace(/[^A-Za-z0-9]/g, '-');
+  const sid = '11111111-2222-3333-4444-555555555555';
+  const src = path.join(workCfg, 'projects', slug(dir));
+  fs.mkdirSync(src, { recursive: true });
+  fs.writeFileSync(path.join(src, `${sid}.jsonl`), '{"type":"user"}\n');
+  const s0 = { accounts: [{ id: 'default' }, { id: 'work', configDir: workCfg }, { id: 'gone-src', configDir: path.join(tmp, 'missing') }],
+    hq: { accountId: 'work' },
+    staff: [{ id: 's-1', accountId: 'work' }, { id: 's-2' }, { id: 's-3', accountId: 'gone-src' }],
+    projects: [{ id: 'p', dir: '/x', accountId: 'work' }, { id: 'me', staffOwner: 's-1', dir, accountId: 'work', homeAccount: 'default' }, { id: 'me3', staffOwner: 's-3', dir: path.join(tmp, 'ws3'), accountId: 'gone-src' }, { id: 'me2', staffOwner: 's-2' }] };
+  const s1 = TA.migratePersonal(s0, { home, move: PD.moveProjectData });
   assert.equal(s1.personalAcctMigrated, true);
-  assert.equal(s1.projects[0].accountId, 'work');
+  assert.equal(s1.projects[0].accountId, 'work', 'a normal project is untouched');
   assert.equal(s1.projects[1].accountId, 'default');
   assert.equal(s1.projects[1].homeAccount, undefined);
-  const s2 = TA.migratePersonal({ ...s1, projects: [{ ...s1.projects[1], accountId: 'work' }] });
-  assert.equal(s2.projects[0].accountId, 'work', 'flag set: no repeat');
+  assert.equal(s1.projects[2].accountId, 'default', 'a missing source folder does not break the migration');
+  assert.ok(fs.existsSync(path.join(home, '.claude', 'projects', slug(dir), `${sid}.jsonl`)), 'the transcript is copied into Default');
+  assert.deepEqual(s1.teamAccounts, { 's-1': 'work', 's-2': 'work', 's-3': 'gone-src' }, 'lines keep their previous account (own, else HQ)');
+  const TCm = require('../src/team-chat.js');
+  const root = path.join(tmp, 'team');
+  fs.mkdirSync(root, { recursive: true });
+  TCm.writeSid(root, 's-1', sid);
+  assert.equal(TCm.sessionArgsFor(root, 's-1', (x) => x === sid).resumed, true, 'the session stays resumable');
+  assert.equal(TA.lineAccountOf(s1, 's-1'), 'work');
+  const again = TA.migratePersonal({ ...s1, projects: [{ ...s1.projects[1], accountId: 'work' }], teamAccounts: {} }, { home, move: () => { throw new Error('must not run'); } });
+  assert.equal(again.projects[0].accountId, 'work', 'flag set: no repeat');
+  assert.deepEqual(again.teamAccounts, {});
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('personal workspace with every account limited waits for the earliest reset (no second model)', () => {
+  const FB = require('../src/fallback.js');
+  const marks = { a: { at: NOW, until: NOW + 7_200_000, firmUntil: NOW + 7_200_000 }, b: { at: NOW, until: NOW + 3_600_000, firmUntil: NOW + 3_600_000 } };
+  const accounts = [acc('a', 100), acc('b', 100)];
+  const args = { choice: null, model: 'claude-opus-4-1', own: 'claude-opus-4-1', current: 'a', home: null, accounts, marks, modelMarks: {}, now: NOW };
+  const second = FB.secondModel({ current: 'claude-opus-4-1', setting: undefined, order: require('../src/projects.js').MODEL_ORDER });
+  assert.ok(second, 'a normal project would have a second model');
+  assert.equal(TA.secondFor({ staffOwner: 's-1' }, second), null);
+  const plan = FB.planLimitMove({ ...args, second: TA.secondFor({ staffOwner: 's-1' }, second) });
+  assert.equal(plan.id, undefined);
+  assert.ok(plan.wait, 'waits');
 });

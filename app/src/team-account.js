@@ -75,15 +75,38 @@ function normalizeTeamAccounts(raw, accounts) {
   return out;
 }
 
-/** One-time: personal workspaces made on the member's own account move to Default (flag state.personalAcctMigrated). */
-function migratePersonal(state) {
+/**
+ * One-time upgrade (flag state.personalAcctMigrated):
+ * - a personal workspace made on its member's own account moves to Default, and its Claude Code data (transcripts,
+ *   history, memory) is copied from the old account's folder first (a missing or removed folder is skipped);
+ * - each member's line keeps the account it ran on (its own account, else the HQ account) in state.teamAccounts, so an
+ *   existing conversation is still found and the line only moves at its next limit. New members start on Default.
+ * opts.home: the user's home folder; opts.move: the data mover (project-data.js moveProjectData).
+ */
+function migratePersonal(state, { home = '', move = null } = {}) {
   if (state.personalAcctMigrated === true) return state;
-  const projects = (state.projects || []).map((p) => {
+  const accounts = Array.isArray(state.accounts) ? state.accounts : [];
+  const dirOf = (id) => accounts.find((a) => a.id === id)?.configDir || null;
+  const mover = move || require('./project-data.js').moveProjectData;
+  const all = state.projects || [];
+  const projects = all.map((p) => {
     if (!p.staffOwner || !p.accountId || p.accountId === 'default') return p;
+    if (accounts.some((a) => a.id === p.accountId)) {
+      const dirs = [p.dir, ...(p.tabs || []).filter((t) => !t.shell && t.dir).map((t) => t.dir)].filter(Boolean);
+      try { mover({ from: dirOf(p.accountId), to: null, home, dirs, otherDirs: all.filter((x) => x.id !== p.id).map((x) => x.dir).filter(Boolean) }); } catch (e) { console.error('personal workspace data not copied:', e.message); }
+    }
     const { homeAccount: _h, ...rest } = p;
     return { ...rest, accountId: 'default' };
   });
-  return { ...state, projects, personalAcctMigrated: true };
+  const seeded = { ...(state.teamAccounts || {}) };
+  for (const m of state.staff || []) {
+    const prev = m.accountId || state.hq?.accountId || '';
+    if (prev && prev !== 'default' && !seeded[m.id]) seeded[m.id] = prev;
+  }
+  return { ...state, projects, teamAccounts: normalizeTeamAccounts(seeded, accounts), personalAcctMigrated: true };
 }
 
-module.exports = { decideLineLimit, lineAccountOf, withLineAccount, normalizeTeamAccounts, migratePersonal, orderByRemaining, planLineMove };
+/** The second model a limit may fall back to: none for a personal workspace (it waits for the earliest reset instead). */
+const secondFor = (project, second) => (project?.staffOwner ? null : second || null);
+
+module.exports = { secondFor, decideLineLimit, lineAccountOf, withLineAccount, normalizeTeamAccounts, migratePersonal, orderByRemaining, planLineMove };

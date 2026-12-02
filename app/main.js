@@ -4814,12 +4814,13 @@ function checkTeamLines(now) {
 /** Restart a member's chat line on another account (its conversation resumes there). */
 function moveTeamLine(id, from, to) {
   const sid = lastSid.get(id) || '';
+  const wasGui = Boolean(terms.get(id)?.gui);   // a GUI chat restarts as a chat
   killPty(id);
   state = TAC.withLineAccount(state, TC.staffIdOf(id), to.id);
   saveState();
   const moved = P.resolvePty(state, id);
   if (moved) moveProjectFiles(moved.project, from);
-  startPty(id, { resume: true, ...(validSid(sid) ? { sessionId: validSid(sid) } : {}), prompt: R.UNFINISHED_PROMPT });
+  startPty(id, { resume: true, keepGui: wasGui, ...(validSid(sid) ? { sessionId: validSid(sid) } : {}), prompt: R.UNFINISHED_PROMPT });
 }
 // v3.111 owner policy, fully automatic (FB.planLimitMove): the explicit backup, then the same model on the other
 // accounts in order, then the second model (the project's setting; default the next model below) on them, else wait
@@ -4842,7 +4843,7 @@ function onLimit(p, account, hits, now, hitAt = 0) {
   // every hit is another model's own limit (e.g. a sub-agent on Opus while the session runs Sonnet): the mark is kept,
   // the project stays where it is
   if (fam && families.length && hits.every((h) => FB.limitFamily(h.hit)) && !families.includes(fam)) return done();
-  const second = FB.secondModel({ current: model, setting: P.limitModelOf(p), order: P.MODEL_ORDER });
+  const second = TAC.secondFor(p, FB.secondModel({ current: model, setting: P.limitModelOf(p), order: P.MODEL_ORDER }));   // a personal workspace waits for the earliest reset instead
   // the project's own model (the one its home runs): not the second model it may run now
   const own = P.fallbackModelOf(p) ? P.bossModelOf(p) : model;
   const plan = FB.planLimitMove({ choice: p.staffOwner ? null : P.backupOf(p), model, own, second, current: account.id, home: p.staffOwner ? null : p.homeAccount || null, accounts: p.staffOwner ? TAC.orderByRemaining(fallbackAccounts(), now) : fallbackAccounts(), marks: limitMarks(), modelMarks: modelMarks(), now });
@@ -9073,7 +9074,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   const mig = MS.migrateConnections(raw.projects, raw.mcpServers);
   const base = P.normalizeState({ ...raw, projects: mig.projects });
   state = { ...base, interrupted: R.normalizeInterrupted(raw.interrupted, base.projects.flatMap((p) => P.ptyIdsOf(p))), language: LANG_SETTINGS.includes(raw.language) ? raw.language : 'auto', resume: raw.resume !== false, resumeWork: raw.resumeWork !== false, manager: raw.manager !== false, shareMcp: LEAN.shareMcpFromFile(raw), ...(raw.shareMcpChosen === true ? { shareMcpChosen: true } : {}), reloadMcp: raw.reloadMcp !== false, fallback: raw.fallback !== false, accountLimits: FB.normalizeMarks(raw.accountLimits, base.accounts.map((a) => a.id)), modelLimits: FB.normalizeModelMarks(raw.modelLimits, base.accounts.map((a) => a.id)), theme: themeSetting(raw.theme), look: AP ? AP.normalizeLook(raw.look) : 'pixel', mode: AP ? AP.normalizeMode(raw.mode) : 'system', sleepMinutes: Z.normalizeSleep(raw.sleepMinutes), ...(raw.economy === true ? { economy: true } : {}), keepAwake: KA.normalizeKeepAwake(raw.keepAwake), mcpServers: MS.normalizeServers(mig.servers, base.projects.map((p) => p.id)), skillPacks: SP.cleanMap(raw.skillPacks), ...(SP.cleanIds(raw.subagentPacks) ? { subagentPacks: SP.cleanIds(raw.subagentPacks) } : {}), ...(typeof raw.chatView === 'boolean' ? { chatView: raw.chatView } : {}), ...(raw.experience === 'studio' ? { experience: 'studio' } : {}), ...studioRecentOf(raw, base), ...(typeof raw.office3d === 'boolean' ? { office3d: raw.office3d } : {}), ...(typeof raw.teamMode === 'boolean' ? { teamMode: raw.teamMode } : {}), ...(raw.fullAccessDefault === true ? { fullAccessDefault: true } : {}), ...(VPN.normalizeConsent(raw.vpnConsent).length ? { vpnConsent: VPN.normalizeConsent(raw.vpnConsent), ...(typeof raw.vpnConsentMac === 'string' ? { vpnConsentMac: raw.vpnConsentMac.slice(0, 80) } : {}) } : {}), ...(AUTHN.normalizeMeta(raw.authenticator).length ? { authenticator: AUTHN.normalizeMeta(raw.authenticator), ...(typeof raw.authenticatorMac === 'string' ? { authenticatorMac: raw.authenticatorMac.slice(0, 80) } : {}) } : {}), ...(Object.keys(VMFA.normalizeMfa(raw.vpnMfa)).length ? { vpnMfa: VMFA.normalizeMfa(raw.vpnMfa), ...(typeof raw.vpnMfaMac === 'string' ? { vpnMfaMac: raw.vpnMfaMac.slice(0, 80) } : {}) } : {}) };
-  state = TAC.migratePersonal({ ...state, teamAccounts: TAC.normalizeTeamAccounts(raw.teamAccounts, state.accounts), personalAcctMigrated: raw.personalAcctMigrated === true });   // staff account rules
+  state = { ...state, teamAccounts: TAC.normalizeTeamAccounts(raw.teamAccounts, state.accounts), personalAcctMigrated: raw.personalAcctMigrated === true };   // staff account rules
   state = { ...state, depsAttempt: DEPS.normalizeAttempt(raw.depsAttempt) || undefined };   // first-run setup: a failed attempt turns auto-install off
   state = { ...state, voice: VC.normalizeSettings(raw.voice) };   // v3.119 voice input settings
   for (const id of GS.cleanTermTabs(raw.termTabs, state.projects.flatMap((p) => P.ptyIdsOf(p)))) termTabs.add(id);   // v3.110
@@ -9081,6 +9082,7 @@ if (!isSecondInstance) app.whenReady().then(async () => {
   if (Array.isArray(raw.customRoles)) state = { ...state, customRoles: ST.normalizeCustomRoles(raw.customRoles) };   // v3.84, before the staff that use them
   if (Array.isArray(raw.mailAccounts)) state = { ...state, mailAccounts: MST.normalizeAccounts(raw.mailAccounts) };   // v3.85, before the staff given them
   if (Array.isArray(raw.staff)) state = { ...state, staff: ST.normalizeStaff(raw.staff, staffKnown()) };
+  state = TAC.migratePersonal(state, { home: app.getPath('home'), move: PD.moveProjectData });   // staff account rules, once
   // v3.44 move the v3.43 connection tokens, retrying any a previous start could not move; drop tokens no server needs
   // — only when state.json was read whole: a missing or unreadable one lists no server, and every token would go
   const settled = MS.settleTokens(state.mcpServers, oldTokens(), tokens(), { sweep: SF.trusted(read, statePath()) });
