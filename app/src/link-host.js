@@ -220,7 +220,7 @@ function setupLink(d) {
         }, () => reply('rejected', 'failed'));
       });
       if (d.ctlAttach) link.on('ctl-attach', ({ device, msg, reply }) => { Promise.resolve().then(() => d.ctlAttach(device.pub, msg)).then((r) => reply(r), () => reply('failed')); });
-      if (d.ctlOp) link.on('ctl-op', ({ device, op, project, text, fresh, sid, attachments, askId, answer, late, delivered, task, reply }) => { Promise.resolve().then(() => d.ctlOp(op, project, { text, fresh, sid, attachments, device: device?.pub, askId, answer, late, delivered, task })).then((r) => reply(r), () => reply('failed')); });
+      if (d.ctlOp) link.on('ctl-op', ({ device, op, project, text, fresh, sid, attachments, askId, answer, task, late, delivered, reply }) => { Promise.resolve().then(() => d.ctlOp(op, project, { text, fresh, sid, attachments, device: device?.pub, askId, answer, task, late, delivered })).then((r) => reply(r), () => reply('failed')); });
       if (d.ctlVpnCode) link.on('ctl-vpn-code', ({ req, code, reply }) => { Promise.resolve().then(() => d.ctlVpnCode(req, code)).then((r) => reply(r), () => reply('failed')); });
       if (d.ctlVpn) d.ctlVpn((list) => link.setVpnAsks(list));   // the app calls this with its open VPN code requests whenever they change
       if (d.ctlVpnCancel) link.on('ctl-vpn-cancel', ({ req, reply }) => { Promise.resolve().then(() => d.ctlVpnCancel(req)).then((r) => reply(r), () => reply('failed')); });
