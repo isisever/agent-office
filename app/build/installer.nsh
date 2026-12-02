@@ -28,11 +28,11 @@
 !macroend
 
 !macro customUnInstall
-  System::Call 'shell32::IsUserAnAdmin()i.r0'
-  ${If} $0 == 1
-    !insertmacro agentOfficeFirewallDelete
-    DetailPrint "Firewall: Agent Office P2P rule removed (netsh exit code $R0)"
+  ; Always try: a per-user uninstaller usually cannot delete a firewall rule, and it must never raise a UAC prompt for it.
+  !insertmacro agentOfficeFirewallDelete
+  ${If} $R0 == 0
+    DetailPrint "Firewall: Agent Office P2P rule removed"
   ${Else}
-    DetailPrint "Firewall: uninstaller is not elevated, leaving any Agent Office P2P rule in place"
+    DetailPrint "Firewall: could not remove the Agent Office P2P rule (netsh exit code $R0; deleting it needs an elevated uninstaller, or no rule exists). To remove it manually run from an elevated prompt: netsh advfirewall firewall delete rule name=$\"Agent Office P2P$\""
   ${EndIf}
 !macroend

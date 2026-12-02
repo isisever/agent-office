@@ -36,3 +36,11 @@ test('builder config references the .nsh (package.json and the win config)', () 
   const cfg = require('../scripts/win-builder-config.cjs');
   assert.strictEqual(cfg.nsis.include, 'build/installer.nsh');
 });
+
+test('installer.nsh: uninstall always tries the delete and logs a clear line when it cannot', () => {
+  const un = nsh.slice(nsh.indexOf('!macro customUnInstall'));
+  assert.ok(un.includes('agentOfficeFirewallDelete'));
+  assert.doesNotMatch(un, /IsUserAnAdmin/, 'no elevation gate: it tries, and never prompts');
+  assert.match(un, /could not remove the Agent Office P2P rule/);
+  assert.match(un, /elevated/);
+});

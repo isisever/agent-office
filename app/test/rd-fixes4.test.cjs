@@ -192,7 +192,7 @@ test('host refusal (clip false) survives validateMessage and reaches the viewer 
   // the same derivation link.js and createViewer apply to the validated message
   const accept = { clip: refused.clip !== false };
   const e = viewerEnv();
-  const v = await openViewer({ stream: e.stream, electron: e.electron, title: 't', clip: true && accept.clip });
+  const v = await openViewer({ stream: e.stream, electron: e.electron, title: 't', clip: accept.clip });
   const ready = e.sentToRenderer.find((a) => a[0] === 'rd:view-ready');
   assert.deepEqual(ready[1], { clip: false, clipAvail: false });
   await new Promise((r) => setTimeout(r, 1200));

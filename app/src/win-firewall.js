@@ -3,7 +3,9 @@
 // installer (build/installer.nsh) adds it when it runs elevated; the per-user installer usually does not, so the app
 // asks once, with one UAC prompt, the first time P2P is actually used (a device is paired or a permission is turned on).
 // Same rule spec as installer.nsh: inbound allow, UDP, private + domain profiles (public stays closed).
-// At most one attempt per app version; a declined UAC prompt is remembered and never repeated. Never throws.
+// A declined UAC prompt is remembered across updates (not per version), so the user is asked once; an accepted add is not
+// retried within the same version. The rule counts as present only when its Program matches this exe (a stale rule for an
+// old install path does not help). Never throws.
 const fs = require('node:fs');
 
 const RULE_NAME = 'Agent Office P2P';
@@ -19,13 +21,33 @@ function elevatedScript(program) {
   return `try { $p = Start-Process netsh -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList '${arg}'; exit $p.ExitCode } catch { exit 1223 }`;
 }
 
+/** Program paths listed by `netsh ... show rule name=... verbose` output (one per matching rule). @param {string} out */
+function rulePrograms(out) {
+  return String(out || '').split(/\r?\n/).map((l) => /^\s*Program:\s*(.+?)\s*$/i.exec(l)).filter(Boolean).map((m) => m[1]);
+}
+const normPath = (p) => String(p).replace(/\//g, '\\').toLowerCase();
+
+/** @param {{ code: number, out?: string }} shown @param {string} program → true when a rule for exactly this program exists. Without output to compare (legacy exec) the name alone counts. */
+function ruleCovers(shown, program) {
+  if (shown.code !== 0) return false;
+  if (typeof shown.out !== 'string') return true;
+  return rulePrograms(shown.out).some((p) => normPath(p) === normPath(program));
+}
+
+/** @param {{ result?: string, version?: string }} st saved state @param {string} version → why not to ask (or '' to ask). Declined is final across versions. */
+function skipReason(st, version) {
+  if (st.result === 'declined') return 'declined earlier';
+  if (st.version === version) return `already asked for ${version} (${st.result})`;
+  return '';
+}
+
 /** @param {string} script → the -EncodedCommand argument list (no quoting problems) */
 function psArgs(script) {
   return ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
 }
 
 /**
- * @param {{ platform?: string, exec: (file: string, args: string[]) => Promise<{ code: number }>, execPath: string, version: string,
+ * @param {{ platform?: string, exec: (file: string, args: string[]) => Promise<{ code: number, out?: string }>, execPath: string, version: string,
  *   stateFile: string, fsApi?: any, log?: (msg: string) => void }} d  exec is injectable (tests); it must resolve, never reject
  * @returns {{ ensure: () => Promise<'noop'|'present'|'added'|'declined'|'skipped'> }}
  */
@@ -39,10 +61,11 @@ function createWinFirewall(d) {
   async function run() {
     if ((d.platform || process.platform) !== 'win32') return 'noop';
     try {
-      const shown = await d.exec('netsh', ['advfirewall', 'firewall', 'show', 'rule', `name=${RULE_NAME}`]);
-      if (shown.code === 0) return 'present';
+      const shown = await d.exec('netsh', ['advfirewall', 'firewall', 'show', 'rule', `name=${RULE_NAME}`, 'verbose']);
+      if (ruleCovers(shown, d.execPath)) return 'present';
       const st = readState();
-      if (st.version === d.version) { log(`firewall rule: already asked for ${d.version} (${st.result}), not asking again`); return 'skipped'; }
+      const why = skipReason(st, d.version);
+      if (why) { log(`firewall rule: ${why}, not asking again`); return 'skipped'; }
       const r = await d.exec('powershell.exe', psArgs(elevatedScript(d.execPath)));
       const result = r.code === 0 ? 'added' : 'declined';
       writeState({ version: d.version, result });
@@ -59,8 +82,8 @@ function createWinFirewall(d) {
 /** The real exec: resolves with the exit code, never rejects. */
 function realExec(file, args) {
   return new Promise((resolve) => {
-    require('node:child_process').execFile(file, args, { windowsHide: true, timeout: 120000 }, (err) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0 }));
+    require('node:child_process').execFile(file, args, { windowsHide: true, timeout: 120000 }, (err, stdout) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, out: String(stdout || '') }));
   });
 }
 
-module.exports = { createWinFirewall, realExec, addRuleArgs, elevatedScript, RULE_NAME };
+module.exports = { createWinFirewall, realExec, rulePrograms, ruleCovers, skipReason, addRuleArgs, elevatedScript, RULE_NAME };

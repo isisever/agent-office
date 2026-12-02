@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createWinFirewall, addRuleArgs, RULE_NAME } = require('../src/win-firewall.js');
+const { createWinFirewall, addRuleArgs, rulePrograms, ruleCovers, skipReason, RULE_NAME } = require('../src/win-firewall.js');
 
 const mk = (codes, over = {}) => {
   const calls = [];
@@ -24,7 +24,7 @@ test('rule present: only the check runs', async () => {
   const { fw, calls } = mk([0]);
   assert.strictEqual(await fw.ensure(), 'present');
   assert.strictEqual(calls.length, 1);
-  assert.deepStrictEqual(calls[0][1].slice(-1), [`name=${RULE_NAME}`]);
+  assert.deepStrictEqual(calls[0][1].slice(-2), [`name=${RULE_NAME}`, 'verbose']);
 });
 
 test('rule missing: one elevated add, with the installer rule spec, and not repeated this version', async () => {
@@ -39,13 +39,42 @@ test('rule missing: one elevated add, with the installer rule spec, and not repe
   assert.strictEqual(calls.length, 3);                // only the check ran again
 });
 
-test('declined UAC is remembered per version, a new version asks again', async () => {
+test('declined UAC is remembered across updates: asked once, never again for a new version', async () => {
   const a = mk([1, 1223, 1, 1, 1, 0]);
   assert.strictEqual(await a.fw.ensure(), 'declined');
   assert.strictEqual(await a.fw.ensure(), 'skipped');
-  assert.strictEqual(a.calls.length, 3);
-  const next = createWinFirewall({ platform: 'win32', exec: async (f, x) => { a.calls.push([f, x]); return { code: a.calls.length === 4 ? 1 : 0 }; }, execPath: 'x.exe', version: '1.0.1', stateFile: a.stateFile });
-  assert.strictEqual(await next.ensure(), 'added');
+  assert.strictEqual(a.calls.length, 3);   // check, prompt, check
+  const next = createWinFirewall({ platform: 'win32', exec: async (f, x) => { a.calls.push([f, x]); return { code: 1 }; }, execPath: 'C:\\x\\Agent Office.exe', version: '2.0.0', stateFile: a.stateFile });
+  assert.strictEqual(await next.ensure(), 'skipped');
+  assert.strictEqual(a.calls.length, 4, 'only the check ran; no second UAC prompt');
+});
+
+const VERBOSE = (program) => `Rule Name:                            Agent Office P2P\r\n----------------------------------------------------------------------\r\nEnabled:                              Yes\r\nDirection:                            In\r\nProfiles:                             Domain,Private\r\nProgram:                              ${program}\r\nProtocol:                             UDP\r\n`;
+
+test('rulePrograms and ruleCovers: the rule must be for this exe, compared case-insensitively', () => {
+  const exe = 'C:\\Users\\a b\\AppData\\Local\\Programs\\Agent Office\\Agent Office.exe';
+  assert.deepStrictEqual(rulePrograms(VERBOSE(exe)), [exe]);
+  assert.strictEqual(ruleCovers({ code: 0, out: VERBOSE(exe.toUpperCase()) }, exe), true);
+  assert.strictEqual(ruleCovers({ code: 0, out: VERBOSE('C:\\Old\\Agent Office.exe') }, exe), false, 'stale rule for another install path');
+  assert.strictEqual(ruleCovers({ code: 0, out: VERBOSE('C:\\Old\\Agent Office.exe') + VERBOSE(exe) }, exe), true, 'any matching rule is enough');
+  assert.strictEqual(ruleCovers({ code: 1, out: '' }, exe), false);
+  assert.strictEqual(ruleCovers({ code: 0 }, exe), true, 'no output to compare: the name alone counts');
+});
+
+test('a rule for another program path does not count: the add is requested again', async () => {
+  const calls = [];
+  const exec = async (f) => { calls.push(f); return f === 'netsh' ? { code: 0, out: VERBOSE('C:\\Old\\Agent Office.exe') } : { code: 0 }; };
+  const stateFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wfw-')), 'state.json');
+  const fw = createWinFirewall({ platform: 'win32', exec, execPath: 'C:\\New\\Agent Office.exe', version: '1.0.0', stateFile });
+  assert.strictEqual(await fw.ensure(), 'added');
+  assert.deepStrictEqual(calls, ['netsh', 'powershell.exe']);
+});
+
+test('skipReason: declined is final, the same version is not retried, a new version after an add may ask', () => {
+  assert.ok(skipReason({ result: 'declined', version: '1.0.0' }, '2.0.0'));
+  assert.ok(skipReason({ result: 'added', version: '1.0.0' }, '1.0.0'));
+  assert.strictEqual(skipReason({ result: 'added', version: '1.0.0' }, '2.0.0'), '');
+  assert.strictEqual(skipReason({}, '1.0.0'), '');
 });
 
 test('an exec that throws never throws out of ensure', async () => {
