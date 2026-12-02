@@ -1423,6 +1423,8 @@
     "closeTab": "Close Tab",
     "closeTabConfirm": "Close this tab?",
     "closeTabDetail": "Its Claude session ends (continue later with /resume).",
+    "closeMainDetail": "The session moves to Closed sessions; the next message starts a fresh session.",
+    "closeMainBusy": "This session is busy with a dispatched task and cannot be closed now.",
     "closeWorktreeConfirm": "Close this tab? Remove its worktree ({branch}) too?",
     "closeWorktreeDetail": "{root}\n\nRemoving runs \"git worktree remove\" (never forced): if there are changes git refuses and nothing is deleted. The branch is kept.",
     "removeWorktree": "Close and Remove Worktree",

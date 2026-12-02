@@ -1413,6 +1413,8 @@
     "closeTab": "Sekmeyi kapat",
     "closeTabConfirm": "Bu sekme kapatılsın mı?",
     "closeTabDetail": "İçindeki Claude oturumu kapanır (sonra /resume ile devam edebilirsin).",
+    "closeMainDetail": "Oturum Kapatılanlar listesine taşınır; sonraki mesaj yeni bir oturum başlatır.",
+    "closeMainBusy": "Bu oturumda gönderilmiş bir görev çalışıyor, şimdi kapatılamaz.",
     "closeWorktreeConfirm": "Sekme kapatılsın mı? Worktree ({branch}) de kaldırılsın mı?",
     "closeWorktreeDetail": "{root}\n\nKaldırmak \"git worktree remove\" çalıştırır (zorlamadan): değişiklik varsa git reddeder ve hiçbir şey silinmez. Dal yerinde kalır.",
     "removeWorktree": "Kapat ve worktree'yi kaldır",

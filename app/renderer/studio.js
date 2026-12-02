@@ -5,7 +5,7 @@
 // the Office is as it was: panes, tabs and sessions are never touched here.
 // Every text from main (project, session, device and account names) is put in with textContent.
 
-import { studioGroups, currentProjectId, filterPalette, expandProject, sessionNames, canCloseSession } from '../src/studio-view.mjs';
+import { studioGroups, currentProjectId, filterPalette, expandProject, sessionNames, canCloseSession, parseGroupKeys, groupKey, toggleKey } from '../src/studio-view.mjs';
 import { showAccountTags, projectRowView, projectHeadState, sessionRowState, newlyNeedingYou, escClearsFilter, projectClickTarget } from '../src/studio-projects.mjs';
 import { trackNeedsFade } from '../src/project-groups.mjs';
 import { GROUP_COLORS, groupCss } from '../src/project-groups.mjs';
@@ -404,6 +404,18 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   // v3.185 sessions the person closed: one collapsed line with a count (the open state is remembered on this computer)
   const CLOSED_KEY = 'ao.studio.closedOpen';
   const closedOpen = (() => { try { return new Set(JSON.parse(localStorage.getItem(CLOSED_KEY) || '[]')); } catch { return new Set(); } })();
+  // the Recent group is open by default; the projects whose Recent group the person collapsed are remembered per project
+  const RECENT_KEY = 'ao.studio.recentCollapsed';
+  const recentCollapsed = parseGroupKeys(localStorage.getItem(RECENT_KEY));
+  function recentBlock(/** @type {any} */ g) {
+    const k = groupKey(g.id, 'recent');
+    const shut = recentCollapsed.has(k);
+    const head = el('div', { class: 'st-sub st-closed-head', role: 'button', tabindex: '0', 'aria-expanded': String(!shut),
+      onclick: () => { toggleKey(recentCollapsed, k); try { localStorage.setItem(RECENT_KEY, JSON.stringify([...recentCollapsed])); } catch { /* storage off */ } refresh(); },
+      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); /** @type {HTMLElement} */ (e.currentTarget).click(); } } },
+    `${shut ? '▸' : '▾'} ${t('studio.recent')} (${g.recent.length})`);
+    return [head, ...(shut ? [] : g.recent.map((/** @type {any} */ r) => recentRow(g, r)))];
+  }
   const closedSessions = (/** @type {any} */ g) => (Array.isArray(g.closed) ? g.closed : []);
   function closedBlock(/** @type {any} */ g) {
     const list = closedSessions(g);
@@ -457,7 +469,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         ? el('button', { class: 'st-caret', 'aria-expanded': String(v.expanded), title: g.name, onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); toggle(); } }, icon('chevron', 12))
         : el('span', { class: 'st-caret-gap', 'aria-hidden': 'true' }),
       el('span', { class: 'st-proj-text', onclick: () => { picked = g.id; const target = projectClickTarget(g); if (target) { open(g.id, target); return; } hooks.selectProject(g.id); refresh(); } },
-        renamingProject === g.id ? projectNameBox(g) : el('span', { class: 'st-project' }, g.name),
+        renamingProject === g.id ? projectNameBox(g) : el('span', { class: 'st-project' }, (view.pinned || []).includes(g.id) ? el('span', { class: 'st-pin', role: 'img', 'aria-label': t('studio.pinned'), title: t('studio.pinned') }, '\u{1F4CC} ') : null, g.name),
         sub ? el('span', { class: 'st-acct', title: g.account ? `${t('studio.account')}: ${g.account}` : t('studio.sessionCount', { n: String(v.count) }) }, sub) : null),
       hs === 'done' ? el('span', { class: 'st-check', role: 'img', 'aria-label': t('studio.doneUnseen'), title: t('studio.doneUnseen') }, icon('check', 12)) : null,
       hs === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': t('studio.working') }) : null,
@@ -472,7 +484,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       el('button', { class: 'st-add', title: `${t('studio.newSession')} · ${g.name}`, 'aria-label': `${t('studio.newSession')} · ${g.name}`, onclick: () => newSession({ projectId: g.id }) }, icon('plus', 14)));
     const kids = !v.expanded ? [] : [
       ...(() => { const names = sessionNames(g.running, t('studio.untitled')); return g.running.map((/** @type {any} */ s, /** @type {number} */ i) => sessionRow(g, s, i, names[i])); })(),
-      ...(g.recent.length ? [el('div', { class: 'st-sub' }, t('studio.recent')), ...g.recent.map((/** @type {any} */ r) => recentRow(g, r))] : []),
+      ...(g.recent.length ? recentBlock(g) : []),
       ...(closedSessions(g).length || closedWorkers(g).length ? closedBlock(g) : []),
     ];
     return el('div', { class: `st-group${g.current ? ' current' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: ${groupCss(color)}` } : {}) }, ...(color ? [el('span', { class: 'st-grp-rail', 'aria-hidden': 'true' })] : []), head, budgetBar(g.id), ...kids);
@@ -823,7 +835,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     if (!groups.length && !remoteAll.length) return [heading, ...fresh, el('div', { class: 'st-empty' }, el('strong', {}, t('studio.noProjectsTitle')), el('span', {}, t('studio.noProjectsHint')), el('button', { type: 'button', onclick: () => addProjectFlow() }, t('studio.noProjectsAdd')))];
     const tags = showAccountTags(groups);
     const sections = pinSections([...groups, ...remoteAll.filter((g) => g.group)], view.pinned || [], view.groupColors);   // v3.183 grouped remote rows sit in their group
-    const flat = sections.length === 1 && !sections[0].name && !sections[0].pinned;
+    const flat = sections.length === 1 && !sections[0].name;
     // a project that became current (a clicked notification selects it) inside a collapsed group opens that group and scrolls to the row
     const curId = groups.find((/** @type {any} */ g) => g.current)?.id || '';
     const forced = revealRequest;   // an explicit request (clicked notification) works even when the project is already current
@@ -836,7 +848,6 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       if (name || !query) revealScroll = want;
     }
     return [heading, ...fresh, ...sections.flatMap((sec) => {
-      if (sec.pinned) return [el('div', { class: 'st-sect-head st-sect-fixed st-sect-pinned' }, el('span', { class: 'st-sect-name' }, t('studio.pinned'))), ...sec.items.map((g) => groupEl(g, tags, ''))];
       const cards = (!query && sec.name && closedSect.has(sec.name)) ? [] : sec.items.map((g) => (g.remote ? remoteEl(g, sec.color) : withDrag(groupEl(g, tags, sec.color), g)));
       return flat ? cards : [sectionHead(sec), ...cards];
     }), ...(remote.length && !flat ? [el('div', { class: 'st-sect-head st-sect-fixed' }, el('span', { class: 'st-sect-name' }, t('studio.remote.heading')))] : []), ...remote];

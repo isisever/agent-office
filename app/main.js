@@ -6385,15 +6385,38 @@ ipcMain.handle('tabs:add', async (_e, projectId, mode) => {
 /** The person closed this tab: its session (awake or asleep, nothing is woken) is kept under Closed and opens again from there. */
 function rememberClosed(project, tab) {
   if (project.hq || P.engineOf(project) !== 'claude' || tab.shell || tab.staffId || tab.worktree) return;
-  const sessionId = studioSid(P.tabPtyId(project.id, tab.n), { project, tab });
+  const id = P.tabPtyId(project.id, tab.n);
+  const info = studioTabInfo(id);   // a tab that never ran in this launch has no lastSid: its live session still names itself
+  const sessionId = studioSid(id, { project, tab }) || STU.validSessionId(info?.sessionId);
   if (!sessionId) return;
-  const entry = { projectId: project.id, sessionId, title: STU.tabTitle(project, tab, state.staff), dir: tab.dir || project.dir, at: Date.now(), closed: true };
+  const entry = STU.closedEntry({ project, tab, sessionId, info, names: SN.normalizeNames(state.sessionNames), staff: state.staff, now: Date.now() });
   state = { ...state, studioRecent: STU.addRecent(studioRecent(), entry, studioIds()) };
 }
 // Asks before closing. A worktree tab also asks whether to remove the worktree; if git refuses (there are changes)
 // the tab stays and its claude continues from its last session. → { closed, restarted? }
 ipcMain.handle('tabs:close', async (_e, projectId, n) => {
   const p = P.findProject(state, projectId);
+  if (p && n === P.MAIN_TAB && win && !p.hq) {   // the main tab cannot be removed: its session goes to Closed and it starts fresh
+    if (guiTaskOpen(p.id)) {   // a dispatched HQ, phone or routine task runs here: closing would cut it off
+      await dialog.showMessageBox(win, { type: 'info', message: T('main.closeTabConfirm'), detail: T('main.closeMainBusy') });
+      return { closed: false, busy: true };
+    }
+    const r = await dialog.showMessageBox(win, {
+      type: 'question', buttons: [T('main.closeTab'), T('main.cancel')], defaultId: 0, cancelId: 1,
+      message: T('main.closeTabConfirm'), detail: T('main.closeMainDetail'),
+    });
+    if (r.response !== 0) return { closed: false };
+    rememberClosed(p, { n: P.MAIN_TAB, dir: p.dir });
+    killPty(p.id);
+    lastSid.delete(p.id);
+    forgetRevive(p.id);   // pty:restart must not revive the closed session
+    for (const m of [deskTail, pendingFails, guiPicks]) m.delete(p.id);
+    attachedFiles.forget(p.id);
+    asleep.set(p.id, {});   // asleep {} = start fresh: the next wake opens a new session, not the closed one
+    state = P.setDeskSession(state, p.id, P.MAIN_TAB, '');   // a restart must not resume it (startMissing → pickResume)
+    commit(state);
+    return { closed: true };
+  }
   const tab = P.tabsOf(p).find((t) => t.n === n);
   if (!p || !tab || !win) return { closed: false };
   if (!tab.worktree) {
@@ -8357,6 +8380,8 @@ ipcMain.handle('studio:renameSession', (e, sessionId, name) => {
 // again for them (a rename in the middle of a long transcript is kept once seen; CHAT.sessionNames)
 /** @type {Map<string, { key: string, names: { end: number, custom: string, ai: string }, info: { title: string, prompt: string, branch: string }, assistantAt: number, userAt: number }>} */
 const studioInfoCache = new Map();
+/** @type {Map<string, string>} session id → the tab that shows it (STU.claimSession) */
+const studioSidOwner = new Map();
 function studioTabInfo(ptyId) {
   const tt = terms.get(ptyId);
   const r = P.resolvePty(state, ptyId);
@@ -8364,7 +8389,7 @@ function studioTabInfo(ptyId) {
   const { configDir } = A.accountOf(state, r.project);
   const sid = tt.gui ? STU.guiSessionId(tt.sessionId(), lastSid.get(ptyId)) : validSid(readJson(Z.claudePidFile(configDir, app.getPath('home'), tt.pid))?.sessionId);
   const live = tt.gui ? { busy: tt.live().busy === true, waiting: tt.asks().length > 0 } : { busy: false, waiting: attention.get(ptyId) === 'permission' };
-  if (!sid) return { title: '', prompt: '', branch: '', at: 0, assistantAt: 0, userAt: 0, sessionId: '', ...live };
+  if (!sid || !STU.claimSession(studioSidOwner, ptyId, sid, (id) => terms.has(id))) return { title: '', prompt: '', branch: '', at: 0, assistantAt: 0, userAt: 0, sessionId: '', ...live };
   for (const dir of TIO.historyDirsOf(r.dir, configDir, app.getPath('home'))) {
     const file = path.join(dir, `${sid}.jsonl`);
     let st;
