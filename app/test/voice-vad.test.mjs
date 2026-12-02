@@ -17,10 +17,10 @@ test('ends after speech followed by the silence window, not before', () => {
   assert.equal(out[12], 'end');
 });
 test('a short click is not speech; nothing said times out', () => {
-  const v = createVad({ maxWaitMs: 1500 });
+  const v = createVad({ maxWaitMs: 1000 });
   assert.equal(v.feed(0.5, 100), 'wait');
   assert.equal(v.feed(0, 100), 'wait');
-  assert.equal(run(v, Array(8).fill([0, 100])).pop(), 'wait');
+  assert.equal(run(v, Array(7).fill([0, 100])).pop(), 'wait');
   assert.equal(v.feed(0, 100), 'timeout');
 });
 test('a turn that never stops is ended at the cap', () => {
