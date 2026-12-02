@@ -192,7 +192,7 @@ struct OfficeView: View {
 
   /// Sections in the desktop's order (ungrouped first); one flat section when the desktop sends no groups.
   private var sections: [ProjectSection] {
-    ProjectGrouping.sections(rows: sorted.map { ($0.id, $0.group) }, groups: link.groups)
+    ProjectGrouping.sections(rows: sorted.map { ($0.id, $0.group) }, groups: link.groups, pins: Dictionary(uniqueKeysWithValues: link.projects.map { ($0.id, $0.pin) }))
   }
 
   var body: some View {
@@ -205,8 +205,10 @@ struct OfficeView: View {
             if link.projects.isEmpty {
               EmptyState(icon: "tray", title: "No projects yet", detail: "Projects you open in Agent Office show up here.")
             } else {
-              ForEach(sections, id: \.name) { s in
-                if !s.name.isEmpty { GroupHeader(name: s.name, color: s.color, count: s.ids.count) }
+              ForEach(Array(sections.enumerated()), id: \.offset) { _, s in
+                if s.pinned { GroupHeader(name: NSLocalizedString("Pinned", comment: "Header of the pinned projects group"), color: "", count: s.ids.count) }
+                else if !s.name.isEmpty { GroupHeader(name: s.name, color: s.color, count: s.ids.count) }
+                else if sections.contains(where: { $0.pinned }) { GroupHeader(name: NSLocalizedString("No group", comment: "Header of the ungrouped projects below the pinned ones"), color: "", count: s.ids.count) }
                 ForEach(s.ids, id: \.self) { id in
                   if let p = link.projects.first(where: { $0.id == id }) {
                     NavigationLink { ProjectView(link: link, projectId: p.id) } label: { ProjectCard(project: p) }.buttonStyle(.plain)
@@ -298,6 +300,7 @@ struct ProjectCard: View {
         .background(c.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
       VStack(alignment: .leading, spacing: 6) {
         HStack {
+          if project.pin > 0 { Image(systemName: "pin.fill").font(.caption).foregroundColor(Theme.muted).accessibilityLabel("Pinned") }
           Text(project.name).font(.headline).lineLimit(1)
           Spacer(minLength: Space.s)
           StatusPill(status: project.status)

@@ -14,7 +14,7 @@ const byName = (/** @type {any} */ a, /** @type {any} */ b) => String(a.name || 
  * matching sessions stay, and a project with none left is dropped.
  * @param {any[]} projects StudioProject[] from studio:sessions
  * @param {{ query?: string, currentId?: string, ordered?: boolean }} [o] currentId: the project ⌘1…9 and ⌘N act on; ordered (v3.142): keep the given (Office) order instead of sorting by name
- * @returns {{ id: string, name: string, group: string, account: string, active: boolean, current: boolean, attention: string | null, running: any[], recent: any[] }[]}
+ * @returns {{ id: string, name: string, group: string, account: string, active: boolean, current: boolean, attention: string | null, running: any[], recent: any[], closed: any[] }[]}
  */
 export function studioGroups(projects, { query = '', currentId = '', ordered = false } = {}) {
   const q = lower(query).trim();
@@ -24,10 +24,11 @@ export function studioGroups(projects, { query = '', currentId = '', ordered = f
     const all = has(p.name) || has(p.account);
     const running = (Array.isArray(p.running) ? p.running : []).slice().sort((a, b) => a.n - b.n).filter((s) => all || has(s.title));
     const recent = (Array.isArray(p.recent) ? p.recent : []).slice().sort((a, b) => b.at - a.at).filter((r) => all || has(r.title));
-    if (q && !all && !running.length && !recent.length) continue;
+    const closed = (Array.isArray(p.closed) ? p.closed : []).slice().sort((a, b) => b.at - a.at).filter((r) => all || has(r.title));
+    if (q && !all && !running.length && !recent.length && !closed.length) continue;
     out.push({
       id: p.id, name: String(p.name || ''), group: cleanGroup(p.group), account: typeof p.account === 'string' ? p.account : '',
-      active: p.active === true, current: p.id === currentId, attention: p.attention || null, running, recent,
+      active: p.active === true, current: p.id === currentId, attention: p.attention || null, running, recent, closed,
     });
   }
   return out;
@@ -72,6 +73,23 @@ export function filterPalette(items, query) {
  * session never hides its siblings (the old session stays listed and clickable). Returns the same Set.
  * @param {Set<string>} closed @param {string} id
  */
+/**
+ * Collapsed session groups (Recent, Closed...) are remembered per project as "projectId|group" keys.
+ * `parseGroupKeys` reads the stored JSON defensively; `groupKey` builds a key.
+ * @param {string | null | undefined} raw
+ * @returns {Set<string>}
+ */
+export function parseGroupKeys(raw) {
+  try { const a = JSON.parse(raw || '[]'); return new Set(Array.isArray(a) ? a.filter((x) => typeof x === 'string') : []); } catch { return new Set(); }
+}
+/** @param {string} projectId @param {string} group */
+export const groupKey = (projectId, group) => `${projectId}|${group}`;
+/** Flip `key` in `set` (mutates) and report whether it is now in the set. @param {Set<string>} set @param {string} key */
+export function toggleKey(set, key) {
+  if (set.has(key)) { set.delete(key); return false; }
+  set.add(key); return true;
+}
+
 export function expandProject(closed, id) {
   closed.delete(id);
   return closed;
@@ -91,10 +109,10 @@ export function sessionNames(sessions, untitled) {
 }
 
 /**
- * v3.140 May a session row show a close button? Same rule as the Office's tab ×: an extra tab can be closed, a
- * project's main tab (n 1) never. The confirmation (also for a busy session) is the Office's own tabs:close dialog.
+ * v3.140 May a session row show a close button? Same rule as the Office's tab ×: every session can be closed, also a
+ * project's main tab (n 1: its session moves to Closed and the tab starts fresh). The confirmation (also for a busy session) is the Office's own tabs:close dialog.
  * @param {{ n: number } | null | undefined} s
  */
 export function canCloseSession(s) {
-  return Boolean(s) && Number.isInteger(s.n) && s.n !== 1;
+  return Boolean(s) && Number.isInteger(s.n) && s.n >= 1;
 }

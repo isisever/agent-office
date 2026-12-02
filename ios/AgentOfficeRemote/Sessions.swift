@@ -7,17 +7,24 @@ struct ProjectView: View {
   let projectId: String
   // Demo/screenshot hook: launch with `-uiSession YES` to open the first running session.
   @State private var showFirst = UserDefaults.standard.bool(forKey: "uiSession")
+  @State private var showNew = UserDefaults.standard.bool(forKey: "uiMemberPicker")   // demo/screenshot hook: open the New message screen with the "Who?" picker expanded
 
   private var project: Project? { link.projects.first { $0.id == projectId } }
   private var detail: ProjectDetail { link.details[projectId] ?? ProjectDetail() }
   private var running: [ProjectSession] { detail.sessions.filter { $0.running } }
   /// Worker-only rows (no transcript) stay out of the list unless a worker is still running; their ended workers live under "Closed sessions".
-  private var recent: [ProjectSession] { detail.sessions.filter { !$0.running && !$0.sleeping && ($0.workerList.contains { $0.state == "running" } || ($0.canOpen && !$0.today)) } }
-  private var inactive: [ProjectSession] { detail.sessions.filter { $0.sleeping && !$0.running } }
+  private var recent: [ProjectSession] { detail.sessions.filter { !$0.running && !$0.sleeping && !$0.closed && ($0.workerList.contains { $0.state == "running" } || ($0.canOpen && !$0.today)) } }
+  private var inactive: [ProjectSession] { detail.sessions.filter { $0.sleeping && !$0.running && !$0.closed } }
+  @State private var showRecent = true
   @State private var showInactive = false
-  @State private var showClosed = false
+  @State private var showClosed = UserDefaults.standard.bool(forKey: "uiClosed")   // demo/screenshot hook: expand and scroll to Closed sessions
+  @State private var stopAllAsk = UserDefaults.standard.bool(forKey: "uiStopAll")   // demo/screenshot hook: show the Stop all confirmation
+  @State private var closeTarget: ProjectSession?
+
+  private var closeConfirmShown: Binding<Bool> { Binding(get: { closeTarget != nil }, set: { if !$0 { closeTarget = nil } }) }
 
   var body: some View {
+    ScrollViewReader { proxy in
     ScrollView {
       VStack(alignment: .leading, spacing: Space.m) {
         if !link.isOnline { OfflineBanner(text: "Offline. Showing the last known state.") }
@@ -54,23 +61,44 @@ struct ProjectView: View {
           EmptyState(icon: "tray", title: "No sessions yet", detail: "Send a message to start one.")
         } else {
           if !running.isEmpty { sectionTitle("Running now"); ForEach(running) { row($0) } }
-          if !recent.isEmpty || !inactive.isEmpty { sectionTitle("Recent"); ForEach(recent) { row($0) } }
+          if !recent.isEmpty || !inactive.isEmpty { recentHeader; if showRecent { ForEach(recent) { row($0) } } }
           if !inactive.isEmpty { inactiveGroup }
           if detail.closedTotal > 0 { closedGroup }
+          Color.clear.frame(height: 1).id("closedEnd")
         }
         }
       }
       .padding(.horizontal, Space.l).padding(.bottom, Space.xl)
     }
+    .onAppear { if UserDefaults.standard.bool(forKey: "uiClosed") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { withAnimation { proxy.scrollTo("closedEnd", anchor: .bottom) } } } }
+    }
     .dismissKeyboardOnTapOutside()
     .background(Theme.background)
     .refreshable { await link.refreshProject(projectId) }
+    .confirmationDialog(running.count == 1 ? NSLocalizedString("Stop 1 running session?", comment: "") : String(format: NSLocalizedString("Stop %lld running sessions?", comment: ""), running.count), isPresented: $stopAllAsk, titleVisibility: .visible) {
+      Button("Stop all", role: .destructive) { link.stopAll(projectId) }
+      Button("Cancel", role: .cancel) {}
+    }
+    .confirmationDialog("Close this session?", isPresented: closeConfirmShown, titleVisibility: .visible, presenting: closeTarget) { s in
+      Button("Close session", role: .destructive) { link.closeSession(projectId, s.id) }
+      Button("Cancel", role: .cancel) {}
+    } message: { s in Text(s.title.isEmpty ? String(localized: "Untitled session") : s.title) }
     .navigationTitle(project?.name ?? "")
     .navigationBarTitleDisplayMode(.inline)
+    .navigationDestination(isPresented: $showNew) {
+      SessionView(link: link, projectId: projectId, sid: nil, title: project?.name ?? "", startsNew: true)
+    }
     .navigationDestination(isPresented: $showFirst) {
       if let s = running.first ?? detail.sessions.first(where: { !$0.sleeping && $0.canOpen }) { SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title) }
     }
-    .onAppear { showClosed = UserDefaults.standard.bool(forKey: "closedOpen." + projectId) }
+    .onAppear { showClosed = UserDefaults.standard.bool(forKey: "closedOpen." + projectId) || UserDefaults.standard.bool(forKey: "uiClosed") }
+    .onAppear {
+      // Every session group remembers its collapsed state per project; Recent is open and Inactive/Closed are collapsed by default.
+      showRecent = UserDefaults.standard.object(forKey: "recentOpen." + projectId) == nil ? true : UserDefaults.standard.bool(forKey: "recentOpen." + projectId)
+      showInactive = UserDefaults.standard.bool(forKey: "inactiveOpen." + projectId)
+    }
+    .onChange(of: showRecent) { UserDefaults.standard.set($0, forKey: "recentOpen." + projectId) }
+    .onChange(of: showInactive) { UserDefaults.standard.set($0, forKey: "inactiveOpen." + projectId) }
     .onChange(of: showClosed) { UserDefaults.standard.set($0, forKey: "closedOpen." + projectId) }
     .onAppear { link.requestProject(projectId) }
     .onAppear { link.projectVisible(projectId, true) }
@@ -84,8 +112,25 @@ struct ProjectView: View {
         Text(p.status == "working" ? (p.tool ?? "") : "").font(.footnote).foregroundColor(Theme.muted).lineLimit(1)
       }
       Spacer()
+      if link.stopSupported && !running.isEmpty {
+        Button(role: .destructive) { stopAllAsk = true } label: { Label("Stop all", systemImage: "stop.circle") }
+          .font(.footnote.weight(.semibold)).buttonStyle(.bordered).tint(Theme.danger)
+      }
       ConnectionBadge(state: link.state)
     }
+  }
+
+  /// "Recent" header: tap to collapse or expand the list, chevron like the other groups.
+  private var recentHeader: some View {
+    Button { withAnimation(.easeInOut(duration: 0.2)) { showRecent.toggle() } } label: {
+      HStack {
+        Text("Recent").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted).textCase(.uppercase)
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted).rotationEffect(.degrees(showRecent ? 90 : 0))
+      }.padding(.top, Space.s).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityValue(showRecent ? Text("Expanded") : Text("Collapsed"))
   }
 
   private func sectionTitle(_ key: LocalizedStringKey) -> some View {
@@ -124,6 +169,11 @@ struct ProjectView: View {
     .buttonStyle(.plain)
     .accessibilityValue(showClosed ? Text("Expanded") : Text("Collapsed"))
     if showClosed {
+      ForEach(detail.closedSessions) { s in
+        if s.canOpen {
+          NavigationLink { SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title) } label: { rowLabel(s) }.buttonStyle(.plain)
+        } else { rowLabel(s) }
+      }
       ForEach(detail.closedWorkers) { w in
         HStack(spacing: Space.s) {
           Image(systemName: w.failed ? "xmark.circle.fill" : "checkmark.circle.fill").font(.caption).foregroundColor(w.failed ? Theme.danger : Theme.idle.opacity(0.7))
@@ -132,7 +182,7 @@ struct ProjectView: View {
           Text(relativeTime(w.date)).font(.caption2).foregroundColor(Theme.muted)
         }.padding(.leading, Space.l)
       }
-      let more = detail.closedTotal - detail.closedWorkers.count
+      let more = detail.closedTotal - detail.closedWorkers.count - detail.closedSessions.count
       if more > 0 {
         Text("+\(more) more").font(.caption).foregroundColor(Theme.muted).padding(.leading, Space.l)
       }
@@ -145,8 +195,9 @@ struct ProjectView: View {
         SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title)
       } label: { rowLabel(s) }
       .buttonStyle(.plain)
+      .contextMenu { closeMenu(s) }
     } else {
-      rowLabel(s)
+      rowLabel(s).contextMenu { closeMenu(s) }
     }
     ForEach(s.workerList.filter { $0.state == "running" }) { w in
       HStack(spacing: Space.s) {
@@ -155,6 +206,13 @@ struct ProjectView: View {
         Spacer(minLength: 0)
         Text("Running").font(.caption2).foregroundColor(Theme.working)
       }.padding(.leading, Space.l)
+    }
+  }
+
+  /// Close is offered for non-running, non-closed sessions only when the Mac advertised cap sess-close-op; it always asks first.
+  @ViewBuilder private func closeMenu(_ s: ProjectSession) -> some View {
+    if link.closeSupported && !s.running && !s.closed {
+      Button(role: .destructive) { closeTarget = s } label: { Label("Close session", systemImage: "xmark.circle") }
     }
   }
 
@@ -168,6 +226,10 @@ struct ProjectView: View {
           Text(s.running ? String(localized: "Running") : relativeTime(s.date)).font(.caption).foregroundColor(s.running ? Theme.working : Theme.muted)
         }
         Spacer(minLength: 0)
+        if s.running && link.stopSupported {
+          Button { link.stopTask(projectId, s.id) } label: { Image(systemName: "stop.circle.fill").font(.title3).foregroundColor(Theme.danger) }
+            .buttonStyle(.borderless).accessibilityLabel("Stop session")
+        }
         if s.canOpen { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted) }
       }
       .card()
@@ -328,6 +390,8 @@ struct SessionView: View {
   let title: String
   var startsNew = false   // the "New message to this project" card: a send starts a new session
   @State private var composerRequest = ComposerRequest()
+  @State private var memberId: String?   // nil = "Me"; the "Who?" choice of the New message screen
+  @State private var whoOpen = UserDefaults.standard.bool(forKey: "uiMemberPicker")
   @State private var sentFresh = false   // set from link.freshStarted: the first send of the "New message" screen starts the new session; later ones follow it (the main session)
   @State private var followMain = false   // a send goes to the main tab, so the reply is read from its session
   @State private var olderAnchor: String?   // the item that was first before older messages were loaded (an item key, mapped to its row afterwards: step rows change id when they merge)
@@ -441,7 +505,7 @@ struct SessionView: View {
     .safeAreaInset(edge: .bottom) { bottom }
     .onAppear { link.watch(projectId, sid: liveSid); link.requestProject(projectId) }
     .onDisappear { link.unwatch(projectId, sid: liveSid) }
-    .onAppear { if startsNew { link.resetFreshStarted(projectId) } }   // a new visit to the card starts a new session again
+    .onAppear { if startsNew { link.resetFreshStarted(projectId); link.requestMembers(projectId) } }   // a new visit to the card starts a new session again
     .onChange(of: link.freshStarted[projectId]) { started in if startsNew { sentFresh = started ?? false } }
     .onAppear { link.projectVisible(projectId, true) }
     .onDisappear { link.projectVisible(projectId, false) }
@@ -467,16 +531,54 @@ struct SessionView: View {
         .font(.footnote.weight(.medium)).foregroundColor(Theme.danger)
         .padding(Space.m).background(Theme.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
       }
+      if startsNew && !sentFresh && !pickerMembers.isEmpty { whoPicker }
       composer
     }
     .padding(.horizontal, Space.l).padding(.vertical, Space.s)
     .background(Theme.background.opacity(0.96))
   }
 
+  private var pickerMembers: [MemberRow] { link.membersSupported ? (link.members[projectId] ?? []) : [] }
+
+  /// "Who?": Me (default) or one team member; the name is the main line and the role a muted second line.
+  private var whoPicker: some View {
+    let current = pickerMembers.first { $0.id == memberId }
+    return VStack(alignment: .leading, spacing: 0) {
+      Button { withAnimation { whoOpen.toggle() } } label: {
+        HStack(spacing: Space.s) {
+          Text("Who?").font(.footnote).foregroundColor(Theme.muted)
+          Text(current?.name ?? String(localized: "Me")).font(.footnote.weight(.semibold))
+          Spacer(minLength: 0)
+          Image(systemName: whoOpen ? "chevron.down" : "chevron.up").font(.caption2).foregroundColor(Theme.muted)
+        }.padding(Space.m).contentShape(Rectangle())
+      }.buttonStyle(.plain)
+      if whoOpen {
+        VStack(alignment: .leading, spacing: 0) {
+          whoRow(id: nil, name: String(localized: "Me"), role: "")
+          ForEach(pickerMembers) { whoRow(id: $0.id, name: $0.name, role: $0.role) }
+        }
+      }
+    }
+    .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
+  }
+
+  private func whoRow(id: String?, name: String, role: String) -> some View {
+    Button { memberId = id; withAnimation { whoOpen = false } } label: {
+      HStack(spacing: Space.s) {
+        VStack(alignment: .leading, spacing: 1) {
+          Text(name).font(.subheadline)
+          if !role.isEmpty { Text(role).font(.caption).foregroundColor(Theme.muted).lineLimit(1).truncationMode(.tail) }
+        }
+        Spacer(minLength: 0)
+        if memberId == id { Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundColor(Theme.accent) }
+      }.padding(.horizontal, Space.m).padding(.vertical, Space.s).contentShape(Rectangle())
+    }.buttonStyle(.plain)
+  }
+
   private var composer: some View {
     ComposerBar(placeholder: "Message this project", canSendExtra: link.isOnline, busy: link.busy.contains("send:\(projectId)"), uploads: link.uploads(for: projectId), request: $composerRequest) { text, files in
       // the picked session gets the message (the desktop routes it to the tab running that session)
-      link.sendToProject(projectId, text, fresh: startsNew && !sentFresh, attachments: files, sid: followMain ? nil : sid)
+      link.sendToProject(projectId, text, fresh: startsNew && !sentFresh, attachments: files, sid: followMain ? nil : sid, member: startsNew && !sentFresh ? memberId : nil)
     }
   }
 

@@ -589,7 +589,7 @@ async function closeTab(projectId, n) {
   try {
     const r = await api.tabs?.close(projectId, n);
     // git did not remove the worktree: claude restarted in the same tab from its last session
-    if (r?.restarted) panes.get(tabPtyId(projectId, n))?.term.reset({ restarting: true });
+    if (r?.restarted || (r?.closed && n === MAIN_TAB)) panes.get(tabPtyId(projectId, n))?.term.reset({ restarting: true });
     applyProjects(await api.projects.list());
   } catch (e) { console.error(e); }
   finally { closingTabs.delete(closingId); }

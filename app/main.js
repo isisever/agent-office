@@ -83,6 +83,7 @@ const OCA = require('./src/oc-auth.js');
 const LH = require('./src/link-host.js');
 const LC = require('./src/link-core.js');
 const LW = require('./src/link-wire.js');
+const CTLO = require('./src/ctl-ops.js');
 const { createCtlQueue, serializeQueue, loadQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
 const VPN = require('./src/vpn.js');
@@ -94,6 +95,7 @@ const QR = require('./src/qr.js');
 const HQ = require('./src/hq.js');
 const { ctlRetry } = require('./src/ctl-retry.js');
 const { stopTargets } = require('./src/ctl-stop.js');
+const STOPT = require('./src/stop-tasks.js');
 const HQA = require('./src/hq-answer.js');
 const TMA = require('./src/teammate-actions.js');
 const HO = require('./src/hq-order.js');
@@ -4179,6 +4181,11 @@ function startLink() {
     awayState: (sink) => { awaySink = sink; sink(away.isActive()); },
     ctlAsks: (sink) => { ctlAsksSink = sink; ctlAsksKey = ''; pushCtlAsks(); },
     ctlProj: ctlProjSessions,   // v3.178 a phone's project screen: running + recent sessions
+    ctlMembers: async (projectId) => {   // v3.210 cap 'members': the project's team members for the phone's picker (same list as the desktop's Who?)
+      if (!teamOn()) return [];
+      const ST2 = await import('./src/studio-team.mjs');
+      return ST2.phoneMembers(state.staff || [], String(projectId), state.projects, presetRoles(), uiLang());
+    },
     ctlBoard: (limit) => BM.needsYouRows(loadHqBoard(), limit),   // v3.181 the HQ tasks waiting on the person, for the phone's Needs-you strip
     ctlReports: ctlReportsList,   // v3.121 the newest HQ reports for a phone controller
     stoppedHere: (id) => stoppedHere.get(String(id)) || 0,   // v3.99 the person's own stop: no remote revive for 10 minutes
@@ -4900,7 +4907,7 @@ function startPolling() {
       lastOffice = d.projects;
       updateAttention();
       runningAgents = (d.workers || []).filter((w) => !w.doneAt).length;
-      linkHost?.publish(state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p), group: p.group || '', listed: !p.staffOwner && !p.hq, ...(p.staffOwner ? { personal: true } : {}), ...liveTabsOf(p.id) })), d, attention, state.groupColors || {});
+      linkHost?.publish(state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p), group: p.group || '', pin: (state.pinned || []).indexOf(p.id) + 1, listed: !p.staffOwner && !p.hq, ...(p.staffOwner ? { personal: true } : {}), ...liveTabsOf(p.id) })), d, attention, state.groupColors || {});
     } catch (e) { console.error('readOffice:', e.message); }
   }, 500);
 }
@@ -6385,15 +6392,31 @@ ipcMain.handle('tabs:add', async (_e, projectId, mode) => {
 /** The person closed this tab: its session (awake or asleep, nothing is woken) is kept under Closed and opens again from there. */
 function rememberClosed(project, tab) {
   if (project.hq || P.engineOf(project) !== 'claude' || tab.shell || tab.staffId || tab.worktree) return;
-  const sessionId = studioSid(P.tabPtyId(project.id, tab.n), { project, tab });
+  const id = P.tabPtyId(project.id, tab.n);
+  const info = studioTabInfo(id);   // a tab that never ran in this launch has no lastSid: its live session still names itself
+  const sessionId = studioSid(id, { project, tab }) || STU.validSessionId(info?.sessionId);
   if (!sessionId) return;
-  const entry = { projectId: project.id, sessionId, title: STU.tabTitle(project, tab, state.staff), dir: tab.dir || project.dir, at: Date.now(), closed: true };
+  const entry = STU.closedEntry({ project, tab, sessionId, info, names: SN.normalizeNames(state.sessionNames), staff: state.staff, now: Date.now() });
   state = { ...state, studioRecent: STU.addRecent(studioRecent(), entry, studioIds()) };
 }
 // Asks before closing. A worktree tab also asks whether to remove the worktree; if git refuses (there are changes)
 // the tab stays and its claude continues from its last session. → { closed, restarted? }
 ipcMain.handle('tabs:close', async (_e, projectId, n) => {
   const p = P.findProject(state, projectId);
+  if (p && n === P.MAIN_TAB && win && !p.hq && !p.staffOwner && P.engineOf(p) === 'claude') {   // (only a Claude, non-personal tab lands under Closed) the main tab cannot be removed: its session goes to Closed and it starts fresh
+    if (guiTaskOpen(p.id)) {   // a dispatched HQ, phone or routine task runs here: closing would cut it off
+      await dialog.showMessageBox(win, { type: 'info', message: T('main.closeTabConfirm'), detail: T('main.closeMainBusy') });
+      return { closed: false, busy: true };
+    }
+    const r = await dialog.showMessageBox(win, {
+      type: 'question', buttons: [T('main.closeTab'), T('main.cancel')], defaultId: 0, cancelId: 1,
+      message: T('main.closeTabConfirm'), detail: T('main.closeMainDetail'),
+    });
+    if (r.response !== 0) return { closed: false };
+    if (guiTaskOpen(p.id)) return { closed: false, busy: true };   // a task arrived while the dialog was open
+    CTLO.closeMainTab(mainCloseDeps(), p);
+    return { closed: true };
+  }
   const tab = P.tabsOf(p).find((t) => t.n === n);
   if (!p || !tab || !win) return { closed: false };
   if (!tab.worktree) {
@@ -7354,6 +7377,18 @@ function autoApproveOn(projectId) {
     if (sid) startPty(pid, { sessionId: sid, resume: true });
   }
 }
+// Studio "Stop all" / per-row stop: the same interrupt path as the phone (src/stop-tasks.js). ptyId omitted = the whole project.
+ipcMain.handle('studio:stopTasks', (e, projectId, ptyId) => {
+  if (!fromWin(e) || typeof projectId !== 'string') return { ok: false, stopped: 0 };
+  const p = P.findProject(state, projectId);
+  if (!p || p.hq || p.staffOwner) return { ok: false, stopped: 0 };
+  if (ptyId != null && !P.ptyIdsOf(p).includes(String(ptyId))) return { ok: false, stopped: 0 };
+  return { ok: true, stopped: stopTasks(p, ptyId == null ? undefined : String(ptyId)) };
+});
+ipcMain.handle('studio:runningCount', (e, projectId) => {
+  const p = fromWin(e) && typeof projectId === 'string' ? P.findProject(state, projectId) : null;
+  return p && !p.hq && !p.staffOwner ? STOPT.runningCount(stopTabsOf(p)) : 0;
+});
 ipcMain.handle('chat:interrupt', (_e, id) => {
   const t = terms.get(String(id));
   if (!t?.gui) return 'not-running';
@@ -7476,8 +7511,9 @@ function ctlAttach(device, m) {
   return m.t === 'ctl-attach-chunk' ? phoneUploads.chunk(device, m) : phoneUploads.end(device, m);
 }
 /** v3.178 a phone's ctl-send / ctl-answer / ctl-stop → 'ok' or an ack refusal reason. */
-function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, delivered, sid }) {
+function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer, late, delivered, sid, task }) {
   id = String(id);
+  if (op === 'stop-task' || op === 'stop-all') return ctlStopOps(op, id, task);
   let viaSid = false;
   let wakePid = null;   // a sleeping tab to wake, only once the message has passed every check
   if (op === 'retry') return ctlRetry({ load: loadHqBoard, save: saveHqBoard, maxOpen: HQ.MAX_OPEN, writable: stateWritable, brief: (tid) => { const f = HQ.taskFile(hqDir(), tid, 'brief.md'); return f ? fs.readFileSync(f, 'utf8') : ''; }, dispatch: (args) => hqDispatch(args, { keepRequest: true }) }, id);   // a phone's HQ Retry: the id is a board task
@@ -7493,11 +7529,17 @@ function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, 
       id = pid; viaSid = true;
     }
   }
+  if (op === 'close') return ctlClose(id, sid);   // cap 'sess-close-op': the desktop's own close path, no dialog (the phone confirmed)
   const r = P.resolvePty(state, id);
   // v3.190 an ANSWER may target any chat session (HQ, a personal workspace, a desk tab): the ask itself says where it runs
   if (!r || (op !== 'answer' && ((r.tab && !viaSid) || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID))) return 'unknown-project';   // HQ goes only through ctl-hq; a personal workspace is never remote
   if (op !== 'answer' && P.engineOf(r.project) !== 'claude') return 'engine';
   const t = terms.get(id);
+  // v3.210 a phone's new session as a team member (the desktop's Who? picker): an unknown or not allowed id is ignored (a normal session)
+  if (op === 'send' && fresh === true && !viaSid && typeof member === 'string' && member && !attachments) {
+    const m = teamOn() ? memberById(member) : null;
+    if (m && ST.mayWork(m, r.project) && String(text || '').trim()) return ctlDeskStart(r.project.id, m.id, text, { late, delivered });
+  }
   if (op === 'send' && attachments) {   // a phone's files: saved under the app's folder and mentioned as @paths in the message
     const paths = phoneUploads.take(device, attachments);
     if (!paths) return 'bad-attachment';
@@ -7514,6 +7556,49 @@ function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, 
   }   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
   return ctlOpNow(op, id, { askId, answer }, r, t);
 }
+/** True while a turn runs in this open tab (the test ctlProjSessions uses for `running`). */
+function ctlTabBusy(o) {
+  if (o.t.gui) return Boolean(R.guiTurn(o.t).busy);
+  const claude = readJson(Z.claudePidFile(o.configDir, app.getPath('home'), o.t.pid));
+  const sid = validSid(claude?.sessionId);
+  return Boolean(R.isTurnBusy({ claude, office: sid ? office()?.readSession(sid) : undefined }));
+}
+/**
+ * A phone's close of one session (cap 'sess-close-op'): any open or sleeping tab that runs no turn, the main one too (it starts fresh next wake),
+ * its session kept under Closed like the desktop's own close. HQ, personal workspaces, other engines, worktree tabs and running sessions are refused.
+ * → 'ok' or a refusal reason.
+ */
+function ctlClose(id, sid) {
+  const r = P.resolvePty(state, String(id));
+  if (!r || r.tab || r.project.hq || r.project.staffOwner || id === HQ.HQ_ID) return 'unknown-project';
+  if (P.engineOf(r.project) !== 'claude') return 'engine';
+  if (!validSid(sid)) return 'stale';
+  const open = ctlOpenSessions(r.project.id).find((o) => o.sid === sid);
+  if (open && ctlTabBusy(open)) return 'busy';
+  const pid = open ? open.pid : P.ptyIdsOf(r.project).find((x) => !terms.has(x) && validSid(asleep.get(x)?.sessionId) === sid);
+  if (!pid) return 'stale';
+  const n = pid === r.project.id ? P.MAIN_TAB : Number(String(pid).split(':')[1]);
+  if (n === P.MAIN_TAB) {
+    if (guiTaskOpen(r.project.id)) return 'busy';
+    CTLO.closeMainTab(mainCloseDeps(), r.project);
+    return 'ok';
+  }
+  const tab = P.tabsOf(r.project).find((t) => t.n === n);
+  if (!tab) return 'stale';
+  if (tab.worktree) return 'not-allowed';
+  rememberClosed(r.project, tab);
+  dropTab(r.project, n);
+  return 'ok';
+}
+/** v3.210 starts the member's desk and sends the phone's first prompt to it (the desktop's start-as-member path; retried while the chat starts). */
+async function ctlDeskStart(projectId, staffId, text, cbs) {
+  if (!win || !isLoaded) return 'wait';
+  return CTLO.deskStart({ openDesk, submit: (key, t, meta) => ctlQueue.submit(key, t, meta) }, projectId, staffId, text, cbs);
+}
+const mainCloseDeps = () => ({
+  P, getState: () => state, setState: (s) => { state = s; }, commit, rememberClosed, killPty, lastSid, forgetRevive,
+  perProjectMaps: [deskTail, pendingFails, guiPicks], attachedFiles, asleep,
+});
 /** A tab a phone's new session may replace: a GUI chat tab by its own state (no open ask, no turn running), a terminal tab by its pid file (idleSession). */
 function ctlTabIdle(id, t) {
   if (!t) return false;
@@ -7594,6 +7679,39 @@ function ctlStop(r, id) {
   }
   return done ? 'ok' : 'not-running';
 }
+/** The running tabs of a project for the stop buttons: pid, gui, busy turn, running background workers of its session. */
+function stopTabsOf(project) {
+  return P.ptyIdsOf(project).map((pid) => {
+    const x = terms.get(pid);
+    if (!x) return null;
+    const sid = chatFiles.get(pid)?.sid;
+    const running = sid ? (office()?.readSession(sid)?.workers || []).filter((w) => w && w.doneAt === undefined) : [];
+    return { pid, gui: Boolean(x.gui), busy: x.gui ? Boolean(x.live?.().busy) : tabLive(pid) === 'busy', workers: running.length, workerIds: running.map((w) => w.id).filter((i) => typeof i === 'string') };
+  }).filter(Boolean);
+}
+/** Stops one tab (`only` = its pty id) or every running tab of the project. Never touches another project. Returns how many tabs were stopped. */
+function stopTasks(project, only) {
+  let n = 0;
+  for (const { pid, how } of STOPT.stopPlan(stopTabsOf(project), only)) {
+    const x = terms.get(pid);
+    if (how === 'interrupt') { if (x?.interrupt()) n++; }
+    else if (x?.write) { x.write('\x1b'); noteInput(pid, '\x1b'); n++; }
+  }
+  return n;
+}
+/** A phone's stop-task / stop-all (cap stop-ops). task = a session id (sid) or a pty id of the project; a worker id stops its session. */
+function ctlStopOps(op, id, task) {
+  const r = P.resolvePty(state, String(id));
+  if (!r || r.tab || r.project.hq || r.project.staffOwner || String(id) === HQ.HQ_ID) return 'unknown-project';
+  if (P.engineOf(r.project) !== 'claude') return 'engine';
+  let only;
+  if (op === 'stop-task') {
+    const res = CTLO.resolveStopTarget({ task, openSessions: ctlOpenSessions(String(id)), tabs: stopTabsOf(r.project) });
+    if (res.error) return 'stale';   // a stale id never stops another session
+    only = res.only;
+  }
+  return stopTasks(r.project, only) > 0 ? 'ok' : 'not-running';
+}
 function ctlOpNow(op, id, { askId, answer }, r, t) {
   if (t && !t.gui && op === 'answer' && handoffLocked(id)) return 'locked';
   if (t && !t.gui && op === 'answer') return ctlTermAnswer(id, askId, answer, r, t);
@@ -7639,7 +7757,7 @@ function ctlOpenSessions(projectId) {
   }, projectId);
 }
 /** v3.178 the sessions of one project for a phone: exactly the tabs open on the desktop (a closed tab or an ended session is not listed), the main one first. */
-function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = false, workersClosed = false } = {}) {
+function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = false, workersClosed = false, closedRows = false } = {}) {
   id = String(id);
   const r = P.resolvePty(state, id);
   if (!r || r.tab) return { sessions: [] };
@@ -7665,7 +7783,13 @@ function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = fa
   }
   // rows without a transcript (canOpen:false) go only to a phone that advertises 'workers-closed'; older phones keep the old behaviour
   const shown = CTLS.projectRows(rows, sleepers, info, withSleeping, today, running).filter((x) => workersClosed || x.canOpen !== false);
-  return { sessions: shown, pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask), ...(workersToday && workersClosed ? { closedCount: CTLS.closedCount(today || []) } : {}) };
+  // cap 'closed-rows': the sessions the person closed (Studio's Closed list) as `closed: true` rows; closedCount then counts them with the ended workers
+  const listed = new Set(shown.map((x) => x.sid));
+  const names = SN.normalizeNames(state.sessionNames);
+  const closed = closedRows ? studioRecent().filter((x) => x.projectId === r.project.id && x.closed === true && !listed.has(x.sessionId)).sort((a, b) => b.at - a.at).slice(0, 20)
+    .map((x) => ({ sid: x.sessionId, title: names[x.sessionId] || x.title || '', at: x.at, running: false, main: false, closed: true, canOpen: info.has(x.sessionId) })) : [];
+  const base = workersToday && workersClosed ? CTLS.closedCount(today || []) : null;
+  return { sessions: [...shown, ...closed], pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask), ...(base != null || closedRows ? { closedCount: (base || 0) + closed.length } : {}) };
 }
 ipcMain.handle('chat:sessions', (_e, id) => chatSessionsOf(String(id), terms.get(String(id))) || []);
 ipcMain.handle('chat:resume', (_e, id, sid) => {
@@ -8357,6 +8481,8 @@ ipcMain.handle('studio:renameSession', (e, sessionId, name) => {
 // again for them (a rename in the middle of a long transcript is kept once seen; CHAT.sessionNames)
 /** @type {Map<string, { key: string, names: { end: number, custom: string, ai: string }, info: { title: string, prompt: string, branch: string }, assistantAt: number, userAt: number }>} */
 const studioInfoCache = new Map();
+/** @type {Map<string, string>} session id → the tab that shows it (STU.claimSession) */
+const studioSidOwner = new Map();
 function studioTabInfo(ptyId) {
   const tt = terms.get(ptyId);
   const r = P.resolvePty(state, ptyId);
@@ -8364,7 +8490,7 @@ function studioTabInfo(ptyId) {
   const { configDir } = A.accountOf(state, r.project);
   const sid = tt.gui ? STU.guiSessionId(tt.sessionId(), lastSid.get(ptyId)) : validSid(readJson(Z.claudePidFile(configDir, app.getPath('home'), tt.pid))?.sessionId);
   const live = tt.gui ? { busy: tt.live().busy === true, waiting: tt.asks().length > 0 } : { busy: false, waiting: attention.get(ptyId) === 'permission' };
-  if (!sid) return { title: '', prompt: '', branch: '', at: 0, assistantAt: 0, userAt: 0, sessionId: '', ...live };
+  if (!sid || !STU.claimSession(studioSidOwner, ptyId, sid, (id) => terms.has(id))) return { title: '', prompt: '', branch: '', at: 0, assistantAt: 0, userAt: 0, sessionId: '', ...live };
   for (const dir of TIO.historyDirsOf(r.dir, configDir, app.getPath('home'))) {
     const file = path.join(dir, `${sid}.jsonl`);
     let st;

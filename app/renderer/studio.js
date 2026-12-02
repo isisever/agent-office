@@ -5,7 +5,7 @@
 // the Office is as it was: panes, tabs and sessions are never touched here.
 // Every text from main (project, session, device and account names) is put in with textContent.
 
-import { studioGroups, currentProjectId, filterPalette, expandProject, sessionNames, canCloseSession } from '../src/studio-view.mjs';
+import { studioGroups, currentProjectId, filterPalette, expandProject, sessionNames, canCloseSession, parseGroupKeys, groupKey, toggleKey } from '../src/studio-view.mjs';
 import { showAccountTags, projectRowView, projectHeadState, sessionRowState, newlyNeedingYou, escClearsFilter, projectClickTarget } from '../src/studio-projects.mjs';
 import { trackNeedsFade } from '../src/project-groups.mjs';
 import { GROUP_COLORS, groupCss } from '../src/project-groups.mjs';
@@ -18,7 +18,7 @@ import { modePicker } from './mode-picker.js';
 import { meterView, amountText } from '../src/economy-view.mjs';
 import { mountSettingsPage } from './studio-settings.js';
 import { mountTeamPage } from './studio-team.js';
-import { teamGroups, projectTeam, whoOptions, whoPlan } from '../src/studio-team.mjs';
+import { teamGroups, projectTeam, whoOptions, whoLabel, whoPlan } from '../src/studio-team.mjs';
 import { hasText } from './i18n.js';
 import { anchorAbove } from '../src/menu-anchor.mjs';
 import { accountChoices, accountToSet, pickerUseful } from '../src/studio-account-picker.mjs';
@@ -332,6 +332,36 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     refresh();
   }
 
+  /** A running session's own stop button: the same interrupt as the chat's Stop (src/stop-tasks.js). Only while its turn runs. */
+  function stopBtn(/** @type {any} */ g, /** @type {any} */ s) {
+    if (!s.busy || !api.studio?.stopTasks) return null;
+    return el('button', { class: 'st-x st-stop', title: t('studio.stopTask'), 'aria-label': t('studio.stopTask'),
+      onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); api.studio.stopTasks(g.id, s.ptyId).catch(() => null); setTimeout(refresh, 600); } }, icon('stop', 12));
+  }
+  /** Busy turns plus running workers per project (studio:runningCount), refreshed with the session list. */
+  const stopCounts = /** @type {Map<string, number>} */ (new Map());
+  async function loadStopCounts() {
+    if (!api.studio?.runningCount) return;
+    const ids = (view.projects || []).filter((/** @type {any} */ g) => g && !g.remote && !g.hq).map((/** @type {any} */ g) => g.id);
+    let changed = false;
+    const seen = new Set(ids);
+    for (const id of [...stopCounts.keys()]) if (!seen.has(id)) { stopCounts.delete(id); changed = true; }
+    await Promise.all(ids.map(async (/** @type {string} */ id) => {
+      const n = Number(await api.studio.runningCount(id).catch(() => 0)) || 0;
+      if ((stopCounts.get(id) || 0) !== n) { stopCounts.set(id, n); changed = true; }
+    }));
+    if (changed) draw();
+  }
+  /** The project header's "Stop all": only while something of THIS project runs; one confirmation that states the count. */
+  function stopAllBtn(/** @type {any} */ g) {
+    const n = Math.max(stopCounts.get(g.id) || 0, (g.running || []).filter((/** @type {any} */ s) => s.busy).length);
+    if (!n || !api.studio?.stopTasks) return [];
+    return [rowIconBtn(icon('stop', 13), t('studio.stopAll', { n: String(n) }), () => {
+      if (!window.confirm(t('studio.stopAllConfirm', { n: String(n), name: g.name }))) return;
+      api.studio.stopTasks(g.id).catch(() => null);
+      setTimeout(refresh, 600);
+    })];
+  }
   /** v3.140 the × on a session row: the Office's own close-tab handler (it asks first, also when the session is busy). */
   function closeBtn(/** @type {any} */ g, /** @type {any} */ s) {
     if (!canCloseSession(s)) return null;
@@ -398,12 +428,25 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       titleEl(key, name, s.sessionId || '', s.ptyId),
       rs === 'needs' ? live : null,
       s.at ? el('span', { class: 'st-time' }, rel(s.at)) : null,
+      stopBtn(g, s),
       closeBtn(g, s),
       g.current && i < 9 ? el('span', { class: 'st-key' }, `${modLabel}${i + 1}`) : null);
   }
   // v3.185 sessions the person closed: one collapsed line with a count (the open state is remembered on this computer)
   const CLOSED_KEY = 'ao.studio.closedOpen';
   const closedOpen = (() => { try { return new Set(JSON.parse(localStorage.getItem(CLOSED_KEY) || '[]')); } catch { return new Set(); } })();
+  // the Recent group is open by default; the projects whose Recent group the person collapsed are remembered per project
+  const RECENT_KEY = 'ao.studio.recentCollapsed';
+  const recentCollapsed = parseGroupKeys(localStorage.getItem(RECENT_KEY));
+  function recentBlock(/** @type {any} */ g) {
+    const k = groupKey(g.id, 'recent');
+    const shut = recentCollapsed.has(k);
+    const head = el('div', { class: 'st-sub st-closed-head', role: 'button', tabindex: '0', 'aria-expanded': String(!shut),
+      onclick: () => { toggleKey(recentCollapsed, k); try { localStorage.setItem(RECENT_KEY, JSON.stringify([...recentCollapsed])); } catch { /* storage off */ } refresh(); },
+      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); /** @type {HTMLElement} */ (e.currentTarget).click(); } } },
+    el('span', { class: 'st-head-chev', 'aria-hidden': 'true' }, icon('chevron', 12)), `${t('studio.recent')} (${g.recent.length})`);
+    return [head, ...(shut ? [] : g.recent.map((/** @type {any} */ r) => recentRow(g, r)))];
+  }
   const closedSessions = (/** @type {any} */ g) => (Array.isArray(g.closed) ? g.closed : []);
   function closedBlock(/** @type {any} */ g) {
     const list = closedSessions(g);
@@ -411,7 +454,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const open = closedOpen.has(g.id);
     const head = el('div', { class: 'st-sub st-closed-head', role: 'button', tabindex: '0', 'aria-expanded': String(open),
       onclick: () => { if (open) closedOpen.delete(g.id); else closedOpen.add(g.id); try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...closedOpen])); } catch { /* storage off */ } refresh(); } },
-    `${open ? '▾' : '▸'} ${t('studio.closedSessions')} (${list.length + wk.length})`);
+    el('span', { class: 'st-head-chev', 'aria-hidden': 'true' }, icon('chevron', 12)), `${t('studio.closedSessions')} (${list.length + wk.length})`);
     const items = [...list.map((/** @type {any} */ r) => recentRow(g, r)), ...wk.map(workerRow)];
     const more = items.length - CLOSED_SHOW;
     return [head, ...(open ? [...items.slice(0, CLOSED_SHOW), ...(more > 0 ? [el('div', { class: 'st-row st-session st-recent st-more' }, el('span', { class: 'st-title' }, t('studio.closedMore', { n: more })))] : [])] : [])];
@@ -469,10 +512,11 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         const wake = Boolean(main?.isAsleep);
         return [rowIconBtn(icon(wake ? 'play' : 'moon', 13), wake ? t('studio.wakeNow') : t('studio.sleepNow'), () => sleepNow(g.id, wake ? 'wake' : 'sleep'))];
       })(),
+      ...stopAllBtn(g),
       el('button', { class: 'st-add', title: `${t('studio.newSession')} · ${g.name}`, 'aria-label': `${t('studio.newSession')} · ${g.name}`, onclick: () => newSession({ projectId: g.id }) }, icon('plus', 14)));
     const kids = !v.expanded ? [] : [
       ...(() => { const names = sessionNames(g.running, t('studio.untitled')); return g.running.map((/** @type {any} */ s, /** @type {number} */ i) => sessionRow(g, s, i, names[i])); })(),
-      ...(g.recent.length ? [el('div', { class: 'st-sub' }, t('studio.recent')), ...g.recent.map((/** @type {any} */ r) => recentRow(g, r))] : []),
+      ...(g.recent.length ? recentBlock(g) : []),
       ...(closedSessions(g).length || closedWorkers(g).length ? closedBlock(g) : []),
     ];
     return el('div', { class: `st-group${g.current ? ' current' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: ${groupCss(color)}` } : {}) }, ...(color ? [el('span', { class: 'st-grp-rail', 'aria-hidden': 'true' })] : []), head, budgetBar(g.id), ...kids);
@@ -922,11 +966,11 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     startWtLabel.textContent = t('studio.start.worktree');
     // v3.122 Who?: Me, or a team member allowed on this project (team mode on)
     const td = teamInfo();
-    const whoList = td?.teamMode ? whoOptions(td.staff, startProject.value, td.projects) : [];
+    const whoList = td?.teamMode ? whoOptions(td.staff, startProject.value, td.projects, td.presets, td.lang) : [];
     const keepWho = startWho.value;
     // a picked member who is no longer valid stays picked (sending refuses with a note), never silently Me
     const staleName = keepWho && keepWho !== 'me' && !whoList.some((o) => o.value === keepWho) ? (startWho.selectedOptions[0]?.textContent || keepWho) : '';
-    syncSelect(startWho, [...whoList.map((o) => ({ value: o.value, label: o.value === 'me' ? t('studio.team.me') : o.name })),
+    syncSelect(startWho, [...whoList.map((o) => ({ value: o.value, label: o.value === 'me' ? t('studio.team.me') : whoLabel(o.name, o.role) })),
       ...(staleName ? [{ value: keepWho, label: staleName }] : [])],
     staleName || whoList.some((o) => o.value === keepWho) ? keepWho : 'me');
     setProp(startWho, 'hidden', whoList.length < 2 && !staleName);
@@ -1151,6 +1195,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     loadToday();
     devices = Array.isArray(link?.devices) ? link.devices.filter((/** @type {any} */ d) => d && typeof d.name === 'string') : [];
     draw();
+    loadStopCounts();
   }
 
   // ---- ⌘K command palette: the Office's own actions (app.js hooks.commands), then sessions and projects to jump to ----

@@ -76,3 +76,12 @@ test('newlyNeedingYou announces only false -> true changes', () => {
   assert.deepEqual(newlyNeedingYou(new Set(['a']), new Set(['a', 'b'])), ['b']);
   assert.deepEqual(newlyNeedingYou(new Set(['a']), new Set(['a'])), []);
 });
+
+test('a project with open sessions and closed ones is expandable and keeps its Closed group reachable', () => {
+  const g = { id: 'p', name: 'P', sessions: [], running: [{ n: 1, ptyId: 'p' }, { n: 2, ptyId: 'p:2' }], recent: [] };
+  const v = projectRowView(g, { closedCount: 1 });
+  assert.equal(v.expandable, true);
+  assert.equal(v.expanded, true);
+  const none = projectRowView({ ...g, running: [] }, { closedCount: 2 });
+  assert.equal(none.expandable, true);
+});
