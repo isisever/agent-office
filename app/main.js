@@ -7652,7 +7652,8 @@ function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer
   }
   if (TC.isTeamLineId(id)) {   // cap 'team': a member chat from the phone goes through the same gate and start path as team:open
     if (!teamOn() || !TC.staffIdOf(id) || !memberById(TC.staffIdOf(id))) return 'unknown-project';
-    if (op === 'send' && !terms.has(id)) startPty(id, { resume: true });
+    if (op === 'close') return 'unknown-project';   // a member chat is not a closable tab: it would land in the Closed list and resume on the next send
+    if (op === 'send' && !terms.has(id) && (String(text || '').trim() || (Array.isArray(attachments) && attachments.length))) startPty(id, { resume: true });
   }
   if (op === 'close') return ctlClose(id, sid);   // cap 'sess-close-op': the desktop's own close path, no dialog (the phone confirmed)
   const r = P.resolvePty(state, id);

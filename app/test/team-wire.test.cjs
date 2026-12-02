@@ -143,3 +143,12 @@ test('ctl-team-changed: validated, pushed only to team phones while team mode is
   old.l.setTeamChanged();
   assert.equal(old.sent.length, m);
 });
+
+test('a phone cannot close a member chat (it is not a closable tab)', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'main.js'), 'utf8');
+  const i = src.indexOf('if (TC.isTeamLineId(id)) {   // cap \'team\'');
+  assert.ok(i > 0);
+  const block = src.slice(i, src.indexOf('if (op === \'close\') return ctlClose', i));
+  assert.match(block, /if \(op === 'close'\) return 'unknown-project';/);
+  assert.match(block, /op === 'send' && !terms\.has\(id\) && \(String\(text/);
+});
