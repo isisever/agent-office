@@ -305,6 +305,9 @@ contextBridge.exposeInMainWorld('agentOffice', {
     remove: (id) => ipcRenderer.invoke('link:remove', id),
     setAllowHandoff: (id, on) => ipcRenderer.invoke('link:setAllowHandoff', id, on),   // v3.29
     setPush: (id, on) => ipcRenderer.invoke('link:setPush', id, on),   // phone push: per-phone toggle
+    setAllowRemoteDesktop: (id, on) => ipcRenderer.invoke('link:setAllowRemoteDesktop', id, on),   // v3.212 sealed, default OFF
+    setRdOnPair: (on) => ipcRenderer.invoke('link:setRdOnPair', on),
+    rdConnect: (id) => ipcRenderer.invoke('rd:connect', id),   // → { ok, reason? }
     setAllowAccounts: (id, on) => ipcRenderer.invoke('link:setAllowAccounts', id, on), // v3.31: later account sign-in
     sessOpen: (id, project, sid) => ipcRenderer.invoke('link:sessOpen', id, project, sid),       // v3.100 → { ok, id?, reason? }
     sessKeep: (sessId) => ipcRenderer.invoke('link:sessKeep', sessId),

@@ -1,0 +1,62 @@
+'use strict';
+// v3.212 Remote desktop, controlling side (main process): connects the media stream, shows the viewer window and relays
+// the window's input. openViewer() works on any rd-stream session, so the loopback self-test reuses it without a link.
+const path = require('path');
+const R = require('./rd-core');
+const { auditLogger } = require('./rd-host');
+
+const RENDERER = path.join(__dirname, '..', 'renderer');
+
+/** @returns {{ close(): void, win: any }} */
+async function openViewer({ stream, electron, title, onClosed }) {
+  const { BrowserWindow, ipcMain } = electron;
+  const win = new BrowserWindow({ width: 1280, height: 760, title, backgroundColor: '#000', webPreferences: { preload: path.join(RENDERER, 'rd-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
+  const wid = win.webContents.id;
+  let closed = false;
+  const mine = (e) => e.sender.id === wid;
+  const onInput = (e, evt) => { if (mine(e)) { try { stream.send(R.FRAME.INPUT, R.packInput(evt)); } catch { /* malformed: dropped */ } } };
+  const onKf = (e) => { if (mine(e)) stream.send(R.FRAME.KF_REQUEST, Buffer.alloc(0)); };
+  const onClip = (e, text) => { if (mine(e)) stream.send(R.FRAME.CLIP, Buffer.from(String(text || '')).subarray(0, R.MAX_CLIP_BYTES)); };
+  const onDisc = (e) => { if (mine(e)) close(); };
+  ipcMain.on('rd:view-input', onInput); ipcMain.on('rd:view-kf', onKf); ipcMain.on('rd:view-clip', onClip); ipcMain.on('rd:view-disconnect', onDisc);
+  stream.onFrame((f) => {
+    if (closed || win.isDestroyed()) return;
+    if (f.type === R.FRAME.VIDEO_CONFIG) win.webContents.send('rd:view-config', JSON.parse(Buffer.from(f.payload).toString()));
+    else if (f.type === R.FRAME.VIDEO_CHUNK) { const p = Buffer.from(f.payload); win.webContents.send('rd:view-chunk', p[0] === 1, p.readDoubleBE(1), new Uint8Array(p.subarray(9))); }
+  });
+  stream.onClose?.(() => close());
+  function close() {
+    if (closed) return; closed = true;
+    for (const [c, fn] of [['rd:view-input', onInput], ['rd:view-kf', onKf], ['rd:view-clip', onClip], ['rd:view-disconnect', onDisc]]) ipcMain.removeListener(c, fn);
+    try { stream.close(); } catch { /* gone */ }
+    try { if (!win.isDestroyed()) win.destroy(); } catch { /* gone */ }
+    onClosed?.();
+  }
+  win.on('closed', close);
+  await win.loadFile(path.join(RENDERER, 'rd-viewer.html'));
+  win.webContents.send('rd:view-ready');
+  return { close, win };
+}
+
+/** deps: { link, dht() , electron, userData, notify(msg) }. connect(pub, name) -> { ok, reason? } */
+function createViewer(deps) {
+  const { link, electron, userData } = deps;
+  const audit = auditLogger(userData);
+  let live = null;
+  const finish = (reason) => { if (!live) return; const s = live; live = null; audit(`rd end id=${s.id} peer=${s.peer} role=viewer reason=${reason}`); s.close(); };
+  link.on('rd-end', ({ id, role, reason }) => { if (role === 'viewer' && live?.id === id) finish(reason); });
+  async function connect(pub, name, view) {
+    if (live) return { ok: false, reason: 'busy' };
+    const r = await link.rdOpen(pub, { want: { input: true, clip: true }, view });
+    if (!r.ok) return r;
+    try {
+      const stream = await require('./rd-stream').connectStream({ dht: deps.dht(), keyPair: link.keyPair, server: r.accept.server, token: r.accept.token });
+      const v = await openViewer({ stream, electron, title: name, onClosed: () => { if (live?.id === r.id) { const id = r.id; live = null; audit(`rd end id=${id} peer=${name} role=viewer reason=user`); link.rdEnd(id, 'user'); } } });
+      live = { id: r.id, peer: name, close: v.close };
+      audit(`rd start id=${r.id} peer=${name} pub=${String(pub).slice(0, 12)} role=viewer`);
+      return { ok: true };
+    } catch (e) { link.rdEnd(r.id, 'error'); return { ok: false, reason: 'error' }; }
+  }
+  return { connect, active: () => Boolean(live), end: () => { if (live) link.rdEnd(live.id, 'user'); } };
+}
+module.exports = { openViewer, createViewer };

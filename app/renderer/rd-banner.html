@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>Remote control</title>
+<style>html,body{margin:0;background:#b3261e;color:#fff;font:13px system-ui;-webkit-app-region:no-drag}div{display:flex;align-items:center;height:36px;padding:0 10px;gap:10px}span{flex:1;font-weight:600}button{background:#fff;color:#b3261e;border:0;border-radius:4px;padding:4px 10px;font-weight:600;cursor:pointer}</style>
+<div><span id="msg"></span><button id="d">Disconnect</button></div>
+<script>
+const q = new URLSearchParams(location.search);
+document.getElementById('msg').textContent = q.get('msg') || 'Being controlled';
+document.getElementById('d').textContent = q.get('btn') || 'Disconnect';
+document.getElementById('d').addEventListener('click', () => window.rd.send('rd:banner-disconnect'));
+</script>

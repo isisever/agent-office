@@ -1667,7 +1667,19 @@
     "vpnCodeLeft": "{s} s left",
     "vpnAskWhere": "Profile: {id}\nServer: {host}\nConfig: {config}\n\n",
     "vpnCodeConnect": "Connect",
-    "vpnCodeCancel": "Cancel"
+    "vpnCodeCancel": "Cancel",
+    "rd": {
+      "beingControlled": "Being controlled by {name}",
+      "disconnect": "Disconnect",
+      "setup.screen.title": "Allow Screen Recording",
+      "setup.screen.body": "To share this screen, turn on Agent Office under System Settings > Privacy & Security > Screen Recording.",
+      "setup.accessibility.title": "Allow Accessibility",
+      "setup.accessibility.body": "To let another machine click and type here, turn on Agent Office under System Settings > Privacy & Security > Accessibility.",
+      "setup.relaunch": "After switching it on, quit and reopen Agent Office (macOS applies it after a restart).",
+      "setup.open": "Open System Settings",
+      "setup.relaunchBtn": "Relaunch now",
+      "setup.later": "Later"
+    }
   },
   "auth": {
     "unreadable": "could not read the login status",
@@ -1891,7 +1903,13 @@
         "failed": "Could not create the pairing code. Check your network connection and try again.",
         "nocode": "No pairing code was created. Try again in a moment."
       }
-    }
+    },
+    "allowRemoteDesktop": "Allow remote control from this machine",
+    "rdOnPair": "Allow remote control from this machine",
+    "rdNoticeTitle": "Turn on remote control?",
+    "rdNoticeBody": "Your paired machines can now show and control this computer's screen. It is off until you turn it on for a machine. While someone is connected, a banner on this screen always says so and lets you disconnect.",
+    "rdNoticeOn": "Turn on for {name}",
+    "rdNoticeLater": "You can change this any time in the settings (gear) of each machine."
   },
   "machines": {
     "title": "Machines",
@@ -1937,6 +1955,22 @@
       "checking": "checking",
       "error": "error",
       "unknown": "unknown"
+    },
+    "connect": "Connect",
+    "connectTitle": "Show and control {device}'s screen",
+    "connectOff": "{device} is offline or does not support remote control",
+    "rdDeny": {
+      "off": "Remote control is turned off on {device}.",
+      "paused": "{device} is paused.",
+      "busy": "{device} is already being controlled.",
+      "no-screen-permission": "{device} needs Screen Recording permission first.",
+      "no-accessibility": "{device} needs Accessibility permission first.",
+      "locked": "{device} is locked.",
+      "rate-limited": "Too many attempts. Try again in a moment.",
+      "not-allowed": "{device} does not allow this.",
+      "offline": "{device} is offline.",
+      "timeout": "{device} did not answer.",
+      "error": "Could not connect to {device}."
     }
   },
   "hq": {
