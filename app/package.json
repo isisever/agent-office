@@ -221,6 +221,8 @@
     "bare-fs": "4.8.2",
     "bare-module-resolve": "1.12.5",
     "bare-url": "2.5.4",
-    "protomux": "3.12.1"
+    "protomux": "3.12.1",
+    "tar": "^8.0.4",
+    "minimatch": "^11.0.9"
   }
 }
