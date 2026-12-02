@@ -18,7 +18,7 @@ import { modePicker } from './mode-picker.js';
 import { meterView, amountText } from '../src/economy-view.mjs';
 import { mountSettingsPage } from './studio-settings.js';
 import { mountTeamPage } from './studio-team.js';
-import { teamGroups, projectTeam, whoOptions, whoPlan } from '../src/studio-team.mjs';
+import { teamGroups, projectTeam, whoOptions, whoLabel, whoPlan } from '../src/studio-team.mjs';
 import { hasText } from './i18n.js';
 import { anchorAbove } from '../src/menu-anchor.mjs';
 import { accountChoices, accountToSet, pickerUseful } from '../src/studio-account-picker.mjs';
@@ -332,6 +332,22 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     refresh();
   }
 
+  /** A running session's own stop button: the same interrupt as the chat's Stop (src/stop-tasks.js). Only while its turn runs. */
+  function stopBtn(/** @type {any} */ g, /** @type {any} */ s) {
+    if (!s.busy || !api.studio?.stopTasks) return null;
+    return el('button', { class: 'st-x st-stop', title: t('studio.stopTask'), 'aria-label': t('studio.stopTask'),
+      onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); api.studio.stopTasks(g.id, s.ptyId).catch(() => null); setTimeout(refresh, 600); } }, icon('stop', 12));
+  }
+  /** The project header's "Stop all": only while something of THIS project runs; one confirmation that states the count. */
+  function stopAllBtn(/** @type {any} */ g) {
+    const n = (g.running || []).filter((/** @type {any} */ s) => s.busy).length;
+    if (!n || !api.studio?.stopTasks) return [];
+    return [rowIconBtn(icon('stop', 13), t('studio.stopAll', { n: String(n) }), () => {
+      if (!window.confirm(t('studio.stopAllConfirm', { n: String(n), name: g.name }))) return;
+      api.studio.stopTasks(g.id).catch(() => null);
+      setTimeout(refresh, 600);
+    })];
+  }
   /** v3.140 the × on a session row: the Office's own close-tab handler (it asks first, also when the session is busy). */
   function closeBtn(/** @type {any} */ g, /** @type {any} */ s) {
     if (!canCloseSession(s)) return null;
@@ -398,6 +414,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       titleEl(key, name, s.sessionId || '', s.ptyId),
       rs === 'needs' ? live : null,
       s.at ? el('span', { class: 'st-time' }, rel(s.at)) : null,
+      stopBtn(g, s),
       closeBtn(g, s),
       g.current && i < 9 ? el('span', { class: 'st-key' }, `${modLabel}${i + 1}`) : null);
   }
@@ -481,6 +498,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         const wake = Boolean(main?.isAsleep);
         return [rowIconBtn(icon(wake ? 'play' : 'moon', 13), wake ? t('studio.wakeNow') : t('studio.sleepNow'), () => sleepNow(g.id, wake ? 'wake' : 'sleep'))];
       })(),
+      ...stopAllBtn(g),
       el('button', { class: 'st-add', title: `${t('studio.newSession')} · ${g.name}`, 'aria-label': `${t('studio.newSession')} · ${g.name}`, onclick: () => newSession({ projectId: g.id }) }, icon('plus', 14)));
     const kids = !v.expanded ? [] : [
       ...(() => { const names = sessionNames(g.running, t('studio.untitled')); return g.running.map((/** @type {any} */ s, /** @type {number} */ i) => sessionRow(g, s, i, names[i])); })(),
@@ -933,11 +951,11 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     startWtLabel.textContent = t('studio.start.worktree');
     // v3.122 Who?: Me, or a team member allowed on this project (team mode on)
     const td = teamInfo();
-    const whoList = td?.teamMode ? whoOptions(td.staff, startProject.value, td.projects) : [];
+    const whoList = td?.teamMode ? whoOptions(td.staff, startProject.value, td.projects, td.presets, td.lang) : [];
     const keepWho = startWho.value;
     // a picked member who is no longer valid stays picked (sending refuses with a note), never silently Me
     const staleName = keepWho && keepWho !== 'me' && !whoList.some((o) => o.value === keepWho) ? (startWho.selectedOptions[0]?.textContent || keepWho) : '';
-    syncSelect(startWho, [...whoList.map((o) => ({ value: o.value, label: o.value === 'me' ? t('studio.team.me') : o.name })),
+    syncSelect(startWho, [...whoList.map((o) => ({ value: o.value, label: o.value === 'me' ? t('studio.team.me') : whoLabel(o.name, o.role) })),
       ...(staleName ? [{ value: keepWho, label: staleName }] : [])],
     staleName || whoList.some((o) => o.value === keepWho) ? keepWho : 'me');
     setProp(startWho, 'hidden', whoList.length < 2 && !staleName);

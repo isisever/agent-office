@@ -287,6 +287,8 @@ contextBridge.exposeInMainWorld('agentOffice', {
   studio: {
     sessions: () => ipcRenderer.invoke('studio:sessions'),                        // { experience, user: { name, email, account }, projects: StudioProject[] } | null
     renameSession: (sessionId, name) => ipcRenderer.invoke('studio:renameSession', sessionId, name),   // v3.157 custom session name, '' clears it → { ok, name }
+    stopTasks: (projectId, ptyId) => ipcRenderer.invoke('studio:stopTasks', projectId, ptyId),   // { ok, stopped }: ptyId omitted = every running task of the project
+    runningCount: (projectId) => ipcRenderer.invoke('studio:runningCount', projectId),   // busy turns + running workers of the project
     open: (projectId, ref) => ipcRenderer.invoke('studio:open', projectId, ref),   // ref { n } | { sessionId } → { ok, projectId, n } | { ok: false, error }
   },
   link: {

@@ -4383,9 +4383,30 @@ No new frame or op. Cap `workers-closed` (added to `W.CTL_CAPS`, sent in the des
 - New top-level field `closedCount` on the `ctl-proj` reply (also mirrored inside `proj`): the true number of today's ended workers of the project, not capped by the 12-item `list` or the 30-row cap.
 - UI: the phone and the desktop show one collapsed group `Closed sessions (N)` (`Kapanan oturumlar (N)`), N = `closedCount`; label of an ended worker is `desc` if non-empty, else `name`. Byte budgets (40 KB rows, 64 KB frame) are unchanged.
 
+## Phone: close a session, closed rows, pinned projects
+Three new caps in `W.CTL_CAPS` (sent in the desktop's hello; an older phone never sees the new fields or frames).
+- Cap `sess-close-op`: phone → desktop `ctl-close {id, project, sid}`, answered by `ctl-ack` with op `close` (`done` or `rejected` with a reason). The desktop closes the open or sleeping tab running that session through its own close path without a dialog (the phone confirms first): the session is remembered under Closed, the main tab included (it starts a fresh session on its next wake). Refused: `busy` (a turn is running), `stale` (no such open or sleeping session), `unknown-project` (HQ, personal workspace, remote), `engine` (not Claude Code), `not-allowed` (worktree tab).
+- Cap `closed-rows`: `ctl-proj` also lists the project's remembered closed sessions (the Studio "Closed sessions" entries, newest first, at most 20, not already listed) as rows with `closed: true` (`running` is always false; `title` is the session's own name/title, `canOpen` tells whether its transcript is in the project's history). `closedCount` changes meaning for such a phone: ended workers of today (as with `workers-closed`, 0 without it) PLUS the closed rows returned. The phone's group `Closed sessions (N)` shows N = `closedCount`; workers stay listed through their rows' `list`, closed sessions as rows.
+- Cap `pins`: each project of `ctl-view` may carry `pin` (1-based place in the desktop's pin order); absent = not pinned. The phone keeps pinned projects first inside their group, in pin order, with a pin marker. (The field is additive and ignored by older phones.)
+- Titles: a session id is one row on the phone (a repeated id is dropped).
+
 ## Studio sidebar: closing any session, the Closed list, pin order
 
 - **Close any session.** Every session row has the x (`canCloseSession`: any `n >= 1`). The project's main tab (n 1) cannot be removed, so `tabs:close` for it asks first, files its session under Closed and kills the tab; the next wake starts a fresh session (`asleep {}`). The HQ project is never closed this way.
 - **Closed list.** `rememberClosed` stores `{ closed: true }` in `studioRecent` with the session's id (falling back to the live session of the tab when no `lastSid` is known) and `STU.closedEntry` titles it by the session itself (custom name, live title, first prompt) before the tab label. `listSessions` returns them as the project's `closed`; the project shows `Closed sessions (N)` also while it has open sessions.
 - **Titles are per session.** A session id is shown by one tab only (`STU.claimSession`, first tab owns it until it ends); `listSessions` also drops a duplicate id, so two rows never show one title. A non-owner tab of a duplicate session id reports `sessionId: ''` (and an empty title). Closing the main tab clears its saved session id, is refused while a dispatched task is open there, and drops the same per-tab state as `dropTab`.
 - **Pin order.** Only projects are pinned (not single sessions). A pinned project stays inside its own group and is sorted first there, in pin order (`pinSections`); there is no separate Pinned section. Pinned rows carry a pin marker (`.st-pin`).
+
+## Stop ops (cap `stop-ops`)
+
+A phone that advertises `ctl2` and `stop-ops` may stop running work of one project (never HQ or personal workspaces).
+
+- `{ t: 'ctl-stop-task', id, project, task }`: stop one session (`task` = its session id or tab id) or, for a worker id, the one session that owns running workers.
+- `{ t: 'ctl-stop-all', id, project }`: stop every busy turn and running worker of that project only.
+- Ack: `{ t: 'ctl-ack', id, op: 'stop-task' | 'stop-all', status: 'done' | 'rejected', reason? }`; reasons: `unknown-project`, `engine`, `not-running`, `rate-limited`, `failed`.
+- Desktop mechanism: GUI tabs `interrupt()`, terminal tabs get Esc (same as `ctl-stop`, which is unchanged).
+
+## Phone team picker: cap `members` (v3.210)
+Cap `members` (in `W.CTL_CAPS`, said in the phone's hello; also needs `ctl2`). Backward compatible: an older phone never sends it, an older desktop drops the frame.
+- Request `{t:'ctl-members', id, project}`; reply `{t:'ctl-members', id, project, members: [{id, name, role}]}` (at most 100; `name` <= 80, `role` <= 60 and `''` when the member has none). Same list and role text as the desktop's Studio "Who?" picker without Me (`phoneMembers` in `src/studio-team.mjs`: team mode on, members allowed on the project, Claude projects only; role = the member's own role name, else the preset's name in the desktop language). Empty list when team mode is off, the project is unknown or not Claude. Shares the phone's query rate limit; a limited or unanswered request returns an empty list.
+- `ctl-send` gains an optional `member` (a member id from that list). It only counts together with `fresh: true` (the "New message to this project" card) and no attachments: the desktop opens that member's desk in the project and sends the text to it, like the desktop's start-as-member path (ack `queued` as for any send; `failed` when the desk cannot start). An unknown, not allowed or malformed `member` is ignored and the session starts as the person (as before).

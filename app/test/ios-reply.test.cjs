@@ -98,7 +98,7 @@ test('main.js ctlOp starts or resumes a stopped project with the message; Swift 
   assert.match(main, /if \(!t && win && isLoaded && !handoffLocked\(id\) && String\(text \|\| ''\)\.trim\(\)\) \{[^}]*startPty\(id, \{ resume: true, prompt: text, forcePrompt: true \}\)/);
   const root = path.join(__dirname, '..', '..', 'ios', 'AgentOfficeRemote');
   const sw = fs.readFileSync(path.join(root, 'Sessions.swift'), 'utf8');
-  assert.match(sw, /link\.sendToProject\(projectId, text, fresh: startsNew && !sentFresh, attachments: files, sid: followMain \? nil : sid\)/);
+  assert.match(sw, /link\.sendToProject\(projectId, text, fresh: startsNew && !sentFresh, attachments: files, sid: followMain \? nil : sid, member: [^)]*\)/);
   assert.doesNotMatch(sw, /followMain = true/);
   const wm = fs.readFileSync(path.join(root, 'WorkletModel.swift'), 'utf8');
   assert.match(wm, /status == "queued", wanted\[a\.project\] != nil/);

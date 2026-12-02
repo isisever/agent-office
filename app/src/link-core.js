@@ -157,6 +157,7 @@ function cleanSnapshot(s) {
       attention: p.attention === 'permission' || p.attention === 'done' ? p.attention : null,
       ...(isStr(p.tool, 200) && p.tool ? { tool: cleanLine(p.tool, 60) } : {}),
       ...(Array.isArray(p.tabs) ? { tabs: cleanTabs(p.tabs) } : {}),
+      ...(isInt(p.pin, 999) && p.pin > 0 ? { pin: p.pin } : {}),
       ...(groupLine(p.group) ? { group: groupLine(p.group) } : {}),
     });
   }
@@ -594,7 +595,7 @@ function snapshotOf(projects, office, attention = new Map(), groupColors = {}) {
     const working = Math.max(o.working || 0, status === 'working' ? 1 : 0);
     const tabs = sortTabs(cleanTabs(p.tabList));
     const group = p.listed === false ? '' : (canon.get(groupKeyOf(p.group)) || '');   // v3.184 the canonical spelling, so the phone matches names exactly
-    return { id: p.id, name: p.name, engine: p.engine || 'claude', status, working, sessions, delivered: o.delivered || 0, attention: attention.get(p.id) || null, ...(o.waiting?.tool ? { tool: o.waiting.tool } : {}), ...(tabs.length ? { tabs } : {}), ...(group ? { group } : {}) };
+    return { id: p.id, name: p.name, engine: p.engine || 'claude', status, working, sessions, delivered: o.delivered || 0, attention: attention.get(p.id) || null, ...(o.waiting?.tool ? { tool: o.waiting.tool } : {}), ...(tabs.length ? { tabs } : {}), ...(p.pin > 0 ? { pin: p.pin } : {}), ...(group ? { group } : {}) };
   });
   const workers = (office?.workers || []).filter((w) => idOf.has(w.project)).slice(0, 120).map((w) => ({
     id: String(w.id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 64) || 'w', project: idOf.get(w.project), type: w.type, description: w.description,

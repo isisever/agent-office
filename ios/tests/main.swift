@@ -32,9 +32,17 @@ checkSections("grouped: ungrouped first, desktop group order", ProjectGrouping.s
   [ProjectSection(name: "", color: "", ids: ["b", "e"]), ProjectSection(name: "play", color: "red", ids: ["c"]), ProjectSection(name: "Work", color: "blue", ids: ["a", "d"])])
 checkSections("older desktop: flat list", ProjectGrouping.sections(rows: rows, groups: []),
   [ProjectSection(name: "", color: "", ids: ["a", "b", "c", "d", "e"])])
+checkSections("pinned first in pin order, per section", ProjectGrouping.sections(rows: [("a", "g"), ("b", "g"), ("c", "g"), ("d", nil), ("e", nil)], groups: [ProjectGroup(name: "g", color: "")], pins: ["c": 1, "b": 2, "e": 1]),
+  [ProjectSection(name: "", color: "", ids: ["e", "d"]), ProjectSection(name: "g", color: "", ids: ["c", "b", "a"])])
+checkSections("pinned first in a flat list", ProjectGrouping.sections(rows: [("a", nil), ("b", nil)], groups: [], pins: ["b": 1]), [ProjectSection(name: "", color: "", ids: ["b", "a"])])
 checkSections("empty", ProjectGrouping.sections(rows: [], groups: gs), [])
 checkSections("unknown group falls to ungrouped", ProjectGrouping.sections(rows: [("x", "ghost")], groups: gs), [ProjectSection(name: "", color: "", ids: ["x"])])
 let tr = [ProjectGroup(name: "İş", color: ""), ProjectGroup(name: "IOS", color: ""), ProjectGroup(name: "ışık", color: "")]
 checkSections("Turkish letters match exactly", ProjectGrouping.sections(rows: [("1", "İş"), ("2", "IOS"), ("3", "ışık"), ("4", "iş")], groups: tr),
   [ProjectSection(name: "", color: "", ids: ["4"]), ProjectSection(name: "İş", color: "", ids: ["1"]), ProjectSection(name: "IOS", color: "", ids: ["2"]), ProjectSection(name: "ışık", color: "", ids: ["3"])])
+// member rows of a ctl-members answer
+let memberRaw: [[String: Any]] = [["id": "m1", "name": "Ada", "role": "UX Designer"], ["id": "m2", "name": "Linus"], ["id": "", "name": "x"], ["id": "m1", "name": "dup"], ["name": "no id"]]
+let decodedMembers = MemberRow.decode(memberRaw)
+if decodedMembers != [MemberRow(id: "m1", name: "Ada", role: "UX Designer"), MemberRow(id: "m2", name: "Linus", role: "")] { failures += 1; print("FAIL member rows: \(decodedMembers)") } else { print("ok   member rows") }
+if !MemberRow.decode(nil).isEmpty { failures += 1; print("FAIL member rows nil") } else { print("ok   member rows nil") }
 exit(failures == 0 ? 0 : 1)

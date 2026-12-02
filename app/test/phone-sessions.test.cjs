@@ -79,7 +79,7 @@ test('the wire keeps the sid of ctl-send and the host passes it on', () => {
   assert.equal(W.validateCtl({ t: 'ctl-send', id: 'a1', project: 'p1', text: 'hi', sid: 's-2' }).sid, 's-2');
   assert.equal(W.validateCtl({ t: 'ctl-send', id: 'a1', project: 'p1', text: 'hi' }).sid, undefined);
   assert.equal(W.validateCtl({ t: 'ctl-send', id: 'a1', project: 'p1', text: 'hi', sid: 'bad id!' }).sid, undefined);
-  assert.match(fs.readFileSync(path.join(__dirname, '../src/link-host.js'), 'utf8'), /fresh, sid, attachments/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../src/link-host.js'), 'utf8'), /fresh, member, sid, attachments/);
 });
 
 test('two open sessions in one project: a send naming the second lands in the second tab', () => {
@@ -126,7 +126,7 @@ test('the wire keeps the sleeping flag only on a not-running row; phones send ca
 
 test('a send naming a sleeping session wakes its tab instead of answering stale', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  const fn = src.slice(src.indexOf('function ctlOp('), src.indexOf('function ctlOp(') + 3000);
+  const fn = src.slice(src.indexOf('function ctlOp('), src.indexOf('function ctlOp(') + 6000);
   assert.match(fn, /asleep\.get\(x\)\?\.sessionId\) === sid[\s\S]{0,400}wakePid = pid[\s\S]{0,2000}wake\(wakePid\)[\s\S]{0,80}ctlQueue\.submit/);
 });
 
@@ -198,7 +198,7 @@ test('v3.209 the wire keeps closedCount, canOpen and workers on open rows; main.
     { sid: 'o', title: 't', at: 1, workers: 2, failed: 1, list: [{ name: 'n', desc: 'd', state: 'done', at: 1 }] }, { sid: 'x', title: 't', at: 1, today: true, workers: 1, canOpen: false }] } });
   assert.equal(ok.closedCount, 600); assert.equal(ok.proj.closedCount, 600);
   assert.deepEqual([ok.proj.sessions[0].workers, ok.proj.sessions[0].list.length, ok.proj.sessions[1].canOpen], [2, 1, false]);
-  assert.match(fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8'), /closedCount: CTLS\.closedCount\(today/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8'), /CTLS\.closedCount\(today/);
 });
 
 test('the wire keeps workers and the list on a running row', () => {
@@ -211,7 +211,7 @@ test('the wire keeps workers and the list on a running row', () => {
 test('canOpen:false rows go only to a phone with cap workers-closed', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(src, /\.filter\(\(x\) => workersClosed \|\| x\.canOpen !== false\)/);
-  assert.match(src, /workersToday && workersClosed \? \{ closedCount/);
+  assert.match(src, /workersToday && workersClosed \? CTLS\.closedCount/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'link.js'), 'utf8'), /workersClosed: this\.peerHas\(d\.pub, 'workers-closed'\)/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'link-host.js'), 'utf8'), /workersClosed: workersClosed === true/);
   const rows = CTLS.projectRows([], [], new Map(), false, [{ sessionId: 'x', doneAt: 5, isOk: true }], []);

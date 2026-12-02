@@ -3,6 +3,9 @@
   "studio": {
     "changeAccount": "Change account",
     "sleepNow": "Sleep",
+    "stopTask": "Stop this task",
+    "stopAll": "Stop all tasks ({n} running)",
+    "stopAllConfirm": "Stop {n} running task(s) in {name}? Other projects are not affected.",
     "pin": "Pin",
     "unpin": "Unpin",
     "pinFailed": "Could not change the pin.",
