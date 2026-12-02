@@ -139,6 +139,7 @@
     },
     "sessionCount": "{n} sessions",
     "untitled": "New session",
+    "pastedText": "Pasted text",
     "renameSession": "Rename",
     "now": "now",
     "working": "Working",

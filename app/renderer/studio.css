@@ -1133,7 +1133,11 @@ body.studio .st-menu[hidden] { display: none; }
    chat; what cannot work on another machine (attachments, mic, pickers, menus, terminal) is hidden */
 body.studio #terminal { position: relative; }
 body.studio .remote-view.rv-inline { position: absolute; inset: 0; top: 0; right: 0; bottom: 0; width: auto; min-width: 0; z-index: 5; padding: 0; gap: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--st-bg, var(--bg)); }
-body.studio .rv-inline .rv-head { padding: 10px 16px 6px; }
+/* the header row is opaque and above the scrolling chat, which is clipped to its own box: a message line scrolling past
+   the top edge never shows through or under the header (also on Windows, where there is no titlebar inset to hide it) */
+body.studio .rv-inline .rv-head { flex: none; position: relative; z-index: 2; padding: 10px 16px 8px; background: var(--st-bg, var(--bg)); border-bottom: 1px solid var(--border); }
+body.studio .rv-inline .rv-body { position: relative; z-index: 1; }   /* not overflow:hidden: the composer's menus open upward and must not be cut */
+body.studio .rv-inline .chat-list { padding-top: 8px; scroll-padding-top: 8px; }
 body.studio .rv-inline .rv-note { margin: 0 16px 6px; }
 body.studio .rv-inline .rv-body { min-height: 0; }
 body.studio .rv-inline.rv-ro .chat-form { display: none; }
@@ -1919,7 +1923,11 @@ body.studio .st-menu[hidden] { display: none; }
    chat; what cannot work on another machine (attachments, mic, pickers, menus, terminal) is hidden */
 body.studio #terminal { position: relative; }
 body.studio .remote-view.rv-inline { position: absolute; inset: 0; top: 0; right: 0; bottom: 0; width: auto; min-width: 0; z-index: 5; padding: 0; gap: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--st-bg, var(--bg)); }
-body.studio .rv-inline .rv-head { padding: 10px 16px 6px; }
+/* the header row is opaque and above the scrolling chat, which is clipped to its own box: a message line scrolling past
+   the top edge never shows through or under the header (also on Windows, where there is no titlebar inset to hide it) */
+body.studio .rv-inline .rv-head { flex: none; position: relative; z-index: 2; padding: 10px 16px 8px; background: var(--st-bg, var(--bg)); border-bottom: 1px solid var(--border); }
+body.studio .rv-inline .rv-body { position: relative; z-index: 1; }   /* not overflow:hidden: the composer's menus open upward and must not be cut */
+body.studio .rv-inline .chat-list { padding-top: 8px; scroll-padding-top: 8px; }
 body.studio .rv-inline .rv-note { margin: 0 16px 6px; }
 body.studio .rv-inline .rv-body { min-height: 0; }
 body.studio .rv-inline.rv-ro .chat-form { display: none; }

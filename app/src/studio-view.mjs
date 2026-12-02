@@ -2,6 +2,7 @@
 // tested without a window. renderer/studio.js draws what these return.
 
 import { cleanGroup } from './project-groups.mjs';
+import { displayTitle } from './session-title.mjs';
 
 const PALETTE_MAX = 60;   // rows the palette shows at most
 
@@ -99,13 +100,14 @@ export function expandProject(closed, id) {
  * v3.140 Row names for a project's sessions: a session's own title when it has one; sessions without a title (no
  * message yet) are numbered by their tab ("New session 2") once more than one of them is listed, so they can be told
  * apart. A single untitled session keeps the plain fallback.
- * @param {{ n: number, title?: string }[]} sessions @param {string} untitled the localized fallback ("New session")
+ * @param {{ n: number, title?: string }[]} sessions @param {string} untitled the localized fallback ("New session") @param {string} [pasted] the localized label of a wrapper-only title
  * @returns {string[]} one name per session, in the given order
  */
-export function sessionNames(sessions, untitled) {
+export function sessionNames(sessions, untitled, pasted = '') {
   const list = Array.isArray(sessions) ? sessions : [];
-  const blank = list.filter((s) => !s.title).length;
-  return list.map((s) => s.title || (blank > 1 ? `${untitled} ${s.n}` : untitled));
+  const shown = list.map((s) => displayTitle(s.title, pasted));   // counted on the cleaned name: a wrapper-only title is blank too
+  const blank = shown.filter((n) => !n).length;
+  return list.map((s, i) => shown[i] || (blank > 1 ? `${untitled} ${s.n}` : untitled));
 }
 
 /**
