@@ -10,6 +10,7 @@
 //   { k: 'text', text }            a printable character typed without ctrl/meta (layout independent, e.g. Turkish letters)
 // onClipboard(text): UTF-8 text the controller copied (at most MAX_CLIP_BYTES).
 // Both are called only while a session is live and the sealed allow switch is on.
+/** @type {{ onInputEvent: (evt: any) => void, onClipboard: (text: string) => void }} */
 let sink = { onInputEvent: () => {}, onClipboard: () => {} };
 module.exports = {
   onInputEvent: (evt) => sink.onInputEvent(evt),

@@ -137,7 +137,7 @@ function setupLink(d) {
    * paused sets. An older app rewrites keys.bin without the marker and knows nothing of this file, so it is what tells
    * a rolled-back keys.bin from a first upgrade. → state 'none' (no file), 'bad' (unreadable or malformed) or 'ok'.
    * v3.102: a record without the header of its purpose (or with another one's) is 'bad'; `legacy`: it had no header yet.
-   * @returns {{ state: 'none' | 'bad' | 'ok', own: string[], ctl?: string[], legacy?: boolean }} own: the keys the record lists as own (empty unless 'ok')
+   * @returns {{ state: 'none' | 'bad' | 'ok', own: string[], ctl?: string[], rd?: string[], legacy?: boolean }} own: the keys the record lists as own (empty unless 'ok')
    */
   function loadOwnRecord() {
     if (!S.present(ownFile)) return { state: 'none', own: [], ctl: [] };

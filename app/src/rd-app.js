@@ -1,7 +1,6 @@
 'use strict';
 // v3.212 Remote desktop wiring for the app: owns the DHT, the tray item, the macOS permission checks and the IPC the
 // renderer uses (rd:connect). main.js passes Electron, the localized T() and the link accessor; link-host calls attach(link).
-const path = require('path');
 const host = require('./rd-host');
 const viewer = require('./rd-viewer');
 

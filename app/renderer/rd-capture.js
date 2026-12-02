@@ -3,13 +3,13 @@
 let encoder = null; let forceKey = true; let reader = null;
 window.rd.on('rd:cap-kf', () => { forceKey = true; });
 window.rd.on('rd:cap-start', async ({ sourceId, maxFps, bitrate }) => {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: sourceId, maxFrameRate: maxFps } } });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: /** @type {any} */ ({ mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: sourceId, maxFrameRate: maxFps } }) });
   const track = stream.getVideoTracks()[0];
   const { width, height } = track.getSettings();
   const w = width & ~1; const h = height & ~1;
-  const tries = [{ codec: 'avc1.640033', avc: { format: 'annexb' }, hardwareAcceleration: 'prefer-hardware' }, { codec: 'avc1.640033', avc: { format: 'annexb' } }, { codec: 'vp8' }];
-  let chosen = null;
-  for (const t of tries) { const cfg = { ...t, width: w, height: h, bitrate, framerate: maxFps, latencyMode: 'realtime' }; try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { chosen = cfg; break; } } catch { /* next */ } }
+  /** @type {any[]} */ const tries = [{ codec: 'avc1.640033', avc: { format: 'annexb' }, hardwareAcceleration: 'prefer-hardware' }, { codec: 'avc1.640033', avc: { format: 'annexb' } }, { codec: 'vp8' }];
+  /** @type {any} */ let chosen = null;
+  for (const t of tries) { /** @type {any} */ const cfg = { ...t, width: w, height: h, bitrate, framerate: maxFps, latencyMode: 'realtime' }; try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { chosen = cfg; break; } } catch { /* next */ } }
   if (!chosen) throw new Error('no encoder');
   encoder = new VideoEncoder({ output: (chunk) => { const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); window.rd.send('rd:cap-chunk', chunk.type === 'key', chunk.timestamp, b); }, error: (e) => console.error('encoder', e) });
   encoder.configure(chosen);

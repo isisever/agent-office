@@ -11,7 +11,7 @@ const loadNative = () => { try { return require('../native/rd-input'); } catch {
 
 const MAC_TO_OTHER = { MetaLeft: 'ControlLeft', MetaRight: 'ControlRight' };
 const OTHER_TO_MAC = { ControlLeft: 'MetaLeft', ControlRight: 'MetaRight' };
-const SHIFT = 1, CTRL = 2, ALT = 4, META = 8;
+const CTRL = 2, META = 8;
 
 /**
  * Translate the primary shortcut modifier between a macOS viewer and a non-macOS host (and back) so Cmd+C on a Mac

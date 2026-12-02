@@ -1,12 +1,12 @@
 // Viewer: VideoDecoder -> canvas (scale to fit by CSS), pointer/keyboard -> normalised input events.
 'use strict';
-const canvas = document.getElementById('c'); const ctx = canvas.getContext('2d'); const status = document.getElementById('status');
+const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('c')); const ctx = canvas.getContext('2d'); const statusEl = document.getElementById('status');
 let decoder = null; let needKey = true;
 document.getElementById('disc').addEventListener('click', () => window.rd.send('rd:view-disconnect'));
 window.rd.on('rd:view-config', (cfg) => {
   canvas.width = cfg.w; canvas.height = cfg.h;
   decoder?.close?.();
-  decoder = new VideoDecoder({ output: (f) => { ctx.drawImage(f, 0, 0, canvas.width, canvas.height); f.close(); status.textContent = 'Connected'; }, error: () => { needKey = true; window.rd.send('rd:view-kf'); } });
+  decoder = new VideoDecoder({ output: (f) => { ctx.drawImage(f, 0, 0, canvas.width, canvas.height); f.close(); statusEl.textContent = 'Connected'; }, error: () => { needKey = true; window.rd.send('rd:view-kf'); } });
   decoder.configure({ codec: cfg.codec, optimizeForLatency: true, hardwareAcceleration: 'prefer-hardware' });
   needKey = true; window.rd.send('rd:view-kf'); canvas.focus();
 });

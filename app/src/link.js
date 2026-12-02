@@ -35,6 +35,8 @@ class Link extends EventEmitter {
     this.heartbeatMs = o.heartbeatMs || C.HEARTBEAT_MS;
     this.swarmFactory = o.swarmFactory || ((opts) => new (require('hyperswarm'))(opts));
     this.swarm = null;
+    /** @type {Map<string, any>} remote desktop sessions by id */
+    this.rdSessions = new Map();
     this.conns = new Map();      // device pub → conn (trusted sessions)
     this.remotes = new Map();    // device pub → { snap, at }
     this.pairing = null;         // { role, code, key, topic, expiresAt, timer, resolve?, reject?, asking? }
@@ -279,7 +281,7 @@ class Link extends EventEmitter {
   }
 
   addDevice(pub, name, secret, kind = null) {
-    const device = kind === 'controller' ? { pub, name: C.deviceName(name), addedAt: this.now(), own: false, allowHandoff: false, allowAccounts: false, kind: 'controller', ctl: true } : { pub, name: C.deviceName(name), addedAt: this.now(), own: true, allowHandoff: false, allowAccounts: false };   // v3.101 pairing IS "this is my own computer"; handoffs and sign-in keep their own opt-ins (OFF)
+    const device = kind === 'controller' ? { pub, name: C.deviceName(name), addedAt: this.now(), own: false, allowHandoff: false, allowAccounts: false, allowRemoteDesktop: false, kind: 'controller', ctl: true } : { pub, name: C.deviceName(name), addedAt: this.now(), own: true, allowHandoff: false, allowAccounts: false, allowRemoteDesktop: false };   // v3.101 pairing IS "this is my own computer"; handoffs and sign-in keep their own opt-ins (OFF)
     this.devices = [...this.devices.filter((d) => d.pub !== pub), device];
     this.secrets[pub] = secret;
     this.swarm?.join(C.pairTopic(secret), { server: true, client: true });

@@ -18,7 +18,7 @@ function auditLogger(dir) {
 
 /**
  * Capture the primary display and stream it. stream = rd-stream session { send, onFrame, close }.
- * @returns {{ stop(): void, displays: any[] }}
+ * @returns {Promise<{ stop(): void, displays: any[] }>}
  */
 async function startCapture({ stream, electron, input = inputStub, onEnd }) {
   const { BrowserWindow, desktopCapturer, ipcMain, screen } = electron;

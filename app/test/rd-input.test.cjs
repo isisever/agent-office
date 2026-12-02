@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { createInjector, mapKey, toGlobal, accessibilityTrusted } = require('../src/rd-input');
 const { createClipSync } = require('../src/rd-clip');
-const { FRAME, packFrame, FrameReader, InputLimiter } = require('../src/rd-core');
+const { FRAME, FrameReader, InputLimiter } = require('../src/rd-core');
 
 function fakeNative() {
   const calls = [];
@@ -142,7 +142,6 @@ test('createHostInput injects mapped input, mirrors the clipboard both ways and 
   const native = { move() {}, button() {}, wheel() {}, text() {}, setFlags: (m) => calls.push(['flags', m]), key: (...a) => calls.push(['key', ...a]) };
   let clipText = 'start';
   const clipboard = { readText: () => clipText, writeText: (t) => { clipText = t; } };
-  const timers = [];
   const electron = { clipboard, screen: { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 100, height: 100 } }) } };
   const h = createHostInput({ electron, stream: { send: (t, p) => sent.push([t, p.toString()]) }, native, clipboard, viewerOs: process.platform === 'darwin' ? 'win32' : 'darwin' });
   h.onInputEvent({ k: 'key', down: true, code: 'KeyC', mods: 8 });

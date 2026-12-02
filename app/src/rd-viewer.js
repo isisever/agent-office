@@ -7,7 +7,7 @@ const { auditLogger } = require('./rd-host');
 
 const RENDERER = path.join(__dirname, '..', 'renderer');
 
-/** @returns {{ close(): void, win: any }} */
+/** @returns {Promise<{ close(): void, win: any }>} */
 async function openViewer({ stream, electron, title, onClosed, hostOs, sync = true }) {
   const { BrowserWindow, ipcMain } = electron;
   const win = new BrowserWindow({ width: 1280, height: 760, title, backgroundColor: '#000', webPreferences: { preload: path.join(RENDERER, 'rd-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
@@ -58,7 +58,7 @@ function createViewer(deps) {
       live = { id: r.id, peer: name, close: v.close };
       audit(`rd start id=${r.id} peer=${name} pub=${String(pub).slice(0, 12)} role=viewer`);
       return { ok: true };
-    } catch (e) { link.rdEnd(r.id, 'error'); return { ok: false, reason: 'error' }; }
+    } catch { link.rdEnd(r.id, 'error'); return { ok: false, reason: 'error' }; }
   }
   return { connect, active: () => Boolean(live), end: () => { if (live) link.rdEnd(live.id, 'user'); } };
 }
