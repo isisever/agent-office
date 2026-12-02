@@ -12,7 +12,7 @@ import {
   factsLine,
   factsSeed,
   isRefusedCall,
-  isVoiceConfirm,
+  isVoiceStop,
   REPEAT_DENY_TEXT,
   repeatNote,
   verifyBlock,
@@ -1417,7 +1417,7 @@ async function nestedOf($: EngineInterface): Promise<boolean> {
 async function guardStop<R extends { block?: string }>($: EngineInterface, e: StopInput, answer: R, isJudged: boolean): Promise<R> {
   if (answer.block || isNested) return answer
   // a voice turn that waits for the person's "yes" is never pushed on (harness.ts isVoiceConfirm)
-  if (isVoiceConfirm(typeof e.last_assistant_message === 'string' ? e.last_assistant_message : '')) return answer
+  if (isVoiceStop('', typeof e.last_assistant_message === 'string' ? e.last_assistant_message : '')) return answer
   // the verification gate first (no model call); a stop it blocks is not judged again
   const unverified = verifyOn && !e.agent_id && !isWaiting(e) ? verifyBlock('', e) : undefined
   if (unverified) return { ...answer, block: unverified }
@@ -1751,7 +1751,7 @@ export const register: Register = on => {
     // a notice the plugin submitted (v3.129) wakes the boss but is not the person's prompt: the verify block count stays
     const isOwnNotice = noticeTexts.delete(e.text)
     if (e.origin?.kind !== 'task-notification') {
-      if (!isOwnNotice) verifyPrompt()
+      if (!isOwnNotice) verifyPrompt(e.text)
       isBriefReminded = false
       // one boss (v3.35): a dispatched task opens (marker, or the id the app recorded before typing); a task with
       // another id closes one still open as partial. The person's own prompt keeps it open and followed (v3.89), so
