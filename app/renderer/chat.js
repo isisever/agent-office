@@ -102,7 +102,7 @@ function textBody(text) {
 
 /**
  * @param {HTMLElement} el the pane's chat host
- * @param {{ ptyId: string, onTerminal: () => void, onCommand?: (how: 'moved' | 'typed', text: string) => void, screen: () => string[], source?: { read: (cursor: any) => Promise<any>, send?: (text: string) => Promise<boolean> } | null }} opts
+ * @param {{ ptyId: string, onTerminal: () => void, onCommand?: (how: 'moved' | 'typed', text: string) => void, screen: () => string[], member?: { name: string, role?: string, avatar?: any } | null, source?: { read: (cursor: any) => Promise<any>, send?: (text: string) => Promise<boolean> } | null }} opts
  *   onTerminal: the person wants the terminal; onCommand (v3.117): a command with a screen of its own was started in the
  *   tab's terminal ('moved': a GUI tab restarted there; 'typed'); screen: the tab's terminal screen lines; source (v3.100): another
  *   place the items come from (read answers like chat:read), shown read-only: no input, no menu buttons, no reply
