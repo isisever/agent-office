@@ -4389,3 +4389,12 @@ No new frame or op. Cap `workers-closed` (added to `W.CTL_CAPS`, sent in the des
 - **Closed list.** `rememberClosed` stores `{ closed: true }` in `studioRecent` with the session's id (falling back to the live session of the tab when no `lastSid` is known) and `STU.closedEntry` titles it by the session itself (custom name, live title, first prompt) before the tab label. `listSessions` returns them as the project's `closed`; the project shows `Closed sessions (N)` also while it has open sessions.
 - **Titles are per session.** A session id is shown by one tab only (`STU.claimSession`, first tab owns it until it ends); `listSessions` also drops a duplicate id, so two rows never show one title.
 - **Pin order.** Only projects are pinned (not single sessions). A pinned project stays inside its own group and is sorted first there, in pin order (`pinSections`); there is no separate Pinned section. Pinned rows carry a pin marker (`.st-pin`).
+
+## Stop ops (cap `stop-ops`)
+
+A phone that advertises `ctl2` and `stop-ops` may stop running work of one project (never HQ or personal workspaces).
+
+- `{ t: 'ctl-stop-task', id, project, task }`: stop one session (`task` = its session id or tab id) or, for a worker id, the one session that owns running workers.
+- `{ t: 'ctl-stop-all', id, project }`: stop every busy turn and running worker of that project only.
+- Ack: `{ t: 'ctl-ack', id, op: 'stop-task' | 'stop-all', status: 'done' | 'rejected', reason? }`; reasons: `unknown-project`, `engine`, `not-running`, `rate-limited`, `failed`.
+- Desktop mechanism: GUI tabs `interrupt()`, terminal tabs get Esc (same as `ctl-stop`, which is unchanged).
