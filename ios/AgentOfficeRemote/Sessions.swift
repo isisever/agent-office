@@ -15,12 +15,14 @@ struct ProjectView: View {
   private var recent: [ProjectSession] { detail.sessions.filter { !$0.running && !$0.sleeping && !$0.closed && ($0.workerList.contains { $0.state == "running" } || ($0.canOpen && !$0.today)) } }
   private var inactive: [ProjectSession] { detail.sessions.filter { $0.sleeping && !$0.running && !$0.closed } }
   @State private var showInactive = false
-  @State private var showClosed = false
+  @State private var showClosed = UserDefaults.standard.bool(forKey: "uiClosed")   // demo/screenshot hook: expand and scroll to Closed sessions
+  @State private var stopAllAsk = UserDefaults.standard.bool(forKey: "uiStopAll")   // demo/screenshot hook: show the Stop all confirmation
   @State private var closeTarget: ProjectSession?
 
   private var closeConfirmShown: Binding<Bool> { Binding(get: { closeTarget != nil }, set: { if !$0 { closeTarget = nil } }) }
 
   var body: some View {
+    ScrollViewReader { proxy in
     ScrollView {
       VStack(alignment: .leading, spacing: Space.m) {
         if !link.isOnline { OfflineBanner(text: "Offline. Showing the last known state.") }
@@ -60,14 +62,21 @@ struct ProjectView: View {
           if !recent.isEmpty || !inactive.isEmpty { sectionTitle("Recent"); ForEach(recent) { row($0) } }
           if !inactive.isEmpty { inactiveGroup }
           if detail.closedTotal > 0 { closedGroup }
+          Color.clear.frame(height: 1).id("closedEnd")
         }
         }
       }
       .padding(.horizontal, Space.l).padding(.bottom, Space.xl)
     }
+    .onAppear { if UserDefaults.standard.bool(forKey: "uiClosed") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { withAnimation { proxy.scrollTo("closedEnd", anchor: .bottom) } } } }
+    }
     .dismissKeyboardOnTapOutside()
     .background(Theme.background)
     .refreshable { await link.refreshProject(projectId) }
+    .confirmationDialog(running.count == 1 ? "Stop 1 running session?" : "Stop \(running.count) running sessions?", isPresented: $stopAllAsk, titleVisibility: .visible) {
+      Button("Stop all", role: .destructive) { link.stopAll(projectId) }
+      Button("Cancel", role: .cancel) {}
+    }
     .confirmationDialog("Close this session?", isPresented: closeConfirmShown, titleVisibility: .visible, presenting: closeTarget) { s in
       Button("Close session", role: .destructive) { link.closeSession(projectId, s.id) }
       Button("Cancel", role: .cancel) {}
@@ -77,7 +86,7 @@ struct ProjectView: View {
     .navigationDestination(isPresented: $showFirst) {
       if let s = running.first ?? detail.sessions.first(where: { !$0.sleeping && $0.canOpen }) { SessionView(link: link, projectId: projectId, sid: s.main ? nil : s.id, title: s.title) }
     }
-    .onAppear { showClosed = UserDefaults.standard.bool(forKey: "closedOpen." + projectId) }
+    .onAppear { showClosed = UserDefaults.standard.bool(forKey: "closedOpen." + projectId) || UserDefaults.standard.bool(forKey: "uiClosed") }
     .onChange(of: showClosed) { UserDefaults.standard.set($0, forKey: "closedOpen." + projectId) }
     .onAppear { link.requestProject(projectId) }
     .onAppear { link.projectVisible(projectId, true) }
@@ -91,6 +100,10 @@ struct ProjectView: View {
         Text(p.status == "working" ? (p.tool ?? "") : "").font(.footnote).foregroundColor(Theme.muted).lineLimit(1)
       }
       Spacer()
+      if link.stopSupported && !running.isEmpty {
+        Button(role: .destructive) { stopAllAsk = true } label: { Label("Stop all", systemImage: "stop.circle") }
+          .font(.footnote.weight(.semibold)).buttonStyle(.bordered).tint(Theme.danger)
+      }
       ConnectionBadge(state: link.state)
     }
   }
@@ -188,6 +201,10 @@ struct ProjectView: View {
           Text(s.running ? String(localized: "Running") : relativeTime(s.date)).font(.caption).foregroundColor(s.running ? Theme.working : Theme.muted)
         }
         Spacer(minLength: 0)
+        if s.running && link.stopSupported {
+          Button { link.stopTask(projectId, s.id) } label: { Image(systemName: "stop.circle.fill").font(.title3).foregroundColor(Theme.danger) }
+            .buttonStyle(.borderless).accessibilityLabel("Stop session")
+        }
         if s.canOpen { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted) }
       }
       .card()

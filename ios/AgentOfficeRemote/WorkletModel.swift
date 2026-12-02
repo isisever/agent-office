@@ -272,6 +272,7 @@ final class WorkletModel: ObservableObject {
   private var pending = Data()
   private var openIds: [String: String] = [:]          // stream key -> the sess-open request id
   private var olderBuf: [String: (rid: String, st: Stream)] = [:]   // stream key -> the frames of the older page being received
+  @Published private(set) var stopSupported = false    // the desktop advertised cap 'stop-ops'
   @Published private(set) var closeSupported = false   // the desktop advertised cap 'sess-close-op'
   @Published private(set) var olderSupported = false   // the desktop advertised cap 'sess-older'
   private var wanted: [String: (project: String, sid: String?)] = [:]
@@ -685,6 +686,18 @@ final class WorkletModel: ObservableObject {
     request(PendingAck(op: "stop", project: project), ["t": "ctl-stop", "project": project], busyKey: "stop:\(project)")
   }
 
+  /// Stops one running session (cap stop-ops).
+  func stopTask(_ project: String, _ task: String) {
+    guard isOnline, stopSupported, !busy.contains("stop-task:\(task)") else { return }
+    request(PendingAck(op: "stop-task", project: project), ["t": "ctl-stop-task", "project": project, "task": task], busyKey: "stop-task:\(task)")
+  }
+
+  /// Stops everything running in one project (cap stop-ops).
+  func stopAll(_ project: String) {
+    guard isOnline, stopSupported, !busy.contains("stop-all:\(project)") else { return }
+    request(PendingAck(op: "stop-all", project: project), ["t": "ctl-stop-all", "project": project], busyKey: "stop-all:\(project)")
+  }
+
   /// Closes one non-running session on the Mac (cap sess-close-op); the project list is asked again when the Mac answers.
   func closeSession(_ project: String, _ sid: String) {
     guard isOnline, closeSupported, !busy.contains("close:\(project)") else { return }
@@ -769,6 +782,10 @@ final class WorkletModel: ObservableObject {
       busy.remove("vpn:\(a.project)")
       vpnIssue = status == "rejected" && a.op == "vpn-code" ? WorkletModel.vpnRefusal(reason) : nil
       if status != "rejected" { vpnRequests.removeAll { $0.id == a.project } }
+    case "stop-task", "stop-all":
+      busy = busy.filter { !$0.hasPrefix("stop-task:") && $0 != "stop-all:\(a.project)" }
+      if isDemo { return }
+      requestProject(a.project)
     case "close":
       busy.remove("close:\(a.project)")
       if isDemo, status != "rejected" { return }
@@ -950,6 +967,7 @@ final class WorkletModel: ObservableObject {
     case "peer-caps":
       olderSupported = (msg["caps"] as? [String] ?? []).contains("sess-older")
       closeSupported = (msg["caps"] as? [String] ?? []).contains("sess-close-op")
+      stopSupported = (msg["caps"] as? [String] ?? []).contains("stop-ops")
     case "sess-end":
       guard let id = msg["id"] as? String, let key = openIds.first(where: { $0.value == id })?.key else { return }
       openIds[key] = nil
@@ -1058,7 +1076,7 @@ final class WorkletModel: ObservableObject {
   private func resetData() {
     projects = []; groups = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; queuedSend = [:]; queuedById = [:]; waitingAcks = [:]; busy = []
     vpnRequests = []; vpnIssue = nil
-    outbox = []; reports = []; reportsLoaded = false; openIds = [:]; olderBuf = [:]; olderSupported = false; closeSupported = false; wanted = [:]; watched = [:]; pendingAcks = [:]
+    outbox = []; reports = []; reportsLoaded = false; openIds = [:]; olderBuf = [:]; olderSupported = false; closeSupported = false; stopSupported = false; wanted = [:]; watched = [:]; pendingAcks = [:]
     keepTask?.cancel(); keepTask = nil
   }
 
@@ -1077,6 +1095,7 @@ final class WorkletModel: ObservableObject {
       if scene == "error" { pairError = "expired" }
       return
     }
+    closeSupported = true; stopSupported = true
     paired = PairedDesktop(["pub": String(repeating: "a", count: 64), "secret": String(repeating: "b", count: 64), "name": "Studio MacBook Pro"])
     state = "online"
     projects = [
