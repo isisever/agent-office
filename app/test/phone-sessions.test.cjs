@@ -248,3 +248,22 @@ test("cap 'sess-agent' is advertised; sess-open takes only a plain worker id and
   assert.equal(CHAT.agentFile('/h/s.jsonl', 'a1b2c3'), '/h/s/subagents/agent-a1b2c3.jsonl');
   assert.equal(CHAT.agentFile('/h/s.jsonl', '../x'), null);
 });
+
+test('Studio worker resolver (CHAT.workerFile): worker file, parent fallback, no path from a bad id or session', () => {
+  const CHAT = require('../src/chat.js');
+  const os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-worker-'));
+  try {
+    fs.writeFileSync(path.join(dir, 's1.jsonl'), '{}\n');
+    fs.mkdirSync(path.join(dir, 's1', 'subagents'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 's1', 'subagents', 'agent-a1b2c3.jsonl'), '{}\n');
+    assert.deepEqual(CHAT.workerFile([dir], 's1', 'a1b2c3'), { file: path.join(dir, 's1', 'subagents', 'agent-a1b2c3.jsonl'), agent: true });
+    assert.deepEqual(CHAT.workerFile([dir], 's1', 'zzz'), { file: path.join(dir, 's1.jsonl'), agent: false });   // missing worker file: the parent
+    assert.deepEqual(CHAT.workerFile([dir], 's1', '../x'), { file: path.join(dir, 's1.jsonl'), agent: false });
+    assert.equal(CHAT.workerFile([dir], '../s1', 'a1b2c3'), null);
+    assert.equal(CHAT.workerFile([dir], 'nope', 'a1b2c3'), null);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.ok(/ipcMain\.handle\('studio:workerRead'/.test(main) && /CHAT\.workerFile\(/.test(main));
+  assert.ok(/workerRead:/.test(fs.readFileSync(path.join(__dirname, '../preload.js'), 'utf8')));
+});

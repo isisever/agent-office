@@ -217,6 +217,23 @@ function agentFile(transcript, agentId) {
   return path.join(agentsDir(transcript), `agent-${agentId}.jsonl`);
 }
 /**
+ * Studio: a finished worker's own transcript. Looks the session up in the project's history folders and builds the
+ * worker file only through agentFile; a missing worker file falls back to the parent session (agent: false).
+ * @param {string[]} dirs @param {string} sessionId @param {string} agentId
+ * @returns {{ file: string, agent: boolean } | null}
+ */
+function workerFile(dirs, sessionId, agentId, fsm = fs) {
+  if (typeof sessionId !== 'string' || !SID_FILE_RE.test(`${sessionId}.jsonl`)) return null;
+  const isFile = (f) => { try { return fsm.statSync(f).isFile(); } catch { return false; } };
+  for (const dir of new Set(Array.isArray(dirs) ? dirs : [])) {
+    const parent = path.join(dir, `${sessionId}.jsonl`);
+    if (!isFile(parent)) continue;
+    const f = agentFile(parent, agentId);
+    return f && isFile(f) ? { file: f, agent: true } : { file: parent, agent: false };
+  }
+  return null;
+}
+/**
  * The session's sub-agents → [{ id, toolUseId, description, type, state: 'running' | 'done' | 'stopped', tool,
  * detail, toolCount, at }], oldest first, at most AGENTS_MAX. workers: the plugin's session workers ({ id, doneAt?,
  * tool, detail, toolCount }); one without doneAt runs. Else a finished meta is done, a file written in the last
@@ -543,4 +560,4 @@ function linkOlder(file, req = {}, fsm = fs, opts = {}, page = PAGE) {
   return { items: out, head: h, done };
 }
 
-module.exports = { linkOlder, chatFileCurrent, stripHeading, sessionList, sessionInfo, sessionNames, AGENT_TOOLS, agentFile, chatAgents, IMAGES_MAX, IMAGE_MAX, cleanImages, TAIL, TAIL_MAX, PAGE, STEP_MAX, readChatOlder, TEXT_MAX, LINK_TOOL_DETAIL, linkItems, chatItems, readChat, lastAnswer, toolDetail, toolName, sendRefused, menuKeys };
+module.exports = { linkOlder, chatFileCurrent, stripHeading, sessionList, sessionInfo, sessionNames, AGENT_TOOLS, agentFile, workerFile, chatAgents, IMAGES_MAX, IMAGE_MAX, cleanImages, TAIL, TAIL_MAX, PAGE, STEP_MAX, readChatOlder, TEXT_MAX, LINK_TOOL_DETAIL, linkItems, chatItems, readChat, lastAnswer, toolDetail, toolName, sendRefused, menuKeys };

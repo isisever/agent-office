@@ -27,6 +27,7 @@ import { syncSelect, setProp } from './select-sync.js';
 import { remoteOpenArgs, acceptOpenRemote, OPEN_REMOTE_EVENT } from '../src/studio-remote-chat.mjs';
 import { remoteGroups, remoteState, machineTag, rowOpButtons } from '../src/studio-remote.mjs';
 import { mountRemoteView } from './remote-view.js';
+import { mountWorkerView } from './worker-view.js';
 
 const REFRESH_MS = 5000;   // v3.120 Studio UX: the rows' live state (working, waiting) and the header follow within 5 s
 const THEME_KEY = 'ao.studio.theme';   // Studio's own light / dark choice ('system' | 'light' | 'dark', this window only)
@@ -480,10 +481,19 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const next = Array.isArray(r?.deliveries) ? r.deliveries : [];
     if (JSON.stringify(next.map((d) => d.id + d.doneAt)) !== JSON.stringify(todayDeliveries.map((d) => d.id + d.doneAt))) { todayDeliveries = next; draw(); }
   }
+  const wview = api.studio?.workerRead ? mountWorkerView({ api, t, onChange: () => draw() }) : null;
+  /** A worker row: the worker's own transcript, read-only; the parent session opens instead when its file is missing. */
+  async function openWorker(/** @type {any} */ g, /** @type {any} */ d, /** @type {string} */ label) {
+    if (wview && d.id) {
+      const probe = await api.studio.workerRead(g.id, d.sessionId, String(d.id), null).catch(() => null);
+      if (probe?.agent) { picked = g.id; starting = false; teamPage.close(); wview.open({ projectId: g.id, sessionId: d.sessionId, agentId: String(d.id), label }); draw(); return; }
+    }
+    open(g.id, { sessionId: d.sessionId });
+  }
   function workerRow(/** @type {any} */ g, /** @type {any} */ d) {
     const label = String(d.description || '').replace(/\s+/g, ' ').trim() || d.type || t('studio.untitled');
     const ok = d.isOk !== false;
-    return el('div', { class: 'st-row st-session st-recent st-worker', title: `${label}\n${new Date(d.doneAt).toLocaleString()}`, ...(d.sessionId ? { onclick: () => open(g.id, { sessionId: d.sessionId }) } : {}) },
+    return el('div', { class: 'st-row st-session st-recent st-worker', title: `${label}\n${new Date(d.doneAt).toLocaleString()}`, ...(d.sessionId ? { onclick: () => openWorker(g, d, label) } : {}) },
       el('span', { class: ok ? 'st-check' : 'st-worker-failed', role: 'img', 'aria-label': t(ok ? 'studio.workerDone' : 'studio.workerFailed') }, ok ? icon('check', 11) : '!'),
       el('span', { class: 'st-title' }, label), el('span', { class: 'st-time' }, rel(d.doneAt)));
   }

@@ -8527,6 +8527,21 @@ ipcMain.handle('studio:open', (e, projectId, ref) => {
   startPty(P.tabPtyId(p.id, n), { sessionId: sid });
   return { ok: true, projectId: p.id, n };
 });
+// A finished worker's own transcript, read-only (Studio worker rows). Resolved like the phone's sess-open agent: the
+// session in this project's history folders, the worker file only through CHAT.agentFile; a missing worker file reads
+// the parent session instead (agent: false).
+ipcMain.handle('studio:workerRead', (e, projectId, sessionId, agentId, cursor) => {
+  if (!fromWin(e) || typeof projectId !== 'string') return { gone: true };
+  const p = P.findProject(state, projectId);
+  const sid = STU.validSessionId(sessionId);
+  if (!p || !sid) return { gone: true };
+  let dirs = [];
+  try { dirs = TIO.historyDirsOf(p.dir, A.accountOf(state, p).configDir, app.getPath('home')); } catch { return { gone: true }; }
+  const w = CHAT.workerFile(dirs, sid, agentId);
+  if (!w) return { gone: true };
+  const r = CHAT.readChat(w.file, cursor && typeof cursor === 'object' ? cursor : null, fs, w.agent ? { sidechain: true } : {});
+  return { ...r, sid: `${sid}|${w.agent ? agentId : ''}`, agent: w.agent };
+});
 /** The session a sleeping tab continues when it wakes, or ''. */
 const studioSid = (id, r) => STU.validSessionId(asleep.get(id)?.sessionId) || STU.validSessionId(r?.tab?.sessionId) || STU.validSessionId(lastSid.get(id));
 /** Only an extra Claude Code tab with a session, in the project's folder, not locked and with no open task (STU.closable). */
