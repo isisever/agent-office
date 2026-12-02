@@ -8597,6 +8597,17 @@ ipcMain.handle('voice:setSettings', async (e, p) => {
   if (!next.enabled) voice?.stop();
   return { ...next, status: await voiceApi().status() };
 });
+// a recording does not outlive the page that started it: a reload, a navigation or a closed window drops it
+const voiceRecWatched = new WeakSet();
+let voiceRecId = '';
+function voiceRecOwner(wc, id) {
+  voiceRecId = id;
+  if (voiceRecWatched.has(wc)) return;
+  voiceRecWatched.add(wc);
+  const drop = () => { if (voiceRecId) voice?.cancel(voiceRecId); voiceRecId = ''; };
+  wc.on('destroyed', drop);
+  wc.on('did-start-navigation', (_ev, _url, _inPlace, isMainFrame) => { if (isMainFrame !== false) drop(); });
+}
 ipcMain.handle('voice:start', async (e) => {
   if (!fromWin(e)) return { ok: false, error: 'failed' };
   if (!voiceSettings().enabled) return { ok: false, error: 'off' };
@@ -8604,7 +8615,9 @@ ipcMain.handle('voice:start', async (e) => {
     const ok = await systemPreferences.askForMediaAccess('microphone').catch(() => false);
     if (!ok) return { ok: false, error: 'mic-denied' };
   }
-  return { ok: true, id: voiceApi().begin() };   // replaces any recording still open
+  const id = voiceApi().begin();   // replaces any recording still open
+  voiceRecOwner(e.sender, id);
+  return { ok: true, id };
 });
 ipcMain.on('voice:chunk', (e, id, data) => { if (fromWin(e) && typeof id === 'string') voice?.chunk(id, data); });
 ipcMain.on('voice:cancel', (e, id) => { if (fromWin(e) && typeof id === 'string') voice?.cancel(id); });

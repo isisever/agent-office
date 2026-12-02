@@ -8,7 +8,7 @@
 import { t, hasText } from './i18n.js';
 import { fillAvatar } from './avatar-view.js';
 import { micButton } from './voice.js';
-import { orbButton } from './voice-conversation.js';
+import { orbButton, endConversationFor } from './voice-conversation.js';
 import { templatesButton } from './templates-ui.js';
 import { isFreeOption, liveStatus, openOnScreen, screenKey, mustUseTerminal } from '../src/tui-menu.mjs';
 import { slashQuery, matchCommands } from '../src/slash-match.mjs';
@@ -1539,6 +1539,6 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     paste: () => pasteFromMenu(),
     /** v3.112 a line under the input (why the Terminal button did not switch). */
     note: (text) => note(String(text || '')),
-    destroy() { mailCard.destroy(); offBash?.(); offVpnReq?.(); offVpnDone?.(); window.clearInterval(vpnTick); for (const id of bashRuns.keys()) api.chat.bashStop(id); shown = false; window.clearInterval(timer); window.clearInterval(menuTimer); document.removeEventListener('click', closeMore); el.remove(); },
+    destroy() { endConversationFor(ptyId); mailCard.destroy(); offBash?.(); offVpnReq?.(); offVpnDone?.(); window.clearInterval(vpnTick); for (const id of bashRuns.keys()) api.chat.bashStop(id); shown = false; window.clearInterval(timer); window.clearInterval(menuTimer); document.removeEventListener('click', closeMore); el.remove(); },
   };
 }

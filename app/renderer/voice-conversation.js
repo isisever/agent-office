@@ -187,6 +187,13 @@ function end() {
   unsubscribe = null;
 }
 
+/** The chat view for `id` is going away (a tab switch or a closed chat): its conversation ends with it. */
+export function endConversationFor(id) {
+  if (model.state !== 'off' && chatId === String(id)) end();
+}
+
+window.addEventListener('beforeunload', () => { if (model.state !== 'off') end(); });
+
 /** A click on the orb of `id`: start, barge in while speaking, or end. */
 function tap(id) {
   if (model.state === 'off' || model.state === 'error') { begin(id); return; }

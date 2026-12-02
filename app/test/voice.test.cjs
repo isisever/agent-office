@@ -484,3 +484,14 @@ test('normalizeSettings: convVoiceBargeIn is a boolean that defaults to false', 
   assert.equal(VC.normalizeSettings({ convVoiceBargeIn: true }).convVoiceBargeIn, true);
   assert.equal(VC.normalizeSettings({ convVoiceBargeIn: 'yes' }).convVoiceBargeIn, false);
 });
+
+test('a chat view that goes away ends its conversation; a reload or closed window drops the recording', () => {
+  const chat = fs.readFileSync(path.join(appDir, 'renderer', 'chat.js'), 'utf8');
+  assert.match(chat, /destroy\(\) \{ endConversationFor\(ptyId\);/);
+  const conv = fs.readFileSync(path.join(appDir, 'renderer', 'voice-conversation.js'), 'utf8');
+  assert.match(conv, /export function endConversationFor\(id\)/);
+  assert.match(conv, /addEventListener\('beforeunload'/);
+  const main = fs.readFileSync(path.join(appDir, 'main.js'), 'utf8');
+  assert.match(main, /wc\.on\('destroyed', drop\)/);
+  assert.match(main, /wc\.on\('did-start-navigation'/);
+});
