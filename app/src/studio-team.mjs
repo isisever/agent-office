@@ -49,6 +49,7 @@ export function teamGroups({ staff, presets = [], desks = [], projects = [], wai
       id: m.id,
       name: m.name || '',
       initials: initials(m.name),
+      avatar: m.avatar || null,
       role: roleOf(m, presets, lang).name,
       state: memberState(desks, m.id, waiting),
       desks: (desks || []).filter((d) => d.staffId === m.id && d.state !== 'off').map((d) => ({

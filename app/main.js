@@ -5108,12 +5108,36 @@ function restartMemberDesks(memberId) {
     if (sid) startPty(pid, { sessionId: sid, resume: true });
   }
 }
+const AV = require('./src/avatar-core.js');
+const avatarDir = () => path.join(app.getPath('userData'), 'team-avatars');
+/** Pick an image, re-encode it to a 256x256 JPEG <= 40 KB (no EXIF) and store it by content hash. → { ok, hash } */
+ipcMain.handle('staff:avatar-pick', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'heic', 'gif'] }] });
+  if (r.canceled || !r.filePaths[0]) return { ok: false, error: 'canceled' };
+  try {
+    if (require('node:fs').statSync(r.filePaths[0]).size > AV.PHOTO_INPUT_MAX) return { ok: false, error: 'too-large' };
+    const img = nativeImage.createFromPath(r.filePaths[0]);
+    const { width, height } = img.getSize();
+    const side = Math.min(width, height);
+    const square = side > 0 ? img.crop({ x: Math.floor((width - side) / 2), y: Math.floor((height - side) / 2), width: side, height: side }) : img;
+    const enc = AV.encodePhoto(square);
+    if (!enc) return { ok: false, error: 'unreadable' };
+    return { ok: true, hash: AV.storePhoto(avatarDir(), enc) };
+  } catch { return { ok: false, error: 'unreadable' }; }
+});
+/** A stored photo as a data URL ('' when the file is gone: the renderer falls back to initials). */
+ipcMain.handle('staff:avatar-data', (_e, hash) => {
+  try { const p = AV.photoPath(avatarDir(), hash); return p ? `data:image/jpeg;base64,${require('node:fs').readFileSync(p).toString('base64')}` : ''; } catch { return ''; }
+});
 ipcMain.handle('staff:save', (_e, form) => {
   if (!stateWritable) return { ok: false, error: 'state' };
+  // avatar photos live in the desktop store only: a form can name a hash that exists there, nothing else
+  if (form?.avatar?.kind === 'photo' && !AV.photoExists(avatarDir(), form.avatar.hash)) delete form.avatar;
   const before = (state.staff || []).find((m) => m.id === form?.id);
   const r = ST.saveMember(state.staff || [], form && typeof form === 'object' ? form : {}, staffKnown());
   if (!r.staff) return { ok: false, error: r.error };
   commit({ ...state, staff: r.staff });
+  AV.prunePhotos(avatarDir(), r.staff);
   // the member's role, packs, account, tools or projects changed: its idle desks restart in their conversation (new
   // role file and packs at start); busy ones get them at their next start. v3.124: a department label alone restarts nothing
   if (ST.deskRestartNeeded(before, r.member)) restartMemberDesks(r.member.id);

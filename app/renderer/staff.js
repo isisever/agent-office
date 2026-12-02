@@ -4,6 +4,8 @@
 import { roleOf, byDepartment, deptLabel, groupRoles, DEPARTMENTS, staffModelChoices } from '../src/staff-view.mjs';
 import { bossModelChoices } from '../src/engine-caps.mjs';
 import { sidebarTeam } from '../src/team-view.mjs';
+import { avatarPicker } from './avatar-view.js';
+import { initials } from '../src/studio-team.mjs';
 
 const hueOf = (s) => { let x = 7; for (const c of String(s)) x = (Math.imul(x, 31) + c.charCodeAt(0)) >>> 0; return x % 360; };
 
@@ -287,6 +289,7 @@ export function openMemberEditor(c) {
   const mailBox = h('div', { class: 'sb-scope-list sb-staff-mail' }, ...(mailList.length ? mailList.map((a) => h('label', {},
     h('input', { type: 'checkbox', checked: mailPick.has(a.id), onchange: (e) => { if (e.target.checked) mailPick.add(a.id); else mailPick.delete(a.id); personalMail.hidden = mailPick.size === 0; } }),
     ' ', a.label, h('span', { class: 'sb-dim' }, ` · ${a.address}`))) : [h('span', { class: 'sb-field-hint' }, t('staff.mailNone'))]));
+  const avatarState = { avatar: m?.avatar || null };
   const err = h('div', { class: 'sb-note warn', hidden: true });
   const save = h('button', {
     class: 'sb-btn primary', onclick: async () => {
@@ -297,6 +300,7 @@ export function openMemberEditor(c) {
         skillPacks: Object.fromEntries([...packPick].filter(([, v]) => v !== 'inherit').map(([id, v]) => [id, v === 'on'])),
         tools: [...toolPick],
         leanMcp: leanMcp.checked,
+        avatar: avatarState.avatar,
         projects: all.checked ? 'all' : boxes.filter((b) => b.checked).map((b) => b.value),
       };
       save.disabled = true;
@@ -316,6 +320,7 @@ export function openMemberEditor(c) {
     },
   }, t('staff.remove')) : null;
   c.openModal(m ? t('staff.editTitle', { name: m.name }) : t('staff.addTitle'), [
+    field(t('staff.avatar'), avatarPicker({ h, t, state: avatarState, initials: initials(m?.name || '') }), t('staff.avatarHint')),
     field(t('staff.name'), name),
     field(t('staff.role'), role), roleBox,
     field(t('staff.department'), dept, t('staff.departmentHint')), deptList,

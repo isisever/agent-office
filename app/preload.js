@@ -76,6 +76,8 @@ contextBridge.exposeInMainWorld('agentOffice', {
   staff: {
     list: () => ipcRenderer.invoke('staff:list'),           // → { teamMode, presets: RoleDef[], staff: Staff[] }
     save: (form) => ipcRenderer.invoke('staff:save', form), // add (no id) or edit → { ok, member } | { ok: false, error: 'name' | 'role' | 'name-used' | 'too-many' | 'state' }
+    avatarPick: () => ipcRenderer.invoke('staff:avatar-pick'),   // Phase 1 avatars: file picker → { ok, hash } | { ok: false, error }
+    avatarData: (hash) => ipcRenderer.invoke('staff:avatar-data', hash),   // → data URL or ''
     remove: (id) => ipcRenderer.invoke('staff:remove', id), // → { ok } | { ok: false, error: 'unknown' }
     desk: (projectId, staffId) => ipcRenderer.invoke('staff:desk', projectId, staffId),   // v3.83 opens (and starts) the member's desk → { ok, id } | { ok: false, error }
     personal: (staffId) => ipcRenderer.invoke('staff:personal', staffId),   // v3.83 amendment: opens the member's personal workspace desk (made on first use)
