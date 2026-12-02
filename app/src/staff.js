@@ -155,7 +155,47 @@ function normalizeMember(raw, { projectIds = null, accountIds = null, presetIds 
     ...(Object.keys(packMap(raw.skillPacks)).length ? { skillPacks: packMap(raw.skillPacks) } : {}), ...(tools.length ? { tools } : {}), ...(raw.leanMcp === true ? { leanMcp: true } : {}), ...(mail.length ? { mail } : {}), projects,
     ...(Object.keys(personalDraft(raw.personal)).length ? { personal: personalDraft(raw.personal) } : {}),
     ...(sanitizeAvatar(raw.avatar) ? { avatar: sanitizeAvatar(raw.avatar) } : {}),
+    ...permissionFields(raw, projects, projectIds),
   };
+}
+
+// ---------- per-member approval mode and tool limits (Office Team phase 2) ----------
+// `approval` caps (or, for a confirmed 'full', raises) the permission level a member's desks run with; `deny` removes
+// tool groups; `fullOk` lists the project ids the owner explicitly confirmed for 'full'. None of these restart a
+// running desk (deskRestartNeeded ignores them): they apply on the desk's next start.
+const APPROVALS = ['inherit', 'ask', 'edits', 'full'];
+const DENY_GROUPS = ['bash', 'web', 'edit', 'mcp'];
+/** The launch tool names each deny group removes (`--disallowedTools`). */
+const DENY_TOOLS = { bash: ['Bash'], web: ['WebFetch', 'WebSearch'], edit: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'], mcp: ['mcp__*'] };
+const LEVEL_RANK = { ask: 0, edits: 1, full: 2 };
+/** Unknown values are dropped; defaults (inherit, no limits, nothing confirmed) are not stored. @param {any} raw @param {string[] | 'all'} projects */
+function permissionFields(raw, projects, projectIds = null) {
+  const approval = APPROVALS.includes(raw.approval) && raw.approval !== 'inherit' ? raw.approval : '';
+  const deny = DENY_GROUPS.filter((g) => Array.isArray(raw.deny) && raw.deny.includes(g));
+  const fullOk = approval === 'full'
+    ? [...new Set((Array.isArray(raw.fullOk) ? raw.fullOk : []).filter((id) => typeof id === 'string' && PROJECT_ID_RE.test(id) && (!projectIds || projectIds.includes(id)) && (projects === 'all' || projects.includes(id))))]
+    : [];
+  return { ...(approval ? { approval } : {}), ...(deny.length ? { deny } : {}), ...(fullOk.length ? { fullOk } : {}) };
+}
+/** A project's own level: Full access, Auto-approve (the manager answers prompts) or ask. @param {any} project */
+const projectLevel = (project) => (project?.skipPermissions === true ? 'full' : project?.autoApprove === true ? 'edits' : 'ask');
+/**
+ * The level a member's desk runs with in a project: the stricter of the member's choice and the project's own level,
+ * except that a member's 'full' applies only in a project whose id the owner confirmed (`fullOk`); an unconfirmed
+ * 'full' is the same as 'inherit'. 'all' projects confirm nothing by themselves.
+ * @param {any} member @param {'ask' | 'edits' | 'full'} level the project's own level @param {string} projectId
+ * @returns {'ask' | 'edits' | 'full'}
+ */
+function effectiveApproval(member, level, projectId) {
+  const a = member?.approval;
+  if (a === 'full') return Array.isArray(member.fullOk) && member.fullOk.includes(projectId) ? 'full' : level;
+  if (a === 'ask' || a === 'edits') return LEVEL_RANK[a] < LEVEL_RANK[level] ? a : level;
+  return level;
+}
+/** `--disallowedTools` arguments for the member's tool limits, or []. @param {any} member */
+function denyArgs(member) {
+  const tools = (Array.isArray(member?.deny) ? member.deny : []).flatMap((g) => DENY_TOOLS[g] || []);
+  return tools.length ? ['--disallowedTools', ...new Set(tools)] : [];
 }
 
 // ---------- the personal workspace's settings before it exists (v3.88) ----------
@@ -235,8 +275,13 @@ function deskPermissions(project, member, projects) {
 function withMemberPermissions(project, member, projects) {
   if (!project || !member || project.staffOwner) return project;
   const d = deskPermissions(project, member, projects);
+  // phase 2: the member's approval cap (or confirmed Full) on top
+  const eff = effectiveApproval(member, projectLevel({ skipPermissions: d.skipPermissions, autoApprove: d.autoApprove }), project.id);
+  d.skipPermissions = eff === 'full';
+  d.autoApprove = eff === 'edits' && d.autoApprove;
   if (d.skipPermissions === (project.skipPermissions === true) && d.autoApprove === (project.autoApprove === true)) return project;
-  return { ...project, ...(d.skipPermissions ? { skipPermissions: true } : {}), ...(d.autoApprove ? { autoApprove: true } : {}) };
+  const { skipPermissions: _s, autoApprove: _a, ...rest } = project;
+  return { ...rest, ...(d.skipPermissions ? { skipPermissions: true } : {}), ...(d.autoApprove ? { autoApprove: true } : {}) };
 }
 /** What HQ reads next to the refusal `staff-not-allowed` (the reason code itself is unchanged). */
 const NOT_ALLOWED_HINT = 'The member is not assigned to that project. The person can assign it in the member\'s settings (TEAM panel, edit the member, Projects); tell them so.';
@@ -348,6 +393,8 @@ function deskRestartNeeded(before, after) {
   const pick = (m) => JSON.stringify([m.name, m.role, packMap(m.skillPacks), m.accountId || '', m.tools || [], m.leanMcp === true, m.mail || [], m.projects, m.model || '', m.fallbackModel || '']);
   return pick(before) !== pick(after);
 }
+/** An 'edits' desk in a project whose own level is Full starts in acceptEdits instead of bypass. @param {any} member @param {any} project */
+const memberEditsArgs = (member, project) => (effectiveApproval(member, projectLevel(project), project?.id) === 'edits' && project?.skipPermissions === true ? ['--permission-mode', 'acceptEdits'] : []);
 const removeMember = (staff, id) => (Array.isArray(staff) ? staff : []).filter((m) => m.id !== id);
 
 /** A project removed from this machine leaves every member's list ('all' stays 'all'). */
@@ -550,6 +597,6 @@ function routeMember(member, project, staff, defs) {
 module.exports = {
   routesToBoss, routeMember, roleMatchScore,
   personalDraft, deskPermissions, deskModel, isOverloadText, picksAfterModelPlan, withMemberPermissions, personalTarget, setPersonalDraft, takePersonalDraft, routePersonalSetting, applyPersonalDraft, NOT_ALLOWED_HINT,
-  STAFF_MAX, DEPARTMENTS, packMap, normalizeCustomRole, normalizeCustomRoles, customRoleFile, saveCustomRole, removeCustomRole, normalizeRoleDef, loadRoles, roleValue, normalizeMember, normalizeStaff, newStaffId, saveMember, deskRestartNeeded, removeMember,
+  STAFF_MAX, DEPARTMENTS, packMap, normalizeCustomRole, normalizeCustomRoles, customRoleFile, saveCustomRole, removeCustomRole, normalizeRoleDef, loadRoles, roleValue, normalizeMember, normalizeStaff, newStaffId, saveMember, deskRestartNeeded, APPROVALS, DENY_GROUPS, effectiveApproval, projectLevel, denyArgs, memberEditsArgs, removeMember,
   dropProject, dropAccount, mayWork, personalOf, memberRole, deskWorktree, appMadeWorktree, deskWaits, deskWaitsFor, createKeyedLock, deskRoleFile, teamRoster, staleRosterFiles, projectRosterFiles, ROSTER_MAX, machineStaff, findMember,
 };

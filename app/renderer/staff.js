@@ -290,6 +290,27 @@ export function openMemberEditor(c) {
     h('input', { type: 'checkbox', checked: mailPick.has(a.id), onchange: (e) => { if (e.target.checked) mailPick.add(a.id); else mailPick.delete(a.id); personalMail.hidden = mailPick.size === 0; } }),
     ' ', a.label, h('span', { class: 'sb-dim' }, ` · ${a.address}`))) : [h('span', { class: 'sb-field-hint' }, t('staff.mailNone'))]));
   const avatarState = { avatar: m?.avatar || null };
+  // phase 2: approval mode, tool limits and per-project Full confirmation (all apply on the desk's next start)
+  const approval = h('select', { class: 'sb-select' }, ...['inherit', 'ask', 'edits', 'full'].map((v) => h('option', { value: v, selected: (m?.approval || 'inherit') === v }, t(`staff.approvalOpt.${v}`))));
+  const denyPick = new Set(Array.isArray(m?.deny) ? m.deny : []);
+  const denyBox = h('div', { class: 'sb-scope-list' }, ...['bash', 'web', 'edit', 'mcp'].map((g) => h('label', {},
+    h('input', { type: 'checkbox', checked: denyPick.has(g), onchange: (e) => { if (e.target.checked) denyPick.add(g); else denyPick.delete(g); } }), ' ', t(`staff.denyOpt.${g}`))));
+  const fullPick = new Set(Array.isArray(m?.fullOk) ? m.fullOk : []);
+  const fullBox = h('div', { class: 'sb-scope-list sb-staff-fullok' });
+  const drawFull = () => {
+    fullBox.replaceChildren();
+    fullBox.hidden = approval.value !== 'full';
+    if (fullBox.hidden) return;
+    const ids = all.checked ? c.projects.map((p) => p.id) : boxes.filter((b) => b.checked).map((b) => b.value);
+    fullBox.append(h('span', { class: 'sb-field-hint' }, t('staff.fullHint')));
+    for (const p of c.projects.filter((x) => ids.includes(x.id))) {
+      fullBox.append(h('label', {}, h('input', { type: 'checkbox', checked: fullPick.has(p.id), onchange: (e) => { if (e.target.checked) fullPick.add(p.id); else fullPick.delete(p.id); } }), ' ', t('staff.fullConfirm', { name: p.name })));
+    }
+  };
+  approval.addEventListener('change', drawFull);
+  all.addEventListener('change', drawFull);
+  for (const b of boxes) b.addEventListener('change', drawFull);
+  drawFull();
   const err = h('div', { class: 'sb-note warn', hidden: true });
   const save = h('button', {
     class: 'sb-btn primary', onclick: async () => {
@@ -301,6 +322,7 @@ export function openMemberEditor(c) {
         tools: [...toolPick],
         leanMcp: leanMcp.checked,
         avatar: avatarState.avatar,
+        approval: approval.value, deny: [...denyPick], fullOk: [...fullPick],
         projects: all.checked ? 'all' : boxes.filter((b) => b.checked).map((b) => b.value),
       };
       save.disabled = true;
@@ -328,6 +350,8 @@ export function openMemberEditor(c) {
     field(t('staff.model'), model, t('staff.modelHint')),
     field(t('staff.fallbackModel'), fallbackModel, t('staff.fallbackModelHint')),
     field(t('staff.projects'), scope, t('staff.projectsHint')),
+    field(t('staff.approvalMode'), approval, t('staff.approvalHint')), fullBox,
+    field(t('staff.toolLimits'), denyBox, t('staff.toolLimitsHint')),
     field(t('staff.mail'), mailBox, t('staff.mailHint')),
     ...(ps ? [h('div', { class: 'sb-field sb-staff-personal' }, h('span', { class: 'sb-field-label' }, t('staff.personal')), ...ps.controls,
       h('span', { class: 'sb-field-hint' }, t(ps.exists ? 'staff.personalHint' : 'staff.personalHintNew')), personalMail)] : []),

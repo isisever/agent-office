@@ -1081,6 +1081,24 @@
     "packSuggested": "suggested",
     "resetRole": "↺ Back to the preset",
     "resetRoleTitle": "Refill the role's fields from the preset",
+    "approvalMode": "Approval mode",
+    "approvalHint": "Applies on the desk's next start. The stricter of this and the project's mode wins; Full needs a confirmation per project.",
+    "fullHint": "Full access lets this member run anything without asking. Confirm each project:",
+    "fullConfirm": "Allow Full access in {name}",
+    "toolLimits": "Tool limits",
+    "toolLimitsHint": "Checked tools are removed from this member's desks. Applies on the desk's next start.",
+    "approvalOpt": {
+      "inherit": "Same as the project",
+      "ask": "Ask for everything",
+      "edits": "Accept edits",
+      "full": "Full access (confirm per project)"
+    },
+    "denyOpt": {
+      "bash": "No shell commands",
+      "web": "No web access",
+      "edit": "No file edits",
+      "mcp": "No MCP tools"
+    },
     "applyNote": "Changes reach the member's desks: idle ones restart in their conversation, busy ones get them at their next start.",
     "personal": "Personal",
     "personalHint": "Settings of this member's personal workspace (its own folder for work outside any project). They work like a project's settings and are applied when you save.",

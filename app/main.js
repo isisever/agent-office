@@ -101,6 +101,7 @@ const TMA = require('./src/teammate-actions.js');
 const HO = require('./src/hq-order.js');
 const CH = require('./src/hq-chain.js');
 const DR = require('./src/desk-rules.js');
+const DI = require('./src/desk-isolation.js');
 const ROUT = require('./src/routines.js');
 const KA = require('./src/keep-awake.js');
 const SL = require('./src/screen-lock.js');
@@ -1541,7 +1542,12 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // its --mcp-config file (no claude.ai connectors, no account servers: none of them could send mail behind the outbox)
   const guarded0 = mailGuarded ? MG.guardSettings(settings, Object.keys(readJson(prepared.mcpConfig || '')?.mcpServers || {}).filter((n) => n !== MMCP.SERVER_NAME)) : deskAccountRules(r, account, settings);
   // v3.86 every Claude Code session: deny rules for userData/mcp (per-tab tokens), best effort
-  const guarded = MG.withMcpDeny(guarded0, path.join(app.getPath('userData'), 'mcp'));
+  const guardedMcp = MG.withMcpDeny(guarded0, path.join(app.getPath('userData'), 'mcp'));
+  // Office Team phase 2: a staff desk also cannot touch the other projects' folders, state.json or ~/.claude.json (rules only; Bash stays best effort)
+  const guarded = tab?.staffId && !project.staffOwner ? DI.withIsolation(guardedMcp, DI.isolationRules({ projects: state.projects, selfId: project.id, selfDirs: [project.dir, cwd, tab.dir].filter(Boolean), userDataDir: app.getPath('userData'), home: require('os').homedir() })) : guardedMcp;
+  // the member's tool limits, and Edits mode when the member caps a Full-access project (applies on the desk's next start)
+  const memberArgs = tab?.staffId && !project.staffOwner ? [...ST.denyArgs(memberById(tab.staffId)), ...ST.memberEditsArgs(memberById(tab.staffId), { id: r.project.id, ...ST.deskPermissions(r.project, memberById(tab.staffId), state.projects) })] : [];
+  // Office Team phase 2: a staff desk also cannot touch the other projects' folders, state.json or ~/.claude.json (rules only; Bash stays best effort)
   // v3.94 a long rule list goes through the settings file too: one command line argument has a size limit
   let settingsArg = guarded;
   if (guarded && (IS_WIN || guarded.length > DR.MAX_ARG_CHARS)) {
@@ -1549,7 +1555,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     if (!settingsArg && guarded.length <= DR.MAX_ARG_CHARS) settingsArg = guarded;
     else if (!settingsArg) console.error('desk starts without the extra account rules: the oversize settings file could not be written');
   }
-  const args = R.claudeArgs([...P.bossModelArgs(project), ...P.skipPermissionsArgs(project), ...P.chromeArgs(state, project), ...hqArgs, ...(dir ? ['--plugin-dir', dir] : []), ...packs, ...subagent, ...shared, ...(mailGuarded || prepared.strict ? ['--strict-mcp-config'] : []), ...(settingsArg ? ['--settings', settingsArg] : [])], resumeArgs, prompt, { always: forcePrompt });
+  const args = R.claudeArgs([...P.bossModelArgs(project), ...P.skipPermissionsArgs(project), ...P.chromeArgs(state, project), ...hqArgs, ...(dir ? ['--plugin-dir', dir] : []), ...packs, ...subagent, ...shared, ...(mailGuarded || prepared.strict ? ['--strict-mcp-config'] : []), ...(settingsArg ? ['--settings', settingsArg] : []), ...memberArgs], resumeArgs, prompt, { always: forcePrompt });
   // v3.108 GUI chat: claude on the SDK protocol (no terminal); a start prompt goes in as its first message instead of
   // the positional argument, always the last one claudeArgs adds (stream-json input takes no prompt argument)
   // keepGui: a restart by a backup-account move keeps a running chat a chat (GS.keepsGui), whatever the Office setting
