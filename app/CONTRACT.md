@@ -2216,7 +2216,7 @@ computer, for a single dispatch, a staged dispatch (`then` / `after`, one answer
 | Typed turn: the live id minted from the prompt the person typed into HQ | `'none'`: sent, no dialog, also into a project with Skip permissions or Auto-approve on; row `consented`; the target is remembered for the request (below) | `'app'`: the dialog |
 | Later turn: an id the person typed less than 2 h ago (`INITIATIVE_MS`) that is no longer live (a report arrived) | `'follow'`: sent, no dialog, bound by `HQ.followRefusal` (below); refused with its reason, never asked; row `byInitiative` | `'app'`: the dialog (the id resolves only within its 30 min TTL, as before) |
 | A routine run's id | v3.107: `'none'` while the run's id is live, a paired machine alike (a project routine: only into its own local project; a remote routine: only to its own device and project), else `'held'` (a card on the Board); stages: `stages-routine` | as v3.47: `'none'` only for a local dispatch with the routine's own no-ask checkbox on and the run's id live, else `'held'`; stages: `stages-routine` |
-| `adhoc`, unknown, foreign or expired id (no id the app minted from a typed prompt) | `'app'`: the dialog, exactly as before | `'app'`: the dialog |
+| `adhoc`, unknown, foreign or expired id (e.g. an order from the phone) | `'none'`: sent, no dialog (a remote order must never stall on a button) | `'app'`: the dialog |
 
 ### Later-turn follow-ups (`HQ.followRefusal`, the v3.91 limits for any target of the request)
 
