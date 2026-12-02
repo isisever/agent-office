@@ -36,3 +36,30 @@ test('body_file: a long body is read from a file by the app and kept within its 
     assert.ok(!edited.error);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('body_file: multi-byte UTF-8 up to the character cap, invalid UTF-8 refused, a swapped file or symlink refused', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-body2-'));
+  try {
+    const big = '\u00e7'.repeat(200000);   // 400 KB of bytes, exactly 200,000 characters
+    fs.writeFileSync(path.join(dir, 'ok.txt'), big);
+    assert.equal(ATT.readBodyFile(path.join(dir, 'ok.txt'), { home: dir }).text, big);
+    const emoji = '\u{1F600}'.repeat(50000);   // 200 KB of bytes, 100,000 UTF-16 units
+    fs.writeFileSync(path.join(dir, 'emoji.txt'), emoji);
+    assert.equal(ATT.readBodyFile(path.join(dir, 'emoji.txt'), { home: dir }).text, emoji);
+    fs.writeFileSync(path.join(dir, 'over.txt'), 'x'.repeat(200001));
+    assert.equal(ATT.readBodyFile(path.join(dir, 'over.txt'), { home: dir }).error, 'body-file');
+    fs.writeFileSync(path.join(dir, 'bad.txt'), Buffer.from([0x68, 0x69, 0xff, 0xfe, 0x21]));
+    assert.equal(ATT.readBodyFile(path.join(dir, 'bad.txt'), { home: dir }).error, 'body-file');
+    // TOCTOU: the file is swapped for another between the check and the open
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'one');
+    fs.writeFileSync(path.join(dir, 'b.txt'), 'two');
+    const realOpen = fs.openSync;
+    const swapFs = { ...fs, openSync: (p, fl) => { fs.renameSync(path.join(dir, 'b.txt'), path.join(dir, 'a.txt')); return realOpen(p, fl); } };
+    assert.equal(ATT.readBodyFile(path.join(dir, 'a.txt'), { home: dir, fsImpl: swapFs }).error, 'attachment-changed');
+    // a symlink put in place after the check is not followed
+    fs.writeFileSync(path.join(dir, 'c.txt'), 'three');
+    fs.writeFileSync(path.join(dir, 'd.txt'), 'four');
+    const linkFs = { ...fs, openSync: (p, fl) => { fs.unlinkSync(p); fs.symlinkSync(path.join(dir, 'd.txt'), p); return realOpen(p, fl); } };
+    assert.notEqual(ATT.readBodyFile(path.join(dir, 'c.txt'), { home: dir, fsImpl: linkFs }).text, 'four');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

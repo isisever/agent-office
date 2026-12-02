@@ -82,6 +82,18 @@ test('redaction runs before every dispatch', () => {
   assert.match(fnBody('hqDispatch'), /const task = HQ\.redact\(/);
 });
 
+test('consentFor: a typed id past 2 h is refused as request-expired, adhoc and unknown ids go through', () => {
+  let t = 1000;
+  const m = legacyMinter({ now: () => t, rand: () => 'x' });
+  const id = m.mint();
+  t += HQ.INITIATIVE_MS + 1;
+  assert.equal(HQ.consentFor({ request: id, minter: m, now: t }), 'follow');
+  const board = { tasks: [], requests: [{ id, at: 1000, prompt: '', tasks: [], done: false, initiative: 0 }] };
+  assert.equal(HQ.followRefusal({ request: id, minter: m, board, targets: [{ projectId: 'p', staffId: '' }], now: t }), 'request-expired');
+  assert.equal(HQ.consentFor({ request: HQ.ADHOC, minter: m, now: t }), 'none');
+  assert.equal(HQ.consentFor({ request: 'runknown', minter: m, now: t }), 'none');
+});
+
 test('consent matrix: the app is the only gate; no dialog by default for the live minted id, a dialog only with askBeforeDispatch (adhoc or unknown ids go through)', () => {
   let t = 1000;
   const m = legacyMinter({ now: () => t, rand: () => 'x' });
@@ -1435,7 +1447,7 @@ const v103 = () => {
 };
 
 test('v3.103 consentFor matrix: request state × ask × local/remote', () => {
-  const PLAIN = { live: 'none', later: 'follow', adhoc: 'none', unknown: 'none', expired: 'none', missing: 'none' };
+  const PLAIN = { live: 'none', later: 'follow', adhoc: 'none', unknown: 'none', expired: 'follow', missing: 'none' };
   const cases = {
     live: () => { const { clock, m } = v103(); return { m, request: m.mint(), now: clock.t }; },
     later: () => { const { clock, m } = v103(); const id = m.mint(); m.clear(); clock.t += 60 * 60 * 1000; return { m, request: id, now: clock.t }; },
@@ -1453,7 +1465,7 @@ test('v3.103 consentFor matrix: request state × ask × local/remote', () => {
   const id = m.mint();
   m.clear();
   assert.equal(HQ.consentFor({ remote: false, request: id, minter: m, now: clock.t + HQ.INITIATIVE_MS - 1 }), 'follow');
-  assert.equal(HQ.consentFor({ remote: false, request: id, minter: m, now: clock.t + HQ.INITIATIVE_MS }), 'none');
+  assert.equal(HQ.consentFor({ remote: false, request: id, minter: m, now: clock.t + HQ.INITIATIVE_MS }), 'follow');   // past the window: refused by followRefusal
   for (const request of [null, 5, '']) assert.equal(HQ.consentFor({ remote: false, request, minter: m, now: clock.t }), 'none', String(request));
   assert.equal(HQ.consentFor({ remote: false, request: id, minter: null, now: clock.t }), 'none');
   // a routine run's id: 'none' only with routineNoAsk (main's ROUT.routineNoAsk) + still live, and remote only with ask off (v3.107), else held
@@ -1664,12 +1676,12 @@ test('v3.130 order authority: a typed id keeps its authority until closed, with 
   assert.equal(HQ.resolveRequest(m, id, { now: t }), id);
   t = 1_000_000 + HO.ORDER_MS;                // the ceiling
   assert.equal(m.isOrder(id), false);
-  assert.equal(HQ.consentFor({ request: id, minter: m, now: t }), 'none');
+  assert.equal(HQ.consentFor({ request: id, minter: m, now: t }), 'follow');   // a typed id past its window: followRefusal refuses it
   const id2 = m.mint();
   m.closeOrder(id2);                          // closed: today's follow-up rules again
   assert.equal(m.isOrder(id2), false);
   t += 3 * 3600 * 1000;
-  assert.equal(HQ.consentFor({ request: id2, minter: m, now: t }), 'none');
+  assert.equal(HQ.consentFor({ request: id2, minter: m, now: t }), 'follow');
   assert.equal(HQ.consentFor({ request: HQ.ADHOC, minter: m, now: t }), 'none');   // adhoc: no dialog, nobody may be at the desk
   assert.equal(HQ.consentFor({ request: id2, minter: m, ask: true, now: t }), 'app');
 });
@@ -1942,7 +1954,7 @@ test('v3.130 phone turns never use a typed order\'s authority, until the person 
   assert.equal(m.isPhone(), true);
   assert.equal(m.isOrder(id), false);
   assert.equal(m.current(), null);
-  assert.equal(HQ.consentFor({ request: id, minter: m, now: t }), 'none');      // past 2 h: the untyped rules → no dialog (remote orders never stall)
+  assert.equal(HQ.consentFor({ request: id, minter: m, now: t }), 'follow');    // past 2 h: a typed id stays bound by followRefusal (never a dialog)
   assert.equal(HQ.resolveRequest(m, id, { now: t }), HQ.ADHOC);
   const board = { tasks: [], requests: [{ id, at: t, prompt: '', tasks: [], done: false, initiative: 40 }] };
   assert.equal(HQ.followRefusal({ request: id, minter: m, board, targets: [{ projectId: 'p', staffId: '', skip: false }], now: t }), 'request-expired');
