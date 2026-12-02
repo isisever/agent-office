@@ -1,0 +1,89 @@
+{
+  "version": "1.1.33",
+  "items": [
+    {
+      "id": "open-old-sessions",
+      "experience": "both",
+      "title": {
+        "en": "Open closed and old sessions",
+        "tr": "Kapanan ve eski oturumlar açılıyor"
+      },
+      "body": {
+        "en": "Closed and old sessions, including sub-agent sessions, now open on desktop and phone, and \"+N more\" expands the list.",
+        "tr": "Kapanan ve eski oturumlar, alt ajan oturumları dahil, masaüstünde ve telefonda açılıyor; \"+N daha\" listeyi genişletiyor."
+      }
+    },
+    {
+      "id": "session-member-label",
+      "experience": "both",
+      "title": {
+        "en": "Member shown on session rows",
+        "tr": "Oturum satırlarında üye adı"
+      },
+      "body": {
+        "en": "Session rows now show which member they belong to.",
+        "tr": "Oturum satırları artık hangi üyeye ait olduklarını gösteriyor."
+      }
+    },
+    {
+      "id": "indented-sessions",
+      "experience": "both",
+      "title": {
+        "en": "Sessions indented under their project",
+        "tr": "Oturumlar projenin altında girintili"
+      },
+      "body": {
+        "en": "Sessions are indented under their project with a guide line.",
+        "tr": "Oturumlar, kılavuz çizgisiyle projelerinin altında girintili gösteriliyor."
+      }
+    },
+    {
+      "id": "active-highlight",
+      "experience": "both",
+      "title": {
+        "en": "Clear active project and session",
+        "tr": "Etkin proje ve oturum belirgin"
+      },
+      "body": {
+        "en": "The active project and session are clearly highlighted, on desktop and phone.",
+        "tr": "Etkin proje ve oturum masaüstünde ve telefonda belirgin biçimde vurgulanıyor."
+      }
+    },
+    {
+      "id": "kanban-report-stable",
+      "experience": "both",
+      "title": {
+        "en": "Steadier Kanban reports",
+        "tr": "Daha kararlı Kanban raporları"
+      },
+      "body": {
+        "en": "Kanban card reports no longer flip to \"no report\" or lose their scroll position while refreshing.",
+        "tr": "Kanban kart raporları yenilenirken artık \"rapor yok\"a dönmüyor ve kaydırma konumunu kaybetmiyor."
+      }
+    },
+    {
+      "id": "unpin-project",
+      "experience": "both",
+      "title": {
+        "en": "Unpin projects again",
+        "tr": "Projelerin sabitlemesi kaldırılabiliyor"
+      },
+      "body": {
+        "en": "Pinned projects can be unpinned again from the sidebar menu.",
+        "tr": "Sabitlenen projelerin sabitlemesi kenar çubuğu menüsünden yeniden kaldırılabiliyor."
+      }
+    },
+    {
+      "id": "superpowers-off",
+      "experience": "both",
+      "title": {
+        "en": "Superpowers skill pack off by default",
+        "tr": "Superpowers beceri paketi varsayılan olarak kapalı"
+      },
+      "body": {
+        "en": "The superpowers skill pack is now off by default. Turn it on per member or project, or via the role wizard.",
+        "tr": "Superpowers beceri paketi artık varsayılan olarak kapalı. Üye veya proje başına ya da rol sihirbazından açabilirsiniz."
+      }
+    }
+  ]
+}
