@@ -7797,8 +7797,8 @@ function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = fa
   const shown = CTLS.projectRows(rows, sleepers, info, withSleeping, today, running).filter((x) => workersClosed || x.canOpen !== false);
   // cap 'closed-rows': the sessions the person closed (Studio's Closed list) as `closed: true` rows; closedCount then counts them with the ended workers
   const names = SN.normalizeNames(state.sessionNames);
-  // the same source as Studio's Closed list (studioRecentWithHistory); a closed session that has a today row keeps it, flagged closed
-  const merged = closedRows ? CTLS.mergeClosed(shown, studioRecentWithHistory().filter((x) => x.projectId === r.project.id && x.closed === true).map((x) => ({ ...x, title: names[x.sessionId] || x.title || '' })), (x) => ({ canOpen: info.has(x.sessionId), ...memberRowFields(x.staffId) })) : { rows: shown, added: 0 };
+  // the same source as Studio's Closed list (studioRecent, newest first, no transcript scan); a closed session that has a today row keeps it, flagged closed
+  const merged = closedRows ? CTLS.mergeClosed(shown, studioRecent().filter((x) => x.projectId === r.project.id && x.closed === true).sort((a, b) => b.at - a.at).slice(0, 10).map((x) => ({ ...x, title: names[x.sessionId] || x.title || '' })), (x) => ({ canOpen: info.has(x.sessionId), ...memberRowFields(x.staffId) })) : { rows: shown, added: 0 };
   const base = workersToday && workersClosed ? CTLS.closedCount(today || []) : null;
   return { sessions: merged.rows, pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask), ...(base != null || closedRows ? { closedCount: (base || 0) + merged.added } : {}) };
 }

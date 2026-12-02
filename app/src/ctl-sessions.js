@@ -119,8 +119,8 @@ function closedCount(deliveries = []) {
 /**
  * The phone's Closed rows, the same list as Studio's Closed section: every closed entry becomes a `closed: true` row.
  * A closed session that already has a row (its workers delivered today) keeps that row, flagged closed, so its ended
- * workers stay on it and it leaves the Recent list; the rest are appended. `added` counts only the appended rows (the
- * upgraded ones are already counted through their workers).
+ * workers stay on it and it leaves the Recent list; the rest are appended. Only today rows are flagged (not open or
+ * sleeping ones). `added` counts every closed session row, flagged or appended; the ended workers are counted apart.
  * @param {object[]} shown the rows built so far
  * @param {{ sessionId: string, title?: string, at: number }[]} entries Studio's closed entries of the project, any order
  * @param {(sid: string) => object} fieldsOf extra row fields of an appended row (canOpen, staff, role)
@@ -132,7 +132,7 @@ function mergeClosed(shown = [], entries = [], fieldsOf = () => ({}), limit = 20
   for (const x of [...entries].sort((a, b) => b.at - a.at).slice(0, limit)) {
     const row = byId.get(x.sessionId);
     if (row) {
-      if (!row.running && !row.main) out[out.indexOf(row)] = { ...row, closed: true };
+      if (row.today && !row.running && !row.main) { out[out.indexOf(row)] = { ...row, closed: true }; added += 1; }
       continue;
     }
     out.push({ sid: x.sessionId, title: x.title || '', at: x.at, running: false, main: false, closed: true, ...fieldsOf(x) });
