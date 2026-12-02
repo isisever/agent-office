@@ -31,6 +31,8 @@ struct TeamAvatarView: View {
 
 struct TeamView: View {
   @ObservedObject var link: WorkletModel
+  // Demo/screenshot hook: launch with `-uiTeamChat YES` to open the first member's chat.
+  @State private var openId: String? = UserDefaults.standard.bool(forKey: "uiTeamChat") ? "s-a1b2c3" : nil
 
   var body: some View {
     NavigationStack {
@@ -41,7 +43,7 @@ struct TeamView: View {
             EmptyState(icon: "person.2", title: "No team members", detail: "Turn on Team on your Mac and add members to chat with them here.")
           }
           ForEach(link.team) { member in
-            NavigationLink {
+            NavigationLink(tag: member.id, selection: $openId) {
               SessionView(link: link, projectId: member.sessionId, sid: nil, title: member.name, teamMember: member)
             } label: { row(member) }.buttonStyle(.plain)
           }
