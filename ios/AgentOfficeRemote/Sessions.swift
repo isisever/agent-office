@@ -506,6 +506,7 @@ struct SessionView: View {
   var initialMember: String? = nil   // the Team section: start with this member preselected in "Who?"
   var teamMember: TeamMember? = nil   // a team chat (project id "team:<staffId>"): the header shows the member
   var startsNew = false   // the "New message to this project" card: a send starts a new session
+  @StateObject private var voice = VoiceConversation()
   @State private var composerRequest = ComposerRequest()
   @State private var seededMember = false   // initialMember is applied once, so a later "Me" choice sticks
   @State private var memberId: String?   // nil = "Me"; the "Who?" choice of the New message screen

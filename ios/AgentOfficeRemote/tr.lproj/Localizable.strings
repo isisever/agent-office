@@ -193,3 +193,11 @@
 "You: %@" = "Sen: %@";
 "Message %@" = "%@'ya yaz";
 "Start a conversation with %@" = "%@ ile sohbete başla";
+"Talk" = "Konuş";
+"End" = "Bitir";
+"Voice" = "Ses";
+"Listening..." = "Dinliyorum...";
+"Thinking..." = "Düşünüyor...";
+"Speaking. Tap to interrupt." = "Konuşuyor. Kesmek için dokun.";
+"Start voice conversation" = "Sesli sohbeti başlat";
+"End voice conversation" = "Sesli sohbeti bitir";
