@@ -153,7 +153,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     document.body.classList.toggle('studio-side-collapsed', collapsed);
     try { localStorage.setItem(SIDE_KEY, collapsed ? '1' : '0'); } catch { /* storage off */ }
     sideToggle.replaceChildren(icon('chevron', 14));
-    (collapsed ? document.getElementById('body') : bar)?.append(sideToggle);   // open: inside the sidebar's top-right; closed: top-left of the main area
+    (collapsed ? document.getElementById('titlebar') : bar)?.[collapsed ? 'prepend' : 'append'](sideToggle);   // open: inside the sidebar's top-right; closed: top-left of the main area
     sideToggle.title = sideToggle.ariaLabel = collapsed ? t('studio.showSidebar') : t('studio.hideSidebar');
     bar.toggleAttribute('inert', collapsed);
     setTimeout(() => window.dispatchEvent(new Event('resize')), 220);   // refit the terminal once the width settled
