@@ -92,10 +92,12 @@ const HQ_TOOLS = [
     inputSchema: { type: 'object', properties: { request: { type: 'string' }, text: { type: 'string' } }, required: ['request', 'text'], additionalProperties: false },
   },
 ];
-const TOOL_NAMES = new Set([...TOOLS, ...HQ_TOOLS].map((t) => t.name));
+const TEAM_TOOLS = require('./team-tools.js').TEAM_TOOLS;   // Phase 3b: served only to a `team:<staffId>` member line
+const TEAM_TOOL_NAMES = new Set(TEAM_TOOLS.map((t) => t.name));
+const TOOL_NAMES = new Set([...TOOLS, ...HQ_TOOLS, ...TEAM_TOOLS].map((t) => t.name));
 const HQ_TOOL_NAMES = new Set(HQ_TOOLS.map((t) => t.name));
 /** The tools a tab may call: HQ gets all, a project boss the four of v3.35. */
-const toolsFor = (tab) => (tab === 'hq' ? [...TOOLS, ...HQ_TOOLS] : TOOLS);
+const toolsFor = (tab) => (tab === 'hq' ? [...TOOLS, ...HQ_TOOLS] : String(tab).startsWith('team:') ? TEAM_TOOLS : TOOLS);
 
 const fullHash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const shortHash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 12);
@@ -134,9 +136,9 @@ function secureDir(dir, { fix = false, uid = process.getuid?.(), platform = proc
 }
 
 /** The tab's --mcp-config entry. execPath: Electron (ELECTRON_RUN_AS_NODE) or node; script: the written server script. */
-const serverConfig = ({ socket, token, execPath = process.execPath, script = __filename, hq = false }) => ({
+const serverConfig = ({ socket, token, execPath = process.execPath, script = __filename, hq = false, team = false }) => ({
   type: 'stdio', command: execPath, args: [script],
-  env: { ELECTRON_RUN_AS_NODE: '1', AGENT_OFFICE_SOCKET: socket, AGENT_OFFICE_TOKEN: token, ...(hq ? { AGENT_OFFICE_HQ: '1' } : {}) },
+  env: { ELECTRON_RUN_AS_NODE: '1', AGENT_OFFICE_SOCKET: socket, AGENT_OFFICE_TOKEN: token, ...(hq ? { AGENT_OFFICE_HQ: '1' } : {}), ...(team ? { AGENT_OFFICE_TEAM: '1' } : {}) },
 });
 
 // ---- the app side
@@ -177,6 +179,8 @@ function createOfficeSocket({ socketFile, handle, ownDir = '', names = TOOL_NAME
     if (!tab) return { ok: false, error: 'unauthorized' };
     if (!names.has(m.tool)) return { ok: false, error: 'unknown-tool' };
     if (hqNames.has(m.tool) && tab !== 'hq') return { ok: false, error: 'unknown-tool' };   // v3.46 HQ only
+    // Phase 3b: a member line sees only team tools, and no other tab sees them (checked here, not only in the stdio script)
+    if (String(tab).startsWith('team:') !== TEAM_TOOL_NAMES.has(m.tool)) return { ok: false, error: 'unknown-tool' };
     try { return { ok: true, result: await handle(tab, m.tool, m.args && typeof m.args === 'object' ? m.args : {}) }; } catch (e) { return { ok: false, error: String(e?.message || e).slice(0, 200) }; }
   }
   const ready = new Promise((resolve) => {
@@ -235,7 +239,7 @@ function modelArgs(tool, args) {
 function runStdio({ input = process.stdin, output = process.stdout, env = process.env } = {}) {
   const socketFile = env.AGENT_OFFICE_SOCKET || '';
   const token = env.AGENT_OFFICE_TOKEN || '';
-  const tools = env.AGENT_OFFICE_HQ === '1' ? [...TOOLS, ...HQ_TOOLS] : TOOLS;
+  const tools = env.AGENT_OFFICE_TEAM === '1' ? TEAM_TOOLS : env.AGENT_OFFICE_HQ === '1' ? [...TOOLS, ...HQ_TOOLS] : TOOLS;
   const names = new Set(tools.map((t) => t.name));
   const send = (m) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
   async function onMessage(m) {
@@ -289,6 +293,7 @@ const serverScript = ({ name = SERVER_NAME, tools = TOOLS, hqTools = HQ_TOOLS, c
   `const CALL_MS = ${callMs};`,
   `const TOOLS = ${JSON.stringify(tools)};`,
   `const HQ_TOOLS = ${JSON.stringify(hqTools)};`,
+  `const TEAM_TOOLS = ${JSON.stringify(TEAM_TOOLS)};`,
   callApp.toString(),
   runStdio.toString(),
   'runStdio().then(() => setTimeout(() => process.exit(0), 200));',
@@ -308,6 +313,6 @@ function writeServerScript(dir, { file = 'office-mcp.js', ...opts } = {}) {
   return f;
 }
 
-module.exports = { SERVER_NAME, TOOLS, HQ_TOOLS, toolsFor, TASK_MAX, SOCKET_MAX, socketPath, socketSalt, secureDir, serverConfig, createOfficeSocket, runStdio, modelArgs, serverScript, writeServerScript };
+module.exports = { SERVER_NAME, TOOLS, HQ_TOOLS, TEAM_TOOLS, TEAM_TOOL_NAMES, toolsFor, TASK_MAX, SOCKET_MAX, socketPath, socketSalt, secureDir, serverConfig, createOfficeSocket, runStdio, modelArgs, serverScript, writeServerScript };
 
 if (require.main === module) runStdio().then(() => setTimeout(() => process.exit(0), 200));
