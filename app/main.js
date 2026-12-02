@@ -35,6 +35,7 @@ const TIO = require('./src/transfer-io.js');
 const RP = require('./src/resume-pick.js');
 const CTLS = require('./src/ctl-sessions.js');
 const CHAT = require('./src/chat.js');
+const VOICE_SAY = require('./src/voice-say.js');
 const GS = require('./src/gui-session.js');   // v3.108 GUI chat: the SDK protocol
 const GP = require('./src/gui-proc.js');
 const LM = require('./src/live-model.js');
@@ -7238,9 +7239,9 @@ ipcMain.handle('chat:pick', async (_e, id, wantImages, kind) => {
   return { paths, images, dirs };
 });
 // The person typed in the chat: typed into the tab like a prompt (an HQ request is minted as if typed in its terminal).
-ipcMain.handle('chat:send', (_e, id, text, images) => chatSend(id, text, images));
+ipcMain.handle('chat:send', (_e, id, text, images, opts) => chatSend(id, text, images, opts));
 /** The body of chat:send, shared with a phone's ctl-send. */
-function chatSend(id, text, images) {
+function chatSend(id, text, images, opts) {
   id = String(id);
   const r = P.resolvePty(state, id);
   if (!r || r.tab?.shell || P.engineOf(r.project) !== 'claude') return 'unsupported';
@@ -7257,7 +7258,9 @@ function chatSend(id, text, images) {
   if (gui || !img.images.length) {
     // v3.154 commands that finished since the last message go in front of this one (taken only when it is typed)
     const ctx = gui && CB ? CB.buildContext(bashPending.get(id)) : '';
-    if (!typePrompt(id, ctx + body, { images: img.images, supersede: true })) return 'not-running';   // v3.166 only the person's composer supersedes open cards
+    // v3.170 voice mode (GUI chats only): the person's words, then the hidden [voice-mode] instruction
+    const sent = gui && opts && opts.voice === true ? VOICE_SAY.withVoiceInstruction(body) : body;
+    if (!typePrompt(id, ctx + sent, { images: img.images, supersede: true })) return 'not-running';   // v3.166 only the person's composer supersedes open cards
     if (ctx) bashPending.delete(id);
     boardNoteRequest(id, r, body);
     return 'ok';

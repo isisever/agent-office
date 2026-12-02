@@ -1,0 +1,64 @@
+// Voice conversation state machine (pure; tested with node --test app/test/voice-state.test.cjs).
+// States: off, listening, thinking, speaking, error. Half-duplex: the microphone is closed while the reply is spoken and
+// for GATE_MS after it; a transcript that is the reply echoing back into the microphone is dropped.
+'use strict';
+
+const GATE_MS = 400;
+
+const norm = (s) => String(s ?? '').toLocaleLowerCase('tr').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+
+/** True when `heard` is (part of) what was last spoken: contained in it, or most of its words are. */
+function isEcho(heard, spoken) {
+  const h = norm(heard), s = norm(spoken);
+  if (!h || !s) return false;
+  if (s.includes(h) || h.includes(s)) return true;
+  const sw = new Set(s.split(' '));
+  const hw = h.split(' ');
+  return hw.filter((w) => sw.has(w)).length / hw.length >= 0.7;
+}
+
+/** @returns {{ state: string, spoken: string, gateUntil: number, error: string }} */
+const initial = () => ({ state: 'off', spoken: '', gateUntil: 0, error: '' });
+
+/** True when the microphone may be open (listening and past the gate). */
+const micOpen = (m, now) => m.state === 'listening' && now >= m.gateUntil;
+
+/**
+ * One event → { model, effects }. Events: toggle, tap-orb (same as toggle, but while speaking it is a barge-in),
+ * transcript {text, now}, reply {text, now}, spoken {now}, error {reason}, reset.
+ * Effects: { type: 'listen' | 'stop-listen' | 'send' (text) | 'speak' (text) | 'stop-speech' | 'drop' (text) }.
+ */
+function step(m, ev) {
+  const to = (patch, effects = []) => ({ model: { ...m, ...patch }, effects });
+  switch (ev.type) {
+    case 'toggle':
+      if (m.state === 'off' || m.state === 'error') return to({ state: 'listening', error: '', gateUntil: 0 }, [{ type: 'listen' }]);
+      return to({ state: 'off', error: '' }, [{ type: 'stop-listen' }, { type: 'stop-speech' }]);
+    case 'tap-orb':
+      if (m.state === 'speaking') return to({ state: 'listening', gateUntil: 0 }, [{ type: 'stop-speech' }, { type: 'listen' }]);
+      return step(m, { type: 'toggle' });
+    case 'transcript': {
+      if (m.state !== 'listening') return to({}, [{ type: 'drop', text: ev.text, why: 'not-listening' }]);
+      if (ev.now < m.gateUntil) return to({}, [{ type: 'drop', text: ev.text, why: 'gate' }]);
+      if (!norm(ev.text)) return to({}, []);
+      if (m.spoken && isEcho(ev.text, m.spoken)) return to({}, [{ type: 'drop', text: ev.text, why: 'echo' }]);
+      return to({ state: 'thinking' }, [{ type: 'stop-listen' }, { type: 'send', text: String(ev.text).trim() }]);
+    }
+    case 'reply':
+      if (m.state !== 'thinking') return to({}, []);
+      if (!norm(ev.text)) return to({ state: 'listening', gateUntil: 0 }, [{ type: 'listen' }]);
+      return to({ state: 'speaking', spoken: String(ev.text), gateUntil: Number.MAX_SAFE_INTEGER }, [{ type: 'speak', text: String(ev.text) }]);
+    case 'spoken':
+      if (m.state !== 'speaking') return to({}, []);
+      return to({ state: 'listening', gateUntil: ev.now + GATE_MS }, [{ type: 'listen' }]);
+    case 'error':
+      if (m.state === 'off') return to({}, []);
+      return to({ state: 'error', error: String(ev.reason || 'error') }, [{ type: 'stop-listen' }, { type: 'stop-speech' }]);
+    case 'reset':
+      return to({ state: 'off', error: '' }, [{ type: 'stop-listen' }, { type: 'stop-speech' }]);
+    default:
+      return to({}, []);
+  }
+}
+
+module.exports = { GATE_MS, initial, step, micOpen, isEcho, norm };
