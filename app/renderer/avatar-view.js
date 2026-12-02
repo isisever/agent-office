@@ -11,10 +11,10 @@ function photoUrl(hash) {
 
 /**
  * Fills `box` with the member's avatar; `fallback` (the initials) shows when there is no avatar or the photo file is gone.
- * @param {HTMLElement} box @param {any} avatar @param {string} fallback @param {number} [size]
+ * @param {HTMLElement} box @param {any} avatar @param {string | null} fallback @param {number} [size]
  */
 export function fillAvatar(box, avatar, fallback, size = 34) {
-  box.textContent = fallback;
+  if (fallback != null) box.textContent = fallback;
   if (avatar?.kind === 'mascot') {
     const svg = mascotSvg(avatar, size);
     if (svg) { box.textContent = ''; box.innerHTML = svg; box.classList.add('has-avatar'); }
@@ -26,6 +26,19 @@ export function fillAvatar(box, avatar, fallback, size = 34) {
       box.textContent = ''; box.append(img); box.classList.add('has-avatar');
     });
   }
+}
+
+const imgCache = new Map();
+/** A drawable image of the avatar for canvas use (null until loaded or when there is none). */
+export function avatarImage(avatar) {
+  if (!avatar) return null;
+  const key = avatar.kind === 'photo' ? `p:${avatar.hash}` : `m:${avatar.shape}:${avatar.color}`;
+  if (imgCache.has(key)) return imgCache.get(key);
+  imgCache.set(key, null);
+  const load = (src) => { const img = new Image(); img.onload = () => imgCache.set(key, img); img.src = src; };
+  if (avatar.kind === 'mascot') { const svg = mascotSvg(avatar, 64); if (svg) load(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`); }
+  else photoUrl(avatar.hash).then((u) => { if (u) load(u); });
+  return null;
 }
 
 /**

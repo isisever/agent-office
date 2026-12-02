@@ -76,6 +76,7 @@ export function projectTeam({ staff, presets = [], desks = [], projects = [], wa
     id: m.id,
     name: m.name,
     initials: m.initials,
+    avatar: m.avatar,
     role: m.role,
     state: m.desks.find((d) => d.projectId === projectId)?.state || 'idle',
   })));
@@ -89,7 +90,7 @@ export function whoOptions(staff, projectId, projects, presets = [], lang = 'en'
   const p = (projects || []).find((x) => x.id === projectId);
   const claude = p && (!p.engine || p.engine === 'claude');
   const members = claude ? (staff || []).filter((m) => allowedProjects(m, projects).some((x) => x.id === projectId)) : [];
-  return [{ value: 'me', name: '' }, ...members.map((m) => ({ value: m.id, name: m.name || '', role: roleOf(m, presets, lang).name || '' }))];
+  return [{ value: 'me', name: '' }, ...members.map((m) => ({ value: m.id, name: m.name || '', role: roleOf(m, presets, lang).name || '', ...(m.avatar ? { avatar: m.avatar } : {}) }))];
 }
 
 /** A member's picker label: the name, then the role after a dot when there is one (a long role is cut with an ellipsis). */

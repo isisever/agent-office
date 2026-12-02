@@ -4,6 +4,7 @@
 // pixel scene (office-view.js); this renderer is used only in Studio. Layout maths: ../src/studio-scene-layout.mjs.
 import { visibleWorkers, shortTool, workerLabel, projectHue, stripLayout, deskAt, canvasMetrics, LINGER_MS } from '../src/studio-scene-layout.mjs'
 import { t } from './i18n.js'
+import { avatarImage } from './avatar-view.js'
 
 const FRAME_MS = 80          // ~12 fps
 const K = 1.75               // iso unit in CSS px at scale 1
@@ -215,9 +216,9 @@ export function mountStudioScene(canvas, { onSelect } = {}) {
     return lo > 0 ? `${s.slice(0, lo)}…` : ''
   }
 
-  function label(cx, bottom, maxW, /** @type {string} */ title, /** @type {string} */ sub, /** @type {number[]} */ dot, alpha = 1) {
+  function label(cx, bottom, maxW, /** @type {string} */ title, /** @type {string} */ sub, /** @type {number[]} */ dot, alpha = 1, /** @type {HTMLImageElement | null} */ av = null) {
     ctx.font = `600 10.5px ${font}`
-    const a = fit(title, maxW - 18)
+    const a = fit(title, maxW - 24)
     ctx.font = `400 10px ${font}`
     const b = fit(sub, maxW - 10)
     ctx.font = `600 10.5px ${font}`
@@ -235,15 +236,19 @@ export function mountStudioScene(canvas, { onSelect } = {}) {
     ctx.roundRect(x, y, w, h, 6)
     ctx.fill()
     ctx.stroke()
-    ctx.fillStyle = css(dot)
-    ctx.beginPath()
-    ctx.arc(x + 7, y + 8.5, 2.6, 0, Math.PI * 2)
-    ctx.fill()
+    if (av) {
+      ctx.save(); ctx.beginPath(); ctx.arc(x + 8, y + 8.5, 6, 0, Math.PI * 2); ctx.clip(); ctx.drawImage(av, x + 2, y + 2.5, 12, 12); ctx.restore()
+    } else {
+      ctx.fillStyle = css(dot)
+      ctx.beginPath()
+      ctx.arc(x + 7, y + 8.5, 2.6, 0, Math.PI * 2)
+      ctx.fill()
+    }
     ctx.textBaseline = 'middle'
     ctx.textAlign = 'left'
     ctx.font = `600 10.5px ${font}`
     ctx.fillStyle = css(pal.text)
-    ctx.fillText(a, x + 12, y + 9)
+    ctx.fillText(a, x + (av ? 17 : 12), y + 9)
     ctx.font = `400 10px ${font}`
     ctx.fillStyle = css(pal.muted)
     ctx.textAlign = 'center'
@@ -405,11 +410,11 @@ export function mountStudioScene(canvas, { onSelect } = {}) {
       person(P, k, 34, 8, proj || mix(pal.accent, pal.muted, 0.5), typing, now, i * 1.7, alpha)
       const [hx, hy] = P(33.5, 8, 26)
       if (done) bubble(hx + 9 * k, hy - 5 * k, Boolean(w.isOk), alpha)
-      labels.push({ cx, bottom: oy - 23 * k, w, tool, proj, done, alpha })
+      labels.push({ cx, bottom: oy - 23 * k, w, tool, proj, done, alpha, avatar: w.member ? avatarImage(w.avatar) : null })
     })
     for (const l of labels) {
       const { title, sub } = l.w.member ? { title: l.w.name, sub: l.w.label || l.w.role || '' } : workerLabel(l.w, { thinking: t('panel.thinking'), doneText: t('panel.done'), failedText: t('panel.failed') })
-      label(l.cx, l.bottom, L.pitch - 6, title, sub, l.proj || pal.accent, l.alpha)
+      label(l.cx, l.bottom, L.pitch - 6, title, sub, l.proj || pal.accent, l.alpha, l.avatar)
     }
     // soft edges when the row scrolls
     if (L.scrollMax > 0) {

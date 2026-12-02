@@ -4,7 +4,7 @@
 import { roleOf, byDepartment, deptLabel, groupRoles, DEPARTMENTS, staffModelChoices } from '../src/staff-view.mjs';
 import { bossModelChoices } from '../src/engine-caps.mjs';
 import { sidebarTeam } from '../src/team-view.mjs';
-import { avatarPicker } from './avatar-view.js';
+import { avatarPicker, fillAvatar } from './avatar-view.js';
 import { initials } from '../src/studio-team.mjs';
 
 const hueOf = (s) => { let x = 7; for (const c of String(s)) x = (Math.imul(x, 31) + c.charCodeAt(0)) >>> 0; return x % 360; };
@@ -116,7 +116,7 @@ function card(c, m) {
     title: [role.description, role.writesCode ? '' : t('staff.noCode')].filter(Boolean).join('\n'),
     onclick: () => c.onEdit(m),
   },
-  h('span', { class: 'sb-dot sb-avatar' }, h('span', { class: 'sb-eyes' })),
+  (() => { const a = h('span', { class: 'sb-dot sb-avatar' }, h('span', { class: 'sb-eyes' })); if (m.avatar) fillAvatar(a, m.avatar, null, 22); return a; })(),
   h('span', { class: 'sb-name' }, m.name),
   h('span', { class: 'sb-icons' }, h('button', { class: 'sb-x sb-gear', title: t('staff.edit'), onclick: (e) => { e.stopPropagation(); c.onEdit(m); } }, '⚙')),
   h('div', { class: `sb-staff-state${atWork.length ? ' working' : ''}` }, atWork.length && !scoped ? t('staff.working', { role: role.name, projects: atWork.join(', ') }) : role.name),
