@@ -82,6 +82,8 @@ const AG = require('./src/agy-auth.js');
 const CA = require('./src/cmd-auth.js');
 const OCA = require('./src/oc-auth.js');
 const LH = require('./src/link-host.js');
+const WFW = require('./src/win-firewall.js');
+const winFirewall = WFW.createWinFirewall({ exec: WFW.realExec, execPath: process.execPath, version: app.getVersion(), stateFile: path.join(app.getPath('userData'), 'win-firewall.json'), log: (m) => console.log(`link: ${m}`) });
 const LC = require('./src/link-core.js');
 const LW = require('./src/link-wire.js');
 const CTLO = require('./src/ctl-ops.js');
@@ -4204,6 +4206,7 @@ function startLink() {
   machineTimer = setInterval(() => { try { const m = machineData(); linkHost?.publishMachine(m.res, m.catalog, relayAccounts()); } catch (e) { console.error('link res:', e.message); } }, 10000);
   machineTimer.unref?.();
   linkHost = LH.setupLink({
+    ensureFirewall: () => winFirewall.ensure(),   // Windows: one elevated netsh add when the P2P rule is missing (src/win-firewall.js)
     app, safeStorage, ipcMain, send, T, push: phonePush,
     notify: (title, body) => notify(title, body, null),
     projects: () => state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p) })),

@@ -45,6 +45,7 @@ const REVIVE_SEEN_MS = 3500;               // a gap longer than ~2 pump ticks be
  *   notify: (title: string, body: string) => void, T: (k: string, v?: any) => string,
  *   projects: () => { id: string, name: string, engine: string }[],
  *   tabState: (projectId: string) => 'ready' | 'busy' | 'starting' | 'gone', type: (projectId: string, text: string, o?: { taskId?: string }) => boolean | void,   // false: not typed
+ *   ensureFirewall?: () => Promise<unknown>,   // Windows: make sure the P2P firewall rule exists (src/win-firewall.js)
  *   loginOf?: (projectId: string) => 'in' | 'out' | 'unknown', reportsDir?: string,
  *   answersPrompts?: (projectId: string) => boolean, confirmPair?: (device: string) => Promise<boolean>,   // v3.101 the pairing dialog on this machine
  *   hqSessionOf?: () => { file?: string, reason?: string },   // v3.121 the HQ transcript a controller reads
@@ -182,7 +183,7 @@ function setupLink(d) {
       const sealedOwn = Array.isArray(keys.own) ? keys.own : [];
       const ownSet = rec.state === 'bad' ? [] : rec.state === 'none' ? sealedOwn : marked ? sealedOwn.filter((k) => rec.own.includes(k)) : rec.own;
       link = new C_Link({ keyPair: { publicKey: keys.publicKey, secretKey: keys.secretKey }, name: saved.name || os.hostname().replace(/\.local$/, ''), devices: moved ? moved.devices : C.sealOwn(saved.devices, ownSet, rec.state === 'ok' ? (keys.ctl || []).filter((k) => (/** @type {any} */ (rec).ctl || []).includes(k)) : []), secrets: keys.secrets, resultsFile, reportsFile: path.join(dir, 'reports-out.json'), tasksFile: path.join(dir, 'tasks-out.json'), seenFile: path.join(dir, 'tasks-seen.json'), app: typeof d.app.getVersion === 'function' ? d.app.getVersion() : '', teamOn: () => Boolean(d.teamOn?.()) });
-      link.confirmPair = async (name) => (d.confirmPair ? (await d.confirmPair(name)) === true : false);   // no dialog wired = no pairing
+      link.confirmPair = async (name) => { const ok = d.confirmPair ? (await d.confirmPair(name)) === true : false; if (ok) wantP2pRule(); return ok; };   // no dialog wired = no pairing
       link.on('persist', save);
       if (d.push) {   // phone push (src/phone-push.js): push-token / push-off / app-state, a dropped link, an unpaired phone
         link.on('push', (pub, m) => { try { d.push.handle(pub, m); } catch { /* silent */ } });
@@ -910,6 +911,8 @@ function setupLink(d) {
   const reportTimer = setInterval(() => { watchReports(); scanReports(); }, REPORT_POLL_MS);
   reportTimer.unref?.();
 
+  /** Windows: a pairing or a permission turned on means P2P is really used: let main make sure the firewall rule exists (never blocks). */
+  const wantP2pRule = () => { try { Promise.resolve(d.ensureFirewall?.()).catch(() => {}); } catch { /* silent */ } };
   const ipc = (ch, fn) => d.ipcMain.handle(ch, async (_e, ...a) => { const l = start(); if (!l) return view(); await fn(l, ...a); return view(); });
   d.ipcMain.handle('link:get', () => { start(); return view(); });
   // v3.106 Add device and Pair while the keys cannot be read start again first, and reset only with { reset: true }
@@ -954,9 +957,9 @@ function setupLink(d) {
   ipc('link:setPaused', (l, id, on) => { l.setOwn(String(id), on !== true); });
   ipc('link:remove', async (l, id) => { for (const k of [...opStatus.keys()]) if (k.startsWith(`${id}/`)) opStatus.delete(k); const r = await l.remove(String(id)); try { d.onForget?.(String(id)); } catch { /* the group cleanup never blocks a forget */ } return r; });
   ipc('link:projOp', (_l, id, project, op) => { projOp(String(id), String(project), String(op)); });   // v3.33: the outcome comes in a later view
-  ipc('link:setAllowHandoff', (l, id, on) => l.setAllowHandoff(String(id), on === true));
+  ipc('link:setAllowHandoff', (l, id, on) => { if (on === true) wantP2pRule(); l.setAllowHandoff(String(id), on === true); });
   ipc('link:setPush', (_l, id, on) => { d.push?.setEnabled(String(id), on === true); });   // phone push: per-phone toggle
-  ipc('link:setAllowAccounts', (l, id, on) => l.setAllowAccounts(String(id), on === true));   // v3.31
+  ipc('link:setAllowAccounts', (l, id, on) => { if (on === true) wantP2pRule(); l.setAllowAccounts(String(id), on === true); });   // v3.31
   // v3.100 reading a session on another machine: the items come as 'link:sess' events
   d.ipcMain.handle('link:sessOpen', (_e, id, project, sid) => { const l = start(); return l ? l.openSess(String(id), String(project), sid ? String(sid) : undefined) : { ok: false, reason: 'offline' }; });
   d.ipcMain.handle('link:sessKeep', (_e, id) => { link?.keepSess(String(id)); });
