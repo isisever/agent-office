@@ -287,6 +287,7 @@ function commit(next, { accounts = false } = {}) {
   saveState();
   broadcast();
   if (accounts) sendAccounts();
+  try { pushTeamChanged(); } catch { /* best effort */ }
 }
 
 // --- language: the setting is 'auto' or a code that has a locales/<code>.json (state.json); 'auto' is the system language.
@@ -4150,6 +4151,17 @@ const phonePush = PP.createPhonePush({
 // --- Away mode (src/away-mode.js): black cover windows, not a macOS lock; off after every restart (nothing but the PIN hash is stored)
 const awayPinFile = () => path.join(app.getPath('userData'), 'away-pin.json');
 const readAwayPin = () => { try { const r = JSON.parse(fs.readFileSync(awayPinFile(), 'utf8')).record; return typeof r === 'string' ? r : null; } catch { return null; } };
+let teamChangedSink = null;   // the link host's setTeamChanged
+let teamChangedKey = null;
+/** Nudge team phones when the member list (ids, names, roles, avatars) or team mode changed; the phone re-asks ctl-team. */
+const teamChangedKeyNow = () => JSON.stringify([teamOn(), (state.staff || []).map((m) => [m.id, m.name, m.role, m.avatar || null])]);
+function pushTeamChanged() {
+  if (!teamChangedSink) return;
+  const key = teamChangedKeyNow();
+  if (key === teamChangedKey) return;
+  teamChangedKey = key;
+  teamChangedSink();
+}
 let awaySink = null;   // the link host's setAway
 // Windows (src/away-win.js): Ctrl+Alt+Del cannot be blocked, so a detached watchdog relaunches the app with Away restored
 // (or calls LockWorkStation) when it is killed, and the covers keep re-asserting topmost. awayResume = a fresh handoff.
@@ -4230,6 +4242,11 @@ function startLink() {
     awayState: (sink) => { awaySink = sink; sink(away.isActive()); },
     ctlAsks: (sink) => { ctlAsksSink = sink; ctlAsksKey = ''; pushCtlAsks(); },
     ctlProj: ctlProjSessions,   // v3.178 a phone's project screen: running + recent sessions
+    teamChanged: (sink) => { teamChangedSink = sink; teamChangedKey = teamChangedKeyNow(); },
+    teamOn,   // cap 'team' is advertised only while team mode is on
+    teamMember: (staffId) => { const mb = teamOn() ? memberById(staffId) : null; return mb ? { id: TC.teamLineId(mb.id), name: mb.name, engine: 'claude' } : null; },
+    ctlTeam: () => require('./src/team-wire.js').cleanMembers(teamChatRows()),
+    ctlAvatar: (hash) => require('./src/team-wire.js').avatarPayload(avatarDir(), hash),
     ctlMembers: async (projectId) => {   // v3.210 cap 'members': the project's team members for the phone's picker (same list as the desktop's Who?)
       if (!teamOn()) return [];
       const ST2 = await import('./src/studio-team.mjs');
@@ -5151,7 +5168,7 @@ ipcMain.handle('staff:list', () => ({ teamMode: state.teamMode === true, presets
 // Office Team (Phase 3c): the member chat list (name, role, avatar, last line) and opening a member's chat line
 /** @type {Map<string, { key: string, text: string, mine: boolean }>} the last-line preview per transcript, by mtime and size */
 const previewCache = new Map();
-ipcMain.handle('team:chats', () => (state.staff || []).map((m) => {
+const teamChatRows = () => (state.staff || []).map((m) => {
   let preview = ''; let mine = false; let at = 0;
   try {
     const r = P.resolvePty(state, TC.teamLineId(m.id));
@@ -5166,7 +5183,8 @@ ipcMain.handle('team:chats', () => (state.staff || []).map((m) => {
   const def = m.role?.preset ? presetRoles().find((d) => d.id === m.role.preset) : null;
   const role = m.role?.name || def?.name?.[uiLang()] || def?.name?.en || '';
   return { id: m.id, name: m.name, role, avatar: m.avatar || null, preview, mine, at, running: terms.has(TC.teamLineId(m.id)) };
-}));
+});
+ipcMain.handle('team:chats', () => teamChatRows());
 ipcMain.handle('team:open', (_e, staffId) => {
   const m = typeof staffId === 'string' && teamOn() ? memberById(staffId) : null;
   if (!m) return false;
@@ -6941,7 +6959,8 @@ function linkHqSessionOf() {
  */
 function linkSessionOf(id, sid, controller = false) {
   id = String(id);
-  const p = state.projects.find((x) => x.id === id);
+  const teamP = controller && teamOn() && TC.staffIdOf(id) && memberById(TC.staffIdOf(id)) ? P.resolvePty(state, id)?.project : null;   // cap 'team': a member chat line
+  const p = teamP || state.projects.find((x) => x.id === id);
   if (!p || p.hq || p.staffOwner || id === HQ.HQ_ID) return { reason: 'unknown-project' };
   const r = P.resolvePty(state, id);
   if (!r || r.tab || r.project.id !== p.id) return { reason: 'unknown-project' };
@@ -6957,7 +6976,7 @@ function linkSessionOf(id, sid, controller = false) {
     }).filter(Boolean);
     return TIO.linkSidTranscript({ controller, sid: validSid(sid), dir: r.dir, configDir, liveTabs: live, home: app.getPath('home') });
   }
-  const msid = chatSession(id, r, configDir);
+  const msid = chatSession(id, r, configDir) || (teamP ? validSid(TC.readSid(teamRoot(), TC.staffIdOf(id))) : null);
   if (!msid) return { reason: 'no-session' };
   sid = msid;
   let known = chatFiles.get(id);
@@ -7630,6 +7649,10 @@ function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer
       wakePid = pid;
       id = pid; viaSid = true;
     }
+  }
+  if (TC.isTeamLineId(id)) {   // cap 'team': a member chat from the phone goes through the same gate and start path as team:open
+    if (!teamOn() || !TC.staffIdOf(id) || !memberById(TC.staffIdOf(id))) return 'unknown-project';
+    if (op === 'send' && !terms.has(id)) startPty(id, { resume: true });
   }
   if (op === 'close') return ctlClose(id, sid);   // cap 'sess-close-op': the desktop's own close path, no dialog (the phone confirmed)
   const r = P.resolvePty(state, id);

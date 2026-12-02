@@ -8,6 +8,7 @@ const path = require('path');
 const { EventEmitter } = require('events');
 const C = require('./link-core.js');
 const W = require('./link-wire.js');
+const TW = require('./team-wire.js');
 
 const OWED_MS = 4 * 3600 * 1000 + 30 * 60 * 1000;
 // v3.48 dispatcher task records: an offline device's task waits in the outbox this long (then 'expired')
@@ -21,7 +22,7 @@ class Link extends EventEmitter {
   /**
    * @param {{ keyPair: { publicKey: Buffer, secretKey: Buffer }, name: string, confirmPair?: (name: string) => boolean | Promise<boolean>, devices?: C.Device[], secrets?: Record<string, string>,
    *   bootstrap?: any[], now?: () => number, swarmFactory?: (opts: any) => any, heartbeatMs?: number,
-   *   handoffAskMs?: number, handoffIdleMs?: number, resultsFile?: string | null, reportsFile?: string | null, tasksFile?: string | null, seenFile?: string | null, outboxTtlMs?: number, app?: string, sessGapMs?: number, projOpMs?: number, loginTimeoutMs?: number, log?: (...a: any[]) => void }} o
+   *   handoffAskMs?: number, handoffIdleMs?: number, resultsFile?: string | null, reportsFile?: string | null, tasksFile?: string | null, seenFile?: string | null, outboxTtlMs?: number, app?: string, sessGapMs?: number, projOpMs?: number, loginTimeoutMs?: number, log?: (...a: any[]) => void, teamOn?: () => boolean }} o
    */
   constructor(o) {
     super();
@@ -32,6 +33,7 @@ class Link extends EventEmitter {
     this.secrets = { ...(o.secrets || {}) };
     this.bootstrap = o.bootstrap;
     this.now = o.now || Date.now;
+    this.teamOn = typeof o.teamOn === 'function' ? o.teamOn : () => false;   // cap 'team' is advertised and served only while this is true
     this.heartbeatMs = o.heartbeatMs || C.HEARTBEAT_MS;
     this.swarmFactory = o.swarmFactory || ((opts) => new (require('hyperswarm'))(opts));
     this.swarm = null;
@@ -686,6 +688,12 @@ class Link extends EventEmitter {
   attach(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('attach')); }
   /** v3.210 did this phone say it speaks 'members' (the team picker rows and a session started as a member)? */
   members(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('members')); }
+  /** The caps this desktop advertises: 'team' only while team mode is on (old phones see nothing new). */
+  helloCaps() { return this.teamOn() ? [...W.CTL_CAPS, 'team'] : W.CTL_CAPS; }
+  /** Did this phone announce 'team' (with ctl2) while team mode is on here? */
+  team(pub) { return this.teamOn() && this.ctl2(pub) && Boolean(this.peers.get(pub)?.caps?.includes('team')); }
+  /** A project id with ':' is refused (a project's main tab only), except a well-formed `team:<staffId>` for a team phone. */
+  colonBlocked(pub, project) { return String(project).includes(':') && !(TW.memberOfProjectId(project) && this.team(pub)); }
   ctl3(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('ctl3')); }
   newSessionOp(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('new-session')); }
   stopOps(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('stop-ops')); }
@@ -702,7 +710,7 @@ class Link extends EventEmitter {
     opens.push(now);
     const key = `${d.pub}/${m.id}`;
     if (this.sessOut.has(key)) return;
-    if (m.project.includes(':')) return end('unknown-project');   // a project's main tab only: never a desk or an extra tab
+    if (this.colonBlocked(d.pub, m.project)) return end('unknown-project');   // a project's main tab only: never a desk or an extra tab (a team member chat for a 'team' phone)
     if (this.sessOf(d.pub).length >= C.SESS_PER_DEVICE) return end('limit');
     this.sessOut.set(key, { key, pub: d.pub, device: d.name, id: m.id, project: m.project, conn, seq: 0, keptAt: now, queue: [], cool: null });
     this.emit('sess-open', { key, device: d, id: m.id, project: m.project, ...(m.sid ? { sid: m.sid } : {}), refuse: (reason) => this.endSess(key, reason, 'refused') });
@@ -1095,7 +1103,7 @@ class Link extends EventEmitter {
       if (this.ctlConns.get(device.pub) === c) { this.ctlConns.delete(device.pub); this.peers.delete(device.pub); this.emit('push-drop', device.pub); }
       this.emit('change');
     });
-    this.write(conn, { t: 'hello', v: C.PROTOCOL, name: this.name, ...(this.appVersion ? { app: this.appVersion } : {}), caps: W.CTL_CAPS });
+    this.write(conn, { t: 'hello', v: C.PROTOCOL, name: this.name, ...(this.appVersion ? { app: this.appVersion } : {}), caps: this.helloCaps() });
     this.flushCtl();
     this.emit('change');
   }
@@ -1105,7 +1113,7 @@ class Link extends EventEmitter {
     if (raw?.t === 'ping') return;
     if (raw?.t === 'push-token' || raw?.t === 'push-off' || raw?.t === 'app-state') { const pm = W.validatePush(raw); return pm ? void this.emit('push', d.pub, pm) : onInvalid(); }   // phone push: the host decides (src/phone-push.js)
     if (raw?.t === 'hello') {   // only the caps a phone may have count: 'ctl' and 'sess' (it then gets sess-end)
-      const caps = Array.isArray(raw.caps) ? raw.caps.filter((c) => W.CTL_CAPS.includes(c)) : [];
+      const caps = Array.isArray(raw.caps) ? raw.caps.filter((c) => W.CTL_CAPS.includes(c) || c === 'team') : [];
       const again = this.peers.has(d.pub);
       this.peers.set(d.pub, { v: Number(raw.v) || 0, app: '', caps });
       // v3.180: a repeat hello on the same connection is the phone's Office refresh: send the current view again (own 2 s pace, not queryLimiter)
@@ -1161,6 +1169,16 @@ class Link extends EventEmitter {
       if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       this.emit('ctl-op', { device: d, op: 'new-session', id: m.id, project: m.project, reply: (r) => (r === 'ok' ? ack('done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
+    } else if (m.t === 'ctl-team' && !m.members) {   // cap 'team'
+      if (!this.team(d.pub)) return onInvalid();
+      const reply = (members) => { const line = W.validateCtl({ t: 'ctl-team', id: m.id, members: members || [] }); if (line && !conn.destroyed) this.write(conn, line); };
+      if (!this.queryLimiter.take(d.pub) || !this.listenerCount('ctl-team')) return reply([]);
+      this.emit('ctl-team', { device: d, id: m.id, reply });
+    } else if (m.t === 'ctl-avatar' && m.data == null && m.error == null) {   // cap 'team': one photo by sha
+      if (!this.team(d.pub)) return onInvalid();
+      const reply = (data) => { const line = W.validateCtl({ t: 'ctl-avatar', id: m.id, hash: m.hash, ...(data ? { data } : { error: 'not-found' }) }); if (line && !conn.destroyed) this.write(conn, line); };
+      if (!this.queryLimiter.take(d.pub) || !this.listenerCount('ctl-avatar')) return reply(null);
+      this.emit('ctl-avatar', { device: d, id: m.id, hash: m.hash, reply });
     } else if (m.t === 'ctl-members' && !m.members) {   // v3.210 cap 'members'
       if (!this.ctl2(d.pub) || !this.members(d.pub)) return onInvalid();
       const reply = (members) => { const line = W.validateCtl({ t: 'ctl-members', id: m.id, project: m.project, members: members || [] }); if (line && !conn.destroyed) this.write(conn, line); };
@@ -1170,7 +1188,7 @@ class Link extends EventEmitter {
       if (!this.ctl2(d.pub)) return onInvalid();
       const op = m.t.slice(4);
       const ack = (status, reason, waiting) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op, status, ...(reason ? { reason } : {}), ...(waiting ? { waiting: true } : {}) }); };
-      if (m.t !== 'ctl-retry' && m.project.includes(':') && m.t !== 'ctl-answer') return ack('rejected', 'unknown-project');
+      if (m.t !== 'ctl-retry' && m.project.includes(':') && m.t !== 'ctl-answer' && this.colonBlocked(d.pub, m.project)) return ack('rejected', 'unknown-project');
       if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');   // 16 burst, one per 2 s after
       let arg = null;
       if (m.t === 'ctl-close') {
@@ -1248,7 +1266,7 @@ class Link extends EventEmitter {
     if (m.project !== 'hq' && !ctl2) return end('not-allowed');   // an older phone reads the HQ only
     if (m.sid && !ctl2) return end('not-allowed');
     if (m.agent && (!ctl2 || m.project === 'hq')) return end('not-allowed');   // cap 'sess-agent': a worker's own transcript, controllers only
-    if (m.project.includes(':')) return end('unknown-project');
+    if (this.colonBlocked(d.pub, m.project)) return end('unknown-project');
     const now = this.now();
     const opens = (this.sessOpens.get(d.pub) || []).filter((at) => now - at < 60000);
     this.sessOpens.set(d.pub, opens);
@@ -1267,6 +1285,12 @@ class Link extends EventEmitter {
     if (on === this.awayOn) return;
     this.awayOn = on;
     for (const c of this.ctlConns.values()) this.write(c.conn, { t: 'ctl-away-state', on, at: this.now() });
+  }
+  /** The host tells the team list changed: every phone with cap 'team' (while team mode is on) gets a bare nudge and asks ctl-team again. */
+  setTeamChanged() {
+    const line = W.validateCtl({ t: 'ctl-team-changed', at: this.now() });
+    if (!line) return;
+    for (const [pub, c] of this.ctlConns) if (this.team(pub) && !c.conn.destroyed) this.write(c.conn, line);
   }
   /** The host tells the open VPN code requests ([{ id, profile, kind, expiresAt }], no secrets); ctl2 phones get the whole list on every change. */
   setVpnAsks(list) {

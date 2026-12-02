@@ -124,6 +124,8 @@ const CTL_REPORT_TEXT = 4000;
 const CTL_BOARD = 20;
 const CTL_MEMBERS = 100;
 /** v3.210 one team member row for the phone's picker: id, name (<= 80) and role (<= 60, '' when none). */
+const TW = require('./team-wire.js');
+const AVATAR_MAX_BYTES = require('./avatar-core.js').PHOTO_MAX_BYTES;
 function cleanCtlMember(r) {
   if (!r || typeof r !== 'object' || !isId(r.id) || typeof r.name !== 'string') return null;
   return { id: r.id, name: r.name.slice(0, 80), role: typeof r.role === 'string' ? r.role.slice(0, 60) : '', ...(typeof r.busy === 'boolean' ? { busy: r.busy } : {}) };   // busy: optional, old phones ignore it
@@ -327,6 +329,18 @@ function validateCtl(m) {
       if (!Array.isArray(m.members) || m.members.length > CTL_MEMBERS) return null;
       return { t: 'ctl-members', id: m.id, project: m.project, members: m.members.map(cleanCtlMember).filter(Boolean) };
     }
+    case 'ctl-team': {     // cap 'team': phone → desktop {id}; desktop → phone {id, members: [{id, name, role, avatar, lastPreview, at, running}]}
+      if (!isId(m.id)) return null;
+      if (m.members == null) return { t: 'ctl-team', id: m.id };
+      if (!Array.isArray(m.members) || m.members.length > TW.MAX_TEAM_MEMBERS) return null;
+      return { t: 'ctl-team', id: m.id, members: TW.cleanMembers(m.members) };
+    }
+    case 'ctl-avatar': {   // cap 'team': phone → desktop {id, hash}; desktop → phone {id, hash, data (base64 JPEG <= 40 KB)} or {id, hash, error}
+      if (!isId(m.id) || typeof m.hash !== 'string' || !TW.HASH_RE.test(m.hash)) return null;
+      if (m.data == null && m.error == null) return { t: 'ctl-avatar', id: m.id, hash: m.hash };
+      if (m.error != null) return m.error === 'not-found' ? { t: 'ctl-avatar', id: m.id, hash: m.hash, error: 'not-found' } : null;
+      return typeof m.data === 'string' && m.data.length <= Math.ceil(AVATAR_MAX_BYTES / 3) * 4 && /^[A-Za-z0-9+/]+={0,2}$/.test(m.data) ? { t: 'ctl-avatar', id: m.id, hash: m.hash, data: m.data } : null;
+    }
     // --- cap 'ctl2'. The caller must drop these from a peer whose hello lacks 'ctl2'.
     case 'ctl-proj': {      // phone → desktop: request {id, project}; desktop → phone: {id, project, proj} or {id, project, error}
       if (!isId(m.id) || !isId(m.project)) return null;
@@ -376,6 +390,8 @@ function validateCtl(m) {
       return isId(m.id) && typeof m.task === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(m.task) ? { t: 'ctl-retry', id: m.id, task: m.task } : null;
     case 'ctl-away':        // phone → desktop: Away mode on/off (answered by a ctl-ack with op 'away')
       return isId(m.id) && typeof m.on === 'boolean' ? { t: 'ctl-away', id: m.id, on: m.on } : null;
+    case 'ctl-team-changed':   // cap 'team', desktop → phone: the team list changed (members, names, roles, avatars); ask ctl-team again
+      return isInt(m.at) ? { t: 'ctl-team-changed', at: m.at } : null;
     case 'ctl-away-state':  // desktop → phone: Away mode now (on hello and on every change)
       return typeof m.on === 'boolean' && isInt(m.at) ? { t: 'ctl-away-state', on: m.on, at: m.at } : null;
     case 'ctl-vpn-code':    // phone → desktop: the one-time code (or password) for an open VPN request; answered by a ctl-ack with op 'vpn-code'
