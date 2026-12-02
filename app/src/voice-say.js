@@ -29,6 +29,8 @@ function stripVoiceInstruction(text) {
   return INSTRUCTION_RE.test(s) ? { text: s.replace(INSTRUCTION_RE, '').trim(), voice: true } : { text: s, voice: false };
 }
 
+/** Stray say tags anywhere else are dropped (their inner text stays), so neither the chat nor the speech shows raw tags. */
+const stripStray = (x) => x.replace(/<\/?say>/gi, '');
 const LEADING_RE = /^\s*<say>([\s\S]*?)<\/say>/i;   // only a closed block at the very start of the reply
 
 /**
@@ -39,9 +41,9 @@ const LEADING_RE = /^\s*<say>([\s\S]*?)<\/say>/i;   // only a closed block at th
 function extractSay(text) {
   const s = String(text ?? '');
   const m = LEADING_RE.exec(s);
-  if (!m) return { say: '', rest: s, found: false };
+  if (!m) return { say: '', rest: stripStray(s), found: false };
   const say = String(m[1]).replace(/\s+/g, ' ').trim();
-  const rest = s.slice(m[0].length).replace(/^\s+/, '').replace(/\n{3,}/g, '\n\n').trimEnd();
+  const rest = stripStray(s.slice(m[0].length)).replace(/^\s+/, '').replace(/\n{3,}/g, '\n\n').trimEnd();
   return { say, rest, found: true };
 }
 

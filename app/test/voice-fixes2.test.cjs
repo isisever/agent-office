@@ -43,10 +43,18 @@ test('C: a process exit abort leaves no stale guard behind', () => {
 
 test('C: Stop paths pass late:true', () => {
   const m = read('main.js');
-  assert.equal((m.match(/abortTurns\([^)]*\{ late: true \}\)/g) || []).length, 2);
+  assert.equal((m.match(/abortTurns\(.*?\{ late: true \}\)/g) || []).length, 2);
 });
 
 test('A: hidden panes and a hidden chat end their voice conversation', () => {
   assert.match(read('renderer/app.js'), /p\.el\.hidden = id !== visible; if \(p\.el\.hidden\) endConversationFor\(id\)/);
   assert.match(read('renderer/chat.js'), /hide\(\) \{\s*endConversationFor\(ptyId\)/);
+});
+
+test('F: stray <say> tags are removed from the shown text and the speech, keeping the inner text', () => {
+  const { extractSay, speechFor } = require('../src/voice-say.js');
+  const r = extractSay('Hello <say>spoken part</say> world');
+  assert.equal(r.rest, 'Hello spoken part world');
+  assert.equal(extractSay('<say>Hi.</say>\n\nBody <say>x</say>').rest, 'Body x');
+  assert.doesNotMatch(speechFor('Intro <say>stray</say> end.').text, /</);
 });

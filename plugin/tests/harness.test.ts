@@ -19,6 +19,7 @@ import {
   saysNoCheck,
   verifyNote,
   verifyPrompt,
+  verifyForget,
 } from '../hooks/harness'
 
 // the harness gates (app contract v3.26): the verification gate before a stop, the same-error reminder and refusal,
@@ -307,6 +308,7 @@ test('isVoiceConfirm: a <say> turn that asks "Başlayayım mı?" / "Shall I star
 
 test('isVoiceStop: only a voice turn that changed no code is exempt from the verify gate and finish guard', () => {
   const ask = '<say>Anladım. Başlayayım mı?</say>'
+  verifyForget('')   // the shared '' gate is created by every verifyPrompt: start clean and leave nothing behind
   verifyPrompt('typed question')
   expect(isVoiceStop('', ask)).toBe(false)
   verifyPrompt('open it\n\n[voice-mode] The person is talking to you by voice.')
@@ -314,4 +316,5 @@ test('isVoiceStop: only a voice turn that changed no code is exempt from the ver
   expect(isVoiceStop('', 'Başlayayım mı?')).toBe(false)
   verifyNote('', 'Write', { file_path: '/work/my-app/a.ts' })
   expect(isVoiceStop('', ask)).toBe(false)
+  verifyForget('')
 })
