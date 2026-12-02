@@ -7796,12 +7796,11 @@ function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = fa
   // rows without a transcript (canOpen:false) go only to a phone that advertises 'workers-closed'; older phones keep the old behaviour
   const shown = CTLS.projectRows(rows, sleepers, info, withSleeping, today, running).filter((x) => workersClosed || x.canOpen !== false);
   // cap 'closed-rows': the sessions the person closed (Studio's Closed list) as `closed: true` rows; closedCount then counts them with the ended workers
-  const listed = new Set(shown.map((x) => x.sid));
   const names = SN.normalizeNames(state.sessionNames);
-  const closed = closedRows ? studioRecent().filter((x) => x.projectId === r.project.id && x.closed === true && !listed.has(x.sessionId)).sort((a, b) => b.at - a.at).slice(0, 20)
-    .map((x) => ({ sid: x.sessionId, title: names[x.sessionId] || x.title || '', at: x.at, running: false, main: false, closed: true, canOpen: info.has(x.sessionId), ...memberRowFields(x.staffId) })) : [];
+  // the same source as Studio's Closed list (studioRecentWithHistory); a closed session that has a today row keeps it, flagged closed
+  const merged = closedRows ? CTLS.mergeClosed(shown, studioRecentWithHistory().filter((x) => x.projectId === r.project.id && x.closed === true).map((x) => ({ ...x, title: names[x.sessionId] || x.title || '' })), (x) => ({ canOpen: info.has(x.sessionId), ...memberRowFields(x.staffId) })) : { rows: shown, added: 0 };
   const base = workersToday && workersClosed ? CTLS.closedCount(today || []) : null;
-  return { sessions: [...shown, ...closed], pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask), ...(base != null || closedRows ? { closedCount: (base || 0) + closed.length } : {}) };
+  return { sessions: merged.rows, pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask), ...(base != null || closedRows ? { closedCount: (base || 0) + merged.added } : {}) };
 }
 ipcMain.handle('chat:sessions', (_e, id) => chatSessionsOf(String(id), terms.get(String(id))) || []);
 ipcMain.handle('chat:resume', (_e, id, sid) => {

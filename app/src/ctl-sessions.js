@@ -116,6 +116,31 @@ function closedCount(deliveries = []) {
   return n;
 }
 
+/**
+ * The phone's Closed rows, the same list as Studio's Closed section: every closed entry becomes a `closed: true` row.
+ * A closed session that already has a row (its workers delivered today) keeps that row, flagged closed, so its ended
+ * workers stay on it and it leaves the Recent list; the rest are appended. `added` counts only the appended rows (the
+ * upgraded ones are already counted through their workers).
+ * @param {object[]} shown the rows built so far
+ * @param {{ sessionId: string, title?: string, at: number }[]} entries Studio's closed entries of the project, any order
+ * @param {(sid: string) => object} fieldsOf extra row fields of an appended row (canOpen, staff, role)
+ */
+function mergeClosed(shown = [], entries = [], fieldsOf = () => ({}), limit = 20) {
+  const byId = new Map(shown.map((r) => [r.sid, r]));
+  const out = shown.slice();
+  let added = 0;
+  for (const x of [...entries].sort((a, b) => b.at - a.at).slice(0, limit)) {
+    const row = byId.get(x.sessionId);
+    if (row) {
+      if (!row.running && !row.main) out[out.indexOf(row)] = { ...row, closed: true };
+      continue;
+    }
+    out.push({ sid: x.sessionId, title: x.title || '', at: x.at, running: false, main: false, closed: true, ...fieldsOf(x) });
+    added += 1;
+  }
+  return { rows: out, added };
+}
+
 /** The phone's full list: open rows, then (cap 'sleep') the sleeping ones, then (cap 'workers-today') today's worker sessions, within the 30-row cap. Workers of an open or sleeping session ride on its own row. */
 function projectRows(open = [], asleep = [], info = new Map(), withSleeping = false, today = null, running = []) {
   const openRows = openSessionRows(open);
@@ -179,4 +204,4 @@ function tabIdle({ gui = false, asks = 0, busy = false, pidIdle = false } = {}) 
   return gui ? !(asks > 0 || busy) : Boolean(pidIdle);
 }
 
-module.exports = { WORKER_LIST_MAX, projectRows, sleepingRows, todayRows, closedCount, collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };
+module.exports = { WORKER_LIST_MAX, projectRows, sleepingRows, todayRows, closedCount, mergeClosed, collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };
