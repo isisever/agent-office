@@ -1,6 +1,8 @@
 {
   "_name": "Türkçe",
   "studio": {
+    "hideSidebar": "Kenar çubuğunu gizle",
+    "showSidebar": "Kenar çubuğunu göster",
     "changeAccount": "Hesabı değiştir",
     "sleepNow": "Uyut",
     "stopTask": "Bu görevi durdur",

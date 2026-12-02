@@ -1286,3 +1286,16 @@ body.studio #studio-team .st-team-avatar.has-avatar { background: none; overflow
 .tc-manage { display: none; font-size: 10px; padding: 1px 6px; border-radius: 4px; border: 1px solid rgba(128, 128, 128, 0.4); background: transparent; color: inherit; cursor: pointer; }
 .tc-row:hover .tc-manage { display: inline-block; }
 .tc-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px; cursor: pointer; font-size: 12px; }
+
+/* ---- collapsible sidebar: the arrow strip stays, the chat takes the width (same persistence idea as #scene-toggle) ---- */
+body.studio #studio-sidebar { transition: flex-basis 0.18s ease, padding 0.18s ease, opacity 0.18s ease; }
+body.studio.studio-side-collapsed #studio-sidebar { flex-basis: 0; padding-left: 0; padding-right: 0; opacity: 0; overflow: hidden; border-right-width: 0; }
+#studio-sidebar-toggle { display: none; }
+body.studio #studio-sidebar-toggle {
+  display: block; flex: 0 0 14px; width: 14px; height: 28px; align-self: flex-end; margin-bottom: 8px; padding: 0;
+  font-size: 9px; line-height: 26px; cursor: pointer; z-index: 2;
+  color: var(--st-muted); background: var(--st-side); border: 1px solid var(--st-border); border-left: 0; border-radius: 0 4px 4px 0;
+}
+body.studio #studio-sidebar-toggle:hover { filter: brightness(1.25); }
+body.studio #studio-sidebar-toggle[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { body.studio #studio-sidebar { transition: none; } }
