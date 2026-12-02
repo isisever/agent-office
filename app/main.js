@@ -1468,6 +1468,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   const project = deskView(r.project);
   const account = A.accountOf(state, project);
   const { configDir } = account;
+  if (project.teamLine) try { fs.mkdirSync(cwd, { recursive: true, mode: 0o700 }); } catch {}   // created on demand
   if (configDir) try { fs.mkdirSync(configDir, { recursive: true }); } catch {}
   // v3.94 every start of a worktree desk the app makes (HQ's start, the pump's revive, wake, restore) brings the
   // project's local rules (v3.92) up to date. Not awaited here: openDesk awaits its own sync before it starts a desk.
@@ -1489,7 +1490,10 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // v3.83 a desk continues its own conversation (kept on the tab), when its transcript is still there
   let isResume = Boolean(sessionId);
   let resumeArgs = sessionId ? ['--resume', sessionId] : [];
-  if (!sessionId) {
+  if (project.teamLine) {   // Office Team member chat line: its own stored session id (src/team-chat.js), never the project resume rules
+    const ts = TC.sessionArgsFor(teamRoot(), project.teamLine, (sid) => Boolean(TIO.findTranscriptIn(cwd, sid, configDir, app.getPath('home'))));
+    resumeArgs = ts.args; isResume = ts.resumed;
+  } else if (!sessionId) {
     // v3.83 a desk continues its own conversation; since the update fix every Claude tab does (src/resume-pick.js)
     const kind = tab?.staffId ? 'desk' : tab?.worktree ? 'worktree' : tab ? 'plain' : 'main';
     const saved = (tab ? tab.sessionId : project.sessionId) || '';
@@ -1519,7 +1523,8 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   const desk = !project.hq && Boolean(tab?.staffId);
   const withTools = MS.withTools(appServers(), project.id, project.staffTools);
   const appMcp = project.hq ? null : MS.sessionServers(P.engineOf(project), desk ? LEAN.deskAppServers(withTools, project.staffTools) : withTools, project.id, (sid) => tokens().load(sid));
-  const prepared = project.hq ? hqMcpConfig(usageKey(id), bossMcp) : sharedConfig(account, project, cwd, usageKey(id), bossMcp, appMcp, { desk });
+  // Office Team member line: only the office server's file, nothing shared (no Default/project/app servers, no packs, no plugin)
+  const prepared = project.teamLine ? { pluginDirs: [], mcpConfig: HQ.writeMcpFile(path.join(mcpDir(), SC.mcpFileName(usageKey(id))), bossMcp, 'agent-office', null), mcpNames: {} } : project.hq ? hqMcpConfig(usageKey(id), bossMcp) : sharedConfig(account, project, cwd, usageKey(id), bossMcp, appMcp, { desk });
   const shared = project.hq ? [] : SC.sharedArgs(prepared);
   const directory = officeDirectoryFile(project, usageKey(id), prepared.mcpNames, prepared.accountNames);
   const print = mcpFingerprintOf(account, project, cwd);
@@ -1549,7 +1554,9 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     if (!settingsArg && guarded.length <= DR.MAX_ARG_CHARS) settingsArg = guarded;
     else if (!settingsArg) console.error('desk starts without the extra account rules: the oversize settings file could not be written');
   }
-  const args = R.claudeArgs([...P.bossModelArgs(project), ...P.skipPermissionsArgs(project), ...P.chromeArgs(state, project), ...hqArgs, ...(dir ? ['--plugin-dir', dir] : []), ...packs, ...subagent, ...shared, ...(mailGuarded || prepared.strict ? ['--strict-mcp-config'] : []), ...(settingsArg ? ['--settings', settingsArg] : [])], resumeArgs, prompt, { always: forcePrompt });
+  // Office Team member line: its own argv, none of HQ's, the project's or the account's extras (TC.buildMemberChatArgs)
+  const memberArgs = project.teamLine ? TC.buildMemberChatArgs({ mcpConfig: prepared.mcpConfig || '', modelArgs: P.bossModelArgs(project), prompt: memberChatPromptOf(project.teamLine) }) : null;
+  const args = memberArgs ? R.claudeArgs(memberArgs, resumeArgs, prompt, { always: forcePrompt }) : R.claudeArgs([...P.bossModelArgs(project), ...P.skipPermissionsArgs(project), ...P.chromeArgs(state, project), ...hqArgs, ...(dir ? ['--plugin-dir', dir] : []), ...packs, ...subagent, ...shared, ...(mailGuarded || prepared.strict ? ['--strict-mcp-config'] : []), ...(settingsArg ? ['--settings', settingsArg] : [])], resumeArgs, prompt, { always: forcePrompt });
   // v3.108 GUI chat: claude on the SDK protocol (no terminal); a start prompt goes in as its first message instead of
   // the positional argument, always the last one claudeArgs adds (stream-json input takes no prompt argument)
   // keepGui: a restart by a backup-account move keeps a running chat a chat (GS.keepsGui), whatever the Office setting
@@ -1592,6 +1599,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   if (!project.hq && !tab?.staffId && teamOn()) { const rf = writeRoster(project); if (rf) env.AGENT_OFFICE_ROSTER = rf; }
   if (project.hq && state.hq?.askBeforeDispatch === true) env.AGENT_OFFICE_ASK = '1';   // v3.103 HQ gets the asking brief (default: it carries the request through)
   delete env.AGENT_OFFICE_MAIL_GUARD;
+  if (project.teamLine) { env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'; delete env.AGENT_OFFICE_AUTO_APPROVE; }   // a member line: no connector, no auto-approve
   if (mailGuarded) {
     env.AGENT_OFFICE_MAIL_GUARD = '1';           // v3.85 the plugin's second layer and the mail rules section
     env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false';   // no claude.ai connector (a Gmail one could send behind the outbox)
@@ -2452,6 +2460,16 @@ function saveDispatches() {
 }
 const officeName = (s) => LC.cleanLine(s, 64);
 const selfName = () => officeName(linkHost?.link()?.name || require('os').hostname().replace(/\.local$/, ''));
+const TC = require('./src/team-chat.js');
+const teamRoot = () => path.join(app.getPath('userData'), 'team');
+P.setTeamRoot(teamRoot());
+function memberChatPromptOf(staffId) {
+  const m = memberById(staffId);
+  if (!m) return TC.memberChatPrompt({ name: staffId });
+  const allowed = state.projects.filter((p) => !p.hq && Array.isArray(m.projects) && m.projects.includes(p.id)).map((p) => officeName(p.name));
+  const role = ST.memberRole(m, presetRoles());
+  return TC.memberChatPrompt({ name: m.name, role: role?.name || '', department: m.department || '', allowedProjects: allowed, team: (state.staff || []).filter((x) => x.id !== m.id).map((x) => x.name) });
+}
 function officeServerFor(id, project) {
   const hq = Boolean(project.hq) && id === HQ.HQ_ID;   // v3.46 HQ always gets it (with its own tools)
   if ((!hq && (id !== project.id || !P.managerOf(state, project))) || !officeSock || !officeScript) return null;   // not listening: no server
@@ -2484,7 +2502,7 @@ function officeDispatch(tab, args, { ttl = 0, revive = false, hold = false } = {
   const task = HQ.redact(typeof args.task === 'string' ? args.task : '');
   if (HQ.depthRefused(loadHqBoard(), tab)) return { status: 'rejected', reason: 'depth' };
   // depth 1 for paired devices too: a boss with an open incoming task (report) from a device does not dispatch on
-  if (tab !== HQ.HQ_ID && linkHost?.remoteTaskOpen(String(tab).split(':')[0])) return { status: 'rejected', reason: 'depth' };
+  if (tab !== HQ.HQ_ID && linkHost?.remoteTaskOpen(P.projectIdOfPty(tab))) return { status: 'rejected', reason: 'depth' };
   if (Buffer.byteLength(task, 'utf8') > OM.TASK_MAX) return { status: 'rejected', reason: 'too-large' };
   const machine = String(args.machine || '').trim();
   const l = linkHost?.link();
@@ -2495,7 +2513,7 @@ function officeDispatch(tab, args, { ttl = 0, revive = false, hold = false } = {
     if (!p || !linkHost) return { status: 'rejected', reason: 'unknown-project' };
     if (p.id === tab) return { status: 'rejected', reason: 'self' };   // the boss's own project: it would type into itself
     // every later status (delivered, or rejected e.g. locked/expired) lands in the record office_reports reads
-    const into = args.desk && P.resolvePty(state, args.desk)?.tab?.staffId && String(args.desk).split(':')[0] === p.id ? args.desk : p.id;   // v3.83 a desk
+    const into = args.desk && P.resolvePty(state, args.desk)?.tab?.staffId && P.projectIdOfPty(args.desk) === p.id ? args.desk : p.id;   // v3.83 a desk
     r = linkHost.dispatchLocal(into, task, selfName(), (id, status, reason) => {
       const x = loadDispatches().get(id);
       hqStatus(id, status, reason);
@@ -4207,7 +4225,7 @@ function handoffMemoryDir(configDir, home, dir) {
 const factsFileOf = (home, dir) => path.join(home, '.claude', 'agent-office', 'facts', `${path.basename(dir)}.md`);
 // projects being handed off: their tabs take no input until the outcome is known (the snapshot must stay the truth)
 const handoffLocks = new Set();
-const handoffLocked = (ptyId) => handoffLocks.has(String(ptyId).split(':')[0]);
+const handoffLocked = (ptyId) => handoffLocks.has(P.projectIdOfPty(ptyId));
 const lockedShown = new Map();   // pty id → when the notice was last written into it
 function lockedNotice(id) {
   if (Date.now() - (lockedShown.get(id) || 0) < 5000) return;
@@ -4225,7 +4243,7 @@ function handoffDeps() {
   return {
     lock(projectId, on) {
       if (on) handoffLocks.add(projectId); else handoffLocks.delete(projectId);
-      for (const k of [...lockedShown.keys()]) if (String(k).split(':')[0] === projectId) lockedShown.delete(k);
+      for (const k of [...lockedShown.keys()]) if (P.projectIdOfPty(k) === projectId) lockedShown.delete(k);
     },
     async confirmPush(project, url) {
       if (!win) return false;
@@ -6381,7 +6399,7 @@ ipcMain.handle('tabs:add', async (_e, projectId, mode) => {
   if (m === 'worktree') return addWorktreeTab(p);
   if (m && typeof m === 'object' && m.staff) {
     const d = await openDesk(p.id, String(m.staff));
-    const n = d.ok ? Number(String(d.id).split(':')[1]) : 0;
+    const n = d.ok ? (P.parsePtyId(d.id)?.n || 0) : 0;
     return n ? { n } : null;
   }
   const now = P.findProject(state, projectId);
@@ -7582,7 +7600,7 @@ function ctlClose(id, sid) {
   if (open && ctlTabBusy(open)) return 'busy';
   const pid = open ? open.pid : P.ptyIdsOf(r.project).find((x) => !terms.has(x) && validSid(asleep.get(x)?.sessionId) === sid);
   if (!pid) return 'stale';
-  const n = pid === r.project.id ? P.MAIN_TAB : Number(String(pid).split(':')[1]);
+  const n = pid === r.project.id ? P.MAIN_TAB : (P.parsePtyId(pid)?.n ?? NaN);
   if (n === P.MAIN_TAB) {
     if (guiTaskOpen(r.project.id)) return 'busy';
     CTLO.closeMainTab(mainCloseDeps(), r.project);

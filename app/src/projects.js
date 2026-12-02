@@ -215,8 +215,14 @@ const tabsOf = (project) => (Array.isArray(project?.tabs) ? project.tabs : []);
 // pty id: main tab projectId, extra tab `<projectId>:<n>`. Login ptys are `login:<account>` (no clash).
 const tabPtyId = (projectId, n = MAIN_TAB) => (n === MAIN_TAB ? projectId : `${projectId}:${n}`);
 /** pty id → { projectId, n } (main tab n = 1); a login pty or invalid id → null. */
+const TC = require('./team-chat.js');
+let teamRoot = '';
+/** Folder holding the member chat lines' working folders (userData/team); set once by main. */
+const setTeamRoot = (dir) => { teamRoot = typeof dir === 'string' ? dir : ''; };
+/** Project id of a pty id (a tab id `<project>:<n>` or a project's main id); null for a team line, login or unknown id. */
+const projectIdOfPty = (id) => parsePtyId(id)?.projectId ?? null;
 function parsePtyId(id) {
-  if (!isStr(id) || id.startsWith('login:')) return null;
+  if (!isStr(id) || id.startsWith('login:') || TC.isTeamLineId(id)) return null;   // a member chat line is not a project tab id
   const m = /^(.+):(\d+)$/.exec(id);
   if (!m) return { projectId: id, n: MAIN_TAB };
   const n = Number(m[2]);
@@ -246,6 +252,11 @@ function followsProjectAccount(state, id) {
 }
 /** Project and tab from a pty id (tab is null for the main tab); unknown → null. */
 function resolvePty(state, id) {
+  if (TC.isTeamLineId(id)) {   // Office Team member chat line: synthetic project, no tab
+    const member = teamRoot && Array.isArray(state.staff) ? state.staff.find((m) => m.id === TC.staffIdOf(id)) : null;
+    const project = member ? TC.teamLineProject(member, teamRoot, { hqAccountId: state.hq?.accountId || '' }) : null;
+    return project ? { project, tab: null, dir: project.dir } : null;
+  }
   if (isHqId(id)) { const hq = hqProject(state); return hq ? { project: hq, tab: null, dir: hq.dir } : null; }
   const r = parsePtyId(id);
   const project = r && findProject(state, r.projectId);
@@ -870,6 +881,7 @@ function setProjectBudget(state, id, value) {
 }
 
 module.exports = {
+  setTeamRoot, projectIdOfPty,
   setProjectEconomy, setProjectBudget,
   forRenderer, stateFile,
   historyDir,
