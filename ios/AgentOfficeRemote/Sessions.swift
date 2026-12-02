@@ -738,6 +738,7 @@ private struct SwipeStop: ViewModifier {
   let enabled: Bool
   let action: () -> Void
   @State private var offset: CGFloat = 0
+  @State private var dragStart: CGFloat?
   private let width: CGFloat = 84
 
   func body(content: Content) -> some View {
@@ -748,12 +749,21 @@ private struct SwipeStop: ViewModifier {
             .frame(width: width).frame(maxHeight: .infinity).background(Theme.danger).clipShape(RoundedRectangle(cornerRadius: 12))
         }.opacity(offset < 0 ? 1 : 0)
         content.offset(x: offset)
+          .overlay {
+            // An open row swallows taps: tapping closes the swipe instead of opening the session.
+            if offset < 0 { Color.clear.contentShape(Rectangle()).offset(x: offset).onTapGesture { withAnimation { offset = 0 } } }
+          }
           .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { v in
             guard abs(v.translation.width) > abs(v.translation.height) else { return }
-            offset = min(0, max(-width, v.translation.width))
+            if dragStart == nil { dragStart = offset }
+            offset = min(0, max(-width, (dragStart ?? 0) + v.translation.width))
           }.onEnded { v in
-            withAnimation { offset = v.translation.width < -width / 2 ? -width : 0 }
+            let start = dragStart ?? offset
+            dragStart = nil
+            guard abs(v.translation.width) > abs(v.translation.height) else { withAnimation { offset = 0 }; return }
+            withAnimation { offset = start + v.translation.width < -width / 2 ? -width : 0 }
           })
+          .accessibilityAction(named: Text("Stop")) { action() }
       }
     }
   }
