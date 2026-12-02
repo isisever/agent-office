@@ -66,3 +66,30 @@ test('rate limited like the neighbouring ops', () => {
   for (let i = 0; i < 20; i++) { x.l.handleCtl(x.conn, x.dev, { t: 'ctl-new-session', id: `n${i}`, project: 'p1' }); last = x.sent.at(-1); }
   assert.equal(last.reason, 'rate-limited');
 });
+
+test('the phone controller allowlists new-session (ctl2 only)', () => {
+  const K = require('../../ios/core/controller.js');
+  assert.ok(K.SENDABLE.has('ctl-new-session'));
+  assert.ok(K.CTL2_ONLY.has('ctl-new-session'));
+});
+
+test('abuse gate: at most 8 open tabs per project and one new session per device per 3 s', () => {
+  const { newSessionGate } = require('../src/ctl-ops.js');
+  const last = new Map();
+  assert.equal(newSessionGate(7, 'devA', 1000, last), 'ok');
+  assert.equal(newSessionGate(7, 'devA', 3999, last), 'rate-limited');
+  assert.equal(newSessionGate(7, 'devB', 3999, last), 'ok');   // per device
+  assert.equal(newSessionGate(7, 'devA', 4000, last), 'ok');
+  assert.equal(newSessionGate(8, 'devC', 9000, last), 'open-cap');
+  assert.equal(last.has('devC'), false, 'a refused request does not start the cooldown');
+  assert.ok(W.CTL_ACK_REASONS.includes('open-cap') && W.CTL_ACK_REASONS.includes('rate-limited'));
+});
+
+test('ctlNewSession keeps its early-return guards and the gate (source check, main.js needs Electron)', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'main.js'), 'utf8');
+  const body = src.slice(src.indexOf('function ctlNewSession('), src.indexOf('/** A phone\'s stop-task / stop-all'));
+  assert.match(body, /!r \|\| r\.tab \|\| r\.project\.hq \|\| r\.project\.staffOwner \|\| String\(id\) === HQ\.HQ_ID\) return 'unknown-project'/);
+  assert.match(body, /P\.engineOf\(r\.project\) !== 'claude'\) return 'engine'/);
+  assert.match(body, /CTLO\.newSessionGate\(1 \+ P\.tabsOf\(r\.project\)\.length, device, Date\.now\(\), newSessionLast\)/);
+  assert.ok(body.indexOf('newSessionGate') < body.indexOf('openTab('), 'the gate runs before the tab is opened');
+});

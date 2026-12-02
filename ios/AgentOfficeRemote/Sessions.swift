@@ -63,7 +63,7 @@ struct ProjectView: View {
                 .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
               VStack(alignment: .leading, spacing: 2) {
                 Text("New session").font(.headline).foregroundColor(Theme.text)
-                Text(link.newSessionIssue == nil ? "Opens an empty session on your Mac." : "Couldn't open a new session.").font(.footnote).foregroundColor(link.newSessionIssue == nil ? Theme.muted : Theme.danger)
+                Text(link.newSessionIssue[projectId] == nil ? "Opens an empty session on your Mac." : "Couldn't open a new session.").font(.footnote).foregroundColor(link.newSessionIssue[projectId] == nil ? Theme.muted : Theme.danger)
               }
               Spacer(minLength: 0)
               if link.busy.contains("new-session:" + projectId) { ProgressView() }

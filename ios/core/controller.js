@@ -10,8 +10,8 @@ const { CtlClient } = require('./ctl-client.js');
 // what the phone may send through {t:'send'}: an HQ turn, a reports request, reading a session, and (ctl2) the project
 // screen, sending a message, answering an approval and stopping a turn
 // an old desktop drops a connection after 20 invalid messages, so these go only to a desktop whose hello advertised 'ctl2'
-const CTL2_ONLY = new Set(['ctl-proj', 'ctl-members', 'ctl-send', 'ctl-answer', 'ctl-stop', 'ctl-stop-task', 'ctl-stop-all', 'ctl-close', 'ctl-retry', 'ctl-away', 'ctl-vpn-code', 'ctl-vpn-cancel']);
-const SENDABLE = new Set(['ctl-hq', 'ctl-reports', 'ctl-board', 'sess-open', 'sess-keep', 'sess-close', 'sess-older', 'ctl-proj', 'ctl-members', 'ctl-send', 'ctl-answer', 'ctl-stop', 'ctl-stop-task', 'ctl-stop-all', 'ctl-close', 'ctl-retry', 'ctl-away', 'ctl-vpn-code', 'ctl-vpn-cancel', 'ctl-attach-begin', 'ctl-attach-chunk', 'ctl-attach-end', 'ctl-attach-cancel']);
+const CTL2_ONLY = new Set(['ctl-proj', 'ctl-members', 'ctl-send', 'ctl-answer', 'ctl-stop', 'ctl-stop-task', 'ctl-stop-all', 'ctl-close', 'ctl-retry', 'ctl-away', 'ctl-vpn-code', 'ctl-vpn-cancel', 'ctl-new-session']);
+const SENDABLE = new Set(['ctl-hq', 'ctl-reports', 'ctl-board', 'sess-open', 'sess-keep', 'sess-close', 'sess-older', 'ctl-proj', 'ctl-members', 'ctl-send', 'ctl-answer', 'ctl-stop', 'ctl-stop-task', 'ctl-stop-all', 'ctl-close', 'ctl-retry', 'ctl-away', 'ctl-vpn-code', 'ctl-vpn-cancel', 'ctl-attach-begin', 'ctl-attach-chunk', 'ctl-attach-end', 'ctl-attach-cancel', 'ctl-new-session']);
 const isId = (s) => typeof s === 'string' && s.length > 0 && s.length <= 64;
 const isHex = (s, n) => typeof s === 'string' && s.length === n * 2 && /^[0-9a-f]+$/.test(s);
 

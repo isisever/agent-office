@@ -7514,7 +7514,7 @@ function ctlAttach(device, m) {
 function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer, late, delivered, sid, task }) {
   id = String(id);
   if (op === 'stop-task' || op === 'stop-all') return ctlStopOps(op, id, task);
-  if (op === 'new-session') return ctlNewSession(id);
+  if (op === 'new-session') return ctlNewSession(id, device);
   let viaSid = false;
   let wakePid = null;   // a sleeping tab to wake, only once the message has passed every check
   if (op === 'retry') return ctlRetry({ load: loadHqBoard, save: saveHqBoard, maxOpen: HQ.MAX_OPEN, writable: stateWritable, brief: (tid) => { const f = HQ.taskFile(hqDir(), tid, 'brief.md'); return f ? fs.readFileSync(f, 'utf8') : ''; }, dispatch: (args) => hqDispatch(args, { keepRequest: true }) }, id);   // a phone's HQ Retry: the id is a board task
@@ -7706,11 +7706,14 @@ function stopTasks(project, only) {
   return n;
 }
 /** A phone's new-session (cap new-session): the desktop "+" in the same folder, no prompt. Claude projects only; never HQ or personal workspaces. → 'ok' or a refusal reason. */
-function ctlNewSession(id) {
+const newSessionLast = new Map();
+function ctlNewSession(id, device) {
   const r = P.resolvePty(state, String(id));
   if (!r || r.tab || r.project.hq || r.project.staffOwner || String(id) === HQ.HQ_ID) return 'unknown-project';
   if (P.engineOf(r.project) !== 'claude') return 'engine';
   if (!win || !isLoaded || !stateWritable) return 'failed';
+  const gate = CTLO.newSessionGate(1 + P.tabsOf(r.project).length, device, Date.now(), newSessionLast);
+  if (gate !== 'ok') return gate;
   openTab(r.project.id, { n: P.nextTabNumber(r.project) });
   return 'ok';
 }
