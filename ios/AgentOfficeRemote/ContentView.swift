@@ -205,8 +205,9 @@ struct OfficeView: View {
             if link.projects.isEmpty {
               EmptyState(icon: "tray", title: "No projects yet", detail: "Projects you open in Agent Office show up here.")
             } else {
-              ForEach(sections, id: \.name) { s in
-                if !s.name.isEmpty { GroupHeader(name: s.name, color: s.color, count: s.ids.count) }
+              ForEach(Array(sections.enumerated()), id: \.offset) { _, s in
+                if s.pinned { GroupHeader(name: NSLocalizedString("Pinned", comment: "Header of the pinned projects group"), color: "", count: s.ids.count) }
+                else if !s.name.isEmpty { GroupHeader(name: s.name, color: s.color, count: s.ids.count) }
                 ForEach(s.ids, id: \.self) { id in
                   if let p = link.projects.first(where: { $0.id == id }) {
                     NavigationLink { ProjectView(link: link, projectId: p.id) } label: { ProjectCard(project: p) }.buttonStyle(.plain)

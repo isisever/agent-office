@@ -75,7 +75,7 @@ struct ProjectView: View {
     .dismissKeyboardOnTapOutside()
     .background(Theme.background)
     .refreshable { await link.refreshProject(projectId) }
-    .confirmationDialog(running.count == 1 ? "Stop 1 running session?" : "Stop \(running.count) running sessions?", isPresented: $stopAllAsk, titleVisibility: .visible) {
+    .confirmationDialog(running.count == 1 ? NSLocalizedString("Stop 1 running session?", comment: "") : String(format: NSLocalizedString("Stop %lld running sessions?", comment: ""), running.count), isPresented: $stopAllAsk, titleVisibility: .visible) {
       Button("Stop all", role: .destructive) { link.stopAll(projectId) }
       Button("Cancel", role: .cancel) {}
     }

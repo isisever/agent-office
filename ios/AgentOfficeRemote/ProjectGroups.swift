@@ -11,19 +11,25 @@ struct ProjectSection: Equatable {
   var name: String
   var color: String
   var ids: [String]
+  /// The leading "Pinned" section (its own header, the projects leave their group).
+  var pinned: Bool = false
 }
 
 /// Pure grouping (names match exactly: the desktop sends each project the canonical group name) of the Office list, in the desktop Studio sidebar's order: ungrouped first, then each group in the
 /// order the desktop listed it. `rows` is (id, group) in the order wanted inside a section. Without `groups` (an older
 /// desktop) there is one flat section, so the list looks as before.
 enum ProjectGrouping {
-  /// `pins` maps a project id to its 1-based place in the desktop's pin order (cap 'pins'); pinned projects come first inside their section, in pin order.
+  /// `pins` maps a project id to its 1-based place in the desktop's pin order (cap 'pins'); pinned projects form one leading section (`pinned: true`, in pin order) and leave their group.
   static func sections(rows: [(id: String, group: String?)], groups: [ProjectGroup], pins: [String: Int] = [:]) -> [ProjectSection] {
-    func pinFirst(_ ids: [String]) -> [String] {
-      let pinned = ids.filter { (pins[$0] ?? 0) > 0 }.sorted { (pins[$0] ?? 0) < (pins[$1] ?? 0) }
-      return pinned + ids.filter { (pins[$0] ?? 0) <= 0 }
-    }
-    if groups.isEmpty { return rows.isEmpty ? [] : [ProjectSection(name: "", color: "", ids: pinFirst(rows.map { $0.id }))] }
+    let pinnedIds = rows.map { $0.id }.filter { (pins[$0] ?? 0) > 0 }.sorted { (pins[$0] ?? 0) < (pins[$1] ?? 0) }
+    let rest = rows.filter { (pins[$0.id] ?? 0) <= 0 }
+    var out: [ProjectSection] = []
+    if !pinnedIds.isEmpty { out.append(ProjectSection(name: "", color: "", ids: pinnedIds, pinned: true)) }
+    return out + plainSections(rows: rest, groups: groups)
+  }
+
+  private static func plainSections(rows: [(id: String, group: String?)], groups: [ProjectGroup]) -> [ProjectSection] {
+    if groups.isEmpty { return rows.isEmpty ? [] : [ProjectSection(name: "", color: "", ids: rows.map { $0.id })] }
     var free: [String] = []
     var by: [String: [String]] = [:]
     for r in rows {
@@ -31,8 +37,8 @@ enum ProjectGrouping {
       if g.isEmpty || !groups.contains(where: { $0.name == g }) { free.append(r.id) } else { by[g, default: []].append(r.id) }
     }
     var out: [ProjectSection] = []
-    if !free.isEmpty { out.append(ProjectSection(name: "", color: "", ids: pinFirst(free))) }
-    for g in groups { if let ids = by[g.name] { out.append(ProjectSection(name: g.name, color: g.color, ids: pinFirst(ids))) } }
+    if !free.isEmpty { out.append(ProjectSection(name: "", color: "", ids: free)) }
+    for g in groups { if let ids = by[g.name] { out.append(ProjectSection(name: g.name, color: g.color, ids: ids)) } }
     return out
   }
 }

@@ -170,3 +170,10 @@
 "+%lld more" = "+%lld daha";
 "Who?" = "Kim?";
 "Me" = "Ben";
+"Close session" = "Oturumu kapat";
+"Stop all" = "Tümünü durdur";
+"Stop session" = "Oturumu durdur";
+"Close this session?" = "Bu oturum kapatılsın mı?";
+"Stop 1 running session?" = "Çalışan 1 oturum durdurulsun mu?";
+"Stop %lld running sessions?" = "Çalışan %lld oturum durdurulsun mu?";
+"Pinned" = "Sabitlenenler";
