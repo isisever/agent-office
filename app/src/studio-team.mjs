@@ -84,11 +84,23 @@ export function projectTeam({ staff, presets = [], desks = [], projects = [], wa
  * The start screen's "Who?" options for a project: Me first, then the members allowed on it. Desks run Claude Code,
  * so a project on another engine offers only Me.
  */
-export function whoOptions(staff, projectId, projects) {
+export function whoOptions(staff, projectId, projects, presets = [], lang = 'en') {
   const p = (projects || []).find((x) => x.id === projectId);
   const claude = p && (!p.engine || p.engine === 'claude');
   const members = claude ? (staff || []).filter((m) => allowedProjects(m, projects).some((x) => x.id === projectId)) : [];
-  return [{ value: 'me', name: '' }, ...members.map((m) => ({ value: m.id, name: m.name || '' }))];
+  return [{ value: 'me', name: '' }, ...members.map((m) => ({ value: m.id, name: m.name || '', role: roleOf(m, presets, lang).name || '' }))];
+}
+
+/** A member's picker label: the name, then the role after a dot when there is one (a long role is cut with an ellipsis). */
+export function whoLabel(name, role, max = 28) {
+  const r = String(role || '').trim();
+  if (!r) return name;
+  return `${name} \u00b7 ${r.length > max ? `${r.slice(0, max - 1).trimEnd()}\u2026` : r}`;
+}
+
+/** The phone's picker rows for a project: the same members and role labels as the desktop's Who? picker, without Me. */
+export function phoneMembers(staff, projectId, projects, presets = [], lang = 'en') {
+  return whoOptions(staff, projectId, projects, presets, lang).filter((o) => o.value !== 'me').map((o) => ({ id: o.value, name: o.name, role: o.role || '' }));
 }
 
 /**

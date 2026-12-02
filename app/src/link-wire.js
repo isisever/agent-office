@@ -111,7 +111,7 @@ function validatePair(m) {
 
 const CTL_STATUS = ['working', 'idle', 'approval'];
 /** v3.121 the caps a phone controller and the desktop exchange in their hello: 'sess' = it reads the HQ session (sess-end). */
-const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach', 'sleep', 'sess-older', 'workers-today', 'workers-closed', 'sess-close-op', 'closed-rows', 'pins', 'stop-ops'];   // 'push': the desktop accepts push-token / push-off / app-state; v3.207 'sess-older': the desktop pages a session's older messages (sess-older → sess-older-items)
+const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach', 'sleep', 'sess-older', 'workers-today', 'workers-closed', 'sess-close-op', 'closed-rows', 'pins', 'stop-ops', 'members'];   // 'push': the desktop accepts push-token / push-off / app-state; v3.207 'sess-older': the desktop pages a session's older messages (sess-older → sess-older-items)
 const CTL_HQ_STATUS = ['queued', 'delivered', 'rejected'];
 const CTL_REASONS = ['not-allowed', 'rate-limited', 'empty', 'too-large', 'not-text', 'no-hq', 'busy', 'offline', 'failed'];
 const CTL_PROJECTS = 50;
@@ -122,6 +122,12 @@ const CTL_REPORT_TEXT = 4000;
 // v3.178 cap 'ctl2': project screen, live session of any project, send, approve and stop from the phone.
 // v3.181 cap 'ctl3': the HQ board rows that wait on the person ("Needs you" strip on the phone). Read-only.
 const CTL_BOARD = 20;
+const CTL_MEMBERS = 100;
+/** v3.210 one team member row for the phone's picker: id, name (<= 80) and role (<= 60, '' when none). */
+function cleanCtlMember(r) {
+  if (!r || typeof r !== 'object' || !isId(r.id) || typeof r.name !== 'string') return null;
+  return { id: r.id, name: r.name.slice(0, 80), role: typeof r.role === 'string' ? r.role.slice(0, 60) : '' };
+}
 const CTL_BOARD_STATES = ['needs-approval', 'awaiting-consent', 'blocked', 'failed', 'expired', 'lost', 'rejected'];
 const CTL_BOARD_ACTIONS = ['retry', 'dismiss', 'allow', 'decline'];
 const CTL_SESSIONS = 30;
@@ -315,6 +321,12 @@ function validateCtl(m) {
       if (!Array.isArray(m.items) || m.items.length > CTL_BOARD) return null;
       return /** @type {any} */ ({ t: 'ctl-board', id: m.id, items: m.items.map(cleanCtlBoardItem).filter(Boolean), ...(m.limited === true ? { limited: true } : {}) });
     }
+    case 'ctl-members': {   // v3.210 cap 'members': phone → desktop {id, project}; desktop → phone {id, project, members: [{id, name, role}]}
+      if (!isId(m.id) || !isId(m.project)) return null;
+      if (m.members == null) return { t: 'ctl-members', id: m.id, project: m.project };
+      if (!Array.isArray(m.members) || m.members.length > CTL_MEMBERS) return null;
+      return { t: 'ctl-members', id: m.id, project: m.project, members: m.members.map(cleanCtlMember).filter(Boolean) };
+    }
     // --- cap 'ctl2'. The caller must drop these from a peer whose hello lacks 'ctl2'.
     case 'ctl-proj': {      // phone → desktop: request {id, project}; desktop → phone: {id, project, proj} or {id, project, error}
       if (!isId(m.id) || !isId(m.project)) return null;
@@ -323,7 +335,7 @@ function validateCtl(m) {
       return { t: 'ctl-proj', id: m.id, project: m.project };
     }
     case 'ctl-send':        // phone → desktop
-      return isId(m.id) && isId(m.project) && typeof m.text === 'string' && m.text.length <= MAX_COMMAND * 4 && (m.attachments === undefined || (Array.isArray(m.attachments) && m.attachments.length > 0 && m.attachments.length <= 3 && m.attachments.every(isId))) ? { t: 'ctl-send', id: m.id, project: m.project, text: m.text, ...(m.fresh === true ? { fresh: true } : {}), ...(isId(m.sid) ? { sid: m.sid } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) } : null;
+      return isId(m.id) && isId(m.project) && typeof m.text === 'string' && m.text.length <= MAX_COMMAND * 4 && (m.attachments === undefined || (Array.isArray(m.attachments) && m.attachments.length > 0 && m.attachments.length <= 3 && m.attachments.every(isId))) ? { t: 'ctl-send', id: m.id, project: m.project, text: m.text, ...(m.fresh === true ? { fresh: true } : {}), ...(isId(m.member) ? { member: m.member } : {}), ...(isId(m.sid) ? { sid: m.sid } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) } : null;
     // --- cap 'attach': a phone uploads a file in frames, then a ctl-send names it by id (answered by ctl-acks with op 'attach')
     case 'ctl-attach-begin':
       return isId(m.id) && typeof m.name === 'string' && m.name.length > 0 && m.name.length <= 1024 && isInt(m.size) && typeof m.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(m.sha256)

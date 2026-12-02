@@ -684,6 +684,8 @@ class Link extends EventEmitter {
   /** v3.181 did this phone say it speaks 'ctl3' (the HQ board rows)? */
   /** did this phone say it speaks 'attach' (file upload frames)? */
   attach(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('attach')); }
+  /** v3.210 did this phone say it speaks 'members' (the team picker rows and a session started as a member)? */
+  members(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('members')); }
   ctl3(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('ctl3')); }
   stopOps(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('stop-ops')); }
   ctl2(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('ctl2')); }
@@ -1150,6 +1152,11 @@ class Link extends EventEmitter {
       if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       this.emit('ctl-op', { device: d, op, id: m.id, project: m.project, ...(m.task ? { task: m.task } : {}), reply: (r) => (r === 'ok' ? ack('done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
+    } else if (m.t === 'ctl-members' && !m.members) {   // v3.210 cap 'members'
+      if (!this.ctl2(d.pub) || !this.members(d.pub)) return onInvalid();
+      const reply = (members) => { const line = W.validateCtl({ t: 'ctl-members', id: m.id, project: m.project, members: members || [] }); if (line && !conn.destroyed) this.write(conn, line); };
+      if (!this.queryLimiter.take(d.pub) || !this.listenerCount('ctl-members')) return reply([]);
+      this.emit('ctl-members', { device: d, id: m.id, project: m.project, reply });
     } else if (m.t === 'ctl-send' || m.t === 'ctl-answer' || m.t === 'ctl-stop' || m.t === 'ctl-close' || m.t === 'ctl-retry') {   // v3.178 cap 'ctl2': a phone drives any project
       if (!this.ctl2(d.pub)) return onInvalid();
       const op = m.t.slice(4);
@@ -1164,7 +1171,7 @@ class Link extends EventEmitter {
         const s = C.sanitizeCommand(m.text);
         if (!s.ok) return ack('rejected', W.CTL_ACK_REASONS.includes(s.reason) ? s.reason : 'failed');
         if (m.attachments !== undefined && !this.attach(d.pub)) return ack('rejected', 'bad-attachment');
-        arg = { text: s.text, ...(m.fresh === true ? { fresh: true } : {}), ...(m.sid ? { sid: m.sid } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) };
+        arg = { text: s.text, ...(m.fresh === true ? { fresh: true } : {}), ...(m.member && m.fresh === true && this.members(d.pub) ? { member: m.member } : {}), ...(m.sid ? { sid: m.sid } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) };
       } else if (m.t === 'ctl-answer') arg = { askId: m.askId, answer: m.answer };
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       // the host replies 'ok' or a refusal reason; send is only queued into the session, answer and stop are done
