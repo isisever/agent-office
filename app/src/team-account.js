@@ -83,7 +83,8 @@ function normalizeTeamAccounts(raw, accounts) {
  *   existing conversation is still found and the line only moves at its next limit. New members start on Default.
  * opts.home: the user's home folder; opts.move: the data mover (project-data.js moveProjectData).
  */
-function migratePersonal(state, { home = '', move = null, hasLine = () => true } = {}) {
+/** @param {any} state @param {{ home?: string, move?: any, hasLine?: (id: string) => boolean }} [opts] */
+function migratePersonal(state, { home = '', move = null, hasLine = (/** @type {string} */ _id) => true } = {}) {
   if (state.personalAcctMigrated === true) return state;
   const accounts = Array.isArray(state.accounts) ? state.accounts : [];
   const dirOf = (id) => accounts.find((a) => a.id === id)?.configDir || null;
