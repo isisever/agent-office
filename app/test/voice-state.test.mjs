@@ -49,3 +49,15 @@ test('toggle off, errors and empty replies', () => {
   assert.equal(S.step(thinking, { type: 'reply', text: '  ' }).model.state, 'listening');
   assert.equal(S.step(on, { type: 'transcript', text: '  ', now: 5 }).model.state, 'listening');
 });
+
+test('a short confirmation is not dropped as an echo of a line that contains it', () => {
+  const said = 'Bunun için net bir "evet" demen gerekiyor.';
+  for (const word of ['Evet.', 'Evet', 'Başla.', 'Hayır', 'yes']) {
+    const m = { ...S.initial(), state: 'listening', spoken: said + ' Başlayayım mı? Shall I start? yes' };
+    const r = S.step(m, { type: 'transcript', text: word, now: 5000 });
+    assert.equal(r.effects.some((e) => e.type === 'send'), true, word);
+  }
+  assert.equal(S.isEcho('Evet.', said), false);
+  assert.equal(S.isEcho('Başla.', 'Başlayayım mı?'), false);
+  assert.equal(S.isEcho('net bir evet demen gerekiyor', said), true);   // a real echo is still dropped
+});

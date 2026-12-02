@@ -7,14 +7,21 @@ const GATE_MS = 400;
 
 const norm = (s) => String(s ?? '').toLocaleLowerCase('tr').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
 
-/** True when `heard` is (part of) what was last spoken: contained in it, or most of its words are. */
+// Short answers that must never be dropped as an echo: the person's confirmation or command words.
+const KEEP_WORDS = new Set(['evet', 'yes', 'tamam', 'ok', 'okay', 'başla', 'basla', 'hayır', 'hayir', 'no', 'dur', 'stop', 'olur', 'yap', 'iptal', 'cancel']);
+
+/** True when `heard` is (part of) what was last spoken: a whole-word phrase of it, or most of its words are. */
 function isEcho(heard, spoken) {
   const h = norm(heard), s = norm(spoken);
   if (!h || !s) return false;
-  if (s.includes(h) || h.includes(s)) return true;
-  const sw = new Set(s.split(' '));
-  const hw = h.split(' ');
-  return hw.filter((w) => sw.has(w)).length / hw.length >= 0.7;
+  const hw = h.split(' '), sw = s.split(' ');
+  if (hw.some((w) => KEEP_WORDS.has(w)) && hw.length < 4) return false;
+  const padded = ` ${s} `;
+  const covers = hw.length / sw.length >= 0.6;
+  if (hw.length < 3 && !covers) return false;   // a one or two word answer is the person, not the speaker
+  if (padded.includes(` ${h} `) || ` ${h} `.includes(padded)) return true;
+  const set = new Set(sw);
+  return hw.filter((w) => set.has(w)).length / hw.length >= 0.7;
 }
 
 /** @returns {{ state: string, spoken: string, gateUntil: number, error: string }} */
