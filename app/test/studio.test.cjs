@@ -369,3 +369,15 @@ test('listSessions: two tabs resolving to one session id never show the same tit
   const diff = S.listSessions({ projects, status, recent: [], infoOf: (id) => infos[id] })[0].running;
   assert.deepEqual(diff.map((r) => r.title), ['Old topic', 'New topic']);
 });
+
+test('claimSession: the first tab owns a session id; a second tab reporting it gets none until the owner ends', () => {
+  const owners = new Map();
+  let alive = new Set(['p', 'p:2']);
+  const ok = (id) => alive.has(id);
+  assert.equal(S.claimSession(owners, 'p', 'a', ok), true);
+  assert.equal(S.claimSession(owners, 'p:2', 'a', ok), false);
+  assert.equal(S.claimSession(owners, 'p', 'a', ok), true);
+  assert.equal(S.claimSession(owners, 'p:2', 'b', ok), true);
+  alive = new Set(['p:2']);   // the owner ended
+  assert.equal(S.claimSession(owners, 'p:2', 'a', ok), true);
+});

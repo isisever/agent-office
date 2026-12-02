@@ -4382,3 +4382,10 @@ No new frame or op. Cap `workers-closed` (added to `W.CTL_CAPS`, sent in the des
 - A `today` row no longer requires the session to be in the project's history. Title falls back to the first delivery's description, then `Session`; such a row carries `canOpen: false` (its transcript cannot be opened).
 - New top-level field `closedCount` on the `ctl-proj` reply (also mirrored inside `proj`): the true number of today's ended workers of the project, not capped by the 12-item `list` or the 30-row cap.
 - UI: the phone and the desktop show one collapsed group `Closed sessions (N)` (`Kapanan oturumlar (N)`), N = `closedCount`; label of an ended worker is `desc` if non-empty, else `name`. Byte budgets (40 KB rows, 64 KB frame) are unchanged.
+
+## Studio sidebar: closing any session, the Closed list, pin order
+
+- **Close any session.** Every session row has the x (`canCloseSession`: any `n >= 1`). The project's main tab (n 1) cannot be removed, so `tabs:close` for it asks first, files its session under Closed and kills the tab; the next wake starts a fresh session (`asleep {}`). The HQ project is never closed this way.
+- **Closed list.** `rememberClosed` stores `{ closed: true }` in `studioRecent` with the session's id (falling back to the live session of the tab when no `lastSid` is known) and `STU.closedEntry` titles it by the session itself (custom name, live title, first prompt) before the tab label. `listSessions` returns them as the project's `closed`; the project shows `Closed sessions (N)` also while it has open sessions.
+- **Titles are per session.** A session id is shown by one tab only (`STU.claimSession`, first tab owns it until it ends); `listSessions` also drops a duplicate id, so two rows never show one title.
+- **Pin order.** Only projects are pinned (not single sessions). A pinned project stays inside its own group and is sorted first there, in pin order (`pinSections`); there is no separate Pinned section. Pinned rows carry a pin marker (`.st-pin`).

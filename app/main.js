@@ -8372,6 +8372,8 @@ ipcMain.handle('studio:renameSession', (e, sessionId, name) => {
 // again for them (a rename in the middle of a long transcript is kept once seen; CHAT.sessionNames)
 /** @type {Map<string, { key: string, names: { end: number, custom: string, ai: string }, info: { title: string, prompt: string, branch: string }, assistantAt: number, userAt: number }>} */
 const studioInfoCache = new Map();
+/** @type {Map<string, string>} session id → the tab that shows it (STU.claimSession) */
+const studioSidOwner = new Map();
 function studioTabInfo(ptyId) {
   const tt = terms.get(ptyId);
   const r = P.resolvePty(state, ptyId);
@@ -8379,7 +8381,7 @@ function studioTabInfo(ptyId) {
   const { configDir } = A.accountOf(state, r.project);
   const sid = tt.gui ? STU.guiSessionId(tt.sessionId(), lastSid.get(ptyId)) : validSid(readJson(Z.claudePidFile(configDir, app.getPath('home'), tt.pid))?.sessionId);
   const live = tt.gui ? { busy: tt.live().busy === true, waiting: tt.asks().length > 0 } : { busy: false, waiting: attention.get(ptyId) === 'permission' };
-  if (!sid) return { title: '', prompt: '', branch: '', at: 0, assistantAt: 0, userAt: 0, sessionId: '', ...live };
+  if (!sid || !STU.claimSession(studioSidOwner, ptyId, sid, (id) => terms.has(id))) return { title: '', prompt: '', branch: '', at: 0, assistantAt: 0, userAt: 0, sessionId: '', ...live };
   for (const dir of TIO.historyDirsOf(r.dir, configDir, app.getPath('home'))) {
     const file = path.join(dir, `${sid}.jsonl`);
     let st;

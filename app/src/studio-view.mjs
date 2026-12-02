@@ -14,7 +14,7 @@ const byName = (/** @type {any} */ a, /** @type {any} */ b) => String(a.name || 
  * matching sessions stay, and a project with none left is dropped.
  * @param {any[]} projects StudioProject[] from studio:sessions
  * @param {{ query?: string, currentId?: string, ordered?: boolean }} [o] currentId: the project ⌘1…9 and ⌘N act on; ordered (v3.142): keep the given (Office) order instead of sorting by name
- * @returns {{ id: string, name: string, group: string, account: string, active: boolean, current: boolean, attention: string | null, running: any[], recent: any[] }[]}
+ * @returns {{ id: string, name: string, group: string, account: string, active: boolean, current: boolean, attention: string | null, running: any[], recent: any[], closed: any[] }[]}
  */
 export function studioGroups(projects, { query = '', currentId = '', ordered = false } = {}) {
   const q = lower(query).trim();
@@ -24,10 +24,11 @@ export function studioGroups(projects, { query = '', currentId = '', ordered = f
     const all = has(p.name) || has(p.account);
     const running = (Array.isArray(p.running) ? p.running : []).slice().sort((a, b) => a.n - b.n).filter((s) => all || has(s.title));
     const recent = (Array.isArray(p.recent) ? p.recent : []).slice().sort((a, b) => b.at - a.at).filter((r) => all || has(r.title));
-    if (q && !all && !running.length && !recent.length) continue;
+    const closed = (Array.isArray(p.closed) ? p.closed : []).slice().sort((a, b) => b.at - a.at).filter((r) => all || has(r.title));
+    if (q && !all && !running.length && !recent.length && !closed.length) continue;
     out.push({
       id: p.id, name: String(p.name || ''), group: cleanGroup(p.group), account: typeof p.account === 'string' ? p.account : '',
-      active: p.active === true, current: p.id === currentId, attention: p.attention || null, running, recent,
+      active: p.active === true, current: p.id === currentId, attention: p.attention || null, running, recent, closed,
     });
   }
   return out;

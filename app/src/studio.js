@@ -171,6 +171,20 @@ function tabTitle(project, tab, staff) {
 }
 
 /**
+ * A session id is shown by one tab. The first tab that reports it owns it (until that tab ends or reports another id);
+ * a second tab reporting the same id (e.g. both resumed or continued the same conversation) is not given it, so its row
+ * never borrows the other session's title. Mutates `owners` (session id -> pty id).
+ * @param {Map<string, string>} owners @param {string} ptyId @param {string} sid @param {(ptyId: string) => boolean} alive
+ * @returns {boolean} true when `ptyId` may show `sid`
+ */
+function claimSession(owners, ptyId, sid, alive = () => true) {
+  for (const [k, v] of owners) if (v === ptyId && k !== sid) owners.delete(k);
+  const owner = owners.get(sid);
+  if (!owner || owner === ptyId || !alive(owner)) { owners.set(sid, ptyId); return true; }
+  return false;
+}
+
+/**
  * The Recent/Closed entry for a tab the person closed. The title is that session's own (custom name, then its live title
  * or first prompt), never the project's or another tab's: only when the session says nothing does the tab label stand in.
  * @param {{ project: any, tab: any, sessionId: string, info?: { title?: string, prompt?: string } | null, names?: Record<string, string>, staff?: any[], now: number }} o
@@ -372,5 +386,5 @@ module.exports = {
   managerAnswers, restartPickArgs,
   guiSessionId, mergeRecent,
   EXPERIENCES, ASLEEP_CLOSE_MS, RECENT_MAX, RECENT_PER_PROJECT,
-  normalizeExperience, validSessionId, normalizeRecent, addRecent, dropRecent, trackAsleep, dueToClose, sweepStep, closable, prefsPatch, idleMoveTarget, tabTitle, closedEntry, listSessions, accountDisplayName, modeLock, settingAllowed, leavesBypass, turnsAutoApproveOn, guiStartModeArgs, guiAutoUpgrade, autoApproveAfterSet, modelListPending,
+  normalizeExperience, validSessionId, normalizeRecent, addRecent, dropRecent, trackAsleep, dueToClose, sweepStep, closable, prefsPatch, idleMoveTarget, tabTitle, closedEntry, claimSession, listSessions, accountDisplayName, modeLock, settingAllowed, leavesBypass, turnsAutoApproveOn, guiStartModeArgs, guiAutoUpgrade, autoApproveAfterSet, modelListPending,
 };

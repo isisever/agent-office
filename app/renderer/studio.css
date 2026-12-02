@@ -1227,3 +1227,6 @@ body.studio .chat-mail-body { font: 12.5px/1.5 var(--st-mono); color: var(--st-m
 body.studio .chat-mail-files { margin: 2px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--st-muted); }
 body.studio .chat-mail-note { font-size: 12.5px; color: var(--st-muted); }
 body.studio .chat-mail-note:not([hidden]):not(.sent) { overflow-wrap: anywhere; }
+
+/* a pinned project keeps its place in its group, first, with a small pin before its name */
+body.studio #studio-sidebar .st-project .st-pin { font-size: 10px; opacity: 0.8; margin-right: 2px; }
