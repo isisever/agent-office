@@ -181,7 +181,7 @@ function setupLink(d) {
       const moved = migrate ? C.migrateOwn(saved.devices, keys.secrets) : null;
       const sealedOwn = Array.isArray(keys.own) ? keys.own : [];
       const ownSet = rec.state === 'bad' ? [] : rec.state === 'none' ? sealedOwn : marked ? sealedOwn.filter((k) => rec.own.includes(k)) : rec.own;
-      link = new C_Link({ keyPair: { publicKey: keys.publicKey, secretKey: keys.secretKey }, name: saved.name || os.hostname().replace(/\.local$/, ''), devices: moved ? moved.devices : C.sealOwn(saved.devices, ownSet, rec.state === 'ok' ? (keys.ctl || []).filter((k) => (/** @type {any} */ (rec).ctl || []).includes(k)) : []), secrets: keys.secrets, resultsFile, reportsFile: path.join(dir, 'reports-out.json'), tasksFile: path.join(dir, 'tasks-out.json'), seenFile: path.join(dir, 'tasks-seen.json'), app: typeof d.app.getVersion === 'function' ? d.app.getVersion() : '' });
+      link = new C_Link({ keyPair: { publicKey: keys.publicKey, secretKey: keys.secretKey }, name: saved.name || os.hostname().replace(/\.local$/, ''), devices: moved ? moved.devices : C.sealOwn(saved.devices, ownSet, rec.state === 'ok' ? (keys.ctl || []).filter((k) => (/** @type {any} */ (rec).ctl || []).includes(k)) : []), secrets: keys.secrets, resultsFile, reportsFile: path.join(dir, 'reports-out.json'), tasksFile: path.join(dir, 'tasks-out.json'), seenFile: path.join(dir, 'tasks-seen.json'), app: typeof d.app.getVersion === 'function' ? d.app.getVersion() : '', teamOn: () => Boolean(d.teamOn?.()) });
       link.confirmPair = async (name) => (d.confirmPair ? (await d.confirmPair(name)) === true : false);   // no dialog wired = no pairing
       link.on('persist', save);
       if (d.push) {   // phone push (src/phone-push.js): push-token / push-off / app-state, a dropped link, an unpaired phone
@@ -228,6 +228,8 @@ function setupLink(d) {
       if (d.awayState) d.awayState((on) => link.setAway(on));   // the app calls this whenever Away mode changes
       if (d.ctlAsks) d.ctlAsks((list) => link.setCtlAsks(list));   // the app calls this with its open asks whenever they change
       if (d.ctlProj) link.on('ctl-proj', ({ project, sleeping, workersToday, workersClosed, closedRows, reply }) => { Promise.resolve().then(() => d.ctlProj(project, { sleeping: sleeping === true, workersToday: workersToday === true, workersClosed: workersClosed === true, closedRows: closedRows === true })).then((r) => reply(r?.sessions, r?.pending, r?.closedCount), () => reply([])); });
+      if (d.ctlTeam) link.on('ctl-team', ({ reply }) => { Promise.resolve().then(() => d.ctlTeam()).then(reply, () => reply([])); });   // cap 'team'
+      if (d.ctlAvatar) link.on('ctl-avatar', ({ hash, reply }) => { Promise.resolve().then(() => d.ctlAvatar(hash)).then(reply, () => reply(null)); });   // cap 'team'
       if (d.ctlMembers) link.on('ctl-members', ({ project, reply }) => { Promise.resolve().then(() => d.ctlMembers?.(project)).then(reply, () => reply([])); });   // v3.210
       if (d.ctlBoard) link.on('ctl-board', ({ limit, reply }) => { Promise.resolve().then(() => d.ctlBoard?.(limit)).then(reply, () => reply([])); });   // v3.181
       if (d.ctlReports) link.on('ctl-reports', ({ limit, reply }) => { Promise.resolve().then(() => d.ctlReports?.(limit)).then(reply, () => reply([])); });
@@ -732,7 +734,8 @@ function setupLink(d) {
   const notified = new Map();   // device pub/project → when it was last announced
   function onSessOpen({ key, device, project, sid, agent, refuse, controller = false }) {
     if (project === 'hq' && !controller) return refuse('unknown-project');
-    const p = controller && project === 'hq' ? { id: 'hq', name: 'HQ', engine: 'claude' } : d.projects().find((x) => x.id === project);   // v3.178 a controller with ctl2 may open any project
+    const teamId = controller && d.teamOn?.() ? require('./team-wire.js').memberOfProjectId(project) : '';   // cap 'team': a member chat `team:<staffId>` (the link already checked the cap)
+    const p = teamId ? (d.teamMember?.(teamId) || null) : controller && project === 'hq' ? { id: 'hq', name: 'HQ', engine: 'claude' } : d.projects().find((x) => x.id === project);   // v3.178 a controller with ctl2 may open any project
     if (!p) return refuse('unknown-project');
     if (p.engine !== 'claude') return refuse('engine');
     const s = sessionWithAgent(project, sid, controller, agent);
