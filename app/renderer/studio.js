@@ -413,6 +413,10 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   document.addEventListener('mousedown', (e) => { if (!ctx.hidden && !(e.target instanceof Node && ctx.contains(e.target))) closeCtx(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ctx.hidden) closeCtx(); });
   window.addEventListener('blur', closeCtx);
+  /** The member a session belongs to: name with the role small beside it (rows carry `staff` and `role` when it is a desk). */
+  function memberTag(/** @type {any} */ s) {
+    return s.staff ? el('span', { class: 'st-member', title: [s.staff, s.role].filter(Boolean).join(' · ') }, s.staff, s.role ? el('small', {}, ` · ${s.role}`) : null) : null;
+  }
   function sessionRow(/** @type {any} */ g, /** @type {any} */ s, /** @type {number} */ i, /** @type {string} */ name) {
     const active = hooks.activePty() === s.ptyId;
     const rs = sessionRowState(s);
@@ -426,6 +430,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       rs === 'working' ? live : null,
       rs === 'asleep' ? el('span', { class: 'st-moon', 'aria-hidden': 'true' }, icon('moon', 11)) : null,
       titleEl(key, name, s.sessionId || '', s.ptyId),
+      memberTag(s),
       rs === 'needs' ? live : null,
       s.at ? el('span', { class: 'st-time' }, rel(s.at)) : null,
       stopBtn(g, s),
@@ -485,7 +490,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const key = `rec:${r.sessionId}`;
     return el('div', { class: 'st-row st-session st-recent', title: `${r.title || ''}\n${new Date(r.at).toLocaleString()}`.trim(), onclick: () => { if (renaming?.key !== key) open(g.id, { sessionId: r.sessionId }); },
       oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, r.title || '', r.sessionId, '') },
-      titleEl(key, r.title || t('studio.untitled'), r.sessionId, ''), r.at ? el('span', { class: 'st-time' }, rel(r.at)) : null);
+      titleEl(key, r.title || t('studio.untitled'), r.sessionId, ''), memberTag(r), r.at ? el('span', { class: 'st-time' }, rel(r.at)) : null);
   }
   /** v3.150 One flat project row: caret, name (wraps), small account tag, state, session count, hover "+". Sessions only while expanded. */
   function groupEl(/** @type {any} */ g, /** @type {boolean} */ tags, /** @type {string} */ color = '') {

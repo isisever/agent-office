@@ -223,6 +223,9 @@ struct ProjectView: View {
         VStack(alignment: .leading, spacing: 3) {
           Text(s.title.isEmpty ? String(localized: "Untitled session") : s.title)
             .font(.subheadline.weight(.medium)).foregroundColor(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+          if !s.staff.isEmpty {
+            Label(s.role.isEmpty ? s.staff : "\(s.staff) · \(s.role)", systemImage: "person.fill").font(.caption).foregroundColor(Theme.muted).lineLimit(1)
+          }
           Text(s.running ? String(localized: "Running") : relativeTime(s.date)).font(.caption).foregroundColor(s.running ? Theme.working : Theme.muted)
         }
         Spacer(minLength: 0)

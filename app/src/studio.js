@@ -42,6 +42,7 @@ function normalizeRecent(raw, projectIds) {
       title: typeof r.title === 'string' ? r.title.slice(0, 200) : '',
       dir: typeof r.dir === 'string' ? r.dir.slice(0, 4096) : '',
       at: r.at,
+      ...(typeof r.staffId === 'string' && r.staffId ? { staffId: r.staffId.slice(0, 80) } : {}),   // the member's desk it belonged to
       ...(r.closed === true ? { closed: true } : {}),   // the person closed this tab: listed under Closed, not Recent
     });
   }
@@ -191,7 +192,13 @@ function claimSession(owners, ptyId, sid, alive = () => true) {
  */
 function closedEntry({ project, tab, sessionId, info = null, names = {}, staff = [], now }) {
   const own = names[sessionId] || (info ? String(info.title || info.prompt || '') : '');
-  return { projectId: project.id, sessionId, title: own || tabTitle(project, tab, staff), dir: tab.dir || project.dir, at: now, closed: true };
+  return { projectId: project.id, sessionId, title: own || tabTitle(project, tab, staff), dir: tab.dir || project.dir, at: now, closed: true, ...(tab.staffId ? { staffId: tab.staffId } : {}) };
+}
+
+/** `staff` (name) and `role` of a member, only when it has a name. */
+function memberFieldsOf(m) {
+  const staff = m && typeof m.staff === 'string' ? m.staff : '';
+  return staff ? { staff, ...(m.role ? { role: String(m.role) } : {}) } : {};
 }
 
 /**
@@ -204,10 +211,12 @@ function closedEntry({ project, tab, sessionId, info = null, names = {}, staff =
  * is named like /resume (v3.118: /rename, Claude Code's title, the first prompt; '' when none, the renderer shows "New
  * session"), with the git branch, the last activity and the live state (busy: a turn runs; waiting: an approval or a
  * question is open). The tab's own label (staff member, worktree branch, folder) is kept as `label`.
+ * memberOf(staffId) → { staff, role } of a member's desk: running rows of a desk and recent rows kept with a `staffId` carry
+ * `staff` (name) and `role` (optional) so the sidebar shows WHICH member a session belongs to.
  * names: { [session id]: custom name } (v3.157, session-names.js): a custom name wins over every automatic title.
- * @param {{ projects: any[], status: any[], recent: any[], activeId?: string | null, staff?: any[], accountOf?: (p: any) => unknown, homeOf?: (p: any) => unknown, infoOf?: (ptyId: string) => any, names?: Record<string, string> }} o
+ * @param {{ projects: any[], status: any[], recent: any[], activeId?: string | null, staff?: any[], accountOf?: (p: any) => unknown, homeOf?: (p: any) => unknown, infoOf?: (ptyId: string) => any, memberOf?: (staffId: string) => { staff?: string, role?: string }, names?: Record<string, string> }} o
  */
-function listSessions({ projects, status, recent, activeId = null, staff = [], accountOf = () => '', homeOf = () => '', infoOf = () => null, names = {} }) {
+function listSessions({ projects, status, recent, activeId = null, staff = [], accountOf = () => '', homeOf = () => '', infoOf = () => null, memberOf = () => ({}), names = {} }) {
   const byId = new Map((status || []).map((s) => [s.id, s]));
   const rec = Array.isArray(recent) ? recent : [];
   return (projects || []).map((p) => {
@@ -219,7 +228,7 @@ function listSessions({ projects, status, recent, activeId = null, staff = [], a
       const custom = info && typeof info.sessionId === 'string' ? String(names[info.sessionId] || '') : '';
       const name = custom || (info ? String(info.title || info.prompt || '').slice(0, 200) : '');
       return { ptyId, n, title: name, sessionId: info && typeof info.sessionId === 'string' ? info.sessionId : '', custom: Boolean(custom), label, branch: info?.branch || '', at: Number(info?.at) || 0,
-        busy: info?.busy === true, waiting: info?.waiting === true, isRunning, isAsleep, ...(staffId ? { staffId } : {}) };
+        busy: info?.busy === true, waiting: info?.waiting === true, isRunning, isAsleep, ...(staffId ? { staffId, ...memberFieldsOf(memberOf(staffId)) } : {}) };
     };
     const running = [
       row(p.id, MAIN_TAB, p.name, st.isRunning === true, st.isAsleep === true),
@@ -231,7 +240,7 @@ function listSessions({ projects, status, recent, activeId = null, staff = [], a
       return r;
     })(new Set()));
     const mineRec = rec.filter((r) => r.projectId === p.id).sort((a, b) => b.at - a.at);
-    const shape = (r) => ({ sessionId: r.sessionId, title: names[r.sessionId] || r.title || baseName(r.dir) || p.name, at: r.at });
+    const shape = (r) => ({ sessionId: r.sessionId, title: names[r.sessionId] || r.title || baseName(r.dir) || p.name, at: r.at, ...(r.staffId ? memberFieldsOf(memberOf(r.staffId)) : {}) });
     const recentHere = mineRec.filter((r) => r.closed !== true).slice(0, RECENT_PER_PROJECT).map(shape);
     const closedHere = mineRec.filter((r) => r.closed === true).slice(0, RECENT_PER_PROJECT).map(shape);
     const label = accountOf(p);

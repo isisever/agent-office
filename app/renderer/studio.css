@@ -526,6 +526,8 @@ body.studio.st-chat-needs #terminal { box-shadow: inset 0 0 0 2px var(--st-attn-
 @media (prefers-reduced-motion: reduce) { body.studio #studio-sidebar .st-needs.st-needs-new { animation: none; } }
 body.studio #studio-sidebar .st-time { flex: none; margin-left: auto; color: var(--st-faint); font: 400 11px/1 var(--st-font); }
 body.studio #studio-sidebar .st-session:hover .st-time { visibility: hidden; }   /* keeps its width: hover must never reflow the title */
+body.studio #studio-sidebar .st-member { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--st-faint); font: 400 11px/1 var(--st-font); }
+body.studio #studio-sidebar .st-member small { font-size: 10px; opacity: .8; }
 body.studio #studio-sidebar .st-group.compact .st-group-head { cursor: pointer; gap: 8px; }
 body.studio #studio-sidebar .st-group.compact .st-group-head.on { background: var(--st-select); }
 body.studio #studio-sidebar .st-sub-name { display: block; color: var(--st-muted); font-weight: 400; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

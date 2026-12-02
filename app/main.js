@@ -7757,6 +7757,12 @@ function ctlOpenSessions(projectId) {
   }, projectId);
 }
 /** v3.178 the sessions of one project for a phone: exactly the tabs open on the desktop (a closed tab or an ended session is not listed), the main one first. */
+/** A member's name and role as row fields (`staff`, `role`) for a desk's staff id; {} for none or an unknown member. */
+function memberRowFields(staffId) {
+  const m = staffId ? memberById(staffId) : null;
+  if (!m) return {};
+  return { staff: m.name, role: ST.memberRole(m, presetRoles()).name || '' };
+}
 function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = false, workersClosed = false, closedRows = false } = {}) {
   id = String(id);
   const r = P.resolvePty(state, id);
@@ -7770,11 +7776,11 @@ function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = fa
     let busy = false;
     if (o.t.gui) busy = Boolean(R.guiTurn(o.t).busy);
     else { const claude = readJson(Z.claudePidFile(o.configDir, app.getPath('home'), o.t.pid)); const sid = validSid(claude?.sessionId); busy = Boolean(R.isTurnBusy({ claude, office: sid ? office()?.readSession(sid) : undefined })); }
-    return { sid: o.sid, title: row?.title || row?.prompt, busy, main: o.main };
+    return { sid: o.sid, title: row?.title || row?.prompt, busy, main: o.main, ...memberRowFields(o.tr?.tab?.staffId) };
   });
   // v3.206 sleeping tabs (put to sleep by the idle sleeper, session id saved) are listed too, flagged `sleeping`
   const info = new Map(all.map((x) => [x.id, x]));
-  const sleepers = P.ptyIdsOf(r.project).filter((pid) => !terms.has(pid) && asleep.has(pid)).map((pid) => ({ sid: validSid(asleep.get(pid)?.sessionId) || '' }));
+  const sleepers = P.ptyIdsOf(r.project).filter((pid) => !terms.has(pid) && asleep.has(pid)).map((pid) => ({ sid: validSid(asleep.get(pid)?.sessionId) || '', ...memberRowFields(P.resolvePty(state, pid)?.tab?.staffId) }));
   // v3.208 sessions whose workers delivered today (also forgotten workers and ended sessions), for a phone with cap workers-today
   let today = null;
   let running = [];
@@ -7787,7 +7793,7 @@ function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = fa
   const listed = new Set(shown.map((x) => x.sid));
   const names = SN.normalizeNames(state.sessionNames);
   const closed = closedRows ? studioRecent().filter((x) => x.projectId === r.project.id && x.closed === true && !listed.has(x.sessionId)).sort((a, b) => b.at - a.at).slice(0, 20)
-    .map((x) => ({ sid: x.sessionId, title: names[x.sessionId] || x.title || '', at: x.at, running: false, main: false, closed: true, canOpen: info.has(x.sessionId) })) : [];
+    .map((x) => ({ sid: x.sessionId, title: names[x.sessionId] || x.title || '', at: x.at, running: false, main: false, closed: true, canOpen: info.has(x.sessionId), ...memberRowFields(x.staffId) })) : [];
   const base = workersToday && workersClosed ? CTLS.closedCount(today || []) : null;
   return { sessions: [...shown, ...closed], pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask), ...(base != null || closedRows ? { closedCount: (base || 0) + closed.length } : {}) };
 }
@@ -8401,7 +8407,7 @@ function studioRecentWithHistory() {
     const open = new Set(liveSids());   // sessions that already have a row (running or asleep tabs)
     for (const id of P.ptyIdsOf(p)) { const sid = studioSid(id, P.resolvePty(state, id)); if (sid) open.add(sid); }
     const merged = STU.mergeRecent(mine, studioHistory(p), { limit: STUDIO_RECENT_SHOWN, exclude: open, known, names: SN.normalizeNames(state.sessionNames) });
-    for (const m of merged) out.push({ projectId: p.id, sessionId: m.sessionId, title: m.title, dir: m.dir || p.dir, at: m.at, ...(m.closed ? { closed: true } : {}) });
+    for (const m of merged) out.push({ projectId: p.id, sessionId: m.sessionId, title: m.title, dir: m.dir || p.dir, at: m.at, ...(m.closed ? { closed: true } : {}), ...(m.staffId ? { staffId: m.staffId } : {}) });
   }
   return out;
 }
@@ -8462,7 +8468,7 @@ ipcMain.handle('studio:sessions', (e) => {
     user: studioUser(P.findProject(state, state.activeId)),
     // v3.153 paired machines' projects (live while online, last known when offline): the Projects list shows them as rows
     remotes: HQ.remoteRows(peerCache(), liveRemotes()).map((r) => ({ ...r, group: (state.remoteGroups || {})[r.key] || '' })),   // v3.183 group by remote key
-    projects: STU.listSessions({ projects, status: snapshot().status, recent: studioRecentWithHistory(), activeId: state.activeId, staff: state.staff || [], accountOf: studioAccountLabel, homeOf: studioHomeLabel, infoOf: studioTabInfo, names: SN.normalizeNames(state.sessionNames) }),
+    projects: STU.listSessions({ projects, status: snapshot().status, recent: studioRecentWithHistory(), activeId: state.activeId, staff: state.staff || [], accountOf: studioAccountLabel, homeOf: studioHomeLabel, memberOf: memberRowFields, infoOf: studioTabInfo, names: SN.normalizeNames(state.sessionNames) }),
   };
 });
 // v3.157 a custom session name (right-click → Rename in Studio's sidebar, the header's rename): kept per Claude session id
@@ -8542,7 +8548,7 @@ function studioSweep() {
   for (const id of STU.sweepStep(studioSince, asleep.keys(), now, state.experience, studioClosable)) {
     const r = P.resolvePty(state, id);
     if (!r?.tab) continue;
-    const entry = { projectId: r.project.id, sessionId: studioSid(id, r), title: STU.tabTitle(r.project, r.tab, state.staff), dir: r.tab.dir || r.project.dir, at: now };
+    const entry = { projectId: r.project.id, sessionId: studioSid(id, r), title: STU.tabTitle(r.project, r.tab, state.staff), dir: r.tab.dir || r.project.dir, at: now, ...(r.tab.staffId ? { staffId: r.tab.staffId } : {}) };
     state = { ...state, studioRecent: STU.addRecent(studioRecent(), entry, studioIds()) };
     studioSince.delete(id);
     dropTab(r.project, r.tab.n);   // commits (saves and broadcasts) with the entry above
