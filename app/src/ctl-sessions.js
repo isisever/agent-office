@@ -123,7 +123,7 @@ function closedCount(deliveries = []) {
  * sleeping ones). `added` counts every closed session row, flagged or appended; the ended workers are counted apart.
  * @param {object[]} shown the rows built so far
  * @param {{ sessionId: string, title?: string, at: number }[]} entries Studio's closed entries of the project, any order
- * @param {(sid: string) => object} fieldsOf extra row fields of an appended row (canOpen, staff, role)
+ * @param {(entry: { sessionId: string, staffId?: string }) => object} fieldsOf extra row fields of an appended row (canOpen, staff, role)
  */
 function mergeClosed(shown = [], entries = [], fieldsOf = () => ({}), limit = 20) {
   const byId = new Map(shown.map((r) => [r.sid, r]));

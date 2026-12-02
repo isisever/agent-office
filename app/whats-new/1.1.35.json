@@ -1,0 +1,29 @@
+{
+  "version": "1.1.35",
+  "items": [
+    {
+      "id": "phone-closed-sessions",
+      "experience": "both",
+      "title": {
+        "en": "Closed sessions list is back on the phone",
+        "tr": "Telefonda Kapanan oturumlar listesi geri geldi"
+      },
+      "body": {
+        "en": "The phone Closed sessions list is back and matches Studio's Closed list, with a correct count.",
+        "tr": "Telefonda Kapanan oturumlar listesi geri geldi ve Studio'daki Kapanan listesiyle aynı, sayısı doğru."
+      }
+    },
+    {
+      "id": "phone-stop-confirm",
+      "experience": "both",
+      "title": {
+        "en": "Stopping a session on the phone asks first",
+        "tr": "Telefonda oturumu durdurmak onay istiyor"
+      },
+      "body": {
+        "en": "Stopping a session on the phone now asks for confirmation (long-press or swipe left on a running row, then confirm).",
+        "tr": "Telefonda bir oturumu durdurmak artık onay istiyor (çalışan satıra uzun basın ya da sola kaydırın, sonra onaylayın)."
+      }
+    }
+  ]
+}
