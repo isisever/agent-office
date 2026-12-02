@@ -1294,7 +1294,9 @@ body.studio.studio-side-collapsed #studio-sidebar {
 }
 #studio-sidebar-toggle { display: none; }
 /* open: a quiet chevron inside the sidebar, top-right, on the "New session" row; closed: top-left of the main area (no gutter) */
-body.studio #body { position: relative; }
+/* Studio: the sidebar is flush with the window's left and bottom edges; only the chat column keeps its right spacing */
+body.studio #body { position: relative; padding: 0 var(--pad) 0 0; }
+body.studio.studio-side-collapsed #body { gap: 0; }   /* no gutter where the hidden sidebar was */
 body.studio #studio-sidebar { position: relative; }
 body.studio #studio-sidebar-toggle {
   display: inline-grid; place-items: center; position: absolute; top: 10px; right: 0; width: 24px; height: 30px; padding: 0; margin: 0;
