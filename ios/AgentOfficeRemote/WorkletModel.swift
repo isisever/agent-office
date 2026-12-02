@@ -138,6 +138,10 @@ struct ClosedWorker: Identifiable, Equatable {
   let label: String   // desc if non-empty, else name
   let failed: Bool
   let at: Int
+  var sid: String = ""        // the session that ran the worker: tapping the row opens it
+  var main: Bool = false
+  var title: String = ""
+  var canOpen: Bool = false   // the session's transcript is on the Mac
   var date: Date { Date(timeIntervalSince1970: at > 100_000_000_000 ? Double(at) / 1000 : Double(at)) }
 }
 
@@ -148,7 +152,7 @@ extension WorkerItem {
 extension ProjectDetail {
   /// Ended workers of every row (open, sleeping and closed), newest first.
   var closedWorkers: [ClosedWorker] {
-    sessions.flatMap { s in s.workerList.filter { $0.state != "running" }.map { ClosedWorker(id: "\(s.id)#\($0.id)", label: $0.label, failed: $0.state == "failed", at: $0.at) } }
+    sessions.flatMap { s in s.workerList.filter { $0.state != "running" }.map { ClosedWorker(id: "\(s.id)#\($0.id)", label: $0.label, failed: $0.state == "failed", at: $0.at, sid: s.id, main: s.main, title: s.title, canOpen: s.canOpen) } }
       .sorted { $0.at > $1.at }
   }
   var closedSessions: [ProjectSession] { sessions.filter { $0.closed }.sorted { $0.at > $1.at } }

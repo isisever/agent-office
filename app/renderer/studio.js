@@ -447,6 +447,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     el('span', { class: 'st-head-chev', 'aria-hidden': 'true' }, icon('chevron', 12)), `${t('studio.recent')} (${g.recent.length})`);
     return [head, ...(shut ? [] : g.recent.map((/** @type {any} */ r) => recentRow(g, r)))];
   }
+  const closedAll = new Set();   // projects whose closed list the person expanded with "+K more"
   const closedSessions = (/** @type {any} */ g) => (Array.isArray(g.closed) ? g.closed : []);
   function closedBlock(/** @type {any} */ g) {
     const list = closedSessions(g);
@@ -455,9 +456,14 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const head = el('div', { class: 'st-sub st-closed-head', role: 'button', tabindex: '0', 'aria-expanded': String(open),
       onclick: () => { if (open) closedOpen.delete(g.id); else closedOpen.add(g.id); try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...closedOpen])); } catch { /* storage off */ } refresh(); } },
     el('span', { class: 'st-head-chev', 'aria-hidden': 'true' }, icon('chevron', 12)), `${t('studio.closedSessions')} (${list.length + wk.length})`);
-    const items = [...list.map((/** @type {any} */ r) => recentRow(g, r)), ...wk.map(workerRow)];
-    const more = items.length - CLOSED_SHOW;
-    return [head, ...(open ? [...items.slice(0, CLOSED_SHOW), ...(more > 0 ? [el('div', { class: 'st-row st-session st-recent st-more' }, el('span', { class: 'st-title' }, t('studio.closedMore', { n: more })))] : [])] : [])];
+    const items = [...list.map((/** @type {any} */ r) => recentRow(g, r)), ...wk.map((d) => workerRow(g, d))];
+    const all = closedAll.has(g.id);
+    const more = all ? 0 : items.length - CLOSED_SHOW;
+    // "+K more" expands the whole list in place
+    const moreRow = el('div', { class: 'st-row st-session st-recent st-more', role: 'button', tabindex: '0', onclick: () => { closedAll.add(g.id); refresh(); },
+      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); /** @type {HTMLElement} */ (e.currentTarget).click(); } } },
+    el('span', { class: 'st-title' }, t('studio.closedMore', { n: more })));
+    return [head, ...(open ? [...(all ? items : items.slice(0, CLOSED_SHOW)), ...(more > 0 ? [moreRow] : [])] : [])];
   }
   // v3.209 today's ended workers of a project (the persisted today log), listed in the same collapsed group
   /** @type {any[]} */
@@ -474,10 +480,10 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const next = Array.isArray(r?.deliveries) ? r.deliveries : [];
     if (JSON.stringify(next.map((d) => d.id + d.doneAt)) !== JSON.stringify(todayDeliveries.map((d) => d.id + d.doneAt))) { todayDeliveries = next; draw(); }
   }
-  function workerRow(/** @type {any} */ d) {
+  function workerRow(/** @type {any} */ g, /** @type {any} */ d) {
     const label = String(d.description || '').replace(/\s+/g, ' ').trim() || d.type || t('studio.untitled');
     const ok = d.isOk !== false;
-    return el('div', { class: 'st-row st-session st-recent st-worker', title: `${label}\n${new Date(d.doneAt).toLocaleString()}` },
+    return el('div', { class: 'st-row st-session st-recent st-worker', title: `${label}\n${new Date(d.doneAt).toLocaleString()}`, ...(d.sessionId ? { onclick: () => open(g.id, { sessionId: d.sessionId }) } : {}) },
       el('span', { class: ok ? 'st-check' : 'st-worker-failed', role: 'img', 'aria-label': t(ok ? 'studio.workerDone' : 'studio.workerFailed') }, ok ? icon('check', 11) : '!'),
       el('span', { class: 'st-title' }, label), el('span', { class: 'st-time' }, rel(d.doneAt)));
   }

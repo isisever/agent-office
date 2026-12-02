@@ -260,7 +260,7 @@ function cleanCtlSelection(list) {
 }
 const WORKER_STATES = ['running', 'done', 'failed'];
 function cleanWorkerList(l) {
-  return (Array.isArray(l) ? l : []).filter((w) => w && WORKER_STATES.includes(w.state) && isInt(w.at)).slice(0, 12)
+  return (Array.isArray(l) ? l : []).filter((w) => w && WORKER_STATES.includes(w.state) && isInt(w.at)).slice(0, 40)
     .map((w) => ({ name: cleanLine(w.name, 40), desc: cleanLine(w.desc, 80), state: w.state, at: w.at }));
 }
 function cleanCtlSession(s) {

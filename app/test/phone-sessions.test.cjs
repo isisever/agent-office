@@ -161,11 +161,11 @@ test('today rows carry a capped per-worker list incl. running workers; the wire 
   for (let i = 0; i < 20; i++) dl.push({ sessionId: 'd1', type: 't', description: 'n', doneAt: 10 + i, isOk: true });
   const rows = CTLS.projectRows([], [], info, false, dl, [{ sessionId: 'd1', type: 'run', description: 'busy', spawnAt: 50 }, { sessionId: 'zz', type: 'run', spawnAt: 1 }]);
   assert.equal(rows.length, 2);   // v3.209 'zz' (not in history) is kept
-  assert.equal(rows[0].workers, 23); assert.equal(rows[0].list.length, 12);
+  assert.equal(rows[0].workers, 23); assert.equal(rows[0].list.length, 23);   // the list cap (WORKER_LIST_MAX) is above 23
   assert.deepEqual([rows[0].list[0].state, rows[0].list[0].name, rows[0].list[1].state], ['running', 'run', 'failed']);
-  assert.equal(rows[0].list.find((w) => w.name === 'Explore'), undefined);   // cut by the cap, oldest last
+  assert.ok(rows[0].list.find((w) => w.name === 'Explore'));   // oldest last, still listed
   const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', proj: { id: 'p1', name: 'P', engine: 'claude', status: 'idle', sessions: [{ ...rows[0], list: [...rows[0].list, { state: 'bogus', at: 1 }] }] } });
-  assert.equal(ok.proj.sessions[0].list.length, 12);
+  assert.equal(ok.proj.sessions[0].list.length, 23);
   assert.deepEqual(Object.keys(ok.proj.sessions[0].list[0]).sort(), ['at', 'desc', 'name', 'state']);
 });
 
@@ -217,4 +217,14 @@ test('canOpen:false rows go only to a phone with cap workers-closed', () => {
   const rows = CTLS.projectRows([], [], new Map(), false, [{ sessionId: 'x', doneAt: 5, isOk: true }], []);
   assert.equal(rows[0].canOpen, false);
   assert.equal(rows.filter((x) => x.canOpen !== false).length, 0);
+});
+
+test('a row lists up to WORKER_LIST_MAX workers and the wire keeps as many', () => {
+  assert.equal(CTLS.WORKER_LIST_MAX, 40);
+  const dl = [];
+  for (let i = 0; i < 55; i++) dl.push({ sessionId: 'd1', type: 't', description: 'n' + i, doneAt: 10 + i, isOk: true });
+  const rows = CTLS.projectRows([], [], new Map([['d1', { title: 'x', at: 5 }]]), false, dl, []);
+  assert.equal(rows[0].workers, 55); assert.equal(rows[0].list.length, 40);
+  const ok = W.validateCtl({ t: 'ctl-proj', id: 'a1', project: 'p1', proj: { id: 'p1', name: 'P', engine: 'claude', status: 'idle', sessions: rows } });
+  assert.equal(ok.proj.sessions[0].list.length, 40);
 });

@@ -79,7 +79,9 @@ function groupWorkers(deliveries = [], running = []) {
   return bySid;
 }
 
-const workerFields = (g) => ({ workers: Math.min(g.workers, 999), failed: Math.min(g.failed, 999), list: g.list.slice(0, 12) });
+/** Workers listed per row (the byte cap below still trims the later rows). */
+const WORKER_LIST_MAX = 40;
+const workerFields = (g) => ({ workers: Math.min(g.workers, 999), failed: Math.min(g.failed, 999), list: g.list.slice(0, WORKER_LIST_MAX) });
 
 /**
  * v3.208 Sessions whose workers delivered today, as phone rows: `today: true`, `workers` (deliveries), `failed`
@@ -168,4 +170,4 @@ function tabIdle({ gui = false, asks = 0, busy = false, pidIdle = false } = {}) 
   return gui ? !(asks > 0 || busy) : Boolean(pidIdle);
 }
 
-module.exports = { projectRows, sleepingRows, todayRows, closedCount, collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };
+module.exports = { WORKER_LIST_MAX, projectRows, sleepingRows, todayRows, closedCount, collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };
