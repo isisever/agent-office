@@ -298,6 +298,7 @@ class Link extends EventEmitter {
     this.sentJson.delete(device.pub);
     this.forgetPeer(device.pub);   // a new connection: no capability is known until its hello
     this.dropLogins(device.pub);   // a relay does not survive its connection (either side)
+    this.dropRd(device.pub, 'offline');   // v3.212 a remote desktop session does not survive the link connection
     let invalid = 0;
     if (_why !== 'paired') this.reader(conn, (raw) => this.handle(conn, device, raw, () => { if (++invalid > 20) conn.destroy(); }));
     // heartbeat: ping every heartbeatMs; no data at all for HEARTBEAT_MISSES of them = the peer is gone
@@ -426,6 +427,8 @@ class Link extends EventEmitter {
       // v3.35 the dispatcher has the report: it is no longer resent
       const r = this.reportsOut.get(m.id);
       if (r && r.pub === d.pub && r.report && !r.sent) { r.sent = true; this.saveReports(); }
+    } else if (m.t.startsWith('rd-')) {
+      this.handleRd(conn, d, m);
     } else if (m.t.startsWith('acct-') || m.t.startsWith('login-')) {
       this.handleLogin(conn, d, m);
     } else if (m.t === 'ho-offer') {
@@ -1463,6 +1466,99 @@ class Link extends EventEmitter {
     for (const r of this.loginsOut.values()) if (r.pub === pub) this.endLogin(r, false, { reason: 'offline' });
     this.emit('login-cancel', { device: { pub }, id: null });
   }
+  // --- v3.212 remote desktop control plane (cap 'rd'): rd-open / rd-accept / rd-deny / rd-end. The media and input run on
+  // their own single-use HyperDHT stream (src/rd-stream.js); this link only negotiates and revokes. The host side is
+  // authorized by mayRemoteDesktop (paired, not paused, the sealed switch on), re-checked on every message.
+  /** The controlled machine's switch for one device (default OFF; sealed, see sealOwn). */
+  setAllowRemoteDesktop(pub, on) {
+    this.devices = this.devices.map((d) => (d.pub === pub && d.kind !== 'controller' ? { ...d, allowRemoteDesktop: on === true } : d));
+    this.persist();
+    if (on !== true) this.dropRd(pub, 'revoked', true);
+    this.emit('change');
+  }
+  /** Sessions with a device: id -> { pub, role: 'host' | 'viewer', state: 'pending' | 'live' }. */
+  rdOf(pub) { return [...(this.rdSessions ||= new Map())].filter(([, s]) => s.pub === pub); }
+  /** End every remote desktop session with a device (and tell it, when the link is still up and `tell`). */
+  dropRd(pub, reason, tell = true) {
+    for (const [id, s] of this.rdOf(pub)) {
+      this.rdSessions.delete(id);
+      if (s.timer) clearTimeout(s.timer);
+      const conn = this.conns.get(pub);
+      if (tell && conn && reason !== 'offline' && reason !== 'removed') this.write(conn, { t: 'rd-end', id, reason });
+      this.emit('rd-end', { device: { pub }, id, role: s.role, reason });
+    }
+  }
+  /** Controlling side: ask a device for its screen. Resolves { ok:true, id, accept } or { ok:false, reason }. */
+  rdOpen(pub, { want = { input: true, clip: true }, view = { w: 0, h: 0, dpr: 1 }, timeoutMs = 15000 } = {}) {
+    const conn = this.conns.get(pub);
+    if (!conn || !this.peerHas(pub, 'rd')) return Promise.resolve({ ok: false, reason: 'offline' });
+    const id = crypto.randomBytes(8).toString('hex');
+    this.rdSessions ||= new Map();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { this.rdSessions.delete(id); this.write(this.conns.get(pub), { t: 'rd-end', id, reason: 'error' }); resolve({ ok: false, reason: 'timeout' }); }, timeoutMs);
+      this.rdSessions.set(id, { pub, role: 'viewer', state: 'pending', timer, resolve });
+      this.write(conn, { t: 'rd-open', id, want, view });
+    });
+  }
+  /** Either side ends a session it is part of. */
+  rdEnd(id, reason = 'user') {
+    const s = this.rdSessions?.get(id);
+    if (!s) return false;
+    this.rdSessions.delete(id);
+    if (s.timer) clearTimeout(s.timer);
+    const conn = this.conns.get(s.pub);
+    if (conn) this.write(conn, { t: 'rd-end', id, reason });
+    if (s.resolve) s.resolve({ ok: false, reason });
+    this.emit('rd-end', { device: { pub: s.pub }, id, role: s.role, reason });
+    return true;
+  }
+  /** Host side, per input/clip batch: is the session still authorized? Ends it when not. */
+  rdStillAllowed(id) {
+    const s = this.rdSessions?.get(id);
+    if (!s) return false;
+    if (s.role === 'host' && !C.mayRemoteDesktop(this.devices, this.secrets, s.pub)) { this.dropRd(s.pub, 'revoked'); return false; }
+    return true;
+  }
+  handleRd(conn, d, m) {
+    if (!this.peerHas(d.pub, 'rd')) return;
+    this.rdSessions ||= new Map();
+    if (m.t === 'rd-open') {
+      const deny = (reason) => this.write(conn, { t: 'rd-deny', id: m.id, reason });
+      const dev = C.trusted(this.devices, this.secrets, d.pub);
+      if (!dev || dev.kind === 'controller') return deny('not-allowed');
+      if (!C.isOwn(this.devices, this.secrets, d.pub)) return deny('paused');
+      if (!C.mayRemoteDesktop(this.devices, this.secrets, d.pub)) return deny('off');
+      if ([...this.rdSessions.values()].some((s) => s.role === 'host')) return deny('busy');
+      if (!this.limiter.take(d.pub)) return deny('rate-limited');
+      if (!this.listenerCount('rd-open')) return deny('off');
+      const rec = { pub: d.pub, role: 'host', state: 'pending' };
+      this.rdSessions.set(m.id, rec);
+      rec.timer = setTimeout(() => { if (rec.state === 'pending') { this.rdSessions.delete(m.id); deny('busy'); } }, 15000);
+      this.emit('rd-open', { device: d, id: m.id, want: m.want, view: m.view,
+        accept: (info) => {
+          if (this.rdSessions.get(m.id) !== rec || !C.mayRemoteDesktop(this.devices, this.secrets, d.pub)) return false;   // revoked while the host prepared
+          rec.state = 'live'; clearTimeout(rec.timer); rec.timer = null;
+          this.write(this.conns.get(d.pub), { t: 'rd-accept', id: m.id, server: info.server, token: info.token, os: info.os, displays: info.displays || [] });
+          return true;
+        },
+        deny: (reason) => { if (this.rdSessions.get(m.id) === rec) { this.rdSessions.delete(m.id); clearTimeout(rec.timer); this.write(this.conns.get(d.pub), { t: 'rd-deny', id: m.id, reason }); } } });
+    } else if (m.t === 'rd-accept' || m.t === 'rd-deny') {
+      const s = this.rdSessions.get(m.id);
+      if (!s || s.pub !== d.pub || s.role !== 'viewer' || s.state !== 'pending') return;   // only an answer to our own open
+      clearTimeout(s.timer); s.timer = null;
+      if (m.t === 'rd-deny') { this.rdSessions.delete(m.id); s.resolve({ ok: false, reason: m.reason }); return; }
+      s.state = 'live';
+      s.resolve({ ok: true, id: m.id, accept: { server: m.server, token: m.token, os: m.os, displays: m.displays } });
+      this.emit('rd-accepted', { device: d, id: m.id, accept: m });
+    } else if (m.t === 'rd-end') {
+      const s = this.rdSessions.get(m.id);
+      if (!s || s.pub !== d.pub) return;
+      this.rdSessions.delete(m.id);
+      if (s.timer) clearTimeout(s.timer);
+      if (s.resolve) s.resolve({ ok: false, reason: m.reason });
+      this.emit('rd-end', { device: d, id: m.id, role: s.role, reason: m.reason });
+    }
+  }
   handleLogin(conn, d, m) {
     if (!this.peerHas(d.pub, 'accounts')) return;   // never expected from a peer without the capability
     if (m.t === 'acct-view') {
@@ -1506,6 +1602,7 @@ class Link extends EventEmitter {
       this.dropDisallowedIn(pub);                                                        // an open offer or arriving transfer is refused
       for (const s of this.sessOf(pub)) this.endSess(s.key, 'not-allowed', 'revoked');   // a session it reads ends at once
       this.emit('login-cancel', { device: { pub }, id: null });                          // a relay it started here stops
+      this.dropRd(pub, 'revoked');                                                       // v3.212 a remote desktop session ends at once
     }
     this.emit('own', { pub, on: on === true });   // the host refuses what that device still has queued
     this.emit('change');
@@ -1545,6 +1642,7 @@ class Link extends EventEmitter {
     this.remotes.delete(pub);
     this.forgetPeer(pub);
     this.dropLogins(pub);
+    this.dropRd(pub, 'removed');
     for (const [id, r] of this.reportsOut) if (r.pub === pub) this.reportsOut.delete(id);   // its reports go with it
     for (const [id, o] of this.projOps) if (o.pub === pub) this.endProjOp(id, { ok: false, reason: 'removed' });   // v3.33
     this.saveReports();
@@ -1565,7 +1663,7 @@ class Link extends EventEmitter {
       phones: this.devices.filter((d) => d.kind === 'controller').map((d) => ({ id: d.pub, name: d.name, addedAt: d.addedAt, online: this.ctlConns.has(d.pub), sealed: d.ctl === true })),
       devices: C.offices(this.devices).map((d) => {
         const peer = this.peers.get(d.pub);
-        return { id: d.pub, name: d.name, addedAt: d.addedAt, own: d.own === true, allowHandoff: d.allowHandoff, allowAccounts: d.allowAccounts, online: this.conns.has(d.pub),
+        return { id: d.pub, name: d.name, addedAt: d.addedAt, own: d.own === true, allowHandoff: d.allowHandoff, allowAccounts: d.allowAccounts, allowRemoteDesktop: d.allowRemoteDesktop === true, online: this.conns.has(d.pub),
           trustsUs: this.peerTrusts.has(d.pub) ? this.peerTrusts.get(d.pub) : null,   // v3.97 null = unknown (offline, or an older Agent Office there)
           // v3.31/v3.32: null = no hello yet; v 1 = an older Agent Office there (no caps)
           v: peer ? peer.v : null, app: peer?.app || '', caps: peer?.caps || [], res: this.peerRes.get(d.pub) || null, catalog: this.peerCatalog.get(d.pub) || null, accounts: this.peerAccounts.get(d.pub) || null };

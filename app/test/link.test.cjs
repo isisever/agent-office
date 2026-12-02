@@ -745,7 +745,7 @@ test('integration v3.31: a v1 peer gets zero new message types and stays connect
 
 test('integration v3.31/v3.32: caps negotiated; res to res peers; catalog to a paired device (v3.101); removal revokes', { timeout: 60000 }, async (t) => {
   const { a, b, got, until } = await pairPair(t);
-  assert.deepEqual(b.view().devices[0].caps, ['res', 'catalog', 'report', 'manage', 'accounts', 'task-status', 'report2', 'revive', 'sess']);   // v3.100 'sess'
+  assert.deepEqual(b.view().devices[0].caps, ['res', 'catalog', 'report', 'manage', 'accounts', 'task-status', 'report2', 'revive', 'sess', 'rd']);   // v3.100 'sess', v3.212 'rd'
   assert.equal(b.view().devices[0].app, '0.14.0');
   a.publishRes(RES);
   a.publishCatalog(CATALOG);
@@ -1186,7 +1186,7 @@ test('v3.101 own: one state per device, every gate derives from it, and only the
   const raw = [{ pub: pubA, name: 'A', allowHandoff: true, allowAccounts: true },
     { pub: pubB, name: 'B', own: false, allowHandoff: true, allowAccounts: true, allowCommands: true, allowManage: true, allowSessions: true, trusted: true }];
   const d = C.normalizeDevices(raw);
-  assert.deepEqual(Object.keys(d[1]).sort(), ['addedAt', 'allowAccounts', 'allowHandoff', 'name', 'own', 'pub']);   // the old switches are dropped
+  assert.deepEqual(Object.keys(d[1]).sort(), ['addedAt', 'allowAccounts', 'allowHandoff', 'allowRemoteDesktop', 'name', 'own', 'pub']);   // the old switches are dropped
   for (const gate of ['mayCommand', 'mayRunUnattended', 'mayManage', 'maySessions', 'mayHandoff', 'mayAccounts']) {
     assert.equal(C[gate](d, S, pubA), true, `${gate} paired`);
     assert.equal(C[gate](d, S, pubB), false, `${gate} paused`);   // whatever the old switches in the file say

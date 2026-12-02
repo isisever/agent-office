@@ -146,11 +146,11 @@ function setupLink(d) {
       if (!got) return { state: 'bad', own: [] };
       const r = JSON.parse(got.payload);
       if (!S.isOwnRecord(r) || r.v !== C.OWN_VERSION) return { state: 'bad', own: [] };
-      return { state: 'ok', own: r.own.filter((k) => C.isHex(k, 32)), ctl: Array.isArray(r.ctl) ? r.ctl.filter((k) => C.isHex(k, 32)) : [], legacy: got.legacy };
+      return { state: 'ok', own: r.own.filter((k) => C.isHex(k, 32)), ctl: Array.isArray(r.ctl) ? r.ctl.filter((k) => C.isHex(k, 32)) : [], rd: Array.isArray(r.rd) ? r.rd.filter((k) => C.isHex(k, 32)) : [], legacy: got.legacy };
     } catch { return { state: 'bad', own: [] }; }
   }
   // v3.121 written only when a phone is paired: without one both files keep the exact bytes of earlier versions
-  const ctlSet = (devices) => (C.ctlKeys(devices).length ? { ctl: C.ctlKeys(devices) } : {});
+  const ctlSet = (devices) => ({ ...(C.ctlKeys(devices).length ? { ctl: C.ctlKeys(devices) } : {}), ...(C.rdKeys(devices).length ? { rd: C.rdKeys(devices) } : {}) });   // v3.212 rd: the devices allowed to remote-control this machine
   function save({ name, devices, secrets }) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (!S.plainDir(dir)) throw new Error('the link folder is not a plain folder');
@@ -181,7 +181,7 @@ function setupLink(d) {
       const moved = migrate ? C.migrateOwn(saved.devices, keys.secrets) : null;
       const sealedOwn = Array.isArray(keys.own) ? keys.own : [];
       const ownSet = rec.state === 'bad' ? [] : rec.state === 'none' ? sealedOwn : marked ? sealedOwn.filter((k) => rec.own.includes(k)) : rec.own;
-      link = new C_Link({ keyPair: { publicKey: keys.publicKey, secretKey: keys.secretKey }, name: saved.name || os.hostname().replace(/\.local$/, ''), devices: moved ? moved.devices : C.sealOwn(saved.devices, ownSet, rec.state === 'ok' ? (keys.ctl || []).filter((k) => (/** @type {any} */ (rec).ctl || []).includes(k)) : []), secrets: keys.secrets, resultsFile, reportsFile: path.join(dir, 'reports-out.json'), tasksFile: path.join(dir, 'tasks-out.json'), seenFile: path.join(dir, 'tasks-seen.json'), app: typeof d.app.getVersion === 'function' ? d.app.getVersion() : '' });
+      link = new C_Link({ keyPair: { publicKey: keys.publicKey, secretKey: keys.secretKey }, name: saved.name || os.hostname().replace(/\.local$/, ''), devices: moved ? moved.devices : C.sealOwn(saved.devices, ownSet, rec.state === 'ok' ? (keys.ctl || []).filter((k) => (/** @type {any} */ (rec).ctl || []).includes(k)) : [], rec.state === 'ok' ? (keys.rd || []).filter((k) => (/** @type {any} */ (rec).rd || []).includes(k)) : []), secrets: keys.secrets, resultsFile, reportsFile: path.join(dir, 'reports-out.json'), tasksFile: path.join(dir, 'tasks-out.json'), seenFile: path.join(dir, 'tasks-seen.json'), app: typeof d.app.getVersion === 'function' ? d.app.getVersion() : '' });
       link.confirmPair = async (name) => (d.confirmPair ? (await d.confirmPair(name)) === true : false);   // no dialog wired = no pairing
       link.on('persist', save);
       if (d.push) {   // phone push (src/phone-push.js): push-token / push-off / app-state, a dropped link, an unpaired phone
