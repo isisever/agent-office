@@ -287,6 +287,7 @@ function commit(next, { accounts = false } = {}) {
   saveState();
   broadcast();
   if (accounts) sendAccounts();
+  try { pushTeamChanged(); } catch { /* best effort */ }
 }
 
 // --- language: the setting is 'auto' or a code that has a locales/<code>.json (state.json); 'auto' is the system language.
@@ -4150,6 +4151,17 @@ const phonePush = PP.createPhonePush({
 // --- Away mode (src/away-mode.js): black cover windows, not a macOS lock; off after every restart (nothing but the PIN hash is stored)
 const awayPinFile = () => path.join(app.getPath('userData'), 'away-pin.json');
 const readAwayPin = () => { try { const r = JSON.parse(fs.readFileSync(awayPinFile(), 'utf8')).record; return typeof r === 'string' ? r : null; } catch { return null; } };
+let teamChangedSink = null;   // the link host's setTeamChanged
+let teamChangedKey = null;
+/** Nudge team phones when the member list (ids, names, roles, avatars) or team mode changed; the phone re-asks ctl-team. */
+const teamChangedKeyNow = () => JSON.stringify([teamOn(), (state.staff || []).map((m) => [m.id, m.name, m.role, m.avatar || null])]);
+function pushTeamChanged() {
+  if (!teamChangedSink) return;
+  const key = teamChangedKeyNow();
+  if (key === teamChangedKey) return;
+  teamChangedKey = key;
+  teamChangedSink();
+}
 let awaySink = null;   // the link host's setAway
 // Windows (src/away-win.js): Ctrl+Alt+Del cannot be blocked, so a detached watchdog relaunches the app with Away restored
 // (or calls LockWorkStation) when it is killed, and the covers keep re-asserting topmost. awayResume = a fresh handoff.
@@ -4230,6 +4242,7 @@ function startLink() {
     awayState: (sink) => { awaySink = sink; sink(away.isActive()); },
     ctlAsks: (sink) => { ctlAsksSink = sink; ctlAsksKey = ''; pushCtlAsks(); },
     ctlProj: ctlProjSessions,   // v3.178 a phone's project screen: running + recent sessions
+    teamChanged: (sink) => { teamChangedSink = sink; teamChangedKey = teamChangedKeyNow(); },
     teamOn,   // cap 'team' is advertised only while team mode is on
     teamMember: (staffId) => { const mb = teamOn() ? memberById(staffId) : null; return mb ? { id: TC.teamLineId(mb.id), name: mb.name, engine: 'claude' } : null; },
     ctlTeam: () => require('./src/team-wire.js').cleanMembers(teamChatRows()),

@@ -14,7 +14,8 @@ const MAX_ROLE = 60;
 const HASH_RE = /^[0-9a-f]{64}$/;
 
 /** `team:<staffId>` with a well-formed staff id → the staff id, else ''. */
-const memberOfProjectId = (id) => TC.staffIdOf(typeof id === 'string' ? id : '');
+const WIRE_STAFF_RE = /^s-[0-9a-f]{6,16}$/;   // what Staff.newStaffId makes; stricter than team-chat's file-name-safe check
+const memberOfProjectId = (id) => { const s = TC.staffIdOf(typeof id === 'string' ? id : ''); return WIRE_STAFF_RE.test(s) ? s : ''; };
 
 /** A stable mascot for a member without a chosen avatar (old data, old phones): picked from the id's hash. */
 function defaultAvatar(staffId) {
@@ -24,7 +25,7 @@ function defaultAvatar(staffId) {
 
 /** One wire row from a `team:chats` row ({ id, name, role (string), avatar, preview, mine, at, running }). */
 function cleanMember(r) {
-  if (!r || typeof r !== 'object' || !TC.staffIdOf(`team:${r.id}`) || typeof r.name !== 'string') return null;
+  if (!r || typeof r !== 'object' || !memberOfProjectId(`team:${r.id}`) || typeof r.name !== 'string') return null;
   const text = typeof r.preview === 'string' ? r.preview.replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT) : '';
   return {
     id: r.id, name: r.name.slice(0, MAX_NAME), role: typeof r.role === 'string' ? r.role.slice(0, MAX_ROLE) : '',

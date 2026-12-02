@@ -390,6 +390,8 @@ function validateCtl(m) {
       return isId(m.id) && typeof m.task === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(m.task) ? { t: 'ctl-retry', id: m.id, task: m.task } : null;
     case 'ctl-away':        // phone → desktop: Away mode on/off (answered by a ctl-ack with op 'away')
       return isId(m.id) && typeof m.on === 'boolean' ? { t: 'ctl-away', id: m.id, on: m.on } : null;
+    case 'ctl-team-changed':   // cap 'team', desktop → phone: the team list changed (members, names, roles, avatars); ask ctl-team again
+      return isInt(m.at) ? { t: 'ctl-team-changed', at: m.at } : null;
     case 'ctl-away-state':  // desktop → phone: Away mode now (on hello and on every change)
       return typeof m.on === 'boolean' && isInt(m.at) ? { t: 'ctl-away-state', on: m.on, at: m.at } : null;
     case 'ctl-vpn-code':    // phone → desktop: the one-time code (or password) for an open VPN request; answered by a ctl-ack with op 'vpn-code'

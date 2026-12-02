@@ -1266,7 +1266,7 @@ class Link extends EventEmitter {
     if (m.project !== 'hq' && !ctl2) return end('not-allowed');   // an older phone reads the HQ only
     if (m.sid && !ctl2) return end('not-allowed');
     if (m.agent && (!ctl2 || m.project === 'hq')) return end('not-allowed');   // cap 'sess-agent': a worker's own transcript, controllers only
-    if (m.project.includes(':')) return end('unknown-project');
+    if (this.colonBlocked(d.pub, m.project)) return end('unknown-project');
     const now = this.now();
     const opens = (this.sessOpens.get(d.pub) || []).filter((at) => now - at < 60000);
     this.sessOpens.set(d.pub, opens);
@@ -1285,6 +1285,12 @@ class Link extends EventEmitter {
     if (on === this.awayOn) return;
     this.awayOn = on;
     for (const c of this.ctlConns.values()) this.write(c.conn, { t: 'ctl-away-state', on, at: this.now() });
+  }
+  /** The host tells the team list changed: every phone with cap 'team' (while team mode is on) gets a bare nudge and asks ctl-team again. */
+  setTeamChanged() {
+    const line = W.validateCtl({ t: 'ctl-team-changed', at: this.now() });
+    if (!line) return;
+    for (const [pub, c] of this.ctlConns) if (this.team(pub) && !c.conn.destroyed) this.write(c.conn, line);
   }
   /** The host tells the open VPN code requests ([{ id, profile, kind, expiresAt }], no secrets); ctl2 phones get the whole list on every change. */
   setVpnAsks(list) {
