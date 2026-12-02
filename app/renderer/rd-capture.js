@@ -1,3 +1,4 @@
+/* global VideoFrame */
 // Hidden capture window: desktop track -> VideoEncoder (hardware H.264 preferred, VP8 fallback) -> main process.
 'use strict';
 let encoder = null; let forceKey = true; let reader = null;
