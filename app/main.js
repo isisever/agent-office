@@ -7548,7 +7548,7 @@ function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer
     if (m && ST.mayWork(m, r.project) && (String(text || '').trim() || paths)) {
       const cbs = files ? { late: (why) => { settle(false); late?.(why); }, delivered: () => { settle(true); delivered?.(); }, paths } : { late, delivered };
       const started = ctlDeskStart(r.project.id, m.id, text, cbs);
-      return files ? started.then((res) => { if (res !== 'queued') settle(res === 'ok'); return res; }) : started;
+      return files ? started.then((res) => { if (res !== 'queued') settle(res === 'ok'); return res; }, (e) => { console.error('phone member desk start failed:', e?.message); settle(false); return 'failed'; }) : started;
     }
   }
   if (paths) text = [text, ...paths.map(FM.mention)].join(' ');
