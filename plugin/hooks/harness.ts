@@ -89,6 +89,15 @@ export function saysNoCheck(message: string) {
   return NO_CHECK.test(message)
 }
 
+/**
+ * A voice-mode turn (the reply starts with <say>) that ends by asking the person to confirm ("Başlayayım mı?",
+ * "Shall I start?", or the release/delete "evet"/"yes" demand) must stop there: no Stop hook may push the loop on.
+ */
+const VOICE_CONFIRM = /^\s*<say>[\s\S]*?(?:başlayayım mı\?|shall i start\?|net bir "evet"|clear "yes")[\s\S]*?<\/say>/iu
+export function isVoiceConfirm(message: string) {
+  return VOICE_CONFIRM.test(message)
+}
+
 // what counts as a code change
 /** Where a loop works: its folder, the project folders, the home folder and the office data folder. */
 export type VerifyPlace = { cwd: string; roots: string[]; home: string; dataDir?: string }
@@ -240,7 +249,7 @@ export function verifyBlock(key: string, e: VerifyStop): string | undefined {
   if (!gate || gate.changed === 0 || gate.verified > gate.changed) return undefined
   if (gate.blockedFor === gate.changed || gate.blocks >= VERIFY_BLOCKS_MAX) return undefined
   const message = typeof e.last_assistant_message === 'string' ? e.last_assistant_message : ''
-  if (saysNoCheck(message)) return undefined
+  if (saysNoCheck(message) || isVoiceConfirm(message)) return undefined
   gate.blockedFor = gate.changed
   gate.blocks++
   return VERIFY_REASON

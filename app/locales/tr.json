@@ -2380,6 +2380,20 @@
       "alt-space": "Alt+Space",
       "ctrl-shift-space": "Ctrl+Shift+Space",
       "off": "Kapalı"
+    },
+    "conv": {
+      "enabled": "Sohbet modu (sohbet kutusunda küre)",
+      "voice": "Konuşan ses",
+      "voiceAuto": "En iyi olan",
+      "rate": "Konuşma hızı",
+      "autoListen": "Yanıttan sonra tekrar dinle",
+      "error": "Sesli sohbet durdu: {reason}",
+      "orb": {
+        "idle": "Sesli sohbeti başlat",
+        "listening": "Dinliyorum, sohbeti bitirmek için tıkla",
+        "thinking": "Düşünüyorum, sohbeti bitirmek için tıkla",
+        "speaking": "Konuşuyorum, sözümü kesip konuşmak için tıkla"
+      }
     }
   },
   "whatsNew": {
@@ -2408,7 +2422,11 @@
       "routines": "Raporlar ve rutinler",
       "version": "Sürüm",
       "templates": "Emir şablonları",
-      "away": "Uzak mod"
+      "away": "Uzak mod",
+      "voiceConv": "Sohbet modu",
+      "voiceConvVoice": "Konuşan ses",
+      "voiceConvRate": "Konuşma hızı",
+      "voiceConvAuto": "Yanıttan sonra tekrar dinle"
     },
     "desc": {
       "lang": "Tüm uygulamanın dili.",
@@ -2451,7 +2469,11 @@
       "version": "Çalışan Agent Office sürümü.",
       "economy": "Daha az token: 150K bağlam, Sonnet ajanlar, Tasarruf Sıkı, paylaşılan MCP yok, daha uzun boşta uyku. Bir proje bunu değiştirebilir.",
       "templates": "Kayıtlı HQ emirleri: yeniden adlandırın ya da silin. HQ yazma kutusundan veya ⌘K ile kullanın.",
-      "away": "Ekran kararır, oturumlar çalışmaya devam eder. Telefondan ya da Touch ID veya PIN ile açarsın."
+      "away": "Ekran kararır, oturumlar çalışmaya devam eder. Telefondan ya da Touch ID veya PIN ile açarsın.",
+      "voiceConv": "Asistanla sesli konuş: sohbet kutusunda bir küre belirir.",
+      "voiceConvVoice": "Yanıtları sesli okuyan ses.",
+      "voiceConvRate": "Yanıtların okunma hızı.",
+      "voiceConvAuto": "Her sesli yanıttan sonra bir sonraki cümlen için mikrofonu açık tut."
     }
   },
   "board": {

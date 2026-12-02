@@ -35,6 +35,8 @@ const TIO = require('./src/transfer-io.js');
 const RP = require('./src/resume-pick.js');
 const CTLS = require('./src/ctl-sessions.js');
 const CHAT = require('./src/chat.js');
+const VOICE_SAY = require('./src/voice-say.js');
+const voiceTurns = new Set();   // chat ids whose running turn was sent with { voice: true }: its result becomes a voice:reply
 const GS = require('./src/gui-session.js');   // v3.108 GUI chat: the SDK protocol
 const GP = require('./src/gui-proc.js');
 const LM = require('./src/live-model.js');
@@ -1704,6 +1706,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   guiProc?.onMessage((m) => {
     if (terms.get(id) !== guiProc) return;
     if (m && (m.type === 'result' || m.type === 'control_cancel_request')) setImmediate(pushCtlAsks);   // v3.178 a finished turn or a withdrawn request clears the phones' ask now, not on the next attention tick
+    if (m && m.type === 'result' && voiceTurns.delete(id) && m.is_error !== true && typeof m.result === 'string') send('voice:reply', VOICE_SAY.replyPayload(id, m.result));   // v3.212 the turn's final reply for the voice conversation
     const a = activity.get(id);
     if (a) a.at = Date.now();
     const text = GS.errorText(m);
@@ -7243,9 +7246,9 @@ ipcMain.handle('chat:pick', async (_e, id, wantImages, kind) => {
   return { paths, images, dirs };
 });
 // The person typed in the chat: typed into the tab like a prompt (an HQ request is minted as if typed in its terminal).
-ipcMain.handle('chat:send', (_e, id, text, images) => chatSend(id, text, images));
+ipcMain.handle('chat:send', (_e, id, text, images, opts) => chatSend(id, text, images, opts));
 /** The body of chat:send, shared with a phone's ctl-send. */
-function chatSend(id, text, images) {
+function chatSend(id, text, images, opts) {
   id = String(id);
   const r = P.resolvePty(state, id);
   if (!r || r.tab?.shell || P.engineOf(r.project) !== 'claude') return 'unsupported';
@@ -7262,7 +7265,11 @@ function chatSend(id, text, images) {
   if (gui || !img.images.length) {
     // v3.154 commands that finished since the last message go in front of this one (taken only when it is typed)
     const ctx = gui && CB ? CB.buildContext(bashPending.get(id)) : '';
-    if (!typePrompt(id, ctx + body, { images: img.images, supersede: true })) return 'not-running';   // v3.166 only the person's composer supersedes open cards
+    // v3.170 voice mode (GUI chats only): the person's words, then the hidden [voice-mode] instruction
+    const voiceTurn = gui && opts && opts.voice === true;
+    const sent = voiceTurn ? VOICE_SAY.withVoiceInstruction(body) : body;
+    if (voiceTurn) voiceTurns.add(id); else voiceTurns.delete(id);
+    if (!typePrompt(id, ctx + sent, { images: img.images, supersede: true })) return 'not-running';   // v3.166 only the person's composer supersedes open cards
     if (ctx) bashPending.delete(id);
     boardNoteRequest(id, r, body);
     return 'ok';
@@ -8602,7 +8609,7 @@ ipcMain.handle('voice:start', async (e) => {
 ipcMain.on('voice:chunk', (e, id, data) => { if (fromWin(e) && typeof id === 'string') voice?.chunk(id, data); });
 ipcMain.on('voice:cancel', (e, id) => { if (fromWin(e) && typeof id === 'string') voice?.cancel(id); });
 
-ipcMain.handle('voice:stop', (e, id) => (fromWin(e) && typeof id === 'string' ? voiceApi().finish(id) : { ok: false, error: 'unknown' }));
+ipcMain.handle('voice:stop', (e, id, opts) => (fromWin(e) && typeof id === 'string' ? voiceApi().finish(id, opts && typeof opts === 'object' ? { mode: opts.mode === 'conversation' ? 'conversation' : 'dictation' } : undefined) : { ok: false, error: 'unknown' }));
 ipcMain.handle('voice:downloadModel', async (e, id) => {
   if (!fromWin(e) || !Object.hasOwn(VC.MODELS, id)) return { ok: false, error: 'model' };
   try { await voiceApi().ensureModel(id); return { ok: true }; } catch (err) { return { ok: false, error: String(err?.message) === 'checksum' ? 'checksum' : 'failed' }; }

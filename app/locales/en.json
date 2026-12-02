@@ -2408,6 +2408,20 @@
       "alt-space": "Alt+Space",
       "ctrl-shift-space": "Ctrl+Shift+Space",
       "off": "Off"
+    },
+    "conv": {
+      "enabled": "Conversation mode (orb in the chat box)",
+      "voice": "Spoken voice",
+      "voiceAuto": "Best available",
+      "rate": "Speaking speed",
+      "autoListen": "Listen again after replies",
+      "error": "Voice conversation stopped: {reason}",
+      "orb": {
+        "idle": "Start voice conversation",
+        "listening": "Listening, click to end the conversation",
+        "thinking": "Thinking, click to end the conversation",
+        "speaking": "Speaking, click to interrupt and talk"
+      }
     }
   },
   "whatsNew": {
@@ -2436,7 +2450,11 @@
       "routines": "Reports and routines",
       "version": "Version",
       "templates": "Order templates",
-      "away": "Away mode"
+      "away": "Away mode",
+      "voiceConv": "Conversation mode",
+      "voiceConvVoice": "Spoken voice",
+      "voiceConvRate": "Speaking speed",
+      "voiceConvAuto": "Listen again after replies"
     },
     "desc": {
       "lang": "The language of the whole app.",
@@ -2479,7 +2497,11 @@
       "version": "The running version of Agent Office.",
       "economy": "Spend fewer tokens: 150K context, Sonnet agents, Savings Strict, no shared MCP, longer idle sleep. A project can override it.",
       "templates": "Saved HQ orders: rename or delete them. Use them from HQ's composer or ⌘K.",
-      "away": "The screen goes black while your sessions keep running. Unlock from your phone, or with Touch ID or a PIN."
+      "away": "The screen goes black while your sessions keep running. Unlock from your phone, or with Touch ID or a PIN.",
+      "voiceConv": "Talk with the assistant out loud: an orb appears in the chat box.",
+      "voiceConvVoice": "The voice that reads replies aloud.",
+      "voiceConvRate": "How fast replies are spoken.",
+      "voiceConvAuto": "Keep the microphone open for your next sentence after each spoken reply."
     }
   },
   "board": {

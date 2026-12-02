@@ -6,6 +6,7 @@
 import { t, onLang } from './i18n.js';
 import { icon } from './studio-icons.js';
 import { matchShortcut, spliceText } from '../src/voice-input.mjs';
+import { initConversation, conversationRows } from './voice-conversation.js';
 
 const api = () => window.agentOffice?.voice || null;
 /** @type {{ enabled: boolean, language: string, model: string, sendAfter: boolean, shortcut: string, status?: any }} */
@@ -187,6 +188,7 @@ function applySettings(s) {
 
 /** Wires the talk key, progress and settings; once at startup (renderer/app.js). */
 export function initVoice() {
+  initConversation();
   const v = api();
   if (!v) return;
   v.settings().then(applySettings).catch(() => {});
@@ -290,5 +292,5 @@ export function voiceSettingsRows() {
   }
   api().settings().then(applySettings).catch(() => {});
   renderRows();
-  return [rows.enabledRow, rows.langRow, rows.modelRow, rows.modelStateRow, rows.sendRow, rows.keyRow];
+  return [rows.enabledRow, rows.langRow, rows.modelRow, rows.modelStateRow, rows.sendRow, rows.keyRow, ...conversationRows()];
 }

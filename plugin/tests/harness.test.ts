@@ -14,6 +14,7 @@ import {
   isVerifyCommand,
   isWritingCommand,
   normalizeError,
+  isVoiceConfirm,
   saysNoCheck,
 } from '../hooks/harness'
 
@@ -292,4 +293,11 @@ test('a seed with no signals is just the headings; one with many stays under 40 
   expect(factsSeed('p', '2026-10-19', {})).toContain('## Commands')
   const scripts = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`s${i}`, 'echo hi']))
   expect(factsSeed('p', '2026-10-19', { packageJson: JSON.stringify({ scripts }), cargo: '[workspace]', pyproject: '[tool.ruff]\npytest' }).split('\n').length).toBeLessThanOrEqual(41)
+})
+
+test('isVoiceConfirm: a <say> turn that asks "Başlayayım mı?" / "Shall I start?" / the evet demand stops there', () => {
+  expect(isVoiceConfirm('<say>Anladım, ekibe verecegim. Başlayayım mı?</say>')).toBe(true)
+  expect(isVoiceConfirm('<say>I will ship it. I need a clear "yes" to go ahead.</say>\n\nDetails')).toBe(true)
+  expect(isVoiceConfirm('Başlayayım mı?')).toBe(false)
+  expect(isVoiceConfirm('<say>Done.</say> Shall I start? later')).toBe(false)
 })

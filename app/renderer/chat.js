@@ -8,6 +8,7 @@
 import { t, hasText } from './i18n.js';
 import { fillAvatar } from './avatar-view.js';
 import { micButton } from './voice.js';
+import { orbButton } from './voice-conversation.js';
 import { templatesButton } from './templates-ui.js';
 import { isFreeOption, liveStatus, openOnScreen, screenKey, mustUseTerminal } from '../src/tui-menu.mjs';
 import { slashQuery, matchCommands } from '../src/slash-match.mjs';
@@ -196,6 +197,8 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   live.hidden = true;
   // v3.119 the mic: hold to talk (or click, click again); the text goes into the input
   const mic = source ? null : micButton(input, () => submit());
+  // v1.2 the conversation orb (Studio's composer only; hidden until conversation mode is on in Settings → Voice)
+  const orb = source || String(ptyId).split(':')[0] === 'hq' ? null : orbButton(String(ptyId));
   // v3.134 HQ's composer: Templates (fills the input; the person sends it) and Save as template from the input
   const tplBtn = source || String(ptyId).split(':')[0] !== 'hq' ? null
     : templatesButton({ t, fill: (text) => setDraft(text), getText: () => input.value, note: (s) => note(s) });
@@ -227,7 +230,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   const more = h('button', { class: 'chat-more', type: 'button', 'aria-haspopup': 'menu', onclick: (e) => { e.stopPropagation(); moreMenu.hidden = !moreMenu.hidden; } }, icon('more', 18));
   const closeMore = () => { moreMenu.hidden = true; };
   document.addEventListener('click', closeMore);   // removed again in destroy()
-  const row = h('div', { class: 'chat-row' }, attach, attachDir, mic, tplBtn, h('span', { class: 'chat-row-gap chat-studio-only' }), pickers,
+  const row = h('div', { class: 'chat-row' }, attach, attachDir, mic, orb, tplBtn, h('span', { class: 'chat-row-gap chat-studio-only' }), pickers,
     h('span', { class: 'chat-more-wrap chat-studio-only' }, more, moreMenu), stop, send);
   const form = h('div', { class: 'chat-form' }, slash, atList, input, row, term);
   form.hidden = Boolean(source && !source.send);

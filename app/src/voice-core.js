@@ -24,7 +24,7 @@ const modelUrl = (id) => `https://huggingface.co/ggerganov/whisper.cpp/resolve/$
 
 const LANGUAGES = ['auto', 'tr', 'en'];
 const SHORTCUTS = ['ctrl+space', 'alt+space', 'ctrl+shift+space', 'off'];
-const DEFAULTS = { enabled: true, language: 'auto', model: 'large-v3-turbo-q5_0', sendAfter: false, shortcut: 'ctrl+space' };
+const DEFAULTS = { enabled: true, language: 'auto', model: 'large-v3-turbo-q5_0', sendAfter: false, shortcut: 'ctrl+space', convEnabled: false, convVoice: '', convRate: 1, convAutoListen: true };
 
 /** The stored voice settings; anything unknown or missing is the default. */
 function normalizeSettings(v) {
@@ -35,6 +35,10 @@ function normalizeSettings(v) {
     model: Object.hasOwn(MODELS, o.model) ? o.model : DEFAULTS.model,
     sendAfter: o.sendAfter === true,
     shortcut: SHORTCUTS.includes(o.shortcut) ? o.shortcut : DEFAULTS.shortcut,
+    convEnabled: o.convEnabled === true,
+    convVoice: typeof o.convVoice === 'string' ? o.convVoice.slice(0, 200) : DEFAULTS.convVoice,
+    convRate: typeof o.convRate === 'number' && Number.isFinite(o.convRate) ? Math.min(2, Math.max(0.5, o.convRate)) : DEFAULTS.convRate,
+    convAutoListen: typeof o.convAutoListen === 'boolean' ? o.convAutoListen : DEFAULTS.convAutoListen,
   };
 }
 
