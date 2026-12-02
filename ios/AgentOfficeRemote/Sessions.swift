@@ -22,7 +22,9 @@ struct ProjectView: View {
   @State private var showClosed = UserDefaults.standard.bool(forKey: "uiClosed")   // demo/screenshot hook: expand and scroll to Closed sessions
   @State private var stopAllAsk = UserDefaults.standard.bool(forKey: "uiStopAll")   // demo/screenshot hook: show the Stop all confirmation
   @State private var closeTarget: ProjectSession?
+  @State private var stopTarget: ProjectSession?   // set by swipe / context menu; feeds the single confirmation dialog
 
+  private var stopConfirmShown: Binding<Bool> { Binding(get: { stopTarget != nil }, set: { if !$0 { stopTarget = nil } }) }
   private var closeConfirmShown: Binding<Bool> { Binding(get: { closeTarget != nil }, set: { if !$0 { closeTarget = nil } }) }
 
   var body: some View {
@@ -78,12 +80,16 @@ struct ProjectView: View {
     .dismissKeyboardOnTapOutside()
     .background(Theme.background)
     .refreshable { link.requestMembers(projectId); await link.refreshProject(projectId) }
-    .onAppear { link.requestMembers(projectId) }
+    .onAppear { link.requestMembers(projectId); if UserDefaults.standard.bool(forKey: "uiStopRow") { stopTarget = running.first } }   // demo/screenshot hook
     .onChange(of: link.isOnline) { on in if on { link.requestMembers(projectId) } }
     .confirmationDialog(running.count == 1 ? NSLocalizedString("Stop 1 running session?", comment: "") : String(format: NSLocalizedString("Stop %lld running sessions?", comment: ""), running.count), isPresented: $stopAllAsk, titleVisibility: .visible) {
       Button("Stop all", role: .destructive) { link.stopAll(projectId) }
       Button("Cancel", role: .cancel) {}
     }
+    .confirmationDialog("Stop this session?", isPresented: stopConfirmShown, titleVisibility: .visible, presenting: stopTarget) { s in
+      Button("Stop", role: .destructive) { link.stopTask(projectId, s.id) }
+      Button("Cancel", role: .cancel) {}
+    } message: { s in Text(s.title.isEmpty ? String(localized: "Untitled session") : s.title) }
     .confirmationDialog("Close this session?", isPresented: closeConfirmShown, titleVisibility: .visible, presenting: closeTarget) { s in
       Button("Close session", role: .destructive) { link.closeSession(projectId, s.id) }
       Button("Cancel", role: .cancel) {}
@@ -267,8 +273,10 @@ struct ProjectView: View {
       } label: { rowLabel(s) }
       .buttonStyle(.plain)
       .contextMenu { closeMenu(s) }
+      .modifier(SwipeStop(enabled: s.running && link.stopSupported) { stopTarget = s })
     } else {
       rowLabel(s).contextMenu { closeMenu(s) }
+        .modifier(SwipeStop(enabled: s.running && link.stopSupported) { stopTarget = s })
     }
     ForEach(s.workerList.filter { $0.state == "running" }) { w in
       HStack(spacing: Space.s) {
@@ -282,6 +290,9 @@ struct ProjectView: View {
 
   /// Close is offered for non-running, non-closed sessions only when the Mac advertised cap sess-close-op; it always asks first.
   @ViewBuilder private func closeMenu(_ s: ProjectSession) -> some View {
+    if s.running && link.stopSupported {
+      Button(role: .destructive) { stopTarget = s } label: { Label("Stop", systemImage: "stop.circle") }
+    }
     if link.closeSupported && !s.running && !s.closed {
       Button(role: .destructive) { closeTarget = s } label: { Label("Close session", systemImage: "xmark.circle") }
     }
@@ -306,10 +317,6 @@ struct ProjectView: View {
           }
         }
         Spacer(minLength: 0)
-        if s.running && link.stopSupported {
-          Button { link.stopTask(projectId, s.id) } label: { Image(systemName: "stop.circle.fill").font(.title3).foregroundColor(Theme.danger) }
-            .buttonStyle(.borderless).accessibilityLabel("Stop session")
-        }
         if s.canOpen { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted) }
       }
       .card(active: isCurrent(s))
@@ -722,5 +729,32 @@ struct StartingRow: View {
       Spacer(minLength: 0)
     }
     .card()
+  }
+}
+
+/// Trailing swipe revealing a destructive "Stop" action. The rows live in a ScrollView (not a List), so
+/// List.swipeActions is unavailable; this mimics it. The action only asks for confirmation, it never stops directly.
+private struct SwipeStop: ViewModifier {
+  let enabled: Bool
+  let action: () -> Void
+  @State private var offset: CGFloat = 0
+  private let width: CGFloat = 84
+
+  func body(content: Content) -> some View {
+    if !enabled { content } else {
+      ZStack(alignment: .trailing) {
+        Button { withAnimation { offset = 0 }; action() } label: {
+          Text("Stop").font(.subheadline.weight(.semibold)).foregroundColor(.white)
+            .frame(width: width).frame(maxHeight: .infinity).background(Theme.danger).clipShape(RoundedRectangle(cornerRadius: 12))
+        }.opacity(offset < 0 ? 1 : 0)
+        content.offset(x: offset)
+          .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { v in
+            guard abs(v.translation.width) > abs(v.translation.height) else { return }
+            offset = min(0, max(-width, v.translation.width))
+          }.onEnded { v in
+            withAnimation { offset = v.translation.width < -width / 2 ? -width : 0 }
+          })
+      }
+    }
   }
 }

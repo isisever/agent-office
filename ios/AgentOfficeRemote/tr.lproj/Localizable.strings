@@ -173,6 +173,7 @@
 "Close session" = "Oturumu kapat";
 "Stop all" = "Tümünü durdur";
 "Stop session" = "Oturumu durdur";
+"Stop this session?" = "Bu oturum durdurulsun mu?";
 "Close this session?" = "Bu oturum kapatılsın mı?";
 "Stop 1 running session?" = "Çalışan 1 oturum durdurulsun mu?";
 "Stop %lld running sessions?" = "Çalışan %lld oturum durdurulsun mu?";
