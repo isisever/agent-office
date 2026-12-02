@@ -23,7 +23,7 @@ const validSessionId = (v) => (typeof v === 'string' && SID_RE.test(v) ? v : '')
  * (the first one wins, so a newer entry put in front replaces an older one), newest first, at most RECENT_MAX.
  * @param {unknown} raw
  * @param {Iterable<string>} projectIds
- * @returns {{ projectId: string, sessionId: string, title: string, dir: string, at: number, closed?: boolean }[]}
+ * @returns {{ projectId: string, sessionId: string, title: string, dir: string, at: number, closed?: boolean, staffId?: string }[]}
  */
 function normalizeRecent(raw, projectIds) {
   const known = new Set(projectIds);
@@ -253,7 +253,7 @@ function listSessions({ projects, status, recent, activeId = null, staff = [], a
  * v3.162 A project's Recent list after a restart: the entries Studio kept (state.json) first, then the sessions found in
  * Claude Code's transcript folders (chat.sessionList: [{ id, title, prompt, at }], newest first) that are neither
  * listed yet nor running. Newest first, at most `limit`. `exclude` = session ids of running tabs.
- * @param {{ sessionId: string, title: string, at: number, dir?: string, closed?: boolean }[]} kept
+ * @param {{ sessionId: string, title: string, at: number, dir?: string, closed?: boolean, staffId?: string }[]} kept
  * @param {{ id: string, title?: string, prompt?: string, headless?: boolean, at: number }[]} history
  * @param {{ limit?: number, exclude?: Iterable<string>, names?: Record<string, string>, known?: Iterable<string> }} [o]
  */
