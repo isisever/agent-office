@@ -3,6 +3,9 @@
   "studio": {
     "changeAccount": "Hesabı değiştir",
     "sleepNow": "Uyut",
+    "stopTask": "Bu görevi durdur",
+    "stopAll": "Tüm görevleri durdur ({n} çalışıyor)",
+    "stopAllConfirm": "{name} projesinde çalışan {n} görev durdurulsun mu? Diğer projeler etkilenmez.",
     "pin": "Sabitle",
     "unpin": "Sabitlemeyi kaldır",
     "pinFailed": "Sabitleme değiştirilemedi.",
