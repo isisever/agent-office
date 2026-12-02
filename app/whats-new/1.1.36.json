@@ -1,0 +1,17 @@
+{
+  "version": "1.1.36",
+  "items": [
+    {
+      "id": "phone-new-session",
+      "experience": "both",
+      "title": {
+        "en": "Start a new session from the phone",
+        "tr": "Telefondan yeni oturum başlatın"
+      },
+      "body": {
+        "en": "The phone can now open a new empty session on the Mac, like the desktop + button (up to 8 open tabs).",
+        "tr": "Telefon artık Mac'te masaüstündeki + düğmesi gibi yeni boş bir oturum açabiliyor (en fazla 8 açık sekme)."
+      }
+    }
+  ]
+}
