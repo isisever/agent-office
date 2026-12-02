@@ -4389,3 +4389,19 @@ Three new caps in `W.CTL_CAPS` (sent in the desktop's hello; an older phone neve
 - Cap `closed-rows`: `ctl-proj` also lists the project's remembered closed sessions (the Studio "Closed sessions" entries, newest first, at most 20, not already listed) as rows with `closed: true` (`running` is always false; `title` is the session's own name/title, `canOpen` tells whether its transcript is in the project's history). `closedCount` changes meaning for such a phone: ended workers of today (as with `workers-closed`, 0 without it) PLUS the closed rows returned. The phone's group `Closed sessions (N)` shows N = `closedCount`; workers stay listed through their rows' `list`, closed sessions as rows.
 - Cap `pins`: each project of `ctl-view` may carry `pin` (1-based place in the desktop's pin order); absent = not pinned. The phone keeps pinned projects first inside their group, in pin order, with a pin marker. (The field is additive and ignored by older phones.)
 - Titles: a session id is one row on the phone (a repeated id is dropped).
+
+## Studio sidebar: closing any session, the Closed list, pin order
+
+- **Close any session.** Every session row has the x (`canCloseSession`: any `n >= 1`). The project's main tab (n 1) cannot be removed, so `tabs:close` for it asks first, files its session under Closed and kills the tab; the next wake starts a fresh session (`asleep {}`). The HQ project is never closed this way.
+- **Closed list.** `rememberClosed` stores `{ closed: true }` in `studioRecent` with the session's id (falling back to the live session of the tab when no `lastSid` is known) and `STU.closedEntry` titles it by the session itself (custom name, live title, first prompt) before the tab label. `listSessions` returns them as the project's `closed`; the project shows `Closed sessions (N)` also while it has open sessions.
+- **Titles are per session.** A session id is shown by one tab only (`STU.claimSession`, first tab owns it until it ends); `listSessions` also drops a duplicate id, so two rows never show one title.
+- **Pin order.** Only projects are pinned (not single sessions). A pinned project stays inside its own group and is sorted first there, in pin order (`pinSections`); there is no separate Pinned section. Pinned rows carry a pin marker (`.st-pin`).
+
+## Stop ops (cap `stop-ops`)
+
+A phone that advertises `ctl2` and `stop-ops` may stop running work of one project (never HQ or personal workspaces).
+
+- `{ t: 'ctl-stop-task', id, project, task }`: stop one session (`task` = its session id or tab id) or, for a worker id, the one session that owns running workers.
+- `{ t: 'ctl-stop-all', id, project }`: stop every busy turn and running worker of that project only.
+- Ack: `{ t: 'ctl-ack', id, op: 'stop-task' | 'stop-all', status: 'done' | 'rejected', reason? }`; reasons: `unknown-project`, `engine`, `not-running`, `rate-limited`, `failed`.
+- Desktop mechanism: GUI tabs `interrupt()`, terminal tabs get Esc (same as `ctl-stop`, which is unchanged).

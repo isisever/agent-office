@@ -97,6 +97,14 @@ test('v3.140 untitled sessions are told apart by tab number; titled ones keep th
 
 test('v3.140 extra sessions can be closed, the main tab never', () => {
   assert.equal(canCloseSession({ n: 2 }), true);
-  assert.equal(canCloseSession({ n: 1 }), false);
+  assert.equal(canCloseSession({ n: 1 }), true);   // the older / main session is closable too
+  assert.equal(canCloseSession({ n: 0 }), false);
   assert.equal(canCloseSession(null), false);
+});
+
+test('studioGroups keeps a project\'s closed sessions (the Closed sessions group reads them)', () => {
+  const projects = [{ id: 'p', name: 'P', running: [{ n: 1, title: 'a' }], recent: [], closed: [{ sessionId: 's1', title: 'Old', at: 1 }, { sessionId: 's2', title: 'Newer', at: 2 }] }];
+  const g = studioGroups(projects, 'p')[0];
+  assert.deepEqual(g.closed.map((c) => c.sessionId), ['s2', 's1']);
+  assert.deepEqual(studioGroups([{ id: 'p', name: 'P', running: [] }], 'p')[0].closed, []);
 });

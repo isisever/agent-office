@@ -94,6 +94,7 @@ const QR = require('./src/qr.js');
 const HQ = require('./src/hq.js');
 const { ctlRetry } = require('./src/ctl-retry.js');
 const { stopTargets } = require('./src/ctl-stop.js');
+const STOPT = require('./src/stop-tasks.js');
 const HQA = require('./src/hq-answer.js');
 const TMA = require('./src/teammate-actions.js');
 const HO = require('./src/hq-order.js');
@@ -6385,15 +6386,30 @@ ipcMain.handle('tabs:add', async (_e, projectId, mode) => {
 /** The person closed this tab: its session (awake or asleep, nothing is woken) is kept under Closed and opens again from there. */
 function rememberClosed(project, tab) {
   if (project.hq || P.engineOf(project) !== 'claude' || tab.shell || tab.staffId || tab.worktree) return;
-  const sessionId = studioSid(P.tabPtyId(project.id, tab.n), { project, tab });
+  const id = P.tabPtyId(project.id, tab.n);
+  const info = studioTabInfo(id);   // a tab that never ran in this launch has no lastSid: its live session still names itself
+  const sessionId = studioSid(id, { project, tab }) || STU.validSessionId(info?.sessionId);
   if (!sessionId) return;
-  const entry = { projectId: project.id, sessionId, title: STU.tabTitle(project, tab, state.staff), dir: tab.dir || project.dir, at: Date.now(), closed: true };
+  const entry = STU.closedEntry({ project, tab, sessionId, info, names: SN.normalizeNames(state.sessionNames), staff: state.staff, now: Date.now() });
   state = { ...state, studioRecent: STU.addRecent(studioRecent(), entry, studioIds()) };
 }
 // Asks before closing. A worktree tab also asks whether to remove the worktree; if git refuses (there are changes)
 // the tab stays and its claude continues from its last session. → { closed, restarted? }
 ipcMain.handle('tabs:close', async (_e, projectId, n) => {
   const p = P.findProject(state, projectId);
+  if (p && n === P.MAIN_TAB && win && !p.hq) {   // the main tab cannot be removed: its session goes to Closed and it starts fresh
+    const r = await dialog.showMessageBox(win, {
+      type: 'question', buttons: [T('main.closeTab'), T('main.cancel')], defaultId: 0, cancelId: 1,
+      message: T('main.closeTabConfirm'), detail: T('main.closeTabDetail'),
+    });
+    if (r.response !== 0) return { closed: false };
+    rememberClosed(p, { n: P.MAIN_TAB, dir: p.dir });
+    killPty(p.id);
+    lastSid.delete(p.id);
+    asleep.set(p.id, {});   // asleep {} = start fresh: the next wake opens a new session, not the closed one
+    commit(state);
+    return { closed: true };
+  }
   const tab = P.tabsOf(p).find((t) => t.n === n);
   if (!p || !tab || !win) return { closed: false };
   if (!tab.worktree) {
@@ -7354,6 +7370,18 @@ function autoApproveOn(projectId) {
     if (sid) startPty(pid, { sessionId: sid, resume: true });
   }
 }
+// Studio "Stop all" / per-row stop: the same interrupt path as the phone (src/stop-tasks.js). ptyId omitted = the whole project.
+ipcMain.handle('studio:stopTasks', (e, projectId, ptyId) => {
+  if (!fromWin(e) || typeof projectId !== 'string') return { ok: false, stopped: 0 };
+  const p = P.findProject(state, projectId);
+  if (!p || p.hq || p.staffOwner) return { ok: false, stopped: 0 };
+  if (ptyId != null && !P.ptyIdsOf(p).includes(String(ptyId))) return { ok: false, stopped: 0 };
+  return { ok: true, stopped: stopTasks(p, ptyId == null ? undefined : String(ptyId)) };
+});
+ipcMain.handle('studio:runningCount', (e, projectId) => {
+  const p = fromWin(e) && typeof projectId === 'string' ? P.findProject(state, projectId) : null;
+  return p && !p.hq && !p.staffOwner ? STOPT.runningCount(stopTabsOf(p)) : 0;
+});
 ipcMain.handle('chat:interrupt', (_e, id) => {
   const t = terms.get(String(id));
   if (!t?.gui) return 'not-running';
@@ -7476,8 +7504,9 @@ function ctlAttach(device, m) {
   return m.t === 'ctl-attach-chunk' ? phoneUploads.chunk(device, m) : phoneUploads.end(device, m);
 }
 /** v3.178 a phone's ctl-send / ctl-answer / ctl-stop → 'ok' or an ack refusal reason. */
-function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, delivered, sid }) {
+function ctlOp(op, id, { text, fresh, attachments, device, askId, answer, late, delivered, sid, task }) {
   id = String(id);
+  if (op === 'stop-task' || op === 'stop-all') return ctlStopOps(op, id, task);
   let viaSid = false;
   let wakePid = null;   // a sleeping tab to wake, only once the message has passed every check
   if (op === 'retry') return ctlRetry({ load: loadHqBoard, save: saveHqBoard, maxOpen: HQ.MAX_OPEN, writable: stateWritable, brief: (tid) => { const f = HQ.taskFile(hqDir(), tid, 'brief.md'); return f ? fs.readFileSync(f, 'utf8') : ''; }, dispatch: (args) => hqDispatch(args, { keepRequest: true }) }, id);   // a phone's HQ Retry: the id is a board task
@@ -7631,6 +7660,44 @@ function ctlStop(r, id) {
     else if (x?.write) { x.write('\x1b'); noteInput(pid, '\x1b'); done = true; }
   }
   return done ? 'ok' : 'not-running';
+}
+/** The running tabs of a project for the stop buttons: pid, gui, busy turn, running background workers of its session. */
+function stopTabsOf(project) {
+  return P.ptyIdsOf(project).map((pid) => {
+    const x = terms.get(pid);
+    if (!x) return null;
+    const sid = chatFiles.get(pid)?.sid;
+    const workers = sid ? (office()?.readSession(sid)?.workers || []).filter((w) => w && w.doneAt === undefined).length : 0;
+    return { pid, gui: Boolean(x.gui), busy: x.gui ? Boolean(x.live?.().busy) : tabLive(pid) === 'busy', workers };
+  }).filter(Boolean);
+}
+/** Stops one tab (`only` = its pty id) or every running tab of the project. Never touches another project. Returns how many tabs were stopped. */
+function stopTasks(project, only) {
+  let n = 0;
+  for (const { pid, how } of STOPT.stopPlan(stopTabsOf(project), only)) {
+    const x = terms.get(pid);
+    if (how === 'interrupt') { if (x?.interrupt()) n++; }
+    else if (x?.write) { x.write('\x1b'); noteInput(pid, '\x1b'); n++; }
+  }
+  return n;
+}
+/** A phone's stop-task / stop-all (cap stop-ops). task = a session id (sid) or a pty id of the project; a worker id stops its session. */
+function ctlStopOps(op, id, task) {
+  const r = P.resolvePty(state, String(id));
+  if (!r || r.tab || r.project.hq || r.project.staffOwner || String(id) === HQ.HQ_ID) return 'unknown-project';
+  if (P.engineOf(r.project) !== 'claude') return 'engine';
+  let only;
+  if (op === 'stop-task') {
+    const tabs = stopTabsOf(r.project);
+    const hit = ctlOpenSessions(String(id)).find((o) => o.sid === task);
+    only = hit?.pid || (tabs.some((x) => x.pid === task) ? task : undefined);
+    if (!only) {   // a worker id: the session that owns it is the only running tab that has workers
+      const owners = tabs.filter((x) => (x.workers || 0) > 0);
+      if (owners.length !== 1) return 'not-running';
+      only = owners[0].pid;
+    }
+  }
+  return stopTasks(r.project, only) > 0 ? 'ok' : 'not-running';
 }
 function ctlOpNow(op, id, { askId, answer }, r, t) {
   if (t && !t.gui && op === 'answer' && handoffLocked(id)) return 'locked';
@@ -8401,6 +8468,8 @@ ipcMain.handle('studio:renameSession', (e, sessionId, name) => {
 // again for them (a rename in the middle of a long transcript is kept once seen; CHAT.sessionNames)
 /** @type {Map<string, { key: string, names: { end: number, custom: string, ai: string }, info: { title: string, prompt: string, branch: string }, assistantAt: number, userAt: number }>} */
 const studioInfoCache = new Map();
+/** @type {Map<string, string>} session id → the tab that shows it (STU.claimSession) */
+const studioSidOwner = new Map();
 function studioTabInfo(ptyId) {
   const tt = terms.get(ptyId);
   const r = P.resolvePty(state, ptyId);
@@ -8408,7 +8477,7 @@ function studioTabInfo(ptyId) {
   const { configDir } = A.accountOf(state, r.project);
   const sid = tt.gui ? STU.guiSessionId(tt.sessionId(), lastSid.get(ptyId)) : validSid(readJson(Z.claudePidFile(configDir, app.getPath('home'), tt.pid))?.sessionId);
   const live = tt.gui ? { busy: tt.live().busy === true, waiting: tt.asks().length > 0 } : { busy: false, waiting: attention.get(ptyId) === 'permission' };
-  if (!sid) return { title: '', prompt: '', branch: '', at: 0, assistantAt: 0, userAt: 0, sessionId: '', ...live };
+  if (!sid || !STU.claimSession(studioSidOwner, ptyId, sid, (id) => terms.has(id))) return { title: '', prompt: '', branch: '', at: 0, assistantAt: 0, userAt: 0, sessionId: '', ...live };
   for (const dir of TIO.historyDirsOf(r.dir, configDir, app.getPath('home'))) {
     const file = path.join(dir, `${sid}.jsonl`);
     let st;

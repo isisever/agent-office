@@ -27,22 +27,22 @@ export function studioSections(items, colors = {}) {
 }
 
 /**
- * Splits the pinned items off the sections: they form one leading section (`pinned: true`, in pin order, whatever group
- * they are in) and leave their own group, so a pinned project is shown once. Empty pinned list = sections unchanged.
+ * Sections for the sidebar with pinned projects kept inside their own group: within each section the pinned items come
+ * first (in pin order), the rest follow in their stored order. There is no separate pinned section; the renderer marks
+ * pinned rows with a pin icon. Empty pinned list = sections unchanged.
  * @template {{ id: string, group?: string, remote?: boolean }} T
  * @param {T[]} items every project item @param {string[]} pinned project ids in pin order
  * @param {Record<string, string>} [colors]
- * @returns {{ name: string, items: T[], color: string, pinned?: boolean, total?: number }[]} `total` = the group's full
- *   membership including pinned members; a named group whose members are all pinned stays, with no items
+ * @returns {{ name: string, items: T[], color: string, total?: number }[]}
  */
 export function pinSections(items, pinned, colors = {}) {
-  const list = Array.isArray(items) ? items : [];
-  const byId = new Map(list.filter((it) => it && !it.remote).map((it) => [it.id, it]));
-  const top = (Array.isArray(pinned) ? pinned : []).map((id) => byId.get(id)).filter(Boolean);
-  const rest = studioSections(list, colors)
-    .map((sec) => ({ ...sec, items: sec.items.filter((it) => !top.includes(it)), total: sec.items.length }))
-    .filter((sec) => sec.name || sec.items.length);
-  return top.length ? [{ name: '', items: /** @type {T[]} */ (top), color: '', pinned: true }, ...rest] : rest;
+  const order = (Array.isArray(pinned) ? pinned : []);
+  const rank = (/** @type {any} */ it) => (it && !it.remote && order.includes(it.id) ? order.indexOf(it.id) : Infinity);
+  return studioSections(Array.isArray(items) ? items : [], colors).map((sec) => {
+    const top = sec.items.filter((it) => rank(it) !== Infinity).sort((x, y) => rank(x) - rank(y));
+    const rest = sec.items.filter((it) => rank(it) === Infinity);
+    return { ...sec, items: [...top, ...rest], total: sec.items.length };
+  });
 }
 
 /**

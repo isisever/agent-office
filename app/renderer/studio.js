@@ -332,6 +332,22 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     refresh();
   }
 
+  /** A running session's own stop button: the same interrupt as the chat's Stop (src/stop-tasks.js). Only while its turn runs. */
+  function stopBtn(/** @type {any} */ g, /** @type {any} */ s) {
+    if (!s.busy || !api.studio?.stopTasks) return null;
+    return el('button', { class: 'st-x st-stop', title: t('studio.stopTask'), 'aria-label': t('studio.stopTask'),
+      onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); api.studio.stopTasks(g.id, s.ptyId).catch(() => null); setTimeout(refresh, 600); } }, icon('stop', 12));
+  }
+  /** The project header's "Stop all": only while something of THIS project runs; one confirmation that states the count. */
+  function stopAllBtn(/** @type {any} */ g) {
+    const n = (g.running || []).filter((/** @type {any} */ s) => s.busy).length;
+    if (!n || !api.studio?.stopTasks) return [];
+    return [rowIconBtn(icon('stop', 13), t('studio.stopAll', { n: String(n) }), () => {
+      if (!window.confirm(t('studio.stopAllConfirm', { n: String(n), name: g.name }))) return;
+      api.studio.stopTasks(g.id).catch(() => null);
+      setTimeout(refresh, 600);
+    })];
+  }
   /** v3.140 the × on a session row: the Office's own close-tab handler (it asks first, also when the session is busy). */
   function closeBtn(/** @type {any} */ g, /** @type {any} */ s) {
     if (!canCloseSession(s)) return null;
@@ -398,6 +414,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       titleEl(key, name, s.sessionId || '', s.ptyId),
       rs === 'needs' ? live : null,
       s.at ? el('span', { class: 'st-time' }, rel(s.at)) : null,
+      stopBtn(g, s),
       closeBtn(g, s),
       g.current && i < 9 ? el('span', { class: 'st-key' }, `${modLabel}${i + 1}`) : null);
   }
@@ -457,7 +474,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         ? el('button', { class: 'st-caret', 'aria-expanded': String(v.expanded), title: g.name, onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); toggle(); } }, icon('chevron', 12))
         : el('span', { class: 'st-caret-gap', 'aria-hidden': 'true' }),
       el('span', { class: 'st-proj-text', onclick: () => { picked = g.id; const target = projectClickTarget(g); if (target) { open(g.id, target); return; } hooks.selectProject(g.id); refresh(); } },
-        renamingProject === g.id ? projectNameBox(g) : el('span', { class: 'st-project' }, g.name),
+        renamingProject === g.id ? projectNameBox(g) : el('span', { class: 'st-project' }, (view.pinned || []).includes(g.id) ? el('span', { class: 'st-pin', role: 'img', 'aria-label': t('studio.pinned'), title: t('studio.pinned') }, '\u{1F4CC} ') : null, g.name),
         sub ? el('span', { class: 'st-acct', title: g.account ? `${t('studio.account')}: ${g.account}` : t('studio.sessionCount', { n: String(v.count) }) }, sub) : null),
       hs === 'done' ? el('span', { class: 'st-check', role: 'img', 'aria-label': t('studio.doneUnseen'), title: t('studio.doneUnseen') }, icon('check', 12)) : null,
       hs === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': t('studio.working') }) : null,
@@ -469,6 +486,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         const wake = Boolean(main?.isAsleep);
         return [rowIconBtn(icon(wake ? 'play' : 'moon', 13), wake ? t('studio.wakeNow') : t('studio.sleepNow'), () => sleepNow(g.id, wake ? 'wake' : 'sleep'))];
       })(),
+      ...stopAllBtn(g),
       el('button', { class: 'st-add', title: `${t('studio.newSession')} · ${g.name}`, 'aria-label': `${t('studio.newSession')} · ${g.name}`, onclick: () => newSession({ projectId: g.id }) }, icon('plus', 14)));
     const kids = !v.expanded ? [] : [
       ...(() => { const names = sessionNames(g.running, t('studio.untitled')); return g.running.map((/** @type {any} */ s, /** @type {number} */ i) => sessionRow(g, s, i, names[i])); })(),
@@ -823,7 +841,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     if (!groups.length && !remoteAll.length) return [heading, ...fresh, el('div', { class: 'st-empty' }, el('strong', {}, t('studio.noProjectsTitle')), el('span', {}, t('studio.noProjectsHint')), el('button', { type: 'button', onclick: () => addProjectFlow() }, t('studio.noProjectsAdd')))];
     const tags = showAccountTags(groups);
     const sections = pinSections([...groups, ...remoteAll.filter((g) => g.group)], view.pinned || [], view.groupColors);   // v3.183 grouped remote rows sit in their group
-    const flat = sections.length === 1 && !sections[0].name && !sections[0].pinned;
+    const flat = sections.length === 1 && !sections[0].name;
     // a project that became current (a clicked notification selects it) inside a collapsed group opens that group and scrolls to the row
     const curId = groups.find((/** @type {any} */ g) => g.current)?.id || '';
     const forced = revealRequest;   // an explicit request (clicked notification) works even when the project is already current
@@ -836,7 +854,6 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       if (name || !query) revealScroll = want;
     }
     return [heading, ...fresh, ...sections.flatMap((sec) => {
-      if (sec.pinned) return [el('div', { class: 'st-sect-head st-sect-fixed st-sect-pinned' }, el('span', { class: 'st-sect-name' }, t('studio.pinned'))), ...sec.items.map((g) => groupEl(g, tags, ''))];
       const cards = (!query && sec.name && closedSect.has(sec.name)) ? [] : sec.items.map((g) => (g.remote ? remoteEl(g, sec.color) : withDrag(groupEl(g, tags, sec.color), g)));
       return flat ? cards : [sectionHead(sec), ...cards];
     }), ...(remote.length && !flat ? [el('div', { class: 'st-sect-head st-sect-fixed' }, el('span', { class: 'st-sect-name' }, t('studio.remote.heading')))] : []), ...remote];
