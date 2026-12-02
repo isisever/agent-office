@@ -1,4 +1,4 @@
-// Run: swiftc ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
+// Run: swiftc ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/AgentOfficeRemote/TeamModel.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
 import Foundation
 
 var failures = 0
@@ -47,4 +47,29 @@ let memberRaw: [[String: Any]] = [["id": "m1", "name": "Ada", "role": "UX Design
 let decodedMembers = MemberRow.decode(memberRaw)
 if decodedMembers != [MemberRow(id: "m1", name: "Ada", role: "UX Designer"), MemberRow(id: "m2", name: "Linus", role: "")] { failures += 1; print("FAIL member rows: \(decodedMembers)") } else { print("ok   member rows") }
 if !MemberRow.decode(nil).isEmpty { failures += 1; print("FAIL member rows nil") } else { print("ok   member rows nil") }
+// MARK: Team tab (cap 'team')
+func teamCheck(_ name: String, _ ok: Bool) { if ok { print("ok   \(name)") } else { failures += 1; print("FAIL \(name)") } }
+teamCheck("team cap gating on", TeamIds.isAvailable(caps: ["ctl2", "team"]))
+teamCheck("team cap gating off", !TeamIds.isAvailable(caps: ["ctl2", "members"]))
+teamCheck("staff id valid", TeamIds.isStaffId("s-a1b2c3") && TeamIds.isStaffId("s-0123456789abcdef"))
+teamCheck("staff id invalid", !TeamIds.isStaffId("s-abc") && !TeamIds.isStaffId("s-ABCDEF") && !TeamIds.isStaffId("x-a1b2c3") && !TeamIds.isStaffId("s-0123456789abcdef0"))
+teamCheck("team session id", TeamIds.sessionId("s-a1b2c3") == "team:s-a1b2c3")
+teamCheck("team session id parse", TeamIds.staffId(of: "team:s-a1b2c3") == "s-a1b2c3")
+teamCheck("team session id rejects others", TeamIds.staffId(of: "p1") == nil && TeamIds.staffId(of: "team:bad") == nil)
+let hash = String(repeating: "ab", count: 32)
+let teamRows = TeamMember.decode([
+  ["id": "s-a1b2c3", "name": "Ada", "role": "UX", "avatar": ["kind": "photo", "hash": hash], "lastPreview": ["text": "hi", "mine": true], "at": 1700000000000, "running": true],
+  ["id": "s-d4e5f6", "name": "Linus", "avatar": ["kind": "mascot", "shape": "round", "color": "blue"]],
+  ["id": "s-d4e5f6", "name": "Dup"],
+  ["id": "bad", "name": "Bad"],
+  ["id": "s-0a1b2c", "name": ""],
+  ["id": "s-0a1b2d", "name": "NoAvatar", "avatar": NSNull()],
+])
+teamCheck("list decode keeps valid teamRows once", teamRows.map { $0.id } == ["s-a1b2c3", "s-d4e5f6", "s-0a1b2d"])
+teamCheck("list decode fields", teamRows[0].role == "UX" && teamRows[0].preview == "hi" && teamRows[0].previewMine && teamRows[0].running && teamRows[0].at == 1700000000000 && teamRows[0].avatar == .photo(hash: hash))
+teamCheck("list decode defaults", teamRows[1].role == "" && teamRows[1].preview == "" && !teamRows[1].running && teamRows[1].avatar == .mascot(shape: "round", color: "blue") && teamRows[2].avatar == nil)
+teamCheck("empty list", TeamMember.decode(nil).isEmpty && TeamMember.decode([]).isEmpty)
+teamCheck("bad avatar hash dropped", TeamAvatar.decode(["kind": "photo", "hash": "XYZ"]) == nil)
+teamCheck("member session id", teamRows[0].sessionId == "team:s-a1b2c3")
+
 exit(failures == 0 ? 0 : 1)

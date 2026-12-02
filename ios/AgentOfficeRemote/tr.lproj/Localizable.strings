@@ -187,3 +187,9 @@
 "New session" = "Yeni oturum";
 "Opens an empty session on your Mac." = "Mac'inizde boş bir oturum açar.";
 "Couldn't open a new session." = "Yeni oturum açılamadı.";
+
+"No team members" = "Ekip üyesi yok";
+"Turn on Team on your Mac and add members to chat with them here." = "Mac'inizde Ekip'i açın ve üye ekleyin; burada onlarla yazışın.";
+"You: %@" = "Sen: %@";
+"Message %@" = "%@'ya yaz";
+"Start a conversation with %@" = "%@ ile sohbete başla";

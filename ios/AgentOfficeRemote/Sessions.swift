@@ -504,6 +504,7 @@ struct SessionView: View {
   let sid: String?
   let title: String
   var initialMember: String? = nil   // the Team section: start with this member preselected in "Who?"
+  var teamMember: TeamMember? = nil   // a team chat (project id "team:<staffId>"): the header shows the member
   var startsNew = false   // the "New message to this project" card: a send starts a new session
   @State private var composerRequest = ComposerRequest()
   @State private var seededMember = false   // initialMember is applied once, so a later "Me" choice sticks
@@ -569,7 +570,13 @@ struct SessionView: View {
             .onAppear { if reachedEnd && userScrolled { requestOlder() } }
           }
           if stream.items.isEmpty {
-            if stream.ended != nil && link.isOnline {
+            if let m = teamMember, stream.received || stream.ended != nil || link.isDemo {   // a member with no history: nothing to wait for, a send starts the line
+              VStack(spacing: Space.m) {
+                TeamAvatarView(link: link, member: m, size: 84)
+                Text("Start a conversation with \(m.name)").font(.headline).multilineTextAlignment(.center)
+                if !m.role.isEmpty { Text(m.role).font(.subheadline).foregroundColor(Theme.muted) }
+              }.frame(maxWidth: .infinity).padding(.top, Space.xl)
+            } else if stream.ended != nil && link.isOnline {
               StartingRow(text: stream.ended == "no-session" ? "Waiting for this session to start." : "Reconnecting to the session.")
             } else if stream.received {
               EmptyState(icon: "bubble.left.and.bubble.right", title: "Nothing here yet", detail: "Send a message to get this session going.")
@@ -610,6 +617,14 @@ struct SessionView: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar(.hidden, for: .tabBar)
     .toolbar {
+      if let m = teamMember {
+        ToolbarItem(placement: .principal) {
+          HStack(spacing: 8) {
+            TeamAvatarView(link: link, member: m, size: 28)
+            Text(m.name).font(.headline).lineLimit(1)
+          }.accessibilityElement(children: .combine)
+        }
+      }
       ToolbarItem(placement: .navigationBarTrailing) {
         if canStop {
           Button { link.stop(projectId); UIImpactFeedbackGenerator(style: .medium).impactOccurred() } label: {
@@ -695,7 +710,7 @@ struct SessionView: View {
   }
 
   private var composer: some View {
-    ComposerBar(placeholder: "Message this project", canSendExtra: link.isOnline, busy: link.busy.contains("send:\(projectId)"), uploads: link.uploads(for: projectId), request: $composerRequest) { text, files in
+    ComposerBar(placeholder: teamMember.map { LocalizedStringKey("Message \($0.name)") } ?? "Message this project", canSendExtra: link.isOnline, busy: link.busy.contains("send:\(projectId)"), uploads: link.uploads(for: projectId), request: $composerRequest) { text, files in
       // the picked session gets the message (the desktop routes it to the tab running that session)
       link.sendToProject(projectId, text, fresh: startsNew && !sentFresh, attachments: files, sid: followMain ? nil : sid, member: startsNew && !sentFresh ? pickerMembers.first { $0.id == memberId }?.id : nil)
     }

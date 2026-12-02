@@ -287,6 +287,10 @@ final class WorkletModel: ObservableObject {
   @Published private(set) var newSessionIssue: [String: String] = [:]   // per project: the desktop's refusal reason of the last New session
   @Published private(set) var stopSupported = false    // the desktop advertised cap 'stop-ops'
   @Published private(set) var agentSupported = false   // the desktop advertised cap 'sess-agent' (a worker's own transcript)
+  @Published private(set) var teamSupported = false   // the desktop advertised cap 'team' (team mode on): the Team tab is shown
+  @Published private(set) var team: [TeamMember] = []   // ctl-team answer
+  @Published private(set) var avatars: [String: Data] = [:]   // photo sha -> JPEG bytes (ctl-avatar), cached for the app run
+  private var avatarAsked = Set<String>()
   @Published private(set) var membersSupported = false   // the desktop advertised cap 'members' (team picker on the New message screen)
   @Published private(set) var members: [String: [MemberRow]] = [:]   // project id -> members of its team (ctl-members)
   @Published private(set) var closeSupported = false   // the desktop advertised cap 'sess-close-op'
@@ -683,6 +687,18 @@ final class WorkletModel: ObservableObject {
     send(["t": "send", "msg": ["t": "ctl-members", "id": newId("m"), "project": project]])
   }
 
+  /// Asks for the team list (cap 'team'); the answer fills `team`.
+  func requestTeam() {
+    guard isOnline, teamSupported else { return }
+    send(["t": "send", "msg": ["t": "ctl-team", "id": newId("t")]])
+  }
+
+  /// Fetches a photo avatar once per sha (cap 'team').
+  func requestAvatar(_ hash: String) {
+    guard isOnline, teamSupported, avatars[hash] == nil, TeamAvatar.isHash(hash), avatarAsked.insert(hash).inserted else { return }
+    send(["t": "send", "msg": ["t": "ctl-avatar", "id": newId("a"), "hash": hash]])
+  }
+
   func sendToProject(_ project: String, _ text: String, fresh: Bool = false, attachments: [String] = [], sid: String? = nil, member: String? = nil) {
     var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if t.isEmpty && !attachments.isEmpty { t = String(localized: "See the attached file.") }   // the desktop refuses an empty text
@@ -1025,6 +1041,13 @@ final class WorkletModel: ObservableObject {
       newSessionSupported = (msg["caps"] as? [String] ?? []).contains("new-session")
       agentSupported = (msg["caps"] as? [String] ?? []).contains("sess-agent")
       membersSupported = (msg["caps"] as? [String] ?? []).contains("members")
+      teamSupported = TeamIds.isAvailable(caps: msg["caps"] as? [String] ?? [])
+      if teamSupported { requestTeam() } else { team = [] }
+    case "ctl-team":
+      if msg["members"] != nil { team = TeamMember.decode(msg["members"]) }
+    case "ctl-avatar":
+      if let h = msg["hash"] as? String, let b64 = msg["data"] as? String, let d = Data(base64Encoded: b64) { avatars[h] = d }
+      else if let h = msg["hash"] as? String { avatarAsked.remove(h) }
     case "sess-end":
       guard let id = msg["id"] as? String, let key = openIds.first(where: { $0.value == id })?.key else { return }
       openIds[key] = nil
@@ -1155,6 +1178,14 @@ final class WorkletModel: ObservableObject {
       return
     }
     closeSupported = true; stopSupported = true; newSessionSupported = true; membersSupported = true
+    if scene == "team" {
+      teamSupported = true
+      team = TeamMember.decode([
+        ["id": "s-a1b2c3", "name": "Ada", "role": "UX Designer", "avatar": ["kind": "mascot", "shape": "round", "color": "blue"], "lastPreview": ["text": "The new onboarding flow is ready for review.", "mine": false], "at": now - 120_000, "running": true],
+        ["id": "s-d4e5f6", "name": "Linus", "role": "Backend Engineer", "avatar": ["kind": "mascot", "shape": "round", "color": "green"], "lastPreview": ["text": "Ship it after the migration.", "mine": true], "at": now - 3_600_000, "running": false],
+        ["id": "s-0a1b2c", "name": "Grace", "role": "", "avatar": NSNull(), "at": 0, "running": false],
+      ])
+    }
     members["p1"] = MemberRow.decode([
       ["id": "m1", "name": "Ada", "role": "UX Designer", "busy": true],
       ["id": "m2", "name": "Linus", "role": "Backend Engineer", "busy": false],
