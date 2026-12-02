@@ -1524,6 +1524,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       menuTimer = window.setInterval(checkMenu, MENU_MS);
     },
     hide() {
+      endConversationFor(ptyId);   // a chat the person leaves ends its voice conversation
       shown = false;
       el.hidden = true;
       window.clearInterval(timer);

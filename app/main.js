@@ -1706,7 +1706,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // v3.77: a prompt given as claude's argument (the carry-on after a move) is an Enter at the start
   ptyLimit.set(id, { scan: { tail: '' }, hitAt: 0, input: FB.startInput({ prompt: args.includes(R.promptArg(prompt)) ? prompt : '', startedAt, sessionId }) });
   if (sessionId) lastSid.set(id, sessionId); else lastSid.delete(id);
-  if (guiPrompt) guiProc?.sendUser(guiPrompt);
+  if (guiPrompt && guiProc?.sendUser(guiPrompt)) voiceTurns.push(id, false);   // the start prompt is a (non-voice) turn too
   // v3.108 no terminal output: claude's messages are the tab's activity (sleep's idle clock), and an error's text goes to
   // the usage-limit watch as a terminal line would (v3.77)
   guiProc?.onMessage((m) => {
@@ -2231,7 +2231,7 @@ function typerOf(id, t) {
 /** Types the prompt into a running claude's input box and submits it. */
 /** → false when nothing was typed (no tab, or the project is being handed off). taskId (v3.35): the dispatched task's id
  *  is written to ~/.claude/agent-office/tasks/<session>.json first, so the plugin knows it even without the marker. */
-function typePrompt(id, text, { taskId = '', images = [], supersede = false } = {}) {
+function typePrompt(id, text, { taskId = '', images = [], supersede = false, voice = false, voiceSay = null } = {}) {
   const t = terms.get(id);
   if (!t || handoffLocked(id)) return false;
   if (taskId) {
@@ -2243,6 +2243,7 @@ function typePrompt(id, text, { taskId = '', images = [], supersede = false } = 
   // v3.108 a GUI chat tab takes the text as a message (claude queues one sent mid-turn); never HQ
   if (t.gui) {
     if (!t.sendUser(text, images, { supersede })) return false;
+    voiceTurns.push(id, voice === true, voice === true ? voiceSay : null);   // every message sent to a GUI chat is a turn in claude's queue (voice or not): its result settles this mark, in order
     if (supersede) setImmediate(pushCtlAsks);   // v3.178 a question or plan that this message superseded is gone   // v3.109 pasted images go in as image blocks
     noteInput(id, '\r');
     const a = activity.get(id);
@@ -7275,8 +7276,7 @@ function chatSend(id, text, images, opts) {
     // v3.170 voice mode (GUI chats only): the person's words, then the hidden [voice-mode] instruction
     const voiceTurn = gui && opts && opts.voice === true;
     const sent = voiceTurn ? VOICE_SAY.withVoiceInstruction(body) : body;
-    if (!typePrompt(id, ctx + sent, { images: img.images, supersede: true })) return 'not-running';
-    voiceTurns.push(id, voiceTurn, voiceTurn ? opts.voiceSay : null);   // the turn is in claude's queue now: its result settles this mark (and its phone sink), in order   // v3.166 only the person's composer supersedes open cards
+    if (!typePrompt(id, ctx + sent, { images: img.images, supersede: true, voice: voiceTurn, voiceSay: voiceTurn ? opts.voiceSay : null })) return 'not-running';   // v3.166 only the person's composer supersedes open cards; typePrompt pushes the turn mark
     if (ctx) bashPending.delete(id);
     boardNoteRequest(id, r, body);
     return 'ok';
@@ -7604,7 +7604,7 @@ ipcMain.handle('chat:interrupt', (_e, id) => {
   const t = terms.get(String(id));
   if (!t?.gui) return 'not-running';
   if (!t.interrupt()) return 'not-running';
-  dispatchVoiceReplies(voiceTurns.abortTurns(String(id)));   // Stop: a voice turn waiting for its reply is released
+  dispatchVoiceReplies(voiceTurns.abortTurns(String(id), { late: true }));   // Stop: a voice turn waiting for its reply is released
   return 'ok';
 });
 // The person switches a tab between the GUI chat and its terminal: the same session goes on in the other (claude

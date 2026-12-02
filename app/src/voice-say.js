@@ -104,6 +104,8 @@ function errorReplyPayload(chatId) {
  * voice mark belongs to the turn and not to the chat.
  */
 function createTurnQueue() {
+  const STALE_MS = 10000;   // how long after a Stop the aborted turn's own late `result` is still expected
+  const stale = new Map();  // chat id -> when a Stop released a turn whose `result` may still arrive (that result must not settle a newer turn)
   const q = new Map();   // chat id -> [{ voice, sink }] (voice = a spoken turn; sink = the phone's ctl-voice sender, null for the desktop orb)
   const out = (k, e, payload) => ({ payload, sink: e.sink });
   return {
@@ -111,6 +113,11 @@ function createTurnQueue() {
     /** A result arrived: { payload, sink } when it settles a voice turn, else null. */
     settleTurn(id, m) {
       const k = String(id);
+      const at = stale.get(k);
+      if (at !== undefined) {
+        stale.delete(k);
+        if (Date.now() - at < STALE_MS) return null;   // the late result of a turn Stop already released: it settles nothing
+      }
       const list = q.get(k);
       if (!list || !list.length) return null;
       const e = list.shift();
@@ -119,14 +126,15 @@ function createTurnQueue() {
       return out(k, e, m && m.is_error !== true && typeof m.result === 'string' ? replyPayload(k, m.result) : errorReplyPayload(k));
     },
     /** Every pending turn ended without a result (Stop, process exit): one { payload, sink } error settle per voice turn. */
-    abortTurns(id) {
+    abortTurns(id, { late = false } = {}) {   // late: a Stop (the process lives on), so the stopped turn's result may still arrive
       const k = String(id);
       const list = q.get(k) || [];
       q.delete(k);
+      if (late && list.length) stale.set(k, Date.now()); else stale.delete(k);
       return list.filter((e) => e.voice).map((e) => out(k, e, errorReplyPayload(k)));
     },
     settle(id, m) { const t = this.settleTurn(id, m); return t ? t.payload : null; },
-    abort(id) { return this.abortTurns(id).map((t) => t.payload); },
+    abort(id, o) { return this.abortTurns(id, o).map((t) => t.payload); },
     pending(id) { return (q.get(String(id)) || []).length; },
   };
 }
