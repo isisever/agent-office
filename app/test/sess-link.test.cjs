@@ -349,3 +349,51 @@ test('sess wiring: main gives the main tab only, preload and the Devices popup c
   const host = read('src/link-host.js');
   assert.match(host, /CHAT\.linkItems\(items\)/);   // the host never passes the tool-detail option
 });
+
+test('sess host (sess-agent): a worker file opens its own transcript, a missing one falls back to the parent with agent:false, sess-older pages a worker view', (t) => {
+  const { setupLink } = require('../src/link-host.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-sess-agent-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'session.jsonl');
+  const line = (o) => `${JSON.stringify({ timestamp: '2026-01-01T00:00:00Z', ...o })}\n`;
+  fs.writeFileSync(file, line({ type: 'user', uuid: 'u1', message: { content: 'PARENT-PROMPT' } }));
+  const subDir = path.join(dir, 'session', 'subagents');
+  fs.mkdirSync(subDir, { recursive: true });
+  const workerLines = [];
+  for (let n = 0; n < 300; n++) workerLines.push(line({ type: 'user', uuid: `w${n}`, isSidechain: true, message: { content: `WORKER-MSG-${n}` } }));
+  fs.writeFileSync(path.join(subDir, 'agent-abc123.jsonl'), workerLines.join(''));
+  let captured = null;
+  const realOn = Link.prototype.on;
+  Link.prototype.on = function (ev, fn) { captured = this; return realOn.call(this, ev, fn); };
+  t.after(() => { Link.prototype.on = realOn; });
+  const host = setupLink({
+    app: { getPath: () => dir, getVersion: () => '0.23.0' },
+    safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'keychain', encryptString: (s) => Buffer.from(s), decryptString: (b) => b.toString() },
+    ipcMain: { handle: () => {} }, send: () => {}, notify: () => {}, T: (k) => k, loginOf: () => 'in', reportsDir: path.join(dir, 'r'),
+    projects: () => [{ id: 'p1', name: 'shop', engine: 'claude' }], tabState: () => 'ready', type: () => {},
+    sessionOf: () => ({ file }),
+  });
+  t.after(() => host.destroy());
+  host.devices();
+  const link = captured;
+  const pushed = [];
+  link.sessPush = (key, items, o) => { pushed.push({ key, items, o }); return true; };
+  const refused = [];
+  const open = (key, agent) => link.emit('sess-open', { key, device: { pub: PA, name: 'Laptop' }, id: key, project: 'p1', agent, controller: true, refuse: (why) => refused.push(why) });
+  open('kw', 'abc123');
+  open('km', 'zzz999');
+  assert.deepEqual(refused, []);
+  const texts = (p) => p.items.filter((x) => x.kind === 'user').map((x) => x.text);
+  const worker = pushed.find((p) => p.key === 'kw');
+  assert.ok(texts(worker).some((x) => x.startsWith('WORKER-MSG-')));
+  assert.ok(!texts(worker).includes('PARENT-PROMPT'));
+  assert.ok(!('agent' in worker.o));
+  const fallback = pushed.find((p) => p.key === 'km');
+  assert.deepEqual(texts(fallback), ['PARENT-PROMPT']);
+  assert.equal(fallback.o.agent, false);
+  const replies = [];
+  link.emit('sess-older', { key: 'kw', before: worker.items[0].key, reply: (r) => replies.push(r) });
+  assert.equal(replies.length, 1);
+  assert.ok(!replies[0].reason, JSON.stringify(replies[0]).slice(0, 200));
+  assert.ok(Array.isArray(replies[0].items) && replies[0].items.length > 0);
+});
