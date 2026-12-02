@@ -6397,15 +6397,23 @@ function rememberClosed(project, tab) {
 ipcMain.handle('tabs:close', async (_e, projectId, n) => {
   const p = P.findProject(state, projectId);
   if (p && n === P.MAIN_TAB && win && !p.hq) {   // the main tab cannot be removed: its session goes to Closed and it starts fresh
+    if (guiTaskOpen(p.id)) {   // a dispatched HQ, phone or routine task runs here: closing would cut it off
+      await dialog.showMessageBox(win, { type: 'info', message: T('main.closeTabConfirm'), detail: T('main.closeMainBusy') });
+      return { closed: false, busy: true };
+    }
     const r = await dialog.showMessageBox(win, {
       type: 'question', buttons: [T('main.closeTab'), T('main.cancel')], defaultId: 0, cancelId: 1,
-      message: T('main.closeTabConfirm'), detail: T('main.closeTabDetail'),
+      message: T('main.closeTabConfirm'), detail: T('main.closeMainDetail'),
     });
     if (r.response !== 0) return { closed: false };
     rememberClosed(p, { n: P.MAIN_TAB, dir: p.dir });
     killPty(p.id);
     lastSid.delete(p.id);
+    forgetRevive(p.id);   // pty:restart must not revive the closed session
+    for (const m of [deskTail, pendingFails, guiPicks]) m.delete(p.id);
+    attachedFiles.forget(p.id);
     asleep.set(p.id, {});   // asleep {} = start fresh: the next wake opens a new session, not the closed one
+    state = P.setDeskSession(state, p.id, P.MAIN_TAB, '');   // a restart must not resume it (startMissing → pickResume)
     commit(state);
     return { closed: true };
   }
