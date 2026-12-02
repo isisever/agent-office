@@ -13,7 +13,8 @@ const { openViewer, createViewer } = require('../src/rd-viewer.js');
 
 const A = 'aa'.repeat(32);
 
-function hostH({ allowed = { v: true }, rdStillAllowed, createInput } = {}) {
+function hostH({ allowed = { v: true }, rdStillAllowed, createInput, startCapture } = {}) {
+  let inputStops = 0;
   let outSkip = null;
   const audits = []; const frames = []; const hostStreams = []; const sent = [];
   class Win extends EventEmitter { constructor() { super(); this.webContents = Object.assign(new EventEmitter(), { id: 1, send() {} }); }
@@ -25,10 +26,11 @@ function hostH({ allowed = { v: true }, rdStillAllowed, createInput } = {}) {
   const clips = []; let accepted = null;
   createHost({ link, electron, userData: os.tmpdir(), t: (k) => k, setTrayItem() {}, openSetup() {}, perms: () => ({ screen: 'granted', accessibility: true }), dht: () => ({}), audit: (ev, f) => audits.push({ ev, ...f }),
     shareClipboard: () => allowed.v,
+    ...(startCapture ? { startCapture } : {}),
     hostStream: async ({ onSession }) => { hostStreams.push(onSession); return { server: 'ab'.repeat(32), token: 'cd'.repeat(32), close() {} }; },
-    ...(createInput ? { createHostInput: (o) => { outSkip = o.onClipSkip; return { onInputEvent() {}, onClipboard() {}, stop() {} }; } } : { input: { onInputEvent() {}, onClipboard: (t) => clips.push(t), stop() {} } }) });
+    ...(createInput ? { createHostInput: (o) => { outSkip = o.onClipSkip; return { onInputEvent() {}, onClipboard() {}, stop() {} }; } } : { input: { onInputEvent() {}, onClipboard: (t) => clips.push(t), stop() { inputStops++; } } }) });
   link.emit('rd-open', { device: { pub: A, name: 'Peer' }, id: 'i1', want: { input: true, clip: true }, accept: (a) => { accepted = a; return true; }, deny() {} });
-  return { outSkip: (n) => outSkip(n, R.MAX_CLIP_TEXT_BYTES), audits, frames, clips, sent, link, accepted: () => accepted,
+  return { inputStops: () => inputStops, outSkip: (n) => outSkip(n, R.MAX_CLIP_TEXT_BYTES), audits, frames, clips, sent, link, accepted: () => accepted,
     start: async () => { await new Promise((r) => setImmediate(r)); await hostStreams[0]({ send: (t, p) => sent.push([t, p]), onFrame: (fn) => frames.push(fn), close() {} }); } };
 }
 const clipFrame = (text) => ({ type: R.FRAME.CLIP, payload: Buffer.from(text) });
@@ -208,4 +210,28 @@ test('viewer: a loadFile rejection closes the viewer (watcher, listeners, stream
   assert.equal(e.handlers.size, 0, 'IPC listeners removed');
   const before = e.polls(); await new Promise((r) => setTimeout(r, 1200));
   assert.equal(e.polls(), before, 'clipboard poller stopped');
+});
+
+test('host: a session that ends while startCapture is pending leaves no capture and no clipboard poller', async () => {
+  let release; let stops = 0; const ended = [];
+  const h = hostH({ startCapture: () => new Promise((r) => { release = () => r({ stop() { stops++; } }); }) });
+  h.link.on('rd-end', (e) => ended.push(e.reason));
+  await new Promise((r) => setImmediate(r));
+  const started = h.start();
+  await new Promise((r) => setImmediate(r));
+  h.link.rdEnd('i1', 'host-user');   // banner Disconnect / viewer close / revoke while capture is starting
+  assert.ok(h.inputStops() >= 1, 'the input sink (clipboard poller) is stopped at once');
+  release(); await started; await new Promise((r) => setImmediate(r));
+  assert.equal(stops, 1, 'the late capture is stopped, not left running');
+});
+
+test('host: startCapture throwing ends the session and stops the clipboard poller', async () => {
+  const h = hostH({ startCapture: async () => { throw new Error('no-screen'); } });
+  const ends = []; h.link.on('rd-end', (e) => ends.push(e.reason));
+  await new Promise((r) => setImmediate(r));
+  const origErr = console.error; console.error = () => {};
+  try { await h.start(); } finally { console.error = origErr; }
+  assert.ok(ends.includes('error'));
+  assert.ok(h.inputStops() >= 1);
+  assert.equal(h.accepted() !== null, true);
 });

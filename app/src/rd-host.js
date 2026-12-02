@@ -117,7 +117,7 @@ function createHost(deps) {
       const shareClip = want?.clip !== false && deps.shareClipboard?.(device) !== false;   // controller asks AND the host setting allows
       const clipAllowed = () => shareClip && deps.shareClipboard?.(device) !== false;   // re-read on every frame: the host switch can flip mid-session
       const stats = { bytesOut: 0, bytesIn: 0, inputEvents: 0, clipIn: 0, clipOut: 0 };
-      let sess = null; let closeBanner = () => {};
+      let sess = null; let closeBanner = () => {}; let inner = null;   // inner: the input/clipboard sink, stopped even while startCapture is still pending
       const hostStream = deps.hostStream || require('./rd-stream').hostStream;
       const hs = await hostStream({ dht: deps.dht(), controllerPub: device.pub,
         onSession: async (raw) => {
@@ -127,7 +127,7 @@ function createHost(deps) {
             // the banner comes FIRST: no input is accepted before the controlled person can see (and end) the session
             closeBanner = openBanner(electron, device.name, () => link.rdEnd(id, 'host-user'), electron.ipcMain, { msg: t('rd.beingControlled', { name: device.name }), btn: t('rd.disconnect') }, () => { if (live?.id === id) link.rdEnd(id, 'host-user'); });
             deps.setTrayItem(t('rd.beingControlled', { name: device.name }), () => link.rdEnd(id, 'host-user'));
-            const inner = deps.input || (deps.createHostInput || require('./rd-session').createHostInput)({ electron, stream, viewerOs: want?.os, allowInput: wantInput, shareClip, clipAllowed, onClipSkip: (bytes, max) => { const n = Date.now(); if (n - lastSkipOut < CLIP_MIN_MS) return; lastSkipOut = n; audit('clip-skipped', { id, role: 'host', dir: 'out', bytes, max }); } });
+            inner = deps.input || (deps.createHostInput || require('./rd-session').createHostInput)({ electron, stream, viewerOs: want?.os, allowInput: wantInput, shareClip, clipAllowed, onClipSkip: (bytes, max) => { const n = Date.now(); if (n - lastSkipOut < CLIP_MIN_MS) return; lastSkipOut = n; audit('clip-skipped', { id, role: 'host', dir: 'out', bytes, max }); } });
             let lastClip = 0; let lastSkipOut = 0;
             const input = {
               onInputEvent: (e) => { if (!wantInput || (link.rdStillAllowed && !link.rdStillAllowed(id))) return; stats.inputEvents++; inner.onInputEvent(e); },
@@ -142,8 +142,15 @@ function createHost(deps) {
               stop: () => inner.stop?.(),
               setSink: (s) => inner.setSink?.(s),
             };
-            sess = await startCapture({ stream, electron, input, onEnd: () => { if (live?.id === id) link.rdEnd(id, 'error'); } });
-          } catch (e) { console.error('rd capture:', e.message); link.rdEnd(id, 'error'); }
+            const cap = await (deps.startCapture || startCapture)({ stream, electron, input, onEnd: () => { if (live?.id === id) link.rdEnd(id, 'error'); } });
+            // the session may have ended (banner Disconnect, viewer close, revoke) while capture was starting: nothing owns the capture now
+            if (live?.id !== id) { try { cap.stop(); } catch { /* gone */ } try { inner?.stop?.(); } catch { /* gone */ } return; }
+            sess = cap;
+          } catch (e) {
+            console.error('rd capture:', e.message);
+            try { inner?.stop?.(); } catch { /* gone */ }   // startCapture threw: the clipboard poller must not outlive the failed session
+            link.rdEnd(id, 'error');
+          }
         },
         onIdle: () => { if (live?.id === id) link.rdEnd(id, 'idle'); },
         // The media socket closing is NOT proof the peer link dropped: a viewer-initiated disconnect closes the socket just before its
@@ -152,7 +159,7 @@ function createHost(deps) {
         onExpire: () => { if (live?.id === id) link.rdEnd(id, 'error'); } });
       const disp = electron.screen.getPrimaryDisplay(); const sf = disp.scaleFactor || 1;
       if (opening === id) opening = null;
-      live = { id, peer: device.name, pub: fingerprint(device.pub), stats, stop: () => sess?.stop(), closeBanner: () => closeBanner(), closeServer: hs.close };
+      live = { id, peer: device.name, pub: fingerprint(device.pub), stats, stop: () => { if (sess) sess.stop(); else inner?.stop?.(); }, closeBanner: () => closeBanner(), closeServer: hs.close };
       if (!accept({ server: hs.server, token: hs.token, os: process.platform, clip: shareClip, displays: [{ id: 0, w: Math.round(disp.size.width * sf), h: Math.round(disp.size.height * sf), scale: sf }] })) { finish('revoked'); return; }
       audit('start', { id, peer: device.name, pub: fingerprint(device.pub), role: 'host', input: wantInput, clip: shareClip });
     } catch (e) { console.error('rd-open:', e.message); deny('off'); } finally { if (opening === id) opening = null; }
