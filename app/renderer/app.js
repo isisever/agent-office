@@ -270,7 +270,7 @@ function guiRunning(id) {
   return Boolean(n ? st?.tabs?.find((x) => x.n === Number(n))?.isGui : st?.isGui);
 }
 /** @param {string | null | undefined} id */
-const chatFacts = (id) => ({ chatView, studio: studioOn, win: osPlatform === 'win32', isGui: guiRunning(id), chatOff: Boolean(id) && chatOff.has(String(id)), hq: String(id || '').split(':')[0] === HQ_ROW.id });
+const chatFacts = (id) => ({ chatView, studio: studioOn, win: osPlatform === 'win32', isGui: guiRunning(id), chatOff: Boolean(id) && chatOff.has(String(id)), hq: ['hq', 'team'].includes(String(id || '').split(':')[0]) });
 /** @param {string | null | undefined} id */
 const chatShown = (id) => Boolean(id) && chatShownFor(chatFacts(id));
 const chatOff = new Set();   // pty ids the person switched back to the terminal (v3.110 seeded from main's termTabs)
@@ -280,7 +280,7 @@ let chatSwitch = null;       // the "chat" button over a terminal (made when fir
 function chatCapable(id) {
   if (!id) return false;
   const [projectId, n] = String(id).split(':');
-  if (projectId === HQ_ROW.id) return true;
+  if (projectId === HQ_ROW.id || projectId === 'team') return true;   // HQ and a member line (`team:<staffId>`) are chats, not project tabs
   const p = projects.find((x) => x.id === projectId);
   if (!p || (p.engine && p.engine !== 'claude')) return false;
   return !n || !tabsOf(p).find((x) => x.n === Number(n))?.shell;
@@ -294,7 +294,7 @@ async function setChatMode(id, on) {
   switching.add(id);
   let r = 'ok';
   let failed = '';   // v3.110 the switch could not be asked: the tab keeps its mode and says why
-  try { r = String(id).split(':')[0] === HQ_ROW.id ? 'ok' : await api.chat.mode(id, on ? 'gui' : 'terminal'); } catch (e) { console.error(e); failed = String((e && /** @type {any} */ (e).message) || e); } finally { switching.delete(id); }
+  try { r = ['hq', 'team'].includes(String(id).split(':')[0]) ? 'ok' : await api.chat.mode(id, on ? 'gui' : 'terminal'); } catch (e) { console.error(e); failed = String((e && /** @type {any} */ (e).message) || e); } finally { switching.delete(id); }
   const busy = r === 'busy' || r.startsWith('busy:');   // v3.116 'busy:<why>': what the tab is waiting for
   if (failed || busy || r === 'locked') {
     const why = failed ? t('chat.gui.switchFailed', { error: failed }) : !busy ? t('chat.why.locked')
@@ -380,7 +380,7 @@ function syncChat() {
       const host = document.createElement('div');
       host.className = 'chat-host';
       p.el.append(host);
-      p.chat = mountChat(host, { ptyId: id, onTerminal: () => setChatMode(id, false), onCommand: (how, text) => startCommand(id, how, text), screen: () => p.term.screen() });
+      p.chat = mountChat(host, { ptyId: id, member: String(id).startsWith('team:') ? teamChats.get(String(id).slice(5)) || null : null, onTerminal: () => setChatMode(id, false), onCommand: (how, text) => startCommand(id, how, text), screen: () => p.term.screen() });
     }
     const was = Boolean(p.chatOn);
     p.chatOn = want;
@@ -664,6 +664,7 @@ function render() {
   if (!projects.some((p) => p.id === activeId)) activeId = shownOrder(projects)[0]?.id ?? projects[0]?.id ?? null;
   syncPanes();
   showActive();
+  document.body.classList.toggle('studio-team', Boolean(teamSelected));   // a member chat hides Studio's project scene
   sidebar?.setState({ projects, activeId: hqSelected ? HQ_ROW.id : activeId, status, accounts });
   setTitleProject();
   const name = activeProject()?.name ?? null;
@@ -1567,7 +1568,7 @@ api.office.onData((local) => {
   setStats(d);
   sidebar.setStats(d?.projects);
   try { office?.setData(d); } catch (e) { console.error(e); }
-  try { studioScene?.setData(withStaff(merged, hqSelected ? undefined : activeId || undefined)); } catch (e) { console.error(e); }
+  try { studioScene?.setData(withStaff(merged, hqSelected || teamSelected ? undefined : activeId || undefined)); } catch (e) { console.error(e); }
   try { agentPanel?.update(d); } catch (e) { console.error(e); }
 });
 

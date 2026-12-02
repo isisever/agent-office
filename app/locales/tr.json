@@ -1182,6 +1182,7 @@
     "backToChat": "Sohbete dön",
     "permission": "Bu projede bir sekme onay bekliyor (bu sekme değil): o sekmeyi açın.",
     "empty": "Henüz konuşma yok: ilk mesajı aşağıya yazın.",
+    "emptyMember": "{name} ile bir sohbet başlat",
     "emptyHint": "Bir değişiklik, bir inceleme ya da bir plan isteyin. Ajanlar bu projenin klasöründe çalışır.",
     "emptyTry1": "Bu projeyi özetle",
     "emptyTry2": "Bir hata bul ve düzelt",

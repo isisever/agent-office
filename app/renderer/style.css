@@ -1739,6 +1739,7 @@ body.studio #scene-toggle {
   top: 0; height: 12px; line-height: 10px; color: var(--st-muted); background: transparent; border: 0;
 }
 body.studio.office-hidden #studio-scene, body.studio.studio-board #studio-scene, body.studio.studio-board #divider,
+body.studio.studio-team #studio-scene, body.studio.studio-team #divider,
 body.studio.no-studio-scene #studio-scene, body.studio.no-studio-scene #divider { display: none; }
 body.studio #studio-sidebar {
   flex: 0 0 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px;
@@ -2075,3 +2076,8 @@ body.studio.studio-board .hq-orders { display: none; }
 #studio-sidebar .st-session .st-stop { opacity: 0.8; }
 .rv-hint { padding: 0 16px 6px; color: var(--muted, #888); font-size: 12px; }
 .rv-hint[hidden] { display: none; }
+
+.chat-member-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--st-border, rgba(128,128,128,.25)); }
+.chat-member-av { display: inline-flex; flex: 0 0 auto; }
+.chat-member-name { font-weight: 600; }
+.chat-member-role { opacity: .65; font-size: 0.9em; }
