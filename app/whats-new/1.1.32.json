@@ -1,0 +1,68 @@
+{
+  "version": "1.1.32",
+  "items": [
+    {
+      "id": "close-any-session",
+      "experience": "both",
+      "title": { "en": "Close any session", "tr": "Her oturum kapatılabilir" },
+      "body": {
+        "en": "Any session can now be closed, including the first one. Closed sessions are listed under \"Closed sessions (N)\".",
+        "tr": "Artık ilk oturum dahil her oturum kapatılabiliyor. Kapatılan oturumlar \"Kapanan oturumlar (N)\" altında listeleniyor."
+      }
+    },
+    {
+      "id": "pinned-projects-group",
+      "experience": "both",
+      "title": { "en": "Pinned projects on top", "tr": "Sabitlenen projeler en üstte" },
+      "body": {
+        "en": "Pinned projects now have their own group at the top of the list.",
+        "tr": "Sabitlenen projeler artık listenin en üstünde kendi grubunda görünüyor."
+      }
+    },
+    {
+      "id": "collapsible-groups",
+      "experience": "both",
+      "title": { "en": "Collapsible Recent and Closed groups", "tr": "Daraltılabilir Son ve Kapanan grupları" },
+      "body": {
+        "en": "The Recent and Closed groups can be collapsed and remember their state.",
+        "tr": "Son ve Kapanan grupları daraltılabiliyor ve durumlarını hatırlıyor."
+      }
+    },
+    {
+      "id": "stop-running-tasks",
+      "experience": "both",
+      "title": { "en": "Stop running tasks", "tr": "Çalışan görevleri durdur" },
+      "body": {
+        "en": "Stop all running tasks of a project, or a single task, from the desktop and from the phone.",
+        "tr": "Bir projenin çalışan tüm görevlerini ya da tek bir görevi masaüstünden ve telefondan durdurabilirsiniz."
+      }
+    },
+    {
+      "id": "member-roles-picker",
+      "experience": "both",
+      "title": { "en": "Member roles in the \"Who?\" picker", "tr": "\"Kim?\" seçicisinde üye rolleri" },
+      "body": {
+        "en": "The new-chat \"Who?\" picker now shows each member's role, on desktop and phone.",
+        "tr": "Yeni sohbetteki \"Kim?\" seçicisi artık masaüstünde ve telefonda her üyenin rolünü gösteriyor."
+      }
+    },
+    {
+      "id": "composer-ime-fix",
+      "experience": "both",
+      "title": { "en": "Composer no longer sends by itself", "tr": "Mesaj kutusu kendiliğinden göndermiyor" },
+      "body": {
+        "en": "Fixed the composer sending a message by itself while typing with an input method (IME).",
+        "tr": "Bir giriş yöntemiyle (IME) yazarken mesaj kutusunun kendiliğinden mesaj göndermesi düzeltildi."
+      }
+    },
+    {
+      "id": "security-deps-1-1-32",
+      "experience": "both",
+      "title": { "en": "Security updates", "tr": "Güvenlik güncellemeleri" },
+      "body": {
+        "en": "Updated the tar and minimatch dependencies with security fixes.",
+        "tr": "tar ve minimatch bağımlılıkları güvenlik düzeltmeleriyle güncellendi."
+      }
+    }
+  ]
+}
