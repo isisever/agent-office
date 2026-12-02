@@ -22,6 +22,7 @@ function auditLogger(dir, maxBytes = AUDIT_MAX_BYTES) {
   const file = path.join(dir, 'rd-audit.jsonl');
   return (ev, fields = {}) => {
     try {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       try { if (fs.statSync(file).size >= maxBytes) fs.renameSync(file, `${file}.1`); } catch { /* no file yet */ }
       fs.appendFileSync(file, `${JSON.stringify({ ts: new Date().toISOString(), ev, ...fields })}\n`, { mode: 0o600 });
       try { fs.chmodSync(file, 0o600); } catch { /* best effort */ }
@@ -93,7 +94,7 @@ function openBanner({ BrowserWindow, screen }, name, onDisconnect, ipcMain, labe
  */
 function createHost(deps) {
   const { link, electron, userData, t } = deps;
-  const audit = deps.audit || auditLogger(userData);
+  const audit = deps.audit || auditLogger(path.join(userData, 'link'));   // spec: userData/link/rd-audit.jsonl
   let live = null;   // { id, peer, stats, stop, closeBanner, closeServer }
   const finish = (reason) => {
     if (!live) return; const s = live; live = null;
@@ -108,14 +109,14 @@ function createHost(deps) {
       if (p.screen !== 'granted') { deps.openSetup('screen'); return deny('no-screen-permission'); }
       const wantInput = want?.input !== false;
       if (wantInput && p.accessibility !== true) { deps.openSetup('accessibility'); return deny('no-accessibility'); }
-      const shareClip = want?.clip !== false && deps.shareClipboard?.() !== false;   // controller asks AND the host setting allows
+      const shareClip = want?.clip !== false && deps.shareClipboard?.(device) !== false;   // controller asks AND the host setting allows
       const stats = { bytesOut: 0, bytesIn: 0, inputEvents: 0, clipIn: 0, clipOut: 0 };
       let sess = null; let closeBanner = () => {};
       const hostStream = deps.hostStream || require('./rd-stream').hostStream;
       const hs = await hostStream({ dht: deps.dht(), controllerPub: device.pub,
         onSession: async (raw) => {
           // count what crosses the stream (sizes only)
-          const stream = { send: (type, payload) => { stats.bytesOut += payload.length; if (type === R.FRAME.CLIP) stats.clipOut++; return raw.send(type, payload); }, onFrame: raw.onFrame, close: raw.close };
+          const stream = { send: (type, payload) => { stats.bytesOut += payload.length; if (type === R.FRAME.CLIP) stats.clipOut++; return raw.send(type, payload); }, onFrame: (fn) => raw.onFrame((f) => { stats.bytesIn += f.payload.length; fn(f); }), close: raw.close };   // every inbound frame counts (input, clipboard, key frames)
           try {
             // the banner comes FIRST: no input is accepted before the controlled person can see (and end) the session
             closeBanner = openBanner(electron, device.name, () => link.rdEnd(id, 'host-user'), electron.ipcMain, { msg: t('rd.beingControlled', { name: device.name }), btn: t('rd.disconnect') }, () => { if (live?.id === id) link.rdEnd(id, 'host-user'); });
@@ -124,13 +125,14 @@ function createHost(deps) {
             let lastClip = 0;
             const input = {
               onInputEvent: (e) => { if (!wantInput || (link.rdStillAllowed && !link.rdStillAllowed(id))) return; stats.inputEvents++; inner.onInputEvent(e); },
-              onClipboard: (text) => { const now = Date.now(); if (!shareClip || now - lastClip < CLIP_MIN_MS || (link.rdStillAllowed && !link.rdStillAllowed(id))) return; lastClip = now; stats.clipIn++; stats.bytesIn += text.length; inner.onClipboard(text); },
+              onClipboard: (text) => { const now = Date.now(); if (!shareClip || now - lastClip < CLIP_MIN_MS || (link.rdStillAllowed && !link.rdStillAllowed(id))) return; lastClip = now; stats.clipIn++; inner.onClipboard(text); },
               stop: () => inner.stop?.(),
               setSink: (s) => inner.setSink?.(s),
             };
             sess = await startCapture({ stream, electron, input, onEnd: () => { if (live?.id === id) link.rdEnd(id, 'error'); } });
           } catch (e) { console.error('rd capture:', e.message); link.rdEnd(id, 'error'); }
         },
+        onIdle: () => { if (live?.id === id) link.rdEnd(id, 'idle'); },
         onClose: () => { if (live?.id === id) link.rdEnd(id, 'offline'); },
         onExpire: () => { if (live?.id === id) link.rdEnd(id, 'error'); } });
       const disp = electron.screen.getPrimaryDisplay(); const sf = disp.scaleFactor || 1;
@@ -139,6 +141,8 @@ function createHost(deps) {
       audit('start', { id, peer: device.name, pub: fingerprint(device.pub), role: 'host', input: wantInput, clip: shareClip });
     } catch (e) { console.error('rd-open:', e.message); deny('off'); }
   });
+  // refusals the link itself made (not paired, paused, switch off, busy, rate limited) never reach rd-open: audit them here
+  link.on('rd-denied', ({ device, id, reason }) => audit('deny', { id, peer: device?.name, pub: fingerprint(device?.pub), role: 'host', reason }));
   link.on('rd-end', ({ id, role, reason }) => { if (role === 'host' && live?.id === id) finish(reason); });
   return { end: (reason = 'host-user') => { if (live) link.rdEnd(live.id, reason); }, active: () => Boolean(live) };
 }

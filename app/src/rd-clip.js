@@ -17,11 +17,11 @@ function createClipSync(opts) {
   // readText may be sync (string) or async (Promise, seen on Electron 44 in the viewer). withText normalizes both:
   // fn always receives a string (non-strings become ''), sync reads stay synchronous, and nothing ever throws or
   // rejects out of a timer callback.
-  function withText(fn) {
+  function withText(fn, onFail) {
     const done = (v) => { try { fn(typeof v === 'string' ? v : ''); } catch { /* never throw from a timer */ } };
     let r;
-    try { r = cb.readText(); } catch { return; }
-    if (r && typeof r.then === 'function') r.then(done, () => {}); else done(r);
+    try { r = cb.readText(); } catch { if (onFail) onFail(); return; }
+    if (r && typeof r.then === 'function') r.then(done, () => { if (onFail) onFail(); }); else done(r);
   }
   function flush() {
     pending = null;
@@ -42,7 +42,7 @@ function createClipSync(opts) {
     start() {
       if (running) return;
       running = true; last = null;
-      withText((t) => { if (last === null) last = t; }); // a value received before the baseline settles wins
+      withText((t) => { if (last === null) last = t; }, () => { if (last === null) last = ''; }); // a failed first read baselines to '' so syncing continues; a value received before the baseline settles wins
       poll = setT(tick, pollMs);
     },
     stop() { running = false; if (poll) clearT(poll); if (pending) clearT(pending); poll = pending = null; },
