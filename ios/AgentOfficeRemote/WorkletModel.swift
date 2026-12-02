@@ -283,6 +283,8 @@ final class WorkletModel: ObservableObject {
   private var pending = Data()
   private var openIds: [String: String] = [:]          // stream key -> the sess-open request id
   private var olderBuf: [String: (rid: String, st: Stream)] = [:]   // stream key -> the frames of the older page being received
+  @Published private(set) var newSessionSupported = false   // the desktop advertised cap 'new-session'
+  @Published private(set) var newSessionIssue: [String: String] = [:]   // per project: the desktop's refusal reason of the last New session
   @Published private(set) var stopSupported = false    // the desktop advertised cap 'stop-ops'
   @Published private(set) var agentSupported = false   // the desktop advertised cap 'sess-agent' (a worker's own transcript)
   @Published private(set) var membersSupported = false   // the desktop advertised cap 'members' (team picker on the New message screen)
@@ -714,6 +716,13 @@ final class WorkletModel: ObservableObject {
     request(PendingAck(op: "stop", project: project), ["t": "ctl-stop", "project": project], busyKey: "stop:\(project)")
   }
 
+  /// Opens a new empty session tab in one project, like the desktop "+" (cap new-session). The project's sessions refresh on the ack.
+  func newSession(_ project: String) {
+    guard isOnline, newSessionSupported, !busy.contains("new-session:\(project)") else { return }
+    newSessionIssue[project] = nil
+    request(PendingAck(op: "new-session", project: project), ["t": "ctl-new-session", "project": project], busyKey: "new-session:\(project)")
+  }
+
   /// Stops one running session (cap stop-ops).
   func stopTask(_ project: String, _ task: String) {
     guard isOnline, stopSupported, !busy.contains("stop-task:\(task)") else { return }
@@ -814,6 +823,22 @@ final class WorkletModel: ObservableObject {
       busy = busy.filter { !$0.hasPrefix("stop-task:") && $0 != "stop-all:\(a.project)" }
       if isDemo { return }
       requestProject(a.project)
+    case "new-session":
+      busy.remove("new-session:\(a.project)")
+      newSessionIssue[a.project] = status == "rejected" ? (reason ?? "failed") : nil
+      if isDemo { return }
+      requestProject(a.project)   // the ack carries no session id: refresh, the new tab shows as a session
+      if status != "rejected" {
+        // a fresh tab may have no session id yet (no prompt): look again a little later
+        let project = a.project
+        Task { [weak self] in
+          for delay: UInt64 in [2_000_000_000, 3_000_000_000] {
+            try? await Task.sleep(nanoseconds: delay)
+            guard let self, self.isOnline else { return }
+            self.requestProject(project)
+          }
+        }
+      }
     case "close":
       busy.remove("close:\(a.project)")
       if isDemo, status != "rejected" { return }
@@ -997,6 +1022,7 @@ final class WorkletModel: ObservableObject {
       olderSupported = (msg["caps"] as? [String] ?? []).contains("sess-older")
       closeSupported = (msg["caps"] as? [String] ?? []).contains("sess-close-op")
       stopSupported = (msg["caps"] as? [String] ?? []).contains("stop-ops")
+      newSessionSupported = (msg["caps"] as? [String] ?? []).contains("new-session")
       agentSupported = (msg["caps"] as? [String] ?? []).contains("sess-agent")
       membersSupported = (msg["caps"] as? [String] ?? []).contains("members")
     case "sess-end":
@@ -1109,7 +1135,7 @@ final class WorkletModel: ObservableObject {
   private func resetData() {
     projects = []; groups = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; queuedSend = [:]; queuedById = [:]; waitingAcks = [:]; busy = []
     vpnRequests = []; vpnIssue = nil
-    outbox = []; reports = []; reportsLoaded = false; openIds = [:]; olderBuf = [:]; agentSupported = false; olderSupported = false; closeSupported = false; stopSupported = false; membersSupported = false; members = [:]; wanted = [:]; watched = [:]; pendingAcks = [:]
+    outbox = []; reports = []; reportsLoaded = false; openIds = [:]; olderBuf = [:]; agentSupported = false; olderSupported = false; closeSupported = false; stopSupported = false; newSessionSupported = false; newSessionIssue = [:]; membersSupported = false; members = [:]; wanted = [:]; watched = [:]; pendingAcks = [:]
     keepTask?.cancel(); keepTask = nil
   }
 
@@ -1128,7 +1154,7 @@ final class WorkletModel: ObservableObject {
       if scene == "error" { pairError = "expired" }
       return
     }
-    closeSupported = true; stopSupported = true; membersSupported = true
+    closeSupported = true; stopSupported = true; newSessionSupported = true; membersSupported = true
     members["p1"] = MemberRow.decode([
       ["id": "m1", "name": "Ada", "role": "UX Designer", "busy": true],
       ["id": "m2", "name": "Linus", "role": "Backend Engineer", "busy": false],

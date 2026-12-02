@@ -81,6 +81,18 @@ test('ctl-send right after going online is delivered and acked', async () => {
   await ctl.destroy();
 });
 
+test('ctl-new-session passes the controller allowlist and reaches the desktop', async () => {
+  const dsk = desktop(10);
+  const { ctl, out } = phone(dsk);
+  await ctl.command({ t: 'init', name: 'iPhone', seed: '11'.repeat(32), paired: { pub: 'aa'.repeat(32), secret: 'bb'.repeat(32), name: 'Desk' } });
+  for (let i = 0; i < 100 && !out.some((m) => m.t === 'status' && m.state === 'online'); i++) await wait(5);
+  await ctl.command({ t: 'send', msg: { t: 'ctl-new-session', id: 'n1', project: 'p1' } });
+  await wait(100);
+  assert.ok((dsk.l.ops || []).some((o) => o.op === 'new-session' && o.id === 'n1'), 'the desktop got the new-session op');
+  assert.ok(out.some((m) => m.t === 'recv' && m.msg.t === 'ctl-ack' && m.msg.id === 'n1' && m.msg.status === 'done'));
+  await ctl.destroy();
+});
+
 test('a desktop without ctl2 still gets "mac-outdated" for the project screen', async () => {
   const dsk = desktop(10);
   dsk.attach = function (pc) { setTimeout(() => this.l.write({}, { t: 'hello', v: 2, name: 'Old', caps: ['ctl', 'sess'] }), 10); this.pc = pc; };

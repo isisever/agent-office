@@ -687,6 +687,7 @@ class Link extends EventEmitter {
   /** v3.210 did this phone say it speaks 'members' (the team picker rows and a session started as a member)? */
   members(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('members')); }
   ctl3(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('ctl3')); }
+  newSessionOp(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('new-session')); }
   stopOps(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('stop-ops')); }
   ctl2(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('ctl2')); }
   /** A device asks to read one of our projects' sessions: only while it is paired and not paused (v3.101). */
@@ -1153,6 +1154,13 @@ class Link extends EventEmitter {
       if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       this.emit('ctl-op', { device: d, op, id: m.id, project: m.project, ...(m.task ? { task: m.task } : {}), reply: (r) => (r === 'ok' ? ack('done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
+    } else if (m.t === 'ctl-new-session') {   // cap 'new-session' (needs 'ctl2'): a new empty session tab in one project
+      if (!this.ctl2(d.pub) || !this.newSessionOp(d.pub)) return onInvalid();
+      const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op: 'new-session', status, ...(reason ? { reason } : {}) }); };
+      if (m.project.includes(':')) return ack('rejected', 'unknown-project');
+      if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');
+      if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
+      this.emit('ctl-op', { device: d, op: 'new-session', id: m.id, project: m.project, reply: (r) => (r === 'ok' ? ack('done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
     } else if (m.t === 'ctl-members' && !m.members) {   // v3.210 cap 'members'
       if (!this.ctl2(d.pub) || !this.members(d.pub)) return onInvalid();
       const reply = (members) => { const line = W.validateCtl({ t: 'ctl-members', id: m.id, project: m.project, members: members || [] }); if (line && !conn.destroyed) this.write(conn, line); };

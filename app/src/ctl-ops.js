@@ -50,4 +50,20 @@ async function deskStart(deps, projectId, staffId, text, { late, delivered, path
   return deps.submit(d.id, text, meta);
 }
 
-module.exports = { resolveStopTarget, closeMainTab, deskStart };
+const NEW_SESSION_MAX_TABS = 8;
+const NEW_SESSION_GAP_MS = 3000;
+/**
+ * Abuse guard of a phone's new-session: at most NEW_SESSION_MAX_TABS open tabs per project (the main tab counts) and one
+ * new session per device per NEW_SESSION_GAP_MS. `last` is a Map device → timestamp, updated only when allowed.
+ * @returns {'ok' | 'open-cap' | 'rate-limited'}
+ */
+function newSessionGate(openTabs, device, now, last) {
+  if (openTabs >= NEW_SESSION_MAX_TABS) return 'open-cap';
+  const key = String(device || '');
+  const prev = last.get(key);
+  if (prev !== undefined && now - prev < NEW_SESSION_GAP_MS) return 'rate-limited';
+  last.set(key, now);
+  return 'ok';
+}
+
+module.exports = { resolveStopTarget, closeMainTab, deskStart, newSessionGate };

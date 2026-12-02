@@ -55,6 +55,24 @@ struct ProjectView: View {
           .card()
         }
         .buttonStyle(.plain)
+        if link.newSessionSupported {
+          Button { link.newSession(projectId) } label: {
+            HStack(spacing: Space.m) {
+              Image(systemName: "plus.square.on.square").font(.headline).foregroundColor(Theme.accent)
+                .frame(width: 38, height: 38)
+                .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
+              VStack(alignment: .leading, spacing: 2) {
+                Text("New session").font(.headline).foregroundColor(Theme.text)
+                Text(link.newSessionIssue[projectId] == nil ? "Opens an empty session on your Mac." : "Couldn't open a new session.").font(.footnote).foregroundColor(link.newSessionIssue[projectId] == nil ? Theme.muted : Theme.danger)
+              }
+              Spacer(minLength: 0)
+              if link.busy.contains("new-session:" + projectId) { ProgressView() }
+            }
+            .card()
+          }
+          .buttonStyle(.plain)
+          .disabled(link.busy.contains("new-session:" + projectId))
+        }
         teamSection
         if !detail.loaded {
           if detail.failed || !link.isOnline {

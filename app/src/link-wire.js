@@ -111,7 +111,7 @@ function validatePair(m) {
 
 const CTL_STATUS = ['working', 'idle', 'approval'];
 /** v3.121 the caps a phone controller and the desktop exchange in their hello: 'sess' = it reads the HQ session (sess-end). */
-const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach', 'sleep', 'sess-older', 'workers-today', 'workers-closed', 'sess-close-op', 'closed-rows', 'sess-agent', 'pins', 'stop-ops', 'members'];   // 'push': the desktop accepts push-token / push-off / app-state; v3.207 'sess-older': the desktop pages a session's older messages (sess-older → sess-older-items)
+const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach', 'sleep', 'sess-older', 'workers-today', 'workers-closed', 'sess-close-op', 'closed-rows', 'sess-agent', 'pins', 'stop-ops', 'members', 'new-session'];   // 'push': the desktop accepts push-token / push-off / app-state; v3.207 'sess-older': the desktop pages a session's older messages (sess-older → sess-older-items)
 const CTL_HQ_STATUS = ['queued', 'delivered', 'rejected'];
 const CTL_REASONS = ['not-allowed', 'rate-limited', 'empty', 'too-large', 'not-text', 'no-hq', 'busy', 'offline', 'failed'];
 const CTL_PROJECTS = 50;
@@ -134,7 +134,7 @@ const CTL_SESSIONS = 30;
 const CTL_ASK_OPTIONS = 8;
 const CTL_ASK_KINDS = ['permission', 'question', 'plan'];
 const CTL_ACK = ['queued', 'done', 'rejected'];
-const CTL_ACK_OPS = ['send', 'answer', 'stop', 'stop-task', 'stop-all', 'close', 'retry', 'away', 'attach', 'vpn-code', 'vpn-cancel'];
+const CTL_ACK_OPS = ['send', 'answer', 'stop', 'stop-task', 'stop-all', 'new-session', 'close', 'retry', 'away', 'attach', 'vpn-code', 'vpn-cancel'];
 const CTL_ACK_REASONS = ['unknown-project', 'engine', 'not-running', 'busy', 'locked', 'stale', 'too-large', 'bad-attachment', 'empty', 'rate-limited', 'failed', 'not-allowed', 'not-retryable', 'has-after', 'request-gone', 'open-cap', 'read-only', 'no-brief', 'no-unlock', 'no-pin', 'no-accessibility'];
 const CTL_PROJ_ERRORS = ['unknown-project', 'engine', 'rate-limited'];
 const ENGINES = ['claude', 'agy', 'commandcode', 'opencode'];
@@ -370,6 +370,8 @@ function validateCtl(m) {
       return isId(m.id) && isId(m.project) && isId(m.task) ? { t: 'ctl-stop-task', id: m.id, project: m.project, task: m.task } : null;
     case 'ctl-stop-all':    // phone → desktop (cap 'stop-ops'): stop everything running in ONE project
       return isId(m.id) && isId(m.project) ? { t: 'ctl-stop-all', id: m.id, project: m.project } : null;
+    case 'ctl-new-session': // phone → desktop (cap 'new-session'): open a new empty session tab in ONE project, like the desktop "+"; no prompt
+      return isId(m.id) && isId(m.project) ? { t: 'ctl-new-session', id: m.id, project: m.project } : null;
     case 'ctl-retry':       // phone → desktop: retry one HQ task (task = its board id)
       return isId(m.id) && typeof m.task === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(m.task) ? { t: 'ctl-retry', id: m.id, task: m.task } : null;
     case 'ctl-away':        // phone → desktop: Away mode on/off (answered by a ctl-ack with op 'away')
