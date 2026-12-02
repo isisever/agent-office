@@ -166,7 +166,7 @@ function normalizeMember(raw, { projectIds = null, accountIds = null, presetIds 
 const APPROVALS = ['inherit', 'ask', 'edits', 'full'];
 const DENY_GROUPS = ['bash', 'web', 'edit', 'mcp'];
 /** The launch tool names each deny group removes (`--disallowedTools`). */
-const DENY_TOOLS = { bash: ['Bash'], web: ['WebFetch', 'WebSearch'], edit: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'], mcp: ['mcp__*'] };
+const DENY_TOOLS = { bash: ['Bash'], web: ['WebFetch', 'WebSearch'], edit: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'], mcp: [] };   // mcp is expanded per server (mcpDenyTools): no wildcard
 const LEVEL_RANK = { ask: 0, edits: 1, full: 2 };
 /** Unknown values are dropped; defaults (inherit, no limits, nothing confirmed) are not stored. @param {any} raw @param {string[] | 'all'} projects */
 function permissionFields(raw, projects, projectIds = null) {
@@ -192,9 +192,11 @@ function effectiveApproval(member, level, projectId) {
   if (a === 'ask' || a === 'edits') return LEVEL_RANK[a] < LEVEL_RANK[level] ? a : level;
   return level;
 }
+/** One `mcp__<server>` entry per MCP server the desk loads, except the office and mail servers members need. @param {string[]} servers */
+const mcpDenyTools = (servers, keep = ['agent-office', 'agent-office-mail']) => [...new Set((Array.isArray(servers) ? servers : []).filter((n) => typeof n === 'string' && /^[\w.-]{1,64}$/.test(n) && !keep.includes(n)).map((n) => `mcp__${n}`))];
 /** `--disallowedTools` arguments for the member's tool limits, or []. @param {any} member */
-function denyArgs(member) {
-  const tools = (Array.isArray(member?.deny) ? member.deny : []).flatMap((g) => DENY_TOOLS[g] || []);
+function denyArgs(member, servers = []) {
+  const tools = (Array.isArray(member?.deny) ? member.deny : []).flatMap((g) => (g === 'mcp' ? mcpDenyTools(servers) : DENY_TOOLS[g] || []));
   return tools.length ? ['--disallowedTools', ...new Set(tools)] : [];
 }
 
@@ -597,6 +599,6 @@ function routeMember(member, project, staff, defs) {
 module.exports = {
   routesToBoss, routeMember, roleMatchScore,
   personalDraft, deskPermissions, deskModel, isOverloadText, picksAfterModelPlan, withMemberPermissions, personalTarget, setPersonalDraft, takePersonalDraft, routePersonalSetting, applyPersonalDraft, NOT_ALLOWED_HINT,
-  STAFF_MAX, DEPARTMENTS, packMap, normalizeCustomRole, normalizeCustomRoles, customRoleFile, saveCustomRole, removeCustomRole, normalizeRoleDef, loadRoles, roleValue, normalizeMember, normalizeStaff, newStaffId, saveMember, deskRestartNeeded, APPROVALS, DENY_GROUPS, effectiveApproval, projectLevel, denyArgs, memberEditsArgs, removeMember,
+  STAFF_MAX, DEPARTMENTS, packMap, normalizeCustomRole, normalizeCustomRoles, customRoleFile, saveCustomRole, removeCustomRole, normalizeRoleDef, loadRoles, roleValue, normalizeMember, normalizeStaff, newStaffId, saveMember, deskRestartNeeded, APPROVALS, DENY_GROUPS, effectiveApproval, projectLevel, denyArgs, mcpDenyTools, memberEditsArgs, removeMember,
   dropProject, dropAccount, mayWork, personalOf, memberRole, deskWorktree, appMadeWorktree, deskWaits, deskWaitsFor, createKeyedLock, deskRoleFile, teamRoster, staleRosterFiles, projectRosterFiles, ROSTER_MAX, machineStaff, findMember,
 };

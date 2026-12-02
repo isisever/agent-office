@@ -1546,7 +1546,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // Office Team phase 2: a staff desk also cannot touch the other projects' folders, state.json or ~/.claude.json (rules only; Bash stays best effort)
   const guarded = tab?.staffId && !project.staffOwner ? DI.withIsolation(guardedMcp, DI.isolationRules({ projects: state.projects, selfId: project.id, selfDirs: [project.dir, cwd, tab.dir].filter(Boolean), userDataDir: app.getPath('userData'), home: require('os').homedir() })) : guardedMcp;
   // the member's tool limits, and Edits mode when the member caps a Full-access project (applies on the desk's next start)
-  const memberArgs = tab?.staffId && !project.staffOwner ? [...ST.denyArgs(memberById(tab.staffId)), ...ST.memberEditsArgs(memberById(tab.staffId), { id: r.project.id, ...ST.deskPermissions(r.project, memberById(tab.staffId), state.projects) })] : [];
+  const memberArgs = tab?.staffId && !project.staffOwner ? [...ST.denyArgs(memberById(tab.staffId), Object.keys(readJson(prepared.mcpConfig || '')?.mcpServers || {})), ...ST.memberEditsArgs(memberById(tab.staffId), { id: r.project.id, ...ST.deskPermissions(r.project, memberById(tab.staffId), state.projects) })] : [];
   // Office Team phase 2: a staff desk also cannot touch the other projects' folders, state.json or ~/.claude.json (rules only; Bash stays best effort)
   // v3.94 a long rule list goes through the settings file too: one command line argument has a size limit
   let settingsArg = guarded;

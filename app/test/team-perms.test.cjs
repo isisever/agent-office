@@ -66,3 +66,10 @@ test('isolation rules cover other projects, state.json and ~/.claude.json, never
   assert.ok(merged.permissions.deny.includes('Read(x)') && merged.permissions.allow[0] === 'Bash(ls)' && merged.permissions.deny.length > 5);
   assert.ok(JSON.parse(DI.withIsolation(null, rules)).permissions.deny.length > 0);
 });
+
+test('deny mcp expands to one entry per loaded server and keeps the office and mail servers', () => {
+  const args = ST.denyArgs({ deny: ['mcp', 'web'] }, ['agent-office', 'agent-office-mail', 'github', 'my.srv', 'bad name', 'github']);
+  assert.deepEqual(args, ['--disallowedTools', 'mcp__github', 'mcp__my.srv', 'WebFetch', 'WebSearch']);
+  assert.deepEqual(ST.denyArgs({ deny: ['mcp'] }, ['agent-office']), []);
+  assert.ok(!ST.denyArgs({ deny: ['mcp'] }, ['x']).some((a) => a.includes('*')));
+});
