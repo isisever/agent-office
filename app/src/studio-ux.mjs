@@ -3,7 +3,7 @@
 // sessionName for the running sessions' titles.
 
 import { pickerState } from './composer.mjs';
-import { promptTitle } from './session-title.mjs';
+import { displayTitle } from './session-title.mjs';
 import { FULL_ACCESS } from './mode-picker-model.mjs';
 
 /** The models and permission modes a start screen may choose ('' = the project's own default). */
@@ -16,11 +16,11 @@ const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
  * A session's name, the same order as /resume in the chat (v3.118): the /rename title, then Claude Code's own title,
  * then the first prompt; '' when there is none (the caller shows "New session").
  * @param {{ custom?: string, ai?: string, title?: string, prompt?: string } | null | undefined} info
- * @param {number} [max]
+ * @param {number} [max] @param {string} [pastedLabel] shown for a prompt that was only a paste wrapper (the caller's translation)
  */
-export function sessionName(info, max = 80) {
+export function sessionName(info, max = 80, pastedLabel = '') {
   if (!info || typeof info !== 'object') return '';
-  const s = oneLine(info.custom) || oneLine(info.ai) || oneLine(info.title) || oneLine(promptTitle(info.prompt));
+  const s = oneLine(info.custom) || oneLine(info.ai) || oneLine(info.title) || oneLine(displayTitle(info.prompt, pastedLabel));
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 

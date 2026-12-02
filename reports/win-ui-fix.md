@@ -7,9 +7,9 @@ Root cause: `sessionInfo()` in `app/src/chat.js` took the first user text as `pr
 `title || prompt`, and nothing stripped Claude Code's paste wrapper or Agent Office's `[Agent Office: remote ...]`
 header. A remote machine running an older build sends the raw prompt, so the viewer must clean it too.
 
-Fix: one helper, `app/src/session-title.mjs` (`promptTitle`, `stripPromptWrappers`, `PASTED_LABEL = "Pasted text"`).
+Fix: one helper, `app/src/session-title.mjs` (`promptTitle`, `stripPromptWrappers`, `displayTitle`, `storedTitle`, `wrapperOnly`).
 It drops `system-reminder` / `ide_*` blocks, unwraps `pasted_content` tags (inner text kept), removes a leading
-`[Agent Office: ...]` header (also an unclosed, cut one) and falls back to "Pasted text" when nothing readable is left.
+`[Agent Office: ...]` header (also an unclosed, cut one) and returns '' when nothing readable is left. The label for a wrapper-only prompt is NOT stored: the display layer uses `studio.pastedText` (en "Pasted text", tr "Yapıştırılan metin"); `sessionInfo` stores the cleaned text, or the raw text for a wrapper-only prompt so the session still lists.
 
 Used by:
 - `app/src/chat.js` `sessionInfo` (source of the sidebar rows, closed list and resume picker)
@@ -44,3 +44,13 @@ and `scroll-padding-top`.
 - The CSS fix was not seen on a real Windows build or in any browser; it is reasoned from the photo and the rules.
   Please look at a remote chat on Windows after installing a build.
 - The studio.css duplicate block (v3.158 appears twice) was left as is, only both copies patched.
+
+## Review round 1 (all addressed)
+1. Saved kanban cards: `cleanChat` (board-model.js) cleans titles on load, `board-view.js` cleans at render (test via `loadStore`).
+2. Branch rebased onto main (`git rebase --onto main 55263a7`): the Homebrew cask commit is gone; two commits remain.
+3. No English label persisted; locale key `studio.pastedText` (en + tr).
+4. Renderer, sidebar, board and `sessionName` all use `displayTitle` with that label, so they agree.
+5. `sessionNames` counts blanks on the cleaned title (two wrapper-only sessions are numbered).
+6. Header parsing is single-line with balanced brackets (`]` in a device name works; an unclosed header drops only its own line).
+7. Twin-equality test extended: multiple blocks, text around a block, unclosed and stray tags, 100 KB text, nested-bracket header.
+8. Removed `overflow: hidden` from `.rv-body` (the header's opaque background and z-index already cover the overlap; the list clips itself), so upward composer menus cannot be cut. Not seen in a real window.

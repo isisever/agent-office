@@ -18,7 +18,8 @@ const ADHOC_REQUEST = 'adhoc';                // src/hq.js ADHOC (not required h
 const TITLE_INPUT_MAX = 4000;                 // a chat title's raw text is cut to this before it is redacted
 const AGE_MS = 10 * 60 * 1000;                // release order: a waiting item is promoted one rank per this much waiting
 
-const RQ = require('./board-requests.js');   // v3.159 requests typed in project chats
+const RQ = require('./board-requests.js');
+const { storedTitle } = require('./session-title.js');   // v3.159 requests typed in project chats
 const OT = require('./order-track.js');   // v3.135 order cost
 
 const isObj = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
@@ -162,7 +163,7 @@ function cleanChat(c) {
   if (!isObj(c) || !isStr(c.sessionId) || !SID_RE.test(c.sessionId)) return null;
   return {
     id: `c:${c.sessionId}`, sessionId: c.sessionId, projectId: line(c.projectId, 128), ptyId: line(c.ptyId, 140), project: line(c.project, 64),
-    member: line(c.member, 40), title: line(c.title, TITLE_MAX), type: typeOf(c.type) || 'feature', typeBy: c.typeBy === 'person' ? 'person' : 'auto',
+    member: line(c.member, 40), title: line(storedTitle(c.title), TITLE_MAX), type: typeOf(c.type) || 'feature', typeBy: c.typeBy === 'person' ? 'person' : 'auto',
     column: COLUMNS.includes(c.column) && c.column !== 'done' ? c.column : 'review', at: num(c.at), lastActive: num(c.lastActive) || num(c.at),
     reviewSince: num(c.reviewSince), closedAt: num(c.closedAt), ...(num(c.closedAt) ? { closedBy: c.closedBy === 'auto' ? 'auto' : 'person' } : {}),
     tokens: num(c.tokens), usd: num(c.usd), ...(c.studio === true ? { studio: true } : {}),

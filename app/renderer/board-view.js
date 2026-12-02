@@ -5,6 +5,7 @@
 import { meterView, amountText } from '../src/economy-view.mjs';
 import { saveFromOrder } from './templates-ui.js';
 import { icon } from './studio-icons.js';
+import { displayTitle } from '../src/session-title.mjs';
 import { orderTag, whyOf, stateCounts, TYPES, GROUPS, RANGES, projectsOf, membersOf, columnsOf, dropAction, filterOptions, fmtDuration, fmtCost, fmtTokens, rangeOf, typeCounts, reportRows } from '../src/board-view.mjs';
 
 const POLL_MS = 30000;   // a fallback only: main pushes board:cards whenever the store changes
@@ -114,7 +115,7 @@ export function mountBoardView({ api, t, renderTasks, openChat, onBack }) {
       onclick: click, onkeydown: (/** @type {KeyboardEvent} */ e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); click(); } } },
     el('div', { class: 'bv-card-top' }, typeChip(c), el('span', { class: `bv-source bv-src-${sourceOf(c)}` }, t(`board.source.${sourceOf(c)}`)),
       isOrder ? cardMenu(c) : null),
-    el('div', { class: 'bv-title' }, c.title || c.request || c.id),
+    el('div', { class: 'bv-title' }, displayTitle(c.title, t('studio.pastedText')) || displayTitle(c.request, t('studio.pastedText')) || c.id),
     el('div', { class: 'bv-meta' }, orderTag(c) ? el('span', { class: 'bv-chip bv-order-tag', title: t('board.orderTagTip', { id: c.request }) }, `${t('board.order')} ${orderTag(c)}`) : null, ...projectsOf(c).map((p) => el('span', { class: 'bv-chip bv-proj' }, p)),
       ...membersOf(c).map((m) => el('span', { class: 'bv-chip bv-member' }, `@${m}`)), c.account ? el('span', { class: 'bv-chip bv-account' }, c.account) : null),
     whyOf(c) ? el('div', { class: 'bv-why' }, t(`board.why.${whyOf(c)}`)) : null,
