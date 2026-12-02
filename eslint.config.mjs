@@ -55,7 +55,7 @@ export default [
   },
   // v3.121 the iPhone worklet core (Bare: CommonJS with Bare/Node-like globals) and its Node dev tools (ES modules)
   {
-    files: ['ios/core/**/*.js'],
+    files: ['ios/core/**/*.js', 'ios/core/**/*.cjs'],
     languageOptions: { sourceType: 'commonjs', globals: { ...node, ...commonjs, BareKit: 'readonly' } },
   },
   {

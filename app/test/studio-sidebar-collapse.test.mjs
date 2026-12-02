@@ -18,7 +18,7 @@ test('sidebar toggle persists its state and uses locale labels', () => {
 })
 
 test('collapsed sidebar shrinks with a transition and keeps the toggle', () => {
-  assert.match(css, /body\.studio\.studio-side-collapsed #studio-sidebar \{\n  flex: 0 0 0; width: 0/)
+  assert.match(css, /body\.studio\.studio-side-collapsed #studio-sidebar \{\n {2}flex: 0 0 0; width: 0/)
   assert.match(css, /#studio-sidebar \{ transition: flex-basis/)
   assert.match(css, /#studio-sidebar-toggle/)
 })
