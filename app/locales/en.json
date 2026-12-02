@@ -1905,6 +1905,7 @@
       }
     },
     "allowRemoteDesktop": "Allow remote control from this machine",
+    "rdShareClipboard": "Share the clipboard during remote control",
     "rdOnPair": "Allow remote control from this machine",
     "rdNoticeTitle": "Turn on remote control?",
     "rdNoticeBody": "Your paired machines can now show and control this computer's screen. It is off until you turn it on for a machine. While someone is connected, a banner on this screen always says so and lets you disconnect.",

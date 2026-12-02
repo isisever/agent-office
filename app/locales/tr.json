@@ -1877,6 +1877,7 @@
       }
     },
     "allowRemoteDesktop": "Bu makineden uzaktan kontrole izin ver",
+    "rdShareClipboard": "Uzaktan kontrol sırasında panoyu paylaş",
     "rdOnPair": "Bu makineden uzaktan kontrole izin ver",
     "rdNoticeTitle": "Uzaktan kontrol açılsın mı?",
     "rdNoticeBody": "Eşleşmiş makineleriniz artık bu bilgisayarın ekranını görebilir ve kontrol edebilir. Siz bir makine için açana kadar kapalıdır. Biri bağlıyken ekranda her zaman bir bant görünür ve bağlantıyı kesmenizi sağlar.",

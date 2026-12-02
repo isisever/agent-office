@@ -123,6 +123,9 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
         ...perms(d).map((x) => h('label', { class: 'sb-botcolor sb-langrow' },
           h('span', {}, t(`devices.${x.label}`)),
           h('input', { type: 'checkbox', class: 'sb-check ' + x.cls, checked: x.on, onchange: (/** @type {Event} */ e) => apply(api.link[x.call](d.id, /** @type {HTMLInputElement} */ (e.target).checked)) }))),
+        ...(typeof api.link?.setShareClipboard === 'function' ? [h('label', { class: 'sb-botcolor sb-langrow' },
+          h('span', {}, t('devices.rdShareClipboard')),
+          h('input', { type: 'checkbox', class: 'sb-check sb-dev-rdclip', checked: d.shareClipboard !== false, onchange: (/** @type {Event} */ e) => apply(api.link.setShareClipboard(d.id, /** @type {HTMLInputElement} */ (e.target).checked)) }))] : []),
         h('div', { class: 'sb-note' }, t('devices.ownHint')),
         h('button', { class: 'sb-btn sb-dev-remove', onclick: () => removeDevice(d) }, t('devices.remove')),
       ]);

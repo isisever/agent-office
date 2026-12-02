@@ -8,29 +8,31 @@ const { auditLogger } = require('./rd-host');
 const RENDERER = path.join(__dirname, '..', 'renderer');
 
 /** @returns {Promise<{ close(): void, win: any }>} */
-async function openViewer({ stream, electron, title, onClosed, hostOs, sync = true }) {
+async function openViewer({ stream, electron, title, onClosed, hostOs, sync = true, clip = true }) {
   const { BrowserWindow, ipcMain } = electron;
   const win = new BrowserWindow({ width: 1280, height: 760, title, backgroundColor: '#000', webPreferences: { preload: path.join(RENDERER, 'rd-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
   const wid = win.webContents.id;
   let closed = false;
   const mine = (e) => e.sender.id === wid;
+  let clipOn = clip !== false;
   const clipSync = sync && electron.clipboard ? require('./rd-session').createViewerSync({ clipboard: electron.clipboard, stream }) : null;
   const map = hostOs ? (e) => require('./rd-session').mapShortcutEvent(e, process.platform, hostOs) : (e) => e;
   const onInput = (e, evt) => { if (mine(e)) { try { stream.send(R.FRAME.INPUT, R.packInput(map(evt))); } catch { /* malformed: dropped */ } } };
   const onKf = (e) => { if (mine(e)) stream.send(R.FRAME.KF_REQUEST, Buffer.alloc(0)); };
-  const onClip = (e, text) => { if (mine(e)) stream.send(R.FRAME.CLIP, Buffer.from(String(text || '')).subarray(0, R.MAX_CLIP_BYTES)); };
+  const onClip = (e, text) => { if (mine(e) && clipOn) stream.send(R.FRAME.CLIP, Buffer.from(String(text || '')).subarray(0, R.MAX_CLIP_BYTES)); };
+  const onClipEnabled = (e, on) => { if (!mine(e)) return; clipOn = on === true; if (clipOn) clipSync?.start(); else clipSync?.stop(); };
   const onDisc = (e) => { if (mine(e)) close(); };
-  ipcMain.on('rd:view-input', onInput); ipcMain.on('rd:view-kf', onKf); ipcMain.on('rd:view-clip', onClip); ipcMain.on('rd:view-disconnect', onDisc);
+  ipcMain.on('rd:view-input', onInput); ipcMain.on('rd:view-kf', onKf); ipcMain.on('rd:view-clip', onClip); ipcMain.on('rd:view-clip-enabled', onClipEnabled); ipcMain.on('rd:view-disconnect', onDisc);
   stream.onFrame((f) => {
     if (closed || win.isDestroyed()) return;
-    if (f.type === R.FRAME.CLIP) { clipSync?.receive(Buffer.from(f.payload).subarray(0, R.MAX_CLIP_BYTES)); return; }
+    if (f.type === R.FRAME.CLIP) { if (clipOn) clipSync?.receive(Buffer.from(f.payload).subarray(0, R.MAX_CLIP_BYTES)); return; }
     if (f.type === R.FRAME.VIDEO_CONFIG) win.webContents.send('rd:view-config', JSON.parse(Buffer.from(f.payload).toString()));
     else if (f.type === R.FRAME.VIDEO_CHUNK) { const p = Buffer.from(f.payload); win.webContents.send('rd:view-chunk', p[0] === 1, p.readDoubleBE(1), new Uint8Array(p.subarray(9))); }
   });
   stream.onClose?.(() => close());
   function close() {
     if (closed) return; closed = true; clipSync?.stop();
-    for (const [c, fn] of [['rd:view-input', onInput], ['rd:view-kf', onKf], ['rd:view-clip', onClip], ['rd:view-disconnect', onDisc]]) ipcMain.removeListener(c, fn);
+    for (const [c, fn] of [['rd:view-input', onInput], ['rd:view-kf', onKf], ['rd:view-clip', onClip], ['rd:view-clip-enabled', onClipEnabled], ['rd:view-disconnect', onDisc]]) ipcMain.removeListener(c, fn);
     try { stream.close(); } catch { /* gone */ }
     try { if (!win.isDestroyed()) win.destroy(); } catch { /* gone */ }
     onClosed?.();
@@ -44,17 +46,18 @@ async function openViewer({ stream, electron, title, onClosed, hostOs, sync = tr
 /** deps: { link, dht() , electron, userData, notify(msg) }. connect(pub, name) -> { ok, reason? } */
 function createViewer(deps) {
   const { link, electron, userData } = deps;
-  const audit = auditLogger(userData);
+  const audit = auditLogger(require('path').join(userData, 'link'));
   let live = null;
   const finish = (reason) => { if (!live) return; const s = live; live = null; audit('end', { id: s.id, peer: s.peer, role: 'viewer', reason }); s.close(); };
   link.on('rd-end', ({ id, role, reason }) => { if (role === 'viewer' && live?.id === id) finish(reason); });
-  async function connect(pub, name, view) {
+  async function connect(pub, name, view, opts = {}) {
+    const clip = opts.clip !== false;
     if (live) return { ok: false, reason: 'busy' };
-    const r = await link.rdOpen(pub, { want: { input: true, clip: true, os: process.platform }, view });
+    const r = await link.rdOpen(pub, { want: { input: true, clip, os: process.platform }, view });
     if (!r.ok) return r;
     try {
       const stream = await require('./rd-stream').connectStream({ dht: deps.dht(), keyPair: link.keyPair, server: r.accept.server, token: r.accept.token });
-      const v = await openViewer({ stream, electron, title: name, hostOs: r.accept.os, onClosed: () => { if (live?.id === r.id) { const id = r.id; live = null; audit('end', { id, peer: name, role: 'viewer', reason: 'user' }); link.rdEnd(id, 'user'); } } });
+      const v = await openViewer({ stream, electron, title: name, hostOs: r.accept.os, clip, onClosed: () => { if (live?.id === r.id) { const id = r.id; live = null; audit('end', { id, peer: name, role: 'viewer', reason: 'user' }); link.rdEnd(id, 'user'); } } });
       live = { id: r.id, peer: name, close: v.close };
       audit('start', { id: r.id, peer: name, pub: String(pub).slice(0, 32), role: 'viewer' });
       return { ok: true };
