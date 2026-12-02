@@ -75,6 +75,7 @@ jobs:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AO_RD_STRICT: '1'   # a release must never ship without the remote desktop input addon
         run: npm run dist:win
       - name: Check the installer
         working-directory: app
