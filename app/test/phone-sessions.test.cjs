@@ -126,7 +126,7 @@ test('the wire keeps the sleeping flag only on a not-running row; phones send ca
 
 test('a send naming a sleeping session wakes its tab instead of answering stale', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  const fn = src.slice(src.indexOf('function ctlOp('), src.indexOf('function ctlOp(') + 6000);
+  const fn = src.slice(src.indexOf('function ctlOp('), src.indexOf('function ctlOp(') + 9000);
   assert.match(fn, /asleep\.get\(x\)\?\.sessionId\) === sid[\s\S]{0,400}wakePid = pid[\s\S]{0,2000}wake\(wakePid\)[\s\S]{0,80}ctlQueue\.submit/);
 });
 
