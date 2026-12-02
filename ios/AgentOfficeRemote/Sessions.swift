@@ -570,7 +570,13 @@ struct SessionView: View {
             .onAppear { if reachedEnd && userScrolled { requestOlder() } }
           }
           if stream.items.isEmpty {
-            if stream.ended != nil && link.isOnline {
+            if let m = teamMember, stream.received || stream.ended != nil || link.isDemo {   // a member with no history: nothing to wait for, a send starts the line
+              VStack(spacing: Space.m) {
+                TeamAvatarView(link: link, member: m, size: 84)
+                Text("Start a conversation with \(m.name)").font(.headline).multilineTextAlignment(.center)
+                if !m.role.isEmpty { Text(m.role).font(.subheadline).foregroundColor(Theme.muted) }
+              }.frame(maxWidth: .infinity).padding(.top, Space.xl)
+            } else if stream.ended != nil && link.isOnline {
               StartingRow(text: stream.ended == "no-session" ? "Waiting for this session to start." : "Reconnecting to the session.")
             } else if stream.received {
               EmptyState(icon: "bubble.left.and.bubble.right", title: "Nothing here yet", detail: "Send a message to get this session going.")
@@ -704,7 +710,7 @@ struct SessionView: View {
   }
 
   private var composer: some View {
-    ComposerBar(placeholder: "Message this project", canSendExtra: link.isOnline, busy: link.busy.contains("send:\(projectId)"), uploads: link.uploads(for: projectId), request: $composerRequest) { text, files in
+    ComposerBar(placeholder: teamMember.map { LocalizedStringKey("Message \($0.name)") } ?? "Message this project", canSendExtra: link.isOnline, busy: link.busy.contains("send:\(projectId)"), uploads: link.uploads(for: projectId), request: $composerRequest) { text, files in
       // the picked session gets the message (the desktop routes it to the tab running that session)
       link.sendToProject(projectId, text, fresh: startsNew && !sentFresh, attachments: files, sid: followMain ? nil : sid, member: startsNew && !sentFresh ? pickerMembers.first { $0.id == memberId }?.id : nil)
     }
