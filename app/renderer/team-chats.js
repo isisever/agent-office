@@ -7,9 +7,9 @@ import { fillAvatar } from './avatar-view.js';
 const initialsOf = (/** @type {string} */ name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
 
 /**
- * @param {{ t: (k: string, v?: any) => string, api: any, onOpen: (id: string) => void, onManage: (id: string) => void, size?: number }} o
+ * @param {{ t: (k: string, v?: any) => string, api: any, onOpen: (id: string) => void, onManage: (id: string) => void, size?: number, onRows?: (rows: any[]) => void }} o
  */
-export function mountTeamChats({ t, api, onOpen, onManage, size = 30 }) {
+export function mountTeamChats({ t, api, onOpen, onManage, size = 30, onRows }) {
   const root = document.createElement('div');
   root.className = 'tc-list';
   let active = '';
@@ -69,6 +69,7 @@ export function mountTeamChats({ t, api, onOpen, onManage, size = 30 }) {
       lastSig = sig;
       rows = next;
       draw();
+      onRows?.(rows);
     } catch (e) { console.error(e); }
   }
   return { node: root, refresh, setActive: (/** @type {string} */ id) => { if (id === active) return; active = id; draw(); }, get: (/** @type {string} */ id) => rows.find((r) => r.id === id) || null, count: () => rows.length };

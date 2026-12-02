@@ -113,11 +113,14 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   const api = window.agentOffice;
   // a team member's line (pty `team:<staffId>`): a header with the member's avatar, name and role, and a member-specific empty state
   const memberHead = member ? h('div', { class: 'chat-member-head' }) : null;
-  if (memberHead && member) {
+  /** Draws the member header (avatar, name, role) from `member`; called again when the member changes. */
+  const drawMemberHead = () => {
+    if (!memberHead || !member) return;
     const av = h('span', { class: 'chat-member-av' });
     fillAvatar(av, member.avatar, String(member.name || '?').trim().split(/\s+/).slice(0, 2).map((/** @type {string} */ w) => w[0] || '').join('').toUpperCase() || '?', 32);
-    memberHead.append(av, h('span', { class: 'chat-member-name' }, member.name), h('span', { class: 'chat-member-role' }, member.role || ''));
-  }
+    memberHead.replaceChildren(av, h('span', { class: 'chat-member-name' }, member.name), h('span', { class: 'chat-member-role' }, member.role || ''));
+  };
+  drawMemberHead();
   const list = h('div', { class: 'chat-list' });
   const emptyTitle = h('p', { class: 'chat-empty-title' });
   const emptySub = h('p', { class: 'chat-empty-sub' });
@@ -1495,6 +1498,14 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   });
 
   return {
+    /** A renamed member, or a changed avatar or role: redraw the header and the empty state. */
+    setMember(/** @type {any} */ next) {
+      if (!memberHead || !next) return;
+      if (JSON.stringify([next.name, next.role, next.avatar]) === JSON.stringify([member?.name, member?.role, member?.avatar])) return;
+      member = next;
+      drawMemberHead();
+      texts();
+    },
     show() {
       if (shown) return;
       shown = true;

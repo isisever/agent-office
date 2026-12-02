@@ -792,7 +792,9 @@ function selectTeam(staffId) {
 async function manageTeamMember(staffId) {
   try { const r = await api.staff.list(); sidebar?.editMember?.((r.staff || []).find((x) => x.id === staffId) || null); } catch (e) { console.error(e); }
 }
-const teamChatOpts = { t, api, onOpen: (id) => { userSelect(); leaveBoard(); selectTeam(id); }, onManage: (id) => { void manageTeamMember(id); } };
+/** A member was renamed or got a new avatar or role: every open member chat redraws its header. */
+const syncMemberHeads = (/** @type {any[]} */ rows) => { for (const [id, p] of panes) if (String(id).startsWith('team:')) p.chat?.setMember?.(rows.find((r) => r.id === String(id).slice(5))); };
+const teamChatOpts = { onRows: syncMemberHeads, t, api, onOpen: (id) => { userSelect(); leaveBoard(); selectTeam(id); }, onManage: (id) => { void manageTeamMember(id); } };
 const teamChats = mountTeamChats(teamChatOpts);
 const teamChatsS = mountTeamChats({ ...teamChatOpts, size: 34 });
 const refreshTeamChats = () => { void teamChats.refresh(); void teamChatsS.refresh(); };
