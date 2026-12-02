@@ -6,6 +6,7 @@
 // v3.108 GUI chat: a tab that runs claude on its SDK protocol (chat:read returns `gui`) has no terminal to read: its
 // permission requests, questions and plans come as data and are answered with chat:answer; Stop is chat:interrupt.
 import { t, hasText } from './i18n.js';
+import { fillAvatar } from './avatar-view.js';
 import { micButton } from './voice.js';
 import { templatesButton } from './templates-ui.js';
 import { isFreeOption, liveStatus, openOnScreen, screenKey, mustUseTerminal } from '../src/tui-menu.mjs';
@@ -108,8 +109,15 @@ function textBody(text) {
  *   (renderer/remote-view.js: a session on another machine). v3.158: a source with send() also shows a plain text composer
  *   (attachments, pickers, mic, slash and @ menus, ! commands and the terminal stay hidden/off); its text goes to send().
  */
-export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(), screen, source = null }) {
+export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(), screen, source = null, member = null }) {
   const api = window.agentOffice;
+  // a team member's line (pty `team:<staffId>`): a header with the member's avatar, name and role, and a member-specific empty state
+  const memberHead = member ? h('div', { class: 'chat-member-head' }) : null;
+  if (memberHead && member) {
+    const av = h('span', { class: 'chat-member-av' });
+    fillAvatar(av, member.avatar, String(member.name || '?').trim().split(/\s+/).slice(0, 2).map((/** @type {string} */ w) => w[0] || '').join('').toUpperCase() || '?', 32);
+    memberHead.append(av, h('span', { class: 'chat-member-name' }, member.name), h('span', { class: 'chat-member-role' }, member.role || ''));
+  }
   const list = h('div', { class: 'chat-list' });
   const emptyTitle = h('p', { class: 'chat-empty-title' });
   const emptySub = h('p', { class: 'chat-empty-sub' });
@@ -250,6 +258,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   const mailCard = mountMailCard({ ptyId, h });   // pending mail drafts of this session: the person's Send / Discard
   const olderBtn = h('button', { class: 'chat-older', type: 'button', onclick: () => loadOlder() }, t('chat.loadOlder'));
   olderBtn.hidden = true;
+  if (memberHead) el.append(memberHead);
   el.append(banner, fbBar, faBox, olderBtn, list, empty, agentView, picker, live, vpnCard, mailCard.el, card, endBox, contBox, agentBar, replyBar, composer, why);
   // v3.120 Studio UX: "jump to latest" while the list is scrolled up
   const jump = h('button', { class: 'chat-jump chat-studio-only', type: 'button', title: t('chat.jumpLatest'), 'aria-label': t('chat.jumpLatest'), onclick: () => { list.scrollTo?.({ top: list.scrollHeight, behavior: 'smooth' }); } }, icon('down', 14), h('span', {}, t('chat.jumpLatest')));
@@ -332,9 +341,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     stop.title = t('chat.gui.stopTitle');
     bannerText.textContent = t('chat.permission');
     bannerBtn.replaceChildren(...termLabel(true));
-    emptyTitle.textContent = t('chat.empty');
-    emptySub.textContent = source ? '' : t('chat.emptyHint');
-    emptyChips.replaceChildren(...(source ? [] : [1, 2, 3].map((n) => h('button', { type: 'button', class: 'chat-empty-chip', onclick: () => { input.value = t(`chat.emptyTry${n}`); input.dispatchEvent(new Event('input')); input.focus(); } }, t(`chat.emptyTry${n}`)))));
+    emptyTitle.textContent = member ? t('chat.emptyMember', { name: member.name }) : t('chat.empty');
+    emptySub.textContent = member ? member.role || '' : source ? '' : t('chat.emptyHint');
+    emptyChips.replaceChildren(...(source || member ? [] : [1, 2, 3].map((n) => h('button', { type: 'button', class: 'chat-empty-chip', onclick: () => { input.value = t(`chat.emptyTry${n}`); input.dispatchEvent(new Event('input')); input.focus(); } }, t(`chat.emptyTry${n}`)))));
     agentBack.textContent = t('chat.agents.back');
     pickBack.textContent = t('chat.agents.back');
     pickTitle.textContent = t('chat.resume.title');

@@ -1192,6 +1192,7 @@
     "backToChat": "Back to chat",
     "permission": "A tab of this project is waiting for an approval (not this one): open that tab.",
     "empty": "No conversation yet: write the first message below.",
+    "emptyMember": "Start a conversation with {name}",
     "emptyHint": "Ask for a change, a review or a plan. Agents work in this project's folder.",
     "emptyTry1": "Summarize this project",
     "emptyTry2": "Find and fix a bug",

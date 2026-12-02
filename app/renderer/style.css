@@ -2076,3 +2076,8 @@ body.studio.studio-board .hq-orders { display: none; }
 #studio-sidebar .st-session .st-stop { opacity: 0.8; }
 .rv-hint { padding: 0 16px 6px; color: var(--muted, #888); font-size: 12px; }
 .rv-hint[hidden] { display: none; }
+
+.chat-member-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--st-border, rgba(128,128,128,.25)); }
+.chat-member-av { display: inline-flex; flex: 0 0 auto; }
+.chat-member-name { font-weight: 600; }
+.chat-member-role { opacity: .65; font-size: 0.9em; }

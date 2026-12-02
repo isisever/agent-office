@@ -26,3 +26,10 @@ test('Studio hides the project scene while a member chat is selected', () => {
   assert.match(src, /classList\.toggle\('studio-team', Boolean\(teamSelected\)\)/);
   assert.match(css, /body\.studio\.studio-team #studio-scene/);
 });
+
+test('a member line gets a header and a member-specific empty state', () => {
+  const chat = readFileSync(new URL('../renderer/chat.js', import.meta.url), 'utf8');
+  assert.match(chat, /chat-member-head/);
+  assert.match(chat, /chat\.emptyMember/);
+  assert.match(src, /member: String\(id\)\.startsWith\('team:'\)/);
+});

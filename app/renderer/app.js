@@ -380,7 +380,7 @@ function syncChat() {
       const host = document.createElement('div');
       host.className = 'chat-host';
       p.el.append(host);
-      p.chat = mountChat(host, { ptyId: id, onTerminal: () => setChatMode(id, false), onCommand: (how, text) => startCommand(id, how, text), screen: () => p.term.screen() });
+      p.chat = mountChat(host, { ptyId: id, member: String(id).startsWith('team:') ? teamChats.get(String(id).slice(5)) || null : null, onTerminal: () => setChatMode(id, false), onCommand: (how, text) => startCommand(id, how, text), screen: () => p.term.screen() });
     }
     const was = Boolean(p.chatOn);
     p.chatOn = want;
