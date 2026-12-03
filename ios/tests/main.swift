@@ -1,4 +1,4 @@
-// Run: swiftc ios/AgentOfficeRemote/ChatWidth.swift ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/AgentOfficeRemote/TeamModel.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
+// Run: swiftc ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/AgentOfficeRemote/TeamModel.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
 import Foundation
 
 var failures = 0
@@ -72,8 +72,4 @@ teamCheck("empty list", TeamMember.decode(nil).isEmpty && TeamMember.decode([]).
 teamCheck("bad avatar hash dropped", TeamAvatar.decode(["kind": "photo", "hash": "XYZ"]) == nil)
 teamCheck("member session id", teamRows[0].sessionId == "team:s-a1b2c3")
 
-// Chat column width: never wider than the offered width, so the horizontal inset cannot be pushed off-screen.
-teamCheck("chat width clamps a wide child", ChatWidth.clamped(proposed: 390, child: 700) == 390)
-teamCheck("chat width fills a narrow child", ChatWidth.clamped(proposed: 390, child: 100) == 390)
-teamCheck("chat width without proposal uses child", ChatWidth.clamped(proposed: nil, child: 250) == 250)
 exit(failures == 0 ? 0 : 1)

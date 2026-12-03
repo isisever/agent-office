@@ -557,7 +557,6 @@ struct SessionView: View {
   var body: some View {
     ScrollViewReader { proxy in
       ScrollView {
-        ClampedWidth {
         LazyVStack(spacing: 6) {
           if !link.isOnline { OfflineBanner(text: "Offline. Messages can't be sent right now.").padding(.bottom, Space.s) }
           if showOlder {
@@ -593,7 +592,6 @@ struct SessionView: View {
           }
           if project?.status == "working" && (link.asksFor(projectId)).isEmpty { TypingRow() }
           Color.clear.frame(height: 1).id("end")
-        }
         }
         .padding(.horizontal, Space.l).padding(.top, Space.s)
       }

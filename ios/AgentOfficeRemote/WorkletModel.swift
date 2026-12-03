@@ -1230,6 +1230,24 @@ final class WorkletModel: ObservableObject {
       HQItem(id: "a7", kind: "tool", at: now - 30_000, text: "Bash npm test", toolId: "u4"),
     ]
     live.toolResults = ["u1": false, "u2": false, "u3": false]
+#if DEBUG
+    // Layout repro fixture: launch with `-uiLong YES -uiSession YES` to fill the session with long unbreakable tokens.
+    if UserDefaults.standard.bool(forKey: "uiLong") {
+      let url = "https://example.com/very/long/path/segment/that/never/breaks/and/keeps/going/on/and/on/and/on/file_name_with_underscores_and_digits_1234567890.json?token=abcdefghijklmnopqrstuvwxyz0123456789"
+      live.items = [
+        HQItem(id: "l1", kind: "user", at: now - 900_000, text: "Check " + url, toolId: nil),
+        HQItem(id: "l2", kind: "assistant", at: now - 880_000, text: "The file lives at /Users/someone/Documents/Projects/agent-office/ios/AgentOfficeRemote/Sessions.swift_and_a_very_long_unbroken_identifier_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 and " + url, toolId: nil),
+        HQItem(id: "l3", kind: "tool", at: now - 870_000, text: "Agent", toolId: "x1"),
+        HQItem(id: "l4", kind: "tool", at: now - 860_000, text: "Bash " + url, toolId: "x2"),
+        HQItem(id: "l5", kind: "assistant", at: now - 850_000, text: "Short reply.", toolId: nil),
+        HQItem(id: "l6", kind: "tool", at: now - 840_000, text: "Read " + url, toolId: "x3"),
+        HQItem(id: "l7", kind: "tool", at: now - 830_000, text: "Grep " + url, toolId: "x4"),
+        HQItem(id: "l8", kind: "tool", at: now - 820_000, text: "Agent", toolId: "x5"),
+        HQItem(id: "l9", kind: "assistant", at: now - 100_000, text: "Normal text paragraph that should wrap at the inset like every other message in this transcript, however long it gets.", toolId: nil),
+      ]
+      live.toolResults = ["x1": false, "x2": false]
+    }
+#endif
     streams["p1/s1"] = live
     streams["p1"] = live   // the main session opens without a sid
     details["p1"] = ProjectDetail(sessions: [

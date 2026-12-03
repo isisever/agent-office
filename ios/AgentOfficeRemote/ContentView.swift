@@ -548,7 +548,6 @@ struct Bubble: View {
       // Studio's assistant text: plain serif on the surface, no pill.
       Text(Self.markdown(text)).font(Theme.assistantFont()).lineSpacing(5)
         .foregroundColor(Theme.text)
-        .fixedSize(horizontal: false, vertical: true)   // wrap at the offered width, never widen the column
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
         .textSelection(.enabled)
