@@ -250,7 +250,7 @@ final class WorkletModel: ObservableObject {
   @Published private(set) var state = "starting"
   @Published private(set) var paired: PairedDesktop?
   @Published private(set) var pairError: String?
-  @Published private(set) var projects: [Project] = []
+  @Published var projects: [Project] = []
   @Published private(set) var groups: [ProjectGroup] = []              // desktop group order with colors; empty on an older desktop
   @Published private(set) var hasView = false
   @Published private(set) var awayOn = false                           // Away mode on the Mac (ctl-away-state)
@@ -1262,6 +1262,24 @@ final class WorkletModel: ObservableObject {
 #endif
     streams["p1/s1"] = live
     streams["p1"] = live   // the main session opens without a sid
+#if DEBUG
+    // Busy-state repro: `-uiBusy YES -uiSession YES` shows the typing row (working, no approval) and appends tool chips and text.
+    if UserDefaults.standard.bool(forKey: "uiBusy") {
+      Task { @MainActor [weak self] in
+        for n in 0..<40 {
+          try? await Task.sleep(nanoseconds: 1_500_000_000)
+          guard let self else { return }
+          if n == 0 {
+            if let i = self.projects.firstIndex(where: { $0.id == "p1" }) { self.projects[i].status = "working" }
+            self.asks["p1"] = []
+          }
+          for key in ["p1", "p1/s1"] {
+            self.streams[key]?.items.append(HQItem(id: "b\(n)", kind: n % 2 == 0 ? "tool" : "assistant", at: Int(Date().timeIntervalSince1970 * 1000), text: n % 2 == 0 ? "Agent" : "Busy-state update \(n): the transcript keeps its inset while the agent works.", toolId: n % 2 == 0 ? "bx\(n)" : nil))
+          }
+        }
+      }
+    }
+#endif
     details["p1"] = ProjectDetail(sessions: [
       ProjectSession(id: "s1", title: "Run the link tests and fix whatever fails", at: now - 30_000, running: true, main: true),
       ProjectSession(id: "s2", title: "Add the project screen to the iOS app", at: now - 7_200_000, running: true, main: false),
