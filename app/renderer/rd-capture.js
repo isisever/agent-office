@@ -18,7 +18,7 @@ async function capture({ sourceId, maxFps, idleMs = 1000, bitrate, maxWidth, max
   note('getUserMedia-ok', { width, height, label: String(track.label || '').slice(0, 60) });
   stage = 'encoder';
   const w = width & ~1; const h = height & ~1;
-  /** @type {any[]} */ const tries = [{ codec: 'avc1.640033', avc: { format: 'annexb' }, hardwareAcceleration: 'prefer-hardware' }, { codec: 'avc1.640033', avc: { format: 'annexb' } }, { codec: window.rdPointer.h264BaselineCodec(w, h, maxFps), avc: { format: 'annexb' } }, { codec: 'vp8' }];
+  /** @type {any[]} */ const tries = [{ codec: 'avc1.640033', avc: { format: 'annexb' }, hardwareAcceleration: 'prefer-hardware' }, { codec: 'avc1.640033', avc: { format: 'annexb' } }, { codec: /** @type {any} */ (window).rdPointer.h264BaselineCodec(w, h, maxFps), avc: { format: 'annexb' } }, { codec: 'vp8' }];
   /** @type {any} */ let chosen = null;
   for (const t of tries) { /** @type {any} */ const cfg = { ...t, width: w, height: h, bitrate, framerate: maxFps, latencyMode: 'realtime' }; try { const ok = (await VideoEncoder.isConfigSupported(cfg)).supported; note('encoder-probe', { codec: t.codec, hw: t.hardwareAcceleration || 'default', supported: ok }); if (ok) { chosen = cfg; break; } } catch (e) { note('encoder-probe', { codec: t.codec, error: String(e?.message || e) }); } }
   if (!chosen) throw new Error('no encoder');
