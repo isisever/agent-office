@@ -220,6 +220,7 @@ struct SendIssue: Equatable {
   var text: String
   var reason: String
   var fresh: Bool = false
+  var voice: Bool = false   // a retry must stay a voice turn
 }
 
 private struct PendingAck {
@@ -228,6 +229,7 @@ private struct PendingAck {
   var text: String?
   var askId: String?
   var fresh: Bool = false
+  var voice: Bool = false
 }
 
 /// One VPN request waiting for a one-time code or password on the Mac (ctl-vpn-state). It never holds the secret.
@@ -706,7 +708,7 @@ final class WorkletModel: ObservableObject {
     var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if t.isEmpty && !attachments.isEmpty { t = String(localized: "See the attached file.") }   // the desktop refuses an empty text
     guard !t.isEmpty else { return }
-    guard isOnline else { sendIssue[project] = SendIssue(text: t, reason: "offline", fresh: fresh); return }
+    guard isOnline else { sendIssue[project] = SendIssue(text: t, reason: "offline", fresh: fresh, voice: voice); return }
     sendIssue[project] = nil
     var body: [String: Any] = ["t": "ctl-send", "project": project, "text": t]
     if !attachments.isEmpty { body["attachments"] = attachments }
@@ -714,11 +716,11 @@ final class WorkletModel: ObservableObject {
     if fresh, let member, attachments.isEmpty, membersSupported { body["member"] = member }   // started as this team member; absent = "Me"
     if voice { body["voice"] = true }   // cap 'voice': the Mac sends the spoken reply back as ctl-voice
     if fresh { body["fresh"] = true }   // the "New message to this project" card: start a new session, not the main one
-    request(PendingAck(op: "send", project: project, text: t, fresh: fresh), body, busyKey: "send:\(project)")
+    request(PendingAck(op: "send", project: project, text: t, fresh: fresh, voice: voice), body, busyKey: "send:\(project)")
   }
 
   func resetFreshStarted(_ project: String) { freshStarted[project] = nil }
-  func retrySend(_ project: String) { if let i = sendIssue[project] { sendToProject(project, i.text, fresh: i.fresh) } }
+  func retrySend(_ project: String) { if let i = sendIssue[project] { sendToProject(project, i.text, fresh: i.fresh, voice: i.voice) } }
   func dismissIssue(_ project: String) { sendIssue[project] = nil }
 
   func answer(_ ask: Ask, _ answer: [String: Any]) {
@@ -826,7 +828,7 @@ final class WorkletModel: ObservableObject {
         if streams[a.project]?.ended != nil && openIds[a.project] == nil { open(a.project) }
       }
       if a.fresh { freshStarted[a.project] = status != "rejected" }
-      if status == "rejected" { sendIssue[a.project] = SendIssue(text: a.text ?? "", reason: reason ?? "failed", fresh: a.fresh) }
+      if status == "rejected" { sendIssue[a.project] = SendIssue(text: a.text ?? "", reason: reason ?? "failed", fresh: a.fresh, voice: a.voice) }
     case "answer":
       if let askId = a.askId {
         busy.remove("answer:\(askId)")
