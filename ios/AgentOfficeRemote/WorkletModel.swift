@@ -250,7 +250,7 @@ final class WorkletModel: ObservableObject {
   @Published private(set) var state = "starting"
   @Published private(set) var paired: PairedDesktop?
   @Published private(set) var pairError: String?
-  @Published var projects: [Project] = []
+  @Published private(set) var projects: [Project] = []
   @Published private(set) var groups: [ProjectGroup] = []              // desktop group order with colors; empty on an older desktop
   @Published private(set) var hasView = false
   @Published private(set) var awayOn = false                           // Away mode on the Mac (ctl-away-state)
