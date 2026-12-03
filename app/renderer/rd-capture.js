@@ -3,7 +3,8 @@
 'use strict';
 let encoder = null; let forceKey = true; let reader = null;
 let reencode = null;   // set once capturing: encodes the last frame again right now
-window.rd.on('rd:cap-kf', () => { forceKey = true; reencode?.(true); });   // a still screen delivers no frames: do not wait for one
+let lastImmediateKey = 0;
+window.rd.on('rd:cap-kf', () => { forceKey = true; const t = Date.now(); if (t - lastImmediateKey >= 1000) { lastImmediateKey = t; reencode?.(true); } });   // at most one immediate keyframe per second, otherwise the next frame carries it   // a still screen delivers no frames: do not wait for one
 const report = (stage, e) => { const message = e && e.name ? `${e.name}: ${e.message}` : String(e?.message || e); try { window.rd.send('rd:cap-error', { stage, message }); } catch { /* bridge gone */ } };
 const note = (event, fields) => { try { window.rd.send('rd:cap-log', event, fields); } catch { /* bridge gone */ } };
 window.rd.on('rd:cap-start', async (opts) => {
@@ -40,7 +41,7 @@ async function capture({ sourceId, maxFps, idleMs = 1000, bitrate, maxWidth, max
   };
   const idleTimer = setInterval(() => reencode(false), Math.max(100, idleMs / 4));
   // Measured every 2 s into the host rd-debug.log: frames from the screen, frames skipped behind the encoder, encode time, output size.
-  const statsTimer = setInterval(() => { if (st.framesIn || st.encoded) note('capture-stats', { fpsIn: Math.round(st.framesIn / 2), skipped: st.skipped, encodedPerSec: Math.round(st.encoded / 2), keys: st.keys, kbps: Math.round(st.bytes * 8 / 2000), avgEncMs: st.encoded ? Math.round(st.encMs / st.encoded * 10) / 10 : 0, maxEncMs: Math.round(st.encMax), encodeQueue: encoder?.encodeQueueSize ?? -1, secs: 2 }); Object.assign(st, { framesIn: 0, skipped: 0, encoded: 0, keys: 0, bytes: 0, encMs: 0, encMax: 0 }); }, 2000);
+  const statsTimer = setInterval(() => { if (st.framesIn) note('capture-stats', { fpsIn: Math.round(st.framesIn / 2), skipped: st.skipped, encodedPerSec: Math.round(st.encoded / 2), keys: st.keys, kbps: Math.round(st.bytes * 8 / 2000), avgEncMs: st.encoded ? Math.round(st.encMs / st.encoded * 10) / 10 : 0, maxEncMs: Math.round(st.encMax), encodeQueue: encoder?.encodeQueueSize ?? -1, secs: 2 }); Object.assign(st, { framesIn: 0, skipped: 0, encoded: 0, keys: 0, bytes: 0, encMs: 0, encMax: 0 }); }, 2000);
   window.addEventListener('beforeunload', () => { clearInterval(idleTimer); clearInterval(statsTimer); });
   for (;;) {
     const { value: frame, done } = await reader.read();

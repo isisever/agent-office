@@ -57,7 +57,8 @@ async function startCapture({ stream, electron, input = inputStub, onEnd, onErro
   const wid = win.webContents.id;
   const limiter = new R.InputLimiter();
   let inputN = 0; let inputDropped = 0;
-  const statsTimer = setInterval(() => { if (inputN || inputDropped) log('host', 'input-stats', { perSec: Math.round(inputN / 2), dropped: inputDropped }); inputN = 0; inputDropped = 0; if (sentChunks || gov.isWaiting()) { const g = gov.takeStats(); log('host', 'send-stats', { chunksPerSec: Math.round(sentChunks / 2), kbps: Math.round(sentBytes * 8 / 2000), queuedMaxKB: Math.round(g.queuedMax / 1024), droppedBackpressure: g.dropped, waitingKey: gov.isWaiting() }); } sentChunks = 0; sentBytes = 0; }, 2000); statsTimer.unref?.();
+  const statsTimer = setInterval(() => { if (inputN || inputDropped) log('host', 'input-stats', { perSec: Math.round(inputN / 2), dropped: inputDropped }); inputN = 0; inputDropped = 0; const g = gov.takeStats(); if (sentChunks > 4 || g.dropped || gov.isWaiting()) {   // an idle screen sends about one chunk a second: not worth a log line
+ log('host', 'send-stats', { chunksPerSec: Math.round(sentChunks / 2), kbps: Math.round(sentBytes * 8 / 2000), queuedMaxKB: Math.round(g.queuedMax / 1024), droppedBackpressure: g.dropped, waitingKey: gov.isWaiting() }); } sentChunks = 0; sentBytes = 0; }, 2000); statsTimer.unref?.();
   const gov = R.createSendGovernor(); let sentChunks = 0; let sentBytes = 0;
   let stopped = false; let lastKf = 0; let lastCfg = null; let chunks = 0; let chunkBytes = 0;
   let cfgTimer = null;
@@ -82,7 +83,7 @@ async function startCapture({ stream, electron, input = inputStub, onEnd, onErro
     if (!d.send) return;   // transport behind: drop the delta, the next keyframe heals
     sentChunks++; sentBytes += data?.byteLength || 0;
     const head = Buffer.alloc(9); head[0] = key ? 1 : 0; head.writeDoubleBE(Number(ts) || 0, 1);
-    try { stream.send(R.FRAME.VIDEO_CHUNK, Buffer.concat([head, Buffer.from(data)])); } catch { /* frame too large: dropped, next keyframe heals */ }
+    try { stream.send(R.FRAME.VIDEO_CHUNK, Buffer.concat([head, Buffer.from(data)])); } catch { gov.markBroken(); requestKey(); /* frame too large or stream busy: dropped, next keyframe heals */ }
   };
   ipcMain.on('rd:cap-config', onCfg); ipcMain.on('rd:cap-chunk', onChunk); ipcMain.on('rd:cap-error', onCapErr); ipcMain.on('rd:cap-log', onCapLog);
   stream.onFrame((f) => {

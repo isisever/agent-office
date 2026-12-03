@@ -83,6 +83,6 @@ test('baseline H.264 level follows size x fps', () => {
 test('viewer retries the keyframe request while waiting for one, and logs stats only when active', () => {
   const src = fs.readFileSync(path.join(APP, 'renderer', 'rd-viewer.js'), 'utf8');
   assert.match(src, /if \(needKey && !key\) \{ requestKeyframe\(\); return; \}/);
-  assert.match(src, /if \(s\.moves \|\| s\.other \|\| decoded \|\| dropped \|\| chunksIn\) rdLog\('stats'/);
+  assert.match(src, /if \(s\.moves \|\| s\.other \|\| dropped \|\| kfReqs \|\| chunksIn > 4\) rdLog\('stats'/);
   assert.match(src, /kfGate\.request\(\)/);   // the retry goes through the backed-off gate
 });

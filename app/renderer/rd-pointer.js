@@ -32,16 +32,19 @@
    * on a slow link is not asked for again and again (each extra request makes the host encode and send another one).
    * got() ends the wait. now() is injectable for tests.
    */
-  function createKeyframeGate(now = Date.now, baseMs = 750, maxMs = 6000) {
-    let last = 0; let waitMs = baseMs; let waiting = false;
+  function createKeyframeGate(now = Date.now, baseMs = 750, maxMs = 6000, holdMs = 1000) {
+    let last = -Infinity; let waitMs = baseMs; let waiting = false; let gotAt = -Infinity;
     return {
       request() {
         const t = now();
+        if (!waiting && t - gotAt < holdMs) return false;   // a keyframe just arrived: do not ask for another at once
         if (!waiting) { waiting = true; waitMs = baseMs; last = t; return true; }
         if (t - last < waitMs) return false;
         last = t; waitMs = Math.min(maxMs, waitMs * 2); return true;
       },
-      got() { waiting = false; waitMs = baseMs; },
+      got() { if (waiting) gotAt = now(); waiting = false; waitMs = baseMs; },
+      /** New decoder or decoder error: a keyframe is needed now, no hold-off. */
+      reset() { waiting = false; waitMs = baseMs; gotAt = -Infinity; },
       isWaiting() { return waiting; },
     };
   }

@@ -112,10 +112,12 @@ function createSendGovernor(maxQueued = 512 * 1024) {
     decide(isKey, queued) {
       if (queued > stats.queuedMax) stats.queuedMax = queued;
       if (isKey) { waitKey = false; return { send: true, wantKey: false }; }
-      if (waitKey || queued > maxQueued) { stats.dropped++; const first = !waitKey; waitKey = true; return { send: false, wantKey: first || queued <= maxQueued }; }
+      if (waitKey || queued > maxQueued) { stats.dropped++; waitKey = true; return { send: false, wantKey: queued <= maxQueued }; }
       return { send: true, wantKey: false };
     },
     isWaiting() { return waitKey; },
+    /** A send failed: the viewer lost a chunk, so wait for the next keyframe. */
+    markBroken() { waitKey = true; },
     /** Counters since the last call (then reset). */
     takeStats() { const s = { ...stats }; stats.dropped = 0; stats.queuedMax = 0; return s; },
   };
