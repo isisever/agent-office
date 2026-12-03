@@ -469,7 +469,7 @@ test('voice:reply wiring: the payload, the turn mark, voice:stop options and the
   assert.equal(f.say, 'First sentence. Second one.');
   assert.equal(f.text, 'First sentence. Second one. Third one.');
   const main = fs.readFileSync(path.join(appDir, 'main.js'), 'utf8');
-  assert.match(main, /m\.type === 'result'\) \{ const vp = voiceTurns\.settleTurn\(id, m\); if \(vp\) dispatchVoiceReply\(vp\)/);
+  assert.match(main, /m\.type === 'result'\) \{ const vp = voiceTurns\.settleTurn\(id, m\); if \(vp\) dispatchVoiceReplies\(voiceChain\(vp\)\)/);
   assert.match(main, /voiceTurns\.abortTurns\(String\(id\), \{ late: true \}\)/);
   assert.match(main, /voiceTurns\.abortTurns\(id\)/);
   assert.match(main, /voiceTurns\.push\(id, voice === true, voice === true \? voiceSay : null\)/);

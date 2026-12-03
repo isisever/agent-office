@@ -72,4 +72,20 @@ teamCheck("empty list", TeamMember.decode(nil).isEmpty && TeamMember.decode([]).
 teamCheck("bad avatar hash dropped", TeamAvatar.decode(["kind": "photo", "hash": "XYZ"]) == nil)
 teamCheck("member session id", teamRows[0].sessionId == "team:s-a1b2c3")
 
+// VoiceFallback: speak the transcript reply when ctl-voice never arrives
+func vf(_ name: String, _ ok: Bool) { if !ok { failures += 1; print("FAIL \(name)") } else { print("ok   \(name)") } }
+let vfOld = VoiceFallback.Entry(id: "a1", kind: "assistant", text: "old")
+let vfNew = VoiceFallback.Entry(id: "a2", kind: "assistant", text: "  new reply ")
+let vfKnown = VoiceFallback.assistantIds([vfOld])
+vf("fallback speaks new assistant text", VoiceFallback.text(items: [vfOld, vfNew], known: vfKnown, projectStatus: "idle") == "new reply")
+vf("fallback waits while working", VoiceFallback.text(items: [vfOld, vfNew], known: vfKnown, projectStatus: "working") == nil)
+vf("fallback ignores old items", VoiceFallback.text(items: [vfOld], known: vfKnown, projectStatus: "idle") == nil)
+vf("fallback ignores empty text", VoiceFallback.text(items: [VoiceFallback.Entry(id: "a3", kind: "assistant", text: " ")], known: vfKnown, projectStatus: nil) == nil)
+vf("fallback needs idle: approval", VoiceFallback.text(items: [vfOld, vfNew], known: vfKnown, projectStatus: "approval") == nil)
+vf("fallback needs idle: nil", VoiceFallback.text(items: [vfOld, vfNew], known: vfKnown, projectStatus: nil) == nil)
+vf("turn: no id from old Mac accepted", VoiceFallback.accepts(replyTurn: nil, current: "v1"))
+vf("turn: match accepted", VoiceFallback.accepts(replyTurn: "v1", current: "v1"))
+vf("turn: late reply of another turn ignored", !VoiceFallback.accepts(replyTurn: "v0", current: "v1"))
+vf("turn: reply after turn cleared ignored", !VoiceFallback.accepts(replyTurn: "v1", current: nil))
+
 exit(failures == 0 ? 0 : 1)

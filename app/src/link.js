@@ -1208,7 +1208,7 @@ class Link extends EventEmitter {
         if (!s.ok) return ack('rejected', W.CTL_ACK_REASONS.includes(s.reason) ? s.reason : 'failed');
         if (m.attachments !== undefined && !this.attach(d.pub)) return ack('rejected', 'bad-attachment');
         if (m.voice === true && !this.peers.get(d.pub)?.caps?.includes('voice')) this.log?.('ctl-send voice honored although the peer has no voice cap on record (stale peers entry or older phone build)');
-        arg = { text: s.text, ...(m.fresh === true ? { fresh: true } : {}), ...(m.member && m.fresh === true && this.members(d.pub) ? { member: m.member } : {}), ...(m.sid ? { sid: m.sid } : {}), ...(m.voice === true ? { voice: true, voiceSay: (p) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-voice', project: m.project, say: p.say, text: p.text }); } } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) };
+        arg = { text: s.text, ...(m.fresh === true ? { fresh: true } : {}), ...(m.member && m.fresh === true && this.members(d.pub) ? { member: m.member } : {}), ...(m.sid ? { sid: m.sid } : {}), ...(m.voice === true ? { voice: true, voiceSay: (p) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-voice', project: m.project, say: p.say, text: p.text, ...(m.vturn ? { turn: m.vturn } : {}) }); } } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) };
       } else if (m.t === 'ctl-answer') arg = { askId: m.askId, answer: m.answer };
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       // the host replies 'ok' or a refusal reason; send is only queued into the session, answer and stop are done

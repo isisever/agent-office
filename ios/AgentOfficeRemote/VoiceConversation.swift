@@ -54,6 +54,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   private var silence: Task<Void, Never>?
   private var resume: Task<Void, Never>?
   private var waiting: Task<Void, Never>?
+  private var turnId: String?           // id of the utterance in flight: a ctl-voice for another turn (a late one) is ignored
   private var emptyRounds = 0
   private var generation = 0          // bumped on every phase change: late callbacks of an older phase are ignored
 
@@ -149,9 +150,33 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
     guard let link, link.isOnline else { message = String(localized: "Not sent, offline"); end(); return }
     phase = .waiting
     heard = text
-    link.sendToProject(project, text, sid: sid, voice: true)
+    let turn = "v" + UUID().uuidString.prefix(8).lowercased()
+    turnId = turn
+    link.sendToProject(project, text, sid: sid, voice: true, turn: turn)
     AudioServicesPlaySystemSound(1113)   // earcon: the turn was handed over
+    let key = WorkletModel.streamKey(project, sid)
+    watchTranscript(gen: generation, key: key, known: VoiceFallback.assistantIds((link.streams[key]?.items ?? []).map { VoiceFallback.Entry(id: $0.id, kind: $0.kind, text: $0.text) }))
     watchWaiting(gen: generation)
+  }
+
+  /// Safety net: if the Mac's ctl-voice never arrives but the reply shows up in the transcript and the project is idle, speak that text.
+  private func watchTranscript(gen: Int, key: String, known: Set<String>) {
+    Task { [weak self] in
+      var stable = 0.0
+      while true {
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let done: Bool = await MainActor.run {
+          guard let self, self.generation == gen, self.phase == .waiting, let link = self.link else { return true }
+          let status = link.projects.first(where: { $0.id == self.project })?.status
+          if let text = VoiceFallback.text(items: (link.streams[key]?.items ?? []).map { VoiceFallback.Entry(id: $0.id, kind: $0.kind, text: $0.text) }, known: known, projectStatus: status) {
+            stable += 0.5
+            if stable >= VoiceFallback.graceSeconds { self.handleReply(project: self.project, say: text); return true }
+          } else { stable = 0 }
+          return false
+        }
+        if done { return }
+      }
+    }
   }
 
   /// While the Mac thinks: a gentle tick every 10 s, "still working" once after 30 s, and a hard stop after waitTimeout so the loop never hangs.
@@ -198,8 +223,8 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   // MARK: speaking
 
   /// The desktop's spoken reply for this project.
-  func handleReply(project: String, say: String) {
-    guard phase == .waiting, project == self.project else { return }
+  func handleReply(project: String, say: String, turn: String? = nil) {
+    guard phase == .waiting, project == self.project, VoiceFallback.accepts(replyTurn: turn, current: turnId) else { return }
     waiting?.cancel()
     let text = say.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { scheduleListen(after: Self.resumeDelay); return }
@@ -261,7 +286,7 @@ struct VoiceConversationBar: View {
         }.accessibilityLabel(Text("Start voice conversation"))
       }
     }
-    .onReceive(link.$voiceReply) { r in if let r { voice.handleReply(project: r.project, say: r.say) } }
+    .onReceive(link.$voiceReply) { r in if let r { voice.handleReply(project: r.project, say: r.say, turn: r.turn) } }
     .onDisappear { voice.end() }
     .onChange(of: scenePhase) { p in if p != .active { voice.end() } }   // backgrounded: same teardown as leaving the chat
     .alert("Voice", isPresented: Binding(get: { voice.message != nil }, set: { if !$0 { voice.message = nil } })) {

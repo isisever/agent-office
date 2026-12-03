@@ -127,39 +127,96 @@ function createTurnQueue() {
     if (m.type === 'system' && m.subtype === 'task_notification') return !m.owned_by_subagent && !['running', 'started', 'pending', 'progress'].includes(m.status);
     return m.type === 'user' && !m.parent_tool_use_id && /^\s*<task-notification>/.test(userText(m));
   };
+  const dropped = new Map();   // chat id -> the last say-less result dropped as a notification turn's while a reply was held: the best reply for a later queued turn if idle comes without another result
+  const held = new Map();   // chat id -> the result swallowed as unprompted while a voice turn of ours was still waiting
+  /** Take the oldest turn off the chat's queue; notices that came during it now run as turns of their own. */
+  const popHead = (k) => {
+    const list = q.get(k);
+    const e = list.shift();
+    if (!list.length) { q.delete(k); running.delete(k); }
+    const late = during.get(k) || [];
+    if (late.length) { during.delete(k); running.add(k); unprompted.set(k, [...(unprompted.get(k) || []), ...late.map(() => Date.now())]); }
+    return e;
+  };
   const out = (k, e, payload) => ({ payload, sink: e.sink });
+  /** Settle the head turn with the held reply: the head is popped whenever a reply is held (even a turn abandoned meanwhile), the reply is delivered only if the turn is still voice. */
+  const releaseHeld = (k) => { const m = held.get(k); held.delete(k); return releaseHeldWith(k, m); };
+  const releaseHeldWith = (k, m, leftover = false) => {
+    const head = (q.get(k) || [])[0];
+    if (!head || (!m && !leftover)) return null;
+    popHead(k);
+    if (!head.voice) return null;
+    return out(k, head, m && m.is_error !== true && typeof m.result === 'string' ? replyPayload(k, m.result) : errorReplyPayload(k));
+  };
   return {
     push(id, voice, sink) { const k = String(id); running.add(k); if (!q.has(k)) q.set(k, []); q.get(k).push({ voice: voice === true, sink: typeof sink === 'function' ? sink : null }); },
     /** A result arrived: { payload, sink } when it settles a voice turn, else null. */
     settleTurn(id, m) {
       const k = String(id);
+      const sayOf = (r) => Boolean(extractSay(typeof r?.result === 'string' ? r.result : '').found);
+      let before = null;   // the held reply released to its own turn when this result belongs to a later one
+      if (held.has(k)) {
+        if (!sayOf(m) && pruneNotes(k)) {   // a notification turn is owed: this is its result, the held voice reply stays held (idle flushes it)
+          const l = unprompted.get(k); l.shift(); if (!l.length) unprompted.delete(k);
+          dropped.set(k, m);
+          return null;
+        }
+        if ((q.get(k) || []).length > 1) before = releaseHeld(k);   // a later turn (typed, or a new voice turn after the phone gave up) is queued: the held reply was the head's, this result is the next turn's
+        else if (sayOf(m)) held.delete(k);   // the voice turn's own <say> reply wins over the held notification result
+        else return null;   // nothing else is queued and no notice is owed: swallowed, idle flushes the held reply
+      }
+      const done = (settle) => { if (before && settle) { settle.before = before; return settle; } return settle || before; };
       // the result of an unprompted turn (a task notification began it while nothing of ours ran): it answers no message of ours
       const head = (q.get(k) || [])[0];
-      const ours = Boolean(head && head.voice && extractSay(typeof m?.result === 'string' ? m.result : '').found);   // a <say> reply answers our voice message
+      const ours = Boolean(head && head.voice && sayOf(m));   // a <say> reply answers our voice message
       if (ours) unprompted.delete(k);
-      else if (pruneNotes(k)) { const l = unprompted.get(k); l.shift(); if (!l.length) unprompted.delete(k); const l0 = q.get(k); if (!l0 || !l0.length) running.delete(k); return null; }
+      else if (pruneNotes(k)) { const l = unprompted.get(k); l.shift(); if (!l.length) unprompted.delete(k); const l0 = q.get(k); if (!l0 || !l0.length) running.delete(k); else if (head && head.voice) held.set(k, m); return done(null); }   // a say-less reply swallowed as an unprompted turn's result is kept: flushHeld speaks it if no other result follows
+      else if (head && head.voice && (during.get(k) || []).length) {   // a notice arrived during our voice turn and this say-less result may be either: hold it, the notice now owes its own result
+        unprompted.set(k, [...(unprompted.get(k) || []), ...during.get(k).map(() => Date.now())]); during.delete(k);
+        held.set(k, m);
+        return done(null);
+      }
       const at = stale.get(k);
       if (at !== undefined) {
         stale.delete(k);
-        if (Date.now() - at < STALE_MS) return null;   // the late result of a turn Stop already released: it settles nothing
+        if (Date.now() - at < STALE_MS) return done(null);   // the late result of a turn Stop already released: it settles nothing
       }
       const list = q.get(k);
-      if (!list || !list.length) return null;
-      const e = list.shift();
-      if (!list.length) { q.delete(k); running.delete(k); }
-      const late = during.get(k) || [];   // notices that came during our turn now run as turns of their own
-      if (late.length) { during.delete(k); running.add(k); unprompted.set(k, [...(unprompted.get(k) || []), ...late.map(() => Date.now())]); }
-      if (!e.voice) return null;
-      return out(k, e, m && m.is_error !== true && typeof m.result === 'string' ? replyPayload(k, m.result) : errorReplyPayload(k));
+      if (!list || !list.length) return done(null);
+      const e = popHead(k);
+      if (!e.voice) return done(null);
+      return done(out(k, e, m && m.is_error !== true && typeof m.result === 'string' ? replyPayload(k, m.result) : errorReplyPayload(k)));
     },
+    /** The swallowed result was in fact the reply of our voice turn (a model that left out <say> while a background-agent notice was pending): settle with it. Only noteMessage calls this, when the chat goes idle with nothing else after the result. */
+    flushHeld(id) {
+      const k = String(id);
+      if (!held.has(k)) { dropped.delete(k); return null; }
+      let settle = releaseHeld(k);
+      // idle: the CLI has nothing more to say, so turns still queued behind the held reply will get no result of their own
+      while ((q.get(k) || []).length) {
+        const d = dropped.get(k); dropped.delete(k);
+        const next = releaseHeldWith(k, d, true);
+        if (next) { if (settle) next.before = settle; settle = next; }
+      }
+      dropped.delete(k);
+      return settle;
+    },
+    pending(id) { return (q.get(String(id)) || []).length; },
     /** Every stream message of the chat: a task notification that begins a turn while none of ours runs makes the next `result` unprompted. */
     noteMessage(id, m) {
       const k = String(id);
-      if (m && m.type === 'system' && m.subtype === 'session_state_changed' && m.state === 'idle') { unprompted.delete(k); during.delete(k); if (!q.has(k)) running.delete(k); return; }   // the turn went idle with no result owed
-      if (!isNotice(m)) return;
-      if (running.has(k)) { if (q.has(k) && !(during.get(k) || []).length && !unprompted.has(k)) during.set(k, [Date.now()]); return; }   // one mark per burst: the two shapes of one notice must not count twice
+      const idle = Boolean(m && m.type === 'system' && m.subtype === 'session_state_changed' && m.state === 'idle');
+      if (idle) {   // the turn went idle: a held say-less result with our voice turn still queued was its reply
+        const flushed = this.flushHeld(k);
+        unprompted.delete(k); during.delete(k); if (!q.has(k)) running.delete(k);
+        return flushed;
+      }
+      if (m && m.type === 'user' && !m.parent_tool_use_id && !isNotice(m) && userText(m).trim()) held.delete(k);   // only a real new user turn drops the held reply; notices, notification turns' work and bookkeeping messages keep it
+      if (!isNotice(m)) return null;
+      if (running.has(k)) { if (q.has(k) && !(during.get(k) || []).length && !unprompted.has(k)) during.set(k, [Date.now()]); return null; }   // one mark per burst: the two shapes of one notice must not count twice
       running.add(k);
       unprompted.set(k, [Date.now()]);
+      return null;
     },
     /** The think-timeout gave up on the oldest desktop (sink-less) voice turn: its late result is consumed silently, queued marks stay. */
     abandonVoice(id) {
@@ -171,6 +228,7 @@ function createTurnQueue() {
     abortTurns(id, { late = false } = {}) {   // late: a Stop (the process lives on), so the stopped turn's result may still arrive
       const k = String(id);
       const list = q.get(k) || [];
+      held.delete(k); dropped.delete(k);
       q.delete(k);
       running.delete(k); unprompted.delete(k); during.delete(k);
       if (late && list.length) stale.set(k, Date.now()); else stale.delete(k);

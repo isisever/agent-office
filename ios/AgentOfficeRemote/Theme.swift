@@ -81,7 +81,7 @@ struct StatusPill: View {
     let c = Theme.color(for: status)
     HStack(spacing: 6) {
       Circle().fill(c).frame(width: 7, height: 7)
-      Text(label).font(.caption.weight(.semibold)).foregroundColor(c)
+      Text(label).font(.caption.weight(.semibold)).foregroundColor(c).lineLimit(1).fixedSize(horizontal: true, vertical: false)
     }
     .padding(.horizontal, 10).padding(.vertical, 5)
     .background(c.opacity(0.14), in: Capsule())
@@ -101,8 +101,9 @@ struct ConnectionBadge: View {
   var body: some View {
     HStack(spacing: 6) {
       Circle().fill(color).frame(width: 8, height: 8)
-      Text(label).font(.caption.weight(.medium)).foregroundColor(.secondary)
+      Text(label).font(.caption.weight(.medium)).foregroundColor(.secondary).lineLimit(1).fixedSize(horizontal: true, vertical: false)
     }
+    .fixedSize(horizontal: true, vertical: false)
   }
   private var color: Color {
     switch state {
