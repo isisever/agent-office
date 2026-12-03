@@ -8,8 +8,8 @@ const { debugLogger, createConfigReplay, createVideoWatchdog } = require('./rd-d
 
 const RENDERER = path.join(__dirname, '..', 'renderer');
 
-/** @returns {Promise<{ close(): void, win: any }>} */
-async function openViewer({ stream, electron, title, onClosed, hostOs, sync = true, clip = true, strings = {}, log = () => {}, noVideoMs, onNoVideo, onFatal }) {
+/** @returns {Promise<{ close(): void, win: any, showError(stage: string, detail?: string): void }>} */
+async function openViewer({ stream, electron, title, onClosed, hostOs, sync = true, clip = true, strings = {}, log = /** @type {(...a: any[]) => void} */ (() => {}), noVideoMs, onNoVideo, onFatal }) {
   const { BrowserWindow, ipcMain } = electron;
   const win = new BrowserWindow({ width: 1280, height: 760, title, backgroundColor: '#000', webPreferences: { preload: path.join(RENDERER, 'rd-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
   const wid = win.webContents.id;

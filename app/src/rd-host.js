@@ -37,7 +37,7 @@ const fingerprint = (pub) => String(pub || '').slice(0, 32);   // hex of the fir
  * Capture the primary display and stream it. stream = rd-stream session { send, onFrame, close }.
  * @returns {Promise<{ stop(): void, displays: any[] }>}
  */
-async function startCapture({ stream, electron, input = inputStub, onEnd, onError, log = () => {}, configMs = HOST_CONFIG_MS }) {
+async function startCapture({ stream, electron, input = inputStub, onEnd, onError, log = /** @type {(...a: any[]) => void} */ (() => {}), configMs = HOST_CONFIG_MS }) {
   const { BrowserWindow, desktopCapturer, ipcMain, screen } = electron;
   const disp = screen.getPrimaryDisplay();
   const sf = disp.scaleFactor || 1;
