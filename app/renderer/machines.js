@@ -145,6 +145,19 @@ export function mountMachines(el, { api, view, anchor, onClose, onLogin }) {
             : null)))));
   }
 
+  // v3.212 remote desktop: Connect opens the viewer window. Enabled when the machine is online and speaks 'rd'; whether it
+  // allows us is its own sealed switch, so a refusal comes back as a reason and is shown on the card.
+  const rdNote = /** @type {Record<string, string>} */ ({});
+  const rdBusy = new Set();
+  function connectButton(/** @type {any} */ m) {
+    const can = m.online && m.caps?.includes('rd') && typeof api.link?.rdConnect === 'function';
+    return h('button', { class: 'sb-x mc-connect', disabled: !can || rdBusy.has(m.id), title: t(can ? 'machines.connectTitle' : 'machines.connectOff', { device: m.name }), onclick: () => {
+      rdBusy.add(m.id); delete rdNote[m.id]; render();
+      api.link.rdConnect(m.id).then((/** @type {any} */ r) => { if (!r?.ok) rdNote[m.id] = t(`machines.rdDeny.${['off', 'paused', 'busy', 'no-screen-permission', 'no-accessibility', 'locked', 'rate-limited', 'not-allowed', 'offline', 'timeout'].includes(r?.reason) ? r.reason : 'error'}`, { device: m.name }); })
+        .catch(() => { rdNote[m.id] = t('machines.rdDeny.error', { device: m.name }); }).finally(() => { rdBusy.delete(m.id); render(); });
+    } }, t('machines.connect'));
+  }
+
   function render() {
     if (el.hidden) return;
     const focused = /** @type {HTMLInputElement | null} */ (document.activeElement);
@@ -161,7 +174,8 @@ export function mountMachines(el, { api, view, anchor, onClose, onLogin }) {
         h('div', { class: 'mc-head' },
           h('span', { class: 'sb-adot mc-online', title: t(m.online ? 'devices.online' : 'devices.offline') }),
           h('span', { class: 'mc-title' }, m.name || '?'),
-          m.self ? h('span', { class: 'mc-sub' }, t('machines.thisMachine')) : null),
+          m.self ? h('span', { class: 'mc-sub' }, t('machines.thisMachine')) : connectButton(m)),
+        rdNote[m.id] ? h('div', { class: 'mc-note warn' }, rdNote[m.id]) : null,
         stats(m, selfApp),
         projects(m, devices),
         accounts(m)))),

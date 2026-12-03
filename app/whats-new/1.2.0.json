@@ -1,0 +1,29 @@
+{
+  "version": "1.2.0",
+  "items": [
+    {
+      "id": "remote-desktop",
+      "experience": "both",
+      "title": {
+        "en": "Remote desktop between your own machines",
+        "tr": "Kendi makinelerin arasında uzak masaüstü"
+      },
+      "body": {
+        "en": "You can now see and control one of your own paired machines from another. It is off by default and has a per-device switch, so a machine only shares its screen when you turn it on. On Windows, Agent Office adds a firewall rule for remote desktop.",
+        "tr": "Eşleştirdiğin kendi makinelerinden birini artık diğerinden görebilir ve kontrol edebilirsin. Varsayılan olarak kapalıdır ve her cihaz için ayrı bir anahtarı vardır; bir makine ekranını yalnızca sen açtığında paylaşır. Windows'ta Agent Office uzak masaüstü için bir güvenlik duvarı kuralı ekler."
+      }
+    },
+    {
+      "id": "voice-conversation",
+      "experience": "both",
+      "title": {
+        "en": "Talk to the agent by voice on desktop and iPhone",
+        "tr": "Ajanla masaüstünde ve iPhone'da sesli konuş"
+      },
+      "body": {
+        "en": "Hold a spoken conversation with the agent on your desktop and on your iPhone. It is off by default and uses the voices built into your operating system, so nothing goes to a cloud speech service.",
+        "tr": "Ajanla masaüstünde ve iPhone'unda sesli konuşabilirsin. Varsayılan olarak kapalıdır ve işletim sisteminin yerleşik seslerini kullanır; hiçbir şey bulut tabanlı bir ses servisine gitmez."
+      }
+    }
+  ]
+}

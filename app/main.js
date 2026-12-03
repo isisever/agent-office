@@ -35,6 +35,14 @@ const TIO = require('./src/transfer-io.js');
 const RP = require('./src/resume-pick.js');
 const CTLS = require('./src/ctl-sessions.js');
 const CHAT = require('./src/chat.js');
+const VOICE_SAY = require('./src/voice-say.js');
+const voiceTurns = VOICE_SAY.createTurnQueue();   // per chat: the turns sent and not yet answered, each marked voice or not (the mark belongs to the turn)
+const VOICE_TURN = require('./src/voice-turn.js');
+/** The ONE place a voice turn settles: the phone's ctl-voice sink when the turn came from a phone, else the desktop orb. */
+function dispatchVoiceReply(t) {
+  if (t.sink) { try { t.sink(t.payload.error ? VOICE_TURN.EMPTY : t.payload); } catch (e) { console.error('voice sink:', e.message); } } else send('voice:reply', t.payload);
+}
+function dispatchVoiceReplies(list) { for (const t of list) dispatchVoiceReply(t); }
 const GS = require('./src/gui-session.js');   // v3.108 GUI chat: the SDK protocol
 const GP = require('./src/gui-proc.js');
 const LM = require('./src/live-model.js');
@@ -82,6 +90,8 @@ const AG = require('./src/agy-auth.js');
 const CA = require('./src/cmd-auth.js');
 const OCA = require('./src/oc-auth.js');
 const LH = require('./src/link-host.js');
+const WFW = require('./src/win-firewall.js');
+const winFirewall = WFW.createWinFirewall({ exec: WFW.realExec, execPath: process.execPath, version: app.getVersion(), stateFile: path.join(app.getPath('userData'), 'win-firewall.json'), log: (m) => console.log(`link: ${m}`) });
 const LC = require('./src/link-core.js');
 const LW = require('./src/link-wire.js');
 const CTLO = require('./src/ctl-ops.js');
@@ -1696,12 +1706,13 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // v3.77: a prompt given as claude's argument (the carry-on after a move) is an Enter at the start
   ptyLimit.set(id, { scan: { tail: '' }, hitAt: 0, input: FB.startInput({ prompt: args.includes(R.promptArg(prompt)) ? prompt : '', startedAt, sessionId }) });
   if (sessionId) lastSid.set(id, sessionId); else lastSid.delete(id);
-  if (guiPrompt) guiProc?.sendUser(guiPrompt);
+  if (guiPrompt && guiProc?.sendUser(guiPrompt)) voiceTurns.push(id, false);   // the start prompt is a (non-voice) turn too
   // v3.108 no terminal output: claude's messages are the tab's activity (sleep's idle clock), and an error's text goes to
   // the usage-limit watch as a terminal line would (v3.77)
   guiProc?.onMessage((m) => {
     if (terms.get(id) !== guiProc) return;
     if (m && (m.type === 'result' || m.type === 'control_cancel_request')) setImmediate(pushCtlAsks);   // v3.178 a finished turn or a withdrawn request clears the phones' ask now, not on the next attention tick
+    if (m && m.type === 'result') { const vp = voiceTurns.settleTurn(id, m); if (vp) dispatchVoiceReply(vp); }   // v3.212 the turn's final reply (or an error marker) for the voice conversation
     const a = activity.get(id);
     if (a) a.at = Date.now();
     const text = GS.errorText(m);
@@ -1723,6 +1734,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     onExit: ({ exitCode, signal }) => {   // killed on purpose (restart/removal): silent (the id guard)
       terms.delete(id); typers.delete(id);
       setImmediate(pushCtlAsks);   // v3.178 its open asks are gone with it
+      dispatchVoiceReplies(voiceTurns.abortTurns(id));   // the process is gone: no reply will come
       mcpPrint.delete(id);
       ptyStart.delete(id);
       ptyLimit.delete(id);
@@ -2219,7 +2231,7 @@ function typerOf(id, t) {
 /** Types the prompt into a running claude's input box and submits it. */
 /** → false when nothing was typed (no tab, or the project is being handed off). taskId (v3.35): the dispatched task's id
  *  is written to ~/.claude/agent-office/tasks/<session>.json first, so the plugin knows it even without the marker. */
-function typePrompt(id, text, { taskId = '', images = [], supersede = false } = {}) {
+function typePrompt(id, text, { taskId = '', images = [], supersede = false, voice = false, voiceSay = null } = {}) {
   const t = terms.get(id);
   if (!t || handoffLocked(id)) return false;
   if (taskId) {
@@ -2231,6 +2243,7 @@ function typePrompt(id, text, { taskId = '', images = [], supersede = false } = 
   // v3.108 a GUI chat tab takes the text as a message (claude queues one sent mid-turn); never HQ
   if (t.gui) {
     if (!t.sendUser(text, images, { supersede })) return false;
+    voiceTurns.push(id, voice === true, voice === true ? voiceSay : null);   // every message sent to a GUI chat is a turn in claude's queue (voice or not): its result settles this mark, in order
     if (supersede) setImmediate(pushCtlAsks);   // v3.178 a question or plan that this message superseded is gone   // v3.109 pasted images go in as image blocks
     noteInput(id, '\r');
     const a = activity.get(id);
@@ -4203,7 +4216,10 @@ function startLink() {
   clearInterval(machineTimer);
   machineTimer = setInterval(() => { try { const m = machineData(); linkHost?.publishMachine(m.res, m.catalog, relayAccounts()); } catch (e) { console.error('link res:', e.message); } }, 10000);
   machineTimer.unref?.();
+  const rdApp = require('./src/rd-app.js').create({ electron: require('electron'), T, userData: app.getPath('userData'), getLink: () => linkHost?.link() });
   linkHost = LH.setupLink({
+    ensureFirewall: () => winFirewall.ensure(),   // Windows: one elevated netsh add when the P2P rule is missing (src/win-firewall.js)
+    rd: rdApp,
     app, safeStorage, ipcMain, send, T, push: phonePush,
     notify: (title, body) => notify(title, body, null),
     projects: () => state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p) })),
@@ -7238,9 +7254,9 @@ ipcMain.handle('chat:pick', async (_e, id, wantImages, kind) => {
   return { paths, images, dirs };
 });
 // The person typed in the chat: typed into the tab like a prompt (an HQ request is minted as if typed in its terminal).
-ipcMain.handle('chat:send', (_e, id, text, images) => chatSend(id, text, images));
+ipcMain.handle('chat:send', (_e, id, text, images, opts) => chatSend(id, text, images, opts));
 /** The body of chat:send, shared with a phone's ctl-send. */
-function chatSend(id, text, images) {
+function chatSend(id, text, images, opts) {
   id = String(id);
   const r = P.resolvePty(state, id);
   if (!r || r.tab?.shell || P.engineOf(r.project) !== 'claude') return 'unsupported';
@@ -7251,17 +7267,21 @@ function chatSend(id, text, images) {
   // v3.108 a GUI tab has no draft and no menu a text could answer: its open cards are answered on their own
   const gui = Boolean(terms.get(id)?.gui);
   const why = CHAT.sendRefused({ text: body || (img.images.length ? 'image' : ''), running: terms.has(id), locked: handoffLocked(id), draft: !gui && Boolean(activity.get(id)?.draft), permission: !gui && attention.get(r.project.id) === 'permission' });
-  if (why) { if (why === 'locked') lockedNotice(id); return why; }
+  if (why) { if (why === 'locked') lockedNotice(id); if (opts && opts.voice === true && !['busy', 'locked', 'not-running'].includes(why)) VOICE_TURN.refuse(opts.voiceSay); return why; }   // v3.215 a hard refusal settles the phone's voice turn empty
   attachedFiles.add(id, ATT.sentPaths(body));   // v3.121 the @paths the person sent from this composer may open as chips
   if (P.isHqId(id)) { hqLastKey = Date.now(); hqMintTyped(); }
   if (gui || !img.images.length) {
     // v3.154 commands that finished since the last message go in front of this one (taken only when it is typed)
     const ctx = gui && CB ? CB.buildContext(bashPending.get(id)) : '';
-    if (!typePrompt(id, ctx + body, { images: img.images, supersede: true })) return 'not-running';   // v3.166 only the person's composer supersedes open cards
+    // v3.170 voice mode (GUI chats only): the person's words, then the hidden [voice-mode] instruction
+    const voiceTurn = gui && opts && opts.voice === true;
+    const sent = voiceTurn ? VOICE_SAY.withVoiceInstruction(body) : body;
+    if (!typePrompt(id, ctx + sent, { images: img.images, supersede: true, voice: voiceTurn, voiceSay: voiceTurn ? opts.voiceSay : null })) return 'not-running';   // v3.166 only the person's composer supersedes open cards; typePrompt pushes the turn mark
     if (ctx) bashPending.delete(id);
     boardNoteRequest(id, r, body);
     return 'ok';
   }
+  if (opts && opts.voice === true) VOICE_TURN.refuse(opts.voiceSay);   // v3.215 a terminal tab has no spoken reply: the phone goes back to listening
   // a terminal tab: each image goes to a file of the app's (0600) and in as @path, which Claude Code attaches
   const paths = saveChatImages(img.images);
   if (!paths) return 'image-save';
@@ -7583,7 +7603,9 @@ ipcMain.handle('studio:runningCount', (e, projectId) => {
 ipcMain.handle('chat:interrupt', (_e, id) => {
   const t = terms.get(String(id));
   if (!t?.gui) return 'not-running';
-  return t.interrupt() ? 'ok' : 'not-running';
+  if (!t.interrupt()) return 'not-running';
+  dispatchVoiceReplies(voiceTurns.abortTurns(String(id), { late: true }));   // Stop: a voice turn waiting for its reply is released
+  return 'ok';
 });
 // The person switches a tab between the GUI chat and its terminal: the same session goes on in the other (claude
 // --resume), only while nothing runs in it (rule 4: never restart busy work). A stopped or sleeping tab only notes it.
@@ -7702,7 +7724,7 @@ function ctlAttach(device, m) {
   return m.t === 'ctl-attach-chunk' ? phoneUploads.chunk(device, m) : phoneUploads.end(device, m);
 }
 /** v3.178 a phone's ctl-send / ctl-answer / ctl-stop → 'ok' or an ack refusal reason. */
-function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer, late, delivered, sid, task }) {
+function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer, late, delivered, sid, task, voice, voiceSay }) {
   id = String(id);
   if (op === 'stop-task' || op === 'stop-all') return ctlStopOps(op, id, task);
   if (op === 'new-session') return ctlNewSession(id, device);
@@ -7752,8 +7774,8 @@ function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer
   if (op === 'send') {
     // the phone's files are only consumed once the message is really delivered (now, or later from the queue)
     if (wakePid) wake(wakePid);
-    const res = ctlQueue.submit(id, text, { late, delivered: files ? () => { settle(true); delivered?.(); } : delivered, fresh: fresh === true });
-    if (res === 'ok') settle(true); else if (res !== 'queued') settle(false);
+    const res = ctlQueue.submit(id, text, { late, delivered: files ? () => { settle(true); delivered?.(); } : delivered, fresh: fresh === true, ...(voice === true && typeof voiceSay === 'function' ? { voice: true, voiceSay } : {}) });
+    if (res === 'ok') settle(true); else if (res !== 'queued') { settle(false); if (voice === true) VOICE_TURN.refuse(voiceSay); }   // v3.215 refused: no spoken reply will come
     return res;
   }   // v3.179 busy/locked/not-ready waits in the queue instead of a refusal the phone loses
   return ctlOpNow(op, id, { askId, answer }, r, t);
@@ -7818,15 +7840,17 @@ function ctlSendNow(id, text, meta) {
       if (!win || !isLoaded || handoffLocked(id) || !String(text || '').trim()) return 'wait';
       boardNoteRequest(id, r, text);
       startPty(id, { prompt: text, forcePrompt: true });
+      if (meta?.voice === true) VOICE_TURN.refuse(meta.voiceSay);   // v3.215 a fresh session's first turn is not a voice turn: the phone listens again
       return 'ok';
     }
     if (!t && win && isLoaded && !handoffLocked(id) && String(text || '').trim()) {   // not running: start/resume it with this message like the GUI would
       boardNoteRequest(id, r, text);
       startPty(id, { resume: true, prompt: text, forcePrompt: true });
+      if (meta?.voice === true) VOICE_TURN.refuse(meta.voiceSay);   // v3.215 same: the resume prompt is not tracked as a voice turn
       return 'ok';
     }
     if (handoffLocked(id)) return 'wait';   // locked: chatSend would print a notice into the tab on every drain tick
-    const res = chatSend(id, text, []);
+    const res = chatSend(id, text, [], meta?.voice === true ? { voice: true, voiceSay: meta.voiceSay } : undefined);
     const map = { 'too-long': 'too-large', permission: 'busy', draft: 'busy', unsupported: 'engine' };
     if (res === 'ok') return 'ok';
     const why = map[res] || (['not-running', 'locked', 'empty', 'busy', 'too-large'].includes(res) ? res : 'failed');
@@ -7839,6 +7863,7 @@ const ctlQueue = createCtlQueue({
   // a message acked 'queued' that is later dropped is told to the phone that sent it (meta = its late-reject callback)
   onDrop: (key, text, reason, meta) => {
     console.error(`phone message for ${key} dropped (${reason}):`, String(text).slice(0, 80));
+    VOICE_TURN.refuse(meta?.voiceSay);   // v3.215 a dropped voice turn: the phone stops waiting for its spoken reply
     try { meta?.late?.(reason === 'expired' ? 'stale' : reason); } catch (e) { console.error('ctl late reject:', e.message); }
   },
   // a message the phone was told is queued has now reached the session: tell the phone so it drops its "Queued" label
@@ -7876,7 +7901,7 @@ function ctlStop(r, id) {
   let done = false;
   for (const { pid, how } of stopTargets([...tabs.filter((x) => x.pid === id), ...tabs.filter((x) => x.pid !== id)])) {
     const x = terms.get(pid);
-    if (how === 'interrupt') { if (x?.interrupt()) done = true; }
+    if (how === 'interrupt') { if (x?.interrupt()) { done = true; dispatchVoiceReplies(voiceTurns.abortTurns(pid, { late: true })); } }   // a phone's Stop settles its voice turn through the same path as the desktop's
     else if (x?.write) { x.write('\x1b'); noteInput(pid, '\x1b'); done = true; }
   }
   return done ? 'ok' : 'not-running';
@@ -8585,6 +8610,17 @@ ipcMain.handle('voice:setSettings', async (e, p) => {
   if (!next.enabled) voice?.stop();
   return { ...next, status: await voiceApi().status() };
 });
+// a recording does not outlive the page that started it: a reload, a navigation or a closed window drops it
+const voiceRecWatched = new WeakSet();
+let voiceRecId = '';
+function voiceRecOwner(wc, id) {
+  voiceRecId = id;
+  if (voiceRecWatched.has(wc)) return;
+  voiceRecWatched.add(wc);
+  const drop = () => { if (voiceRecId) voice?.cancel(voiceRecId); voiceRecId = ''; };
+  wc.on('destroyed', drop);
+  wc.on('did-start-navigation', (_ev, _url, _inPlace, isMainFrame) => { if (isMainFrame !== false) drop(); });
+}
 ipcMain.handle('voice:start', async (e) => {
   if (!fromWin(e)) return { ok: false, error: 'failed' };
   if (!voiceSettings().enabled) return { ok: false, error: 'off' };
@@ -8592,12 +8628,14 @@ ipcMain.handle('voice:start', async (e) => {
     const ok = await systemPreferences.askForMediaAccess('microphone').catch(() => false);
     if (!ok) return { ok: false, error: 'mic-denied' };
   }
-  return { ok: true, id: voiceApi().begin() };   // replaces any recording still open
+  const id = voiceApi().begin();   // replaces any recording still open
+  voiceRecOwner(e.sender, id);
+  return { ok: true, id };
 });
 ipcMain.on('voice:chunk', (e, id, data) => { if (fromWin(e) && typeof id === 'string') voice?.chunk(id, data); });
 ipcMain.on('voice:cancel', (e, id) => { if (fromWin(e) && typeof id === 'string') voice?.cancel(id); });
 
-ipcMain.handle('voice:stop', (e, id) => (fromWin(e) && typeof id === 'string' ? voiceApi().finish(id) : { ok: false, error: 'unknown' }));
+ipcMain.handle('voice:stop', (e, id, opts) => (fromWin(e) && typeof id === 'string' ? voiceApi().finish(id, opts && typeof opts === 'object' ? { mode: opts.mode === 'conversation' ? 'conversation' : 'dictation' } : undefined) : { ok: false, error: 'unknown' }));
 ipcMain.handle('voice:downloadModel', async (e, id) => {
   if (!fromWin(e) || !Object.hasOwn(VC.MODELS, id)) return { ok: false, error: 'model' };
   try { await voiceApi().ensureModel(id); return { ok: true }; } catch (err) { return { ok: false, error: String(err?.message) === 'checksum' ? 'checksum' : 'failed' }; }

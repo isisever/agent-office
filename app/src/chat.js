@@ -15,6 +15,7 @@ const STEP_MAX = 2 * 1024 * 1024;   // bytes read per call; the rest comes with 
 const TEXT_MAX = 20000;             // characters of one message
 const DETAIL_MAX = 160;             // characters of a tool call's detail
 
+const VS = require('./voice-say.js');
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
@@ -58,7 +59,9 @@ function userText(s, base) {
   if (/^\[Request interrupted by user/.test(text)) return { ...base, kind: 'note', note: 'interrupted' };
   if (/^\[Image: source: /.test(text)) return null;   // the path Claude Code adds after a pasted image
   if (/^\s*<agent-message\b/.test(text) || /^Another Claude session sent a message:/.test(text)) return { ...base, kind: 'note', note: 'message' };
-  return { ...base, kind: 'user', text: cut(text.trim(), TEXT_MAX) };
+  // v3.170 a voice message carries the hidden [voice-mode] instruction: it is not shown; the item is marked voice
+  const vm = VS.stripVoiceInstruction(text);
+  return { ...base, kind: 'user', text: cut(vm.text.trim(), TEXT_MAX), ...(vm.voice ? { voice: true } : {}) };
 }
 
 /**
@@ -109,7 +112,14 @@ function chatItems(text, { sidechain = false } = {}) {
       absorbed.length = 0;   // a reply came: a later identical prompt is a new one
       content.forEach((b, n) => {
         const k = `${key}:${n}`;
-        if (b?.type === 'text' && String(b.text || '').trim()) out.push({ key: k, at, kind: j.isApiErrorMessage ? 'error' : 'assistant', text: cut(String(b.text).trim(), TEXT_MAX) });
+        if (b?.type === 'text' && String(b.text || '').trim()) {
+          // v3.170 the <say> block is never shown raw: it becomes `say` (the spoken lead line), the rest stays the text
+          // only a closed leading block of a voice turn (the latest user line in this read carried the instruction; none seen: unknown, treated as voice)
+          const lastUser = [...out].reverse().find((o) => o.kind === 'user');
+          const sx = j.isApiErrorMessage || (lastUser && !lastUser.voice) ? { say: '', rest: String(b.text), found: false } : VS.extractSay(b.text);
+          const body = sx.rest.trim() || sx.say;
+          if (body) out.push({ key: k, at, kind: j.isApiErrorMessage ? 'error' : 'assistant', text: cut(body, TEXT_MAX), ...(sx.say && sx.rest.trim() ? { say: sx.say } : {}) });
+        }
         else if (b?.type === 'tool_use') {
           // v3.109 the file a tool worked on (the chat can show it in Finder: main checks it is inside the tab's folder)
           const fp = ['file_path', 'notebook_path'].map((k2) => b.input?.[k2]).find((v) => typeof v === 'string' && v.trim() && v.length <= 4096);

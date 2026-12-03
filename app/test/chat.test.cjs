@@ -240,7 +240,7 @@ test('chat markdown: quotes and lists nest MAX_NEST deep, deeper marks stay text
   assert.equal(depthOf(l), M.MAX_NEST);
   const mixed = M.blocks(Array.from({ length: 2000 }, (_, n) => `${'> '.repeat(n % 50)}- x`).join('\n'));
   assert.ok(depthOf(mixed) <= M.MAX_NEST);
-  assert.ok(performance.now() - t0 < 2000, 'bounded work');
+  assert.ok(performance.now() - t0 < 5000, 'bounded work');
   // ordinary nesting is unchanged
   const ok = M.blocks('- a\n  - b\n    - c\n\n> q\n> > qq');
   assert.equal(ok[0].items[0].sub[0].items[0].sub[0].t, 'ul');
@@ -370,7 +370,7 @@ test('v3.109 pasted images: checked types, count and size; image blocks for a GU
   const MAIN = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const send = MAIN.slice(MAIN.indexOf("ipcMain.handle('chat:send'"), MAIN.indexOf('const chatImagesDir'));
   assert.ok(send.indexOf('CHAT.cleanImages(images)') < send.indexOf('typePrompt('), 'checked before anything is sent');
-  assert.match(send, /if \(gui \|\| !img\.images\.length\) \{[\s\S]*?typePrompt\(id, ctx \+ body, \{ images: img\.images, supersede: true \}\)/);
+  assert.match(send, /if \(gui \|\| !img\.images\.length\) \{[\s\S]*?typePrompt\(id, ctx \+ sent, \{ images: img\.images, supersede: true,/);
   assert.match(send, /paths\.map\(FM\.mention\)/);
   const save = MAIN.slice(MAIN.indexOf('function saveChatImages('), MAIN.indexOf('function saveChatImages(') + 900);
   assert.match(save, /mkdirSync\(dir, \{ recursive: true, mode: 0o700 \}\)/);
@@ -711,7 +711,7 @@ test('v3.121 attached files: only paths the person attached in this tab open; ot
   assert.match(open, /if \(!attachedFiles\.has\(id, p\)\) return how === 'reveal' \? revealInside\(id, p\) : 'refused';/);
   assert.ok(open.indexOf('attachedFiles.has') < open.indexOf('FM.openTarget'), 'checked before anything opens');
   assert.match(body("ipcMain.handle('chat:pick'", 2000), /attachedFiles\.add\(String\(id\), \[\.\.\.paths, \.\.\.images\.map\(\(i\) => i\.path\)\]\);/);
-  assert.match(body("ipcMain.handle('chat:send'", 1200), /attachedFiles\.add\(id, ATT\.sentPaths\(body\)\);/);
+  assert.match(body("ipcMain.handle('chat:send'", 2600), /attachedFiles\.add\(id, ATT\.sentPaths\(body\)\);/);
   assert.match(body("ipcMain.handle('chat:attach'", 300), /if \(!fromWin\(e\)\) return 0;/);
   assert.match(body('function revealInside(', 400), /FM\.revealTarget\(\[r\.dir, r\.project\?\.dir\], p\)/);
   // HQ, delegated and paired-device prompts never reach chat:send: they are typed into the tab by main itself

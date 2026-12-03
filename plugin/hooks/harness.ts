@@ -89,6 +89,15 @@ export function saysNoCheck(message: string) {
   return NO_CHECK.test(message)
 }
 
+/**
+ * A voice-mode turn (the reply starts with <say>) that ends by asking the person to confirm ("Başlayayım mı?",
+ * "Shall I start?", or the release/delete "evet"/"yes" demand) must stop there: no Stop hook may push the loop on.
+ */
+const VOICE_CONFIRM = /^\s*<say>[\s\S]*?(?:başlayayım mı\?|shall i start\?|net bir "evet"|clear "yes")[\s\S]*?<\/say>/iu
+export function isVoiceConfirm(message: string) {
+  return VOICE_CONFIRM.test(message)
+}
+
 // what counts as a code change
 /** Where a loop works: its folder, the project folders, the home folder and the office data folder. */
 export type VerifyPlace = { cwd: string; roots: string[]; home: string; dataDir?: string }
@@ -206,12 +215,12 @@ export function commandWritesCode(command: string, place: VerifyPlace) {
   return targets.some(target => isCodePath(target.path, { ...place, cwd: target.cwd }))
 }
 
-type Gate = { changed: number; verified: number; blockedFor: number; blocks: number }
+type Gate = { changed: number; verified: number; blockedFor: number; blocks: number; voice: boolean; turnFrom: number }
 const gates = new Map<string, Gate>()
 let seq = 0
 const gateOf = (key: string) => {
   let gate = gates.get(key)
-  if (!gate) gates.set(key, (gate = { changed: 0, verified: 0, blockedFor: 0, blocks: 0 }))
+  if (!gate) gates.set(key, (gate = { changed: 0, verified: 0, blockedFor: 0, blocks: 0, voice: false, turnFrom: 0 }))
   return gate
 }
 
@@ -240,16 +249,32 @@ export function verifyBlock(key: string, e: VerifyStop): string | undefined {
   if (!gate || gate.changed === 0 || gate.verified > gate.changed) return undefined
   if (gate.blockedFor === gate.changed || gate.blocks >= VERIFY_BLOCKS_MAX) return undefined
   const message = typeof e.last_assistant_message === 'string' ? e.last_assistant_message : ''
-  if (saysNoCheck(message)) return undefined
+  if (saysNoCheck(message) || isVoiceStop(key, message)) return undefined
   gate.blockedFor = gate.changed
   gate.blocks++
   return VERIFY_REASON
 }
 
 /** A prompt of the person's: the main loop's block count starts afresh (its change set stays). */
-export function verifyPrompt() {
-  const gate = gates.get('')
-  if (gate) gate.blocks = 0
+export function verifyPrompt(text = '') {
+  const gate = gateOf('')
+  gate.blocks = 0
+  gate.voice = text.includes(VOICE_MARK)
+  gate.turnFrom = seq
+}
+
+/** The hidden marker of a voice turn's prompt (app/src/voice-say.js VOICE_INSTRUCTION starts with it). */
+const VOICE_MARK = '[voice-mode]'
+
+/**
+ * True when this stop is a voice confirmation that may end the turn without the verification gate and the finish
+ * guard: the reply asks for the "yes" (isVoiceConfirm), the last prompt of the person's was a voice turn, and no code
+ * changed since that prompt. A typed prompt, or a voice turn that edited code, still goes through both checks.
+ */
+export function isVoiceStop(key: string, message: string) {
+  if (!isVoiceConfirm(message)) return false
+  const gate = gates.get(key)
+  return Boolean(gate && gate.voice && gate.changed <= gate.turnFrom)
 }
 
 /** A subagent that ended: its gate goes. */

@@ -1,0 +1,144 @@
+// Voice conversation, text side (pure, no Electron; tested with node --test app/test/voice-say.test.cjs).
+// The [voice-mode] instruction added to a voice turn, the <say> extractor, the fallback summary and the display strip.
+'use strict';
+
+const SAY_MAX = 350;
+
+/** The instruction appended to every voice-originated message (design voice-conversation.md section 6, spike S4 v3 + "sen"). */
+const VOICE_INSTRUCTION = `[voice-mode] The person is talking to you by voice. The app reads aloud only the <say> part of your reply; the rest stays in the chat as text.
+- Begin every reply with exactly one <say>...</say> block, then put any detail after it as normal text. Never write a second <say>.
+- Inside <say>: at most 2 short sentences and about 30 words, in the language the person used. Plain everyday words, as you would say them to a non-technical colleague: no code, commands, file or folder names, paths, URLs, version numbers, markdown, and no technical words such as agent, build, branch, commit, deploy or repo, even if the person used them (say "the team", "the check", "the live site" instead).
+- In Turkish always address the person informally with "sen", never "siz".
+- Questions and chit-chat: answer directly in <say>; ask for no confirmation.
+- A request that would start work (handing work to the team, changing files, running commands): do not start yet. This overrides the rule against ending a turn with a question. <say> is exactly two sentences: what you understood, then "Başlayayım mı?" / "Shall I start?". Wait for the answer.
+- A request that would release, ship, deploy, publish, or delete, remove or erase anything (even if you would look first): the second sentence is never "Shall I start?" but always 'Bunun için net bir "evet" demen gerekiyor.' / 'I need a clear "yes" to go ahead.' Only an explicit "evet" / "yes" counts; anything else means do not do it.
+- If you do not know something, say so plainly in <say>.`;
+
+/** Hidden tail of a voice message in the transcript: from the marker to the end. */
+const INSTRUCTION_RE = /\n*\[voice-mode\] The person is talking to you by voice\.[\s\S]*$/;
+
+/** The text sent to Claude for a voice turn: the person's words, then the instruction. */
+function withVoiceInstruction(body) {
+  const t = String(body ?? '').trim();
+  return t ? `${t}\n\n${VOICE_INSTRUCTION}` : t;
+}
+
+/** A user message from the transcript without the instruction; `voice` says it had one. */
+function stripVoiceInstruction(text) {
+  const s = String(text ?? '');
+  return INSTRUCTION_RE.test(s) ? { text: s.replace(INSTRUCTION_RE, '').trim(), voice: true } : { text: s, voice: false };
+}
+
+/** Stray say tags anywhere else are dropped (their inner text stays), so neither the chat nor the speech shows raw tags. */
+const stripStray = (x) => x.replace(/<\/?say>/gi, '');
+const LEADING_RE = /^\s*<say>([\s\S]*?)<\/say>/i;   // only a closed block at the very start of the reply
+
+/**
+ * Splits a voice reply: `say` is the text of a closed <say> block at the very start ('' when none), `rest` is the reply
+ * without it. Anything else (a tag mentioned later in the text, an unclosed block) is normal text and is never touched.
+ * @returns {{ say: string, rest: string, found: boolean }}
+ */
+function extractSay(text) {
+  const s = String(text ?? '');
+  const m = LEADING_RE.exec(s);
+  if (!m) return { say: '', rest: stripStray(s), found: false };
+  const say = String(m[1]).replace(/\s+/g, ' ').trim();
+  const rest = stripStray(s.slice(m[0].length)).replace(/^\s+/, '').replace(/\n{3,}/g, '\n\n').trimEnd();
+  return { say, rest, found: true };
+}
+
+/** Plain speakable text: no code, links, paths or markdown. */
+function plainSpeech(text) {
+  return String(text ?? '')
+    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(/`[^`]*`/g, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/https?:\/\/[^\s)]+/gi, ' ')
+    .replace(/(?:^|\s)(?:~|\.{0,2})?(?:\/[\w.@-]+){2,}\/?/g, ' ')
+    .replace(/^\s*\|.*\|\s*$/gm, ' ')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/(\*\*|__|\*|_|~~)/g, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** At most `max` characters, cut at the last sentence end, else the last space, with an ellipsis only in the latter cases. */
+function capSpeech(s, max = SAY_MAX) {
+  if (s.length <= max) return s;
+  const head = s.slice(0, max);
+  const stop = Math.max(head.lastIndexOf('. '), head.lastIndexOf('! '), head.lastIndexOf('? '));
+  if (stop > max * 0.4) return head.slice(0, stop + 1);
+  const sp = head.lastIndexOf(' ');
+  return `${head.slice(0, sp > 0 ? sp : max - 1).replace(/[\s,;:]+$/, '')}…`;
+}
+
+/** The first two sentences of a reply that came without <say>, plain and capped. */
+function fallbackSummary(text) {
+  const plain = plainSpeech(text);
+  if (!plain) return '';
+  const sentences = plain.match(/[^.!?…]+(?:[.!?…]+|$)/g) || [plain];
+  return capSpeech(sentences.slice(0, 2).map((x) => x.trim()).filter(Boolean).join(' '));
+}
+
+/** What to speak for a final reply: the <say> block, else the fallback summary. */
+function speechFor(text) {
+  const { say, found } = extractSay(text);
+  const spoken = found && plainSpeech(say) ? capSpeech(plainSpeech(say)) : fallbackSummary(extractSay(text).rest);
+  return { text: spoken, fromSay: found && Boolean(plainSpeech(say)) };
+}
+
+/** The turn-final `voice:reply` payload: what to speak (`say`) and the reply to show (`text`, tags removed). */
+function replyPayload(chatId, text) {
+  const { rest } = extractSay(text);
+  return { chatId: String(chatId), say: speechFor(text).text, text: rest };
+}
+
+/** The payload for a voice turn that ended without a reply to speak (error, Stop, process exit): the renderer goes back to listening or idle. */
+function errorReplyPayload(chatId) {
+  return { chatId: String(chatId), say: '', text: '', error: true };
+}
+
+/**
+ * Per-chat FIFO of the turns sent and not yet answered, each marked voice or not. A result settles the oldest turn, so the
+ * voice mark belongs to the turn and not to the chat.
+ */
+function createTurnQueue() {
+  const STALE_MS = 10000;   // how long after a Stop the aborted turn's own late `result` is still expected
+  const stale = new Map();  // chat id -> when a Stop released a turn whose `result` may still arrive (that result must not settle a newer turn)
+  const q = new Map();   // chat id -> [{ voice, sink }] (voice = a spoken turn; sink = the phone's ctl-voice sender, null for the desktop orb)
+  const out = (k, e, payload) => ({ payload, sink: e.sink });
+  return {
+    push(id, voice, sink) { const k = String(id); if (!q.has(k)) q.set(k, []); q.get(k).push({ voice: voice === true, sink: typeof sink === 'function' ? sink : null }); },
+    /** A result arrived: { payload, sink } when it settles a voice turn, else null. */
+    settleTurn(id, m) {
+      const k = String(id);
+      const at = stale.get(k);
+      if (at !== undefined) {
+        stale.delete(k);
+        if (Date.now() - at < STALE_MS) return null;   // the late result of a turn Stop already released: it settles nothing
+      }
+      const list = q.get(k);
+      if (!list || !list.length) return null;
+      const e = list.shift();
+      if (!list.length) q.delete(k);
+      if (!e.voice) return null;
+      return out(k, e, m && m.is_error !== true && typeof m.result === 'string' ? replyPayload(k, m.result) : errorReplyPayload(k));
+    },
+    /** Every pending turn ended without a result (Stop, process exit): one { payload, sink } error settle per voice turn. */
+    abortTurns(id, { late = false } = {}) {   // late: a Stop (the process lives on), so the stopped turn's result may still arrive
+      const k = String(id);
+      const list = q.get(k) || [];
+      q.delete(k);
+      if (late && list.length) stale.set(k, Date.now()); else stale.delete(k);
+      return list.filter((e) => e.voice).map((e) => out(k, e, errorReplyPayload(k)));
+    },
+    settle(id, m) { const t = this.settleTurn(id, m); return t ? t.payload : null; },
+    abort(id, o) { return this.abortTurns(id, o).map((t) => t.payload); },
+    pending(id) { return (q.get(String(id)) || []).length; },
+  };
+}
+
+module.exports = { createTurnQueue, errorReplyPayload, replyPayload, SAY_MAX, VOICE_INSTRUCTION, withVoiceInstruction, stripVoiceInstruction, extractSay, plainSpeech, capSpeech, fallbackSummary, speechFor };

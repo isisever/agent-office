@@ -14,7 +14,12 @@ import {
   isVerifyCommand,
   isWritingCommand,
   normalizeError,
+  isVoiceConfirm,
+  isVoiceStop,
   saysNoCheck,
+  verifyNote,
+  verifyPrompt,
+  verifyForget,
 } from '../hooks/harness'
 
 // the harness gates (app contract v3.26): the verification gate before a stop, the same-error reminder and refusal,
@@ -292,4 +297,24 @@ test('a seed with no signals is just the headings; one with many stays under 40 
   expect(factsSeed('p', '2026-10-19', {})).toContain('## Commands')
   const scripts = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`s${i}`, 'echo hi']))
   expect(factsSeed('p', '2026-10-19', { packageJson: JSON.stringify({ scripts }), cargo: '[workspace]', pyproject: '[tool.ruff]\npytest' }).split('\n').length).toBeLessThanOrEqual(41)
+})
+
+test('isVoiceConfirm: a <say> turn that asks "Başlayayım mı?" / "Shall I start?" / the evet demand stops there', () => {
+  expect(isVoiceConfirm('<say>Anladım, ekibe verecegim. Başlayayım mı?</say>')).toBe(true)
+  expect(isVoiceConfirm('<say>I will ship it. I need a clear "yes" to go ahead.</say>\n\nDetails')).toBe(true)
+  expect(isVoiceConfirm('Başlayayım mı?')).toBe(false)
+  expect(isVoiceConfirm('<say>Done.</say> Shall I start? later')).toBe(false)
+})
+
+test('isVoiceStop: only a voice turn that changed no code is exempt from the verify gate and finish guard', () => {
+  const ask = '<say>Anladım. Başlayayım mı?</say>'
+  verifyForget('')   // the shared '' gate is created by every verifyPrompt: start clean and leave nothing behind
+  verifyPrompt('typed question')
+  expect(isVoiceStop('', ask)).toBe(false)
+  verifyPrompt('open it\n\n[voice-mode] The person is talking to you by voice.')
+  expect(isVoiceStop('', ask)).toBe(true)
+  expect(isVoiceStop('', 'Başlayayım mı?')).toBe(false)
+  verifyNote('', 'Write', { file_path: '/work/my-app/a.ts' })
+  expect(isVoiceStop('', ask)).toBe(false)
+  verifyForget('')
 })

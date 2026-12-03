@@ -111,7 +111,7 @@ function validatePair(m) {
 
 const CTL_STATUS = ['working', 'idle', 'approval'];
 /** v3.121 the caps a phone controller and the desktop exchange in their hello: 'sess' = it reads the HQ session (sess-end). */
-const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach', 'sleep', 'sess-older', 'workers-today', 'workers-closed', 'sess-close-op', 'closed-rows', 'sess-agent', 'pins', 'stop-ops', 'members', 'new-session'];   // 'push': the desktop accepts push-token / push-off / app-state; v3.207 'sess-older': the desktop pages a session's older messages (sess-older → sess-older-items)
+const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach', 'sleep', 'sess-older', 'workers-today', 'workers-closed', 'sess-close-op', 'closed-rows', 'sess-agent', 'pins', 'stop-ops', 'members', 'new-session', 'voice'];   // 'push': the desktop accepts push-token / push-off / app-state; v3.207 'sess-older': the desktop pages a session's older messages (sess-older → sess-older-items)
 const CTL_HQ_STATUS = ['queued', 'delivered', 'rejected'];
 const CTL_REASONS = ['not-allowed', 'rate-limited', 'empty', 'too-large', 'not-text', 'no-hq', 'busy', 'offline', 'failed'];
 const CTL_PROJECTS = 50;
@@ -350,7 +350,7 @@ function validateCtl(m) {
       return { t: 'ctl-proj', id: m.id, project: m.project };
     }
     case 'ctl-send':        // phone → desktop
-      return isId(m.id) && isId(m.project) && typeof m.text === 'string' && m.text.length <= MAX_COMMAND * 4 && (m.attachments === undefined || (Array.isArray(m.attachments) && m.attachments.length > 0 && m.attachments.length <= 3 && m.attachments.every(isId))) ? { t: 'ctl-send', id: m.id, project: m.project, text: m.text, ...(m.fresh === true ? { fresh: true } : {}), ...(isId(m.member) ? { member: m.member } : {}), ...(isId(m.sid) ? { sid: m.sid } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) } : null;
+      return isId(m.id) && isId(m.project) && typeof m.text === 'string' && m.text.length <= MAX_COMMAND * 4 && (m.attachments === undefined || (Array.isArray(m.attachments) && m.attachments.length > 0 && m.attachments.length <= 3 && m.attachments.every(isId))) ? { t: 'ctl-send', id: m.id, project: m.project, text: m.text, ...(m.fresh === true ? { fresh: true } : {}), ...(isId(m.member) ? { member: m.member } : {}), ...(isId(m.sid) ? { sid: m.sid } : {}), ...(m.voice === true ? { voice: true } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) } : null;
     // --- cap 'attach': a phone uploads a file in frames, then a ctl-send names it by id (answered by ctl-acks with op 'attach')
     case 'ctl-attach-begin':
       return isId(m.id) && typeof m.name === 'string' && m.name.length > 0 && m.name.length <= 1024 && isInt(m.size) && typeof m.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(m.sha256)
@@ -403,6 +403,9 @@ function validateCtl(m) {
       return isInt(m.at) && Array.isArray(m.reqs) && m.reqs.length <= 8
         && m.reqs.every((r) => r && isId(r.id) && isStr(r.profile, 64) && (r.kind === 'code' || r.kind === 'password') && isInt(r.expiresAt))
         ? { t: 'ctl-vpn-state', at: m.at, reqs: m.reqs.map((r) => ({ id: r.id, profile: r.profile, kind: r.kind, expiresAt: r.expiresAt })) } : null;
+    case 'ctl-voice':       // desktop → phone (cap 'voice', v3.214): the spoken reply of a ctl-send sent with voice: true
+      return isId(m.project) && typeof m.say === 'string' && typeof m.text === 'string'
+        ? { t: 'ctl-voice', project: m.project, say: m.say.slice(0, 1000), text: m.text.slice(0, 4000) } : null;
     case 'ctl-ack':         // desktop → phone: the result of ctl-send / ctl-answer / ctl-stop
       return isId(m.id) && CTL_ACK_OPS.includes(m.op) && CTL_ACK.includes(m.status) && (m.reason == null || CTL_ACK_REASONS.includes(m.reason))
         ? { t: 'ctl-ack', id: m.id, op: m.op, status: m.status, ...(m.reason ? { reason: m.reason } : {}), ...(m.waiting === true ? { waiting: true } : {}) } : null;

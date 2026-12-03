@@ -11,5 +11,7 @@
     "skipLibCheck": true,
     "types": []
   },
-  "include": ["*.js", "*.d.ts", "../src/office/core.mjs"]
+  "include": ["*.js", "*.d.ts", "../src/office/core.mjs"],
+  // a CommonJS preload (Node and Electron types): checked by ESLint only; its require() pulls Node types into this renderer project
+  "exclude": ["rd-preload.js"]
 }

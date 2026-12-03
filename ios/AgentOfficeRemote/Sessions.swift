@@ -506,6 +506,7 @@ struct SessionView: View {
   var initialMember: String? = nil   // the Team section: start with this member preselected in "Who?"
   var teamMember: TeamMember? = nil   // a team chat (project id "team:<staffId>"): the header shows the member
   var startsNew = false   // the "New message to this project" card: a send starts a new session
+  @StateObject private var voice = VoiceConversation()
   @State private var composerRequest = ComposerRequest()
   @State private var seededMember = false   // initialMember is applied once, so a later "Me" choice sticks
   @State private var memberId: String?   // nil = "Me"; the "Who?" choice of the New message screen
@@ -710,9 +711,12 @@ struct SessionView: View {
   }
 
   private var composer: some View {
+    VStack(alignment: .leading, spacing: Space.xs) {
+    if teamMember == nil { VoiceConversationBar(voice: voice, link: link, project: projectId, sid: followMain ? nil : sid) }
     ComposerBar(placeholder: teamMember.map { LocalizedStringKey("Message \($0.name)") } ?? "Message this project", canSendExtra: link.isOnline, busy: link.busy.contains("send:\(projectId)"), uploads: link.uploads(for: projectId), request: $composerRequest) { text, files in
       // the picked session gets the message (the desktop routes it to the tab running that session)
       link.sendToProject(projectId, text, fresh: startsNew && !sentFresh, attachments: files, sid: followMain ? nil : sid, member: startsNew && !sentFresh ? pickerMembers.first { $0.id == memberId }?.id : nil)
+    }
     }
   }
 

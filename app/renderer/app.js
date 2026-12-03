@@ -1,6 +1,7 @@
 // Wires everything together: sidebar (projects, accounts), per-project terminal(s) (tabs, v3.0), office and theme colors.
 import { mountTerminal, pasteIntoFocused } from './terminal.js';
 import { mountChat } from './chat.js';
+import { endConversationFor } from './voice-conversation.js';
 import { fallbackNote, clearsFallback } from '../src/chat-fallback.mjs';
 import { mountSidebar } from './sidebar.js';
 import { shownOrder } from '../src/project-groups.mjs';
@@ -457,7 +458,7 @@ let shownId; // visible terminal; focus/resize only when it changes
 let shownSent; // last tab told to main (pty:shown): main types a routine into HQ only when HQ is not on screen
 function showActive() {
   const visible = activePty();
-  for (const [id, p] of panes) p.el.hidden = id !== visible;
+  for (const [id, p] of panes) { p.el.hidden = id !== visible; if (p.el.hidden) endConversationFor(id); }   // a pane that becomes hidden ends its voice conversation
   $('empty').hidden = projects.length > 0;
   renderTabs();
   // the shown tab always runs: a sleeping claude starts (and continues its session)
