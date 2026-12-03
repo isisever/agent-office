@@ -9,7 +9,7 @@ const { createTurnQueue } = require('../src/voice-say.js');
 test('a phone voice turn carries its sink through the one FIFO queue and settles exactly once', () => {
   const q = createTurnQueue(); const sink = () => {};
   q.push('c1', true, sink);
-  const t = q.settleTurn('c1', { type: 'result', result: 'Done.' });
+  const t = q.settleTurn('c1', { type: 'result', result: '<say>Done.</say>' });
   assert.equal(t.sink, sink);
   assert.equal(t.payload.say, 'Done.');
   assert.equal(q.settleTurn('c1', { type: 'result', result: 'again' }), null);
@@ -29,9 +29,9 @@ test('an error result and an abort settle with an error payload for the sink (ma
 test('turns settle in order: a typed turn between two phone turns does not steal a reply', () => {
   const q = createTurnQueue(); const s1 = () => {}; const s2 = () => {};
   q.push('c1', true, s1); q.push('c1', false); q.push('c1', true, s2);
-  assert.equal(q.settleTurn('c1', { result: 'a' }).sink, s1);
+  assert.equal(q.settleTurn('c1', { result: '<say>a</say>' }).sink, s1);
   assert.equal(q.settleTurn('c1', { result: 'b' }), null);
-  assert.equal(q.settleTurn('c1', { result: 'c' }).sink, s2);
+  assert.equal(q.settleTurn('c1', { result: '<say>c</say>' }).sink, s2);
 });
 
 test('a refused turn tells its sink at once; a throwing sink is contained', () => {
