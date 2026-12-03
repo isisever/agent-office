@@ -1687,7 +1687,20 @@
       "setup.relaunch": "Açtıktan sonra Agent Office'ten çıkıp yeniden aç (macOS izni yeniden başlatmadan sonra uygular).",
       "setup.open": "Sistem Ayarları'nı aç",
       "setup.relaunchBtn": "Şimdi yeniden başlat",
-      "setup.later": "Sonra"
+      "setup.later": "Sonra",
+      "viewer.connecting": "Bağlanıyor…",
+      "viewer.waiting": "Video bekleniyor…",
+      "viewer.connected": "Bağlandı",
+      "viewer.clipOn": "Pano: açık",
+      "viewer.clipOff": "Pano: kapalı",
+      "viewer.disconnect": "Bağlantıyı kes",
+      "viewer.errorNoConfig": "Uzak makine ekran paylaşımını başlatmadı. Orada Agent Office’in açık olduğundan emin ol ve tekrar dene.",
+      "viewer.errorNoFrame": "Uzak makineden görüntü gelmedi. Uzak makinede Agent Office'in ekran kaydı izni olduğundan emin ol.",
+      "viewer.errorDecoder": "Bu bilgisayar uzak ekran videosunu çözemiyor.",
+      "viewer.errorConnect": "Uzak makineye bağlanılamadı.",
+      "viewer.errorHost": "Uzak makine bir hata bildirdi.",
+      "viewer.reasonCapture": "Uzak makine ekranını yakalayamadı. Orada Agent Office’in ekran kaydı izni olduğunu kontrol et.",
+      "viewer.title": "Uzak masaüstü"
     }
   },
   "auth": {

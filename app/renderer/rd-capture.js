@@ -3,17 +3,29 @@
 'use strict';
 let encoder = null; let forceKey = true; let reader = null;
 window.rd.on('rd:cap-kf', () => { forceKey = true; });
-window.rd.on('rd:cap-start', async ({ sourceId, maxFps, idleMs = 1000, bitrate }) => {
+const report = (stage, e) => { const message = e && e.name ? `${e.name}: ${e.message}` : String(e?.message || e); try { window.rd.send('rd:cap-error', { stage, message }); } catch { /* bridge gone */ } };
+const note = (event, fields) => { try { window.rd.send('rd:cap-log', event, fields); } catch { /* bridge gone */ } };
+window.rd.on('rd:cap-start', async (opts) => {
+  try { await capture(opts); } catch (e) { report(stage, e); }
+});
+let stage = 'start';
+async function capture({ sourceId, maxFps, idleMs = 1000, bitrate }) {
+  stage = 'getUserMedia';
   const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: /** @type {any} */ ({ mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: sourceId, maxFrameRate: maxFps } }) });
   const track = stream.getVideoTracks()[0];
+  if (!track) throw new Error('no video track');
   const { width, height } = track.getSettings();
+  note('getUserMedia-ok', { width, height, label: String(track.label || '').slice(0, 60) });
+  stage = 'encoder';
   const w = width & ~1; const h = height & ~1;
-  /** @type {any[]} */ const tries = [{ codec: 'avc1.640033', avc: { format: 'annexb' }, hardwareAcceleration: 'prefer-hardware' }, { codec: 'avc1.640033', avc: { format: 'annexb' } }, { codec: 'vp8' }];
+  /** @type {any[]} */ const tries = [{ codec: 'avc1.640033', avc: { format: 'annexb' }, hardwareAcceleration: 'prefer-hardware' }, { codec: 'avc1.640033', avc: { format: 'annexb' } }, { codec: 'avc1.42E01F', avc: { format: 'annexb' } }, { codec: 'vp8' }];
   /** @type {any} */ let chosen = null;
-  for (const t of tries) { /** @type {any} */ const cfg = { ...t, width: w, height: h, bitrate, framerate: maxFps, latencyMode: 'realtime' }; try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) { chosen = cfg; break; } } catch { /* next */ } }
+  for (const t of tries) { /** @type {any} */ const cfg = { ...t, width: w, height: h, bitrate, framerate: maxFps, latencyMode: 'realtime' }; try { const ok = (await VideoEncoder.isConfigSupported(cfg)).supported; note('encoder-probe', { codec: t.codec, hw: t.hardwareAcceleration || 'default', supported: ok }); if (ok) { chosen = cfg; break; } } catch (e) { note('encoder-probe', { codec: t.codec, error: String(e?.message || e) }); } }
   if (!chosen) throw new Error('no encoder');
-  encoder = new VideoEncoder({ output: (chunk) => { const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); window.rd.send('rd:cap-chunk', chunk.type === 'key', chunk.timestamp, b); }, error: (e) => console.error('encoder', e) });
+  encoder = new VideoEncoder({ output: (chunk) => { const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); window.rd.send('rd:cap-chunk', chunk.type === 'key', chunk.timestamp, b); }, error: (e) => { console.error('encoder', e); report('encoder-runtime', e); } });
   encoder.configure(chosen);
+  note('encoder-chosen', { codec: chosen.codec, hw: chosen.hardwareAcceleration || 'default', w, h });
+  stage = 'capture';
   window.rd.send('rd:cap-config', { codec: chosen.codec, w, h });
   console.log(`rd capture encoder: ${chosen.codec} hardware=${chosen.hardwareAcceleration === 'prefer-hardware' ? 'preferred' : 'software'} ${w}x${h} bitrate=${Math.round(bitrate)} fps<=${maxFps}`);   // debug: which encoder tier was chosen
   reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
@@ -32,4 +44,4 @@ window.rd.on('rd:cap-start', async ({ sourceId, maxFps, idleMs = 1000, bitrate }
     const key = forceKey || n % 90 === 0; forceKey = false; n++;
     encoder.encode(frame, { keyFrame: key }); frame.close();
   }
-});
+}

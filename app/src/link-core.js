@@ -112,7 +112,7 @@ class RateLimiter {
 const STATUS = ['working', 'idle', 'approval'];
 const CMD_STATUS = ['queued', 'delivered', 'rejected'];
 const RD_DENY_REASONS = ['not-allowed', 'paused', 'busy', 'no-screen-permission', 'no-accessibility', 'locked', 'off', 'rate-limited'];
-const RD_END_REASONS = ['user', 'host-user', 'removed', 'offline', 'idle', 'error', 'revoked'];
+const RD_END_REASONS = ['user', 'host-user', 'removed', 'offline', 'idle', 'error', 'revoked', 'capture-failed'];
 const rdDim = (n) => (Number.isInteger(n) && n >= 0 && n <= 16384 ? n : 0);
 const REASONS = ['cancelled', 'not-allowed', 'unknown-project', 'engine', 'not-running', 'too-large', 'empty', 'not-text', 'rate-limited', 'queue-full', 'expired', 'removed', 'logged-out', 'offline', 'no-report', 'locked', 'stopped-here'];   // v3.35 reasons go only to peers with cap 'report'
 

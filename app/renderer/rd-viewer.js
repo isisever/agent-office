@@ -2,14 +2,27 @@
 'use strict';
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('c')); const ctx = canvas.getContext('2d'); const statusEl = document.getElementById('status');
 let decoder = null; let needKey = true;
-document.getElementById('disc').addEventListener('click', () => window.rd.send('rd:view-disconnect'));
-window.rd.on('rd:view-config', (cfg) => {
+let S = {};   // localized strings from the main process (ready payload)
+const tr = (k, fb) => S[k] || fb;
+const discBtn = document.getElementById('disc');
+discBtn.addEventListener('click', () => window.rd.send('rd:view-disconnect'));
+const rdLog = (event, fields) => window.rd.send('rd:view-log', event, fields || {});
+let lastCfgKey = '';
+let failed = false;
+window.rd.on('rd:view-config', async (cfg) => {
+  const key = `${cfg.codec}|${cfg.w}|${cfg.h}`;
+  if (key === lastCfgKey && decoder) return;   // the host re-sends the config on every keyframe request: never reset for an identical one
+  let supported = false;
+  try { supported = Boolean((await VideoDecoder.isConfigSupported({ codec: cfg.codec, codedWidth: cfg.w, codedHeight: cfg.h })).supported); } catch { supported = false; }
+  if (!supported) { failed = true; rdLog('decoder-unsupported', { codec: cfg.codec }); statusEl.textContent = tr('errorDecoder', 'This computer cannot decode the remote screen video.'); return; }
+  lastCfgKey = key;
   canvas.width = cfg.w; canvas.height = cfg.h;
   decoder?.close?.();
-  decoder = new VideoDecoder({ output: (f) => { ctx.drawImage(f, 0, 0, canvas.width, canvas.height); f.close(); statusEl.textContent = 'Connected'; }, error: () => { needKey = true; window.rd.send('rd:view-kf'); } });
+  decoder = new VideoDecoder({ output: (f) => { ctx.drawImage(f, 0, 0, canvas.width, canvas.height); f.close(); if (!failed) statusEl.textContent = tr('connected', 'Connected'); }, error: (e) => { rdLog('decoder-error', { msg: String(e?.message || e) }); needKey = true; window.rd.send('rd:view-kf'); } });
   decoder.configure({ codec: cfg.codec, optimizeForLatency: true, hardwareAcceleration: 'prefer-hardware' });
   needKey = true; window.rd.send('rd:view-kf'); canvas.focus();
 });
+window.rd.on('rd:view-error', (e) => { failed = true; const k = { 'no-config': 'errorNoConfig', 'no-frame': 'errorNoFrame', host: 'errorHost' }[e?.code]; statusEl.textContent = (k && tr(k, '')) || e?.detail || tr('errorConnect', 'Could not connect'); if (e?.code === 'host' && e.detail) statusEl.textContent = e.detail; });
 window.rd.on('rd:view-chunk', (key, ts, data) => {
   if (!decoder || decoder.state !== 'configured') return;
   if (needKey && !key) return; needKey = false;
@@ -38,7 +51,13 @@ canvas.addEventListener('blur', () => {
 // Clipboard switch in the toolbar: off stops both directions for this session (the main process enforces it).
 let clipOn = true; let clipAvail = true;
 const clipBtn = document.getElementById('clip');
-const showClip = () => { clipBtn.textContent = clipOn ? 'Clipboard: on' : 'Clipboard: off'; };
+const showClip = () => { clipBtn.textContent = clipOn ? tr('clipOn', 'Clipboard: on') : tr('clipOff', 'Clipboard: off'); };
 clipBtn.addEventListener('click', () => { clipOn = !clipOn && clipAvail; showClip(); window.rd.send('rd:view-clip-enabled', clipOn); canvas.focus(); });
 // The real initial state comes from the main process: the viewer's wish combined with the host's grant.
-window.rd.on('rd:view-ready', (st) => { clipOn = st?.clip !== false; clipAvail = st?.clipAvail !== false; /** @type {any} */ (clipBtn).disabled = !clipAvail; showClip(); });
+window.rd.on('rd:view-ready', (st) => {
+  S = st?.strings || {};
+  if (S.title) document.title = S.title;
+  discBtn.textContent = tr('disconnect', 'Disconnect');
+  if (!failed && !decoder) statusEl.textContent = tr('waiting', 'Waiting for video…');
+  clipOn = st?.clip !== false; clipAvail = st?.clipAvail !== false; /** @type {any} */ (clipBtn).disabled = !clipAvail; showClip(); });
+window.rd.send('rd:view-page-ready');
