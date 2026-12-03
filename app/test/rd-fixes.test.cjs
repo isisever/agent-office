@@ -131,7 +131,7 @@ test('audit file is rd-audit.jsonl, mode 0600, JSON lines, rotated at the size l
   const audit = auditLogger(dir, 300);
   for (let i = 0; i < 10; i++) audit('end', { id: `i${i}`, bytesOut: 123, clipOut: 1 });
   const f = path.join(dir, 'rd-audit.jsonl');
-  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(f).mode & 0o777, 0o600);   // NTFS has no POSIX mode bits
   assert.ok(fs.existsSync(`${f}.1`), 'rotated');
   for (const l of fs.readFileSync(f, 'utf8').trim().split('\n')) assert.equal(JSON.parse(l).ev, 'end');
   assert.ok(fs.statSync(f).size < 600);
