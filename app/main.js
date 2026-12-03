@@ -38,7 +38,8 @@ const CHAT = require('./src/chat.js');
 const VOICE_SAY = require('./src/voice-say.js');
 const voiceTurns = VOICE_SAY.createTurnQueue();   // per chat: the turns sent and not yet answered, each marked voice or not (the mark belongs to the turn)
 const VOICE_TURN = require('./src/voice-turn.js');
-const TERM_VOICE = require('./src/term-voice.js').createTermVoice({
+const TERM_VOICE_MOD = require('./src/term-voice.js');
+const TERM_VOICE = TERM_VOICE_MOD.createTermVoice({
   stateOf: (id) => tabLive(id), lastAnswer: (id) => tabLastAnswer(id), speak: (text) => VOICE_SAY.replyPayload('', text),
   deliver: (id, sink, payload) => dispatchVoiceReply({ sink, payload: payload ? { ...payload, chatId: String(id) } : VOICE_SAY.errorReplyPayload(id) }),
 });   // a voice message to a terminal tab settles when the tab goes idle (src/term-voice.js)
@@ -7284,7 +7285,7 @@ function chatSend(id, text, images, opts) {
     const sent = voiceTurn ? VOICE_SAY.withVoiceInstruction(body) : body;
     if (!typePrompt(id, ctx + sent, { images: img.images, supersede: true, voice: voiceTurn, voiceSay: voiceTurn ? opts.voiceSay : null })) return 'not-running';   // v3.166 only the person's composer supersedes open cards; typePrompt pushes the turn mark
     if (ctx) bashPending.delete(id);
-    if (!gui && opts && opts.voice === true) TERM_VOICE.start(id, opts.voiceSay);   // a terminal tab: its reply is spoken when the tab next goes idle
+    if (TERM_VOICE_MOD.wantsTermVoice(gui, opts)) TERM_VOICE.start(id, opts.voiceSay);   // a terminal tab: its reply is spoken when the tab next goes idle
     boardNoteRequest(id, r, body);
     return 'ok';
   }
@@ -7609,7 +7610,7 @@ ipcMain.handle('studio:runningCount', (e, projectId) => {
 });
 // the voice conversation's think-timeout: the turn is given up on, so its queued mark goes (nothing is interrupted)
 ipcMain.handle('chat:abortVoice', (_e, id) => {
-  dispatchVoiceReplies(voiceTurns.abortTurns(String(id), { late: true }));
+  voiceTurns.abandonVoice(String(id));   // its late result is consumed silently; other queued marks stay
   TERM_VOICE.abort(id);
   return 'ok';
 });
