@@ -2081,3 +2081,6 @@ body.studio.studio-board .hq-orders { display: none; }
 .chat-member-av { display: inline-flex; flex: 0 0 auto; }
 .chat-member-name { font-weight: 600; }
 .chat-member-role { opacity: .65; font-size: 0.9em; }
+#studio-sidebar .st-connect { flex: none; margin-left: 6px; padding: 1px 8px; font-size: 10.5px; }
+#studio-sidebar .st-connect:disabled { opacity: .45; cursor: not-allowed; }
+#studio-sidebar .st-device-wrap .st-warn { color: var(--st-amber, #d9a441); padding: 0 10px 4px 30px; }
