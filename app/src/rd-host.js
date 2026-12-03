@@ -57,7 +57,9 @@ async function startCapture({ stream, electron, input = inputStub, onEnd, onErro
   const wid = win.webContents.id;
   const limiter = new R.InputLimiter();
   let inputN = 0; let inputDropped = 0;
-  const statsTimer = setInterval(() => { if (inputN || inputDropped) log('host', 'input-stats', { perSec: Math.round(inputN / 2), dropped: inputDropped }); inputN = 0; inputDropped = 0; }, 2000); statsTimer.unref?.();
+  const statsTimer = setInterval(() => { if (inputN || inputDropped) log('host', 'input-stats', { perSec: Math.round(inputN / 2), dropped: inputDropped }); inputN = 0; inputDropped = 0; const g = gov.takeStats(); if (sentChunks > 4 || g.dropped || gov.isWaiting()) {   // an idle screen sends about one chunk a second: not worth a log line
+ log('host', 'send-stats', { chunksPerSec: Math.round(sentChunks / 2), kbps: Math.round(sentBytes * 8 / 2000), queuedMaxKB: Math.round(g.queuedMax / 1024), droppedBackpressure: g.dropped, waitingKey: gov.isWaiting() }); } sentChunks = 0; sentBytes = 0; }, 2000); statsTimer.unref?.();
+  const gov = R.createSendGovernor(); let sentChunks = 0; let sentBytes = 0;
   let stopped = false; let lastKf = 0; let lastCfg = null; let chunks = 0; let chunkBytes = 0;
   let cfgTimer = null;
   const mine = (e) => e.sender.id === wid;
@@ -71,18 +73,23 @@ async function startCapture({ stream, electron, input = inputStub, onEnd, onErro
   };
   const onCapErr = (e, info) => { if (mine(e)) fail(String(info?.stage || 'unknown'), String(info?.message || '')); };
   const onCapLog = (e, event, fields) => { if (mine(e)) log('host', String(event), fields && typeof fields === 'object' ? fields : {}); };
+  const requestKey = () => { const now = Date.now(); if (now - lastKf >= KF_MIN_MS) { lastKf = now; try { win.webContents.send('rd:cap-kf'); } catch { /* window gone */ } } };
   const onChunk = (e, key, ts, data) => {
     if (!mine(e) || stopped) return;
     if (chunks++ === 0) log('host', 'first-frame-sent', { key: Boolean(key), bytes: data?.byteLength || 0 });
     chunkBytes += data?.byteLength || 0;
+    const d = gov.decide(Boolean(key), typeof stream.queued === 'function' ? stream.queued() : 0);
+    if (d.wantKey) requestKey();
+    if (!d.send) return;   // transport behind: drop the delta, the next keyframe heals
+    sentChunks++; sentBytes += data?.byteLength || 0;
     const head = Buffer.alloc(9); head[0] = key ? 1 : 0; head.writeDoubleBE(Number(ts) || 0, 1);
-    try { stream.send(R.FRAME.VIDEO_CHUNK, Buffer.concat([head, Buffer.from(data)])); } catch { /* frame too large: dropped, next keyframe heals */ }
+    try { stream.send(R.FRAME.VIDEO_CHUNK, Buffer.concat([head, Buffer.from(data)])); } catch { gov.markBroken(); requestKey(); /* frame too large or stream busy: dropped, next keyframe heals */ }
   };
   ipcMain.on('rd:cap-config', onCfg); ipcMain.on('rd:cap-chunk', onChunk); ipcMain.on('rd:cap-error', onCapErr); ipcMain.on('rd:cap-log', onCapLog);
   stream.onFrame((f) => {
     if (stopped) return;
     if (f.type === R.FRAME.INPUT) { inputN++; if (!limiter.take()) { inputDropped++; return; } const evt = R.unpackInput(Buffer.from(f.payload)); if (evt) { try { input.onInputEvent(evt); } catch (e) { console.error('rd input:', e.message); } } }
-    else if (f.type === R.FRAME.KF_REQUEST) { if (lastCfg) { try { stream.send(R.FRAME.VIDEO_CONFIG, lastCfg); } catch { /* closed */ } } const now = Date.now(); if (now - lastKf >= KF_MIN_MS) { lastKf = now; win.webContents.send('rd:cap-kf'); } }
+    else if (f.type === R.FRAME.KF_REQUEST) { if (lastCfg) { try { stream.send(R.FRAME.VIDEO_CONFIG, lastCfg); } catch { /* closed */ } } requestKey(); }
     else if (f.type === R.FRAME.CLIP) { const text = Buffer.from(f.payload).toString('utf8'); try { input.onClipboard(text); } catch (e) { console.error('rd clip:', e.message); } }
   });
   await win.loadFile(path.join(RENDERER, 'rd-capture.html'));

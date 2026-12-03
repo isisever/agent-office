@@ -11,6 +11,17 @@ const END_FRAME = 0x31;           // rd-core FRAME.END
 const END_FLUSH_MS = 400;
 const IDLE_MS = 30 * 60 * 1000;  // no frame from the controller for 30 min ends the session
 
+/**
+ * Frame writer for a socket plus the bytes handed to it that it has not yet flushed. The hyperdht secret-stream socket is
+ * a streamx Duplex: it has no writableLength, but streamx keeps the unflushed byte count in _writableState.buffered.
+ */
+function frameWriter(sock) {
+  return {
+    send: (type, payload) => sock.write(packFrame(type, payload)),
+    queued: () => Number(sock._writableState?.buffered ?? sock.writableLength) || 0,
+  };
+}
+
 /** Controlled side. → { server: hex, token: hex, close() }. onStream(frames emitter) gets { send(type, payload), onFrame, close }. */
 async function hostStream({ dht, controllerPub, onSession, onClose, onExpire, onIdle, onReject, tokenMs = TOKEN_MS, idleMs = IDLE_MS }) {
   const kp = dht.constructor.keyPair ? dht.constructor.keyPair(crypto.randomBytes(32)) : null;
@@ -41,7 +52,8 @@ async function hostStream({ dht, controllerPub, onSession, onClose, onExpire, on
         if (!authed) {   // the first 32 bytes must be the proof; wrong or late = close (and the token is spent)
           if (dead || chunk.length < 32 || !checkProof(token, controllerPub, serverPub, chunk.subarray(0, 32))) { used = true; const why = dead ? 'token-expired' : chunk.length < 32 ? 'short-proof' : 'bad-proof'; try { onReject?.(why); } catch { /* ignore */ } return endSock(sock, 'auth'); }
           authed = true; used = true; clearTimeout(timer); clearTimeout(expiry); bump();
-          onSession({ send: (type, payload) => sock.write(packFrame(type, payload)), onFrame: (fn) => handlers.push(fn), close: () => { if (!ending.has(sock)) sock.destroy(); }, end: (reason) => endSock(sock, reason) });
+          const fw = frameWriter(sock);
+          onSession({ send: fw.send, queued: fw.queued, onFrame: (fn) => handlers.push(fn), close: () => { if (!ending.has(sock)) sock.destroy(); }, end: (reason) => endSock(sock, reason) });
           chunk = chunk.subarray(32);
           if (!chunk.length) return;
         }
@@ -66,4 +78,4 @@ async function connectStream({ dht, keyPair, server, token }) {
   sock.on('error', () => {});
   return { send: (type, payload) => sock.write(packFrame(type, payload)), onFrame: (fn) => handlers.push(fn), onClose: (fn) => sock.on('close', fn), close: () => sock.destroy() };
 }
-module.exports = { hostStream, connectStream };
+module.exports = { hostStream, connectStream, frameWriter };

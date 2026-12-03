@@ -100,4 +100,26 @@ class RdSession {
   constructor(id, role) { this.id = id; this.role = role; this.state = 'idle'; this.reason = null; }
   to(next, reason) { if (!NEXT[this.state].includes(next)) return false; this.state = next; if (reason) this.reason = reason; return true; }
 }
-module.exports = { FRAME, INPUT, MAX_FRAME_BYTES, MAX_CLIP_BYTES, MAX_CLIP_TEXT_BYTES, IDLE_REPEAT_MS, MAX_INPUT_PER_SEC, COORD_MAX, packFrame, FrameReader, packInput, unpackInput, normalizePoint, denormalizePoint, InputLimiter, tokenProof, checkProof, keyCodeFor, RdSession };
+/**
+ * Host-side send governor. When the transport cannot keep up (socket write queue above maxQueued bytes) video is dropped
+ * instead of buffered: a queue of seconds of video is seconds of latency. Deltas are skipped until the next keyframe,
+ * because a delta after a dropped one cannot be decoded. Keyframes always go out. decide() returns
+ * { send, wantKey }: wantKey asks the caller to have the encoder produce a keyframe (the caller rate-limits it).
+ */
+function createSendGovernor(maxQueued = 512 * 1024) {
+  let waitKey = false; const stats = { dropped: 0, queuedMax: 0 };
+  return {
+    decide(isKey, queued) {
+      if (queued > stats.queuedMax) stats.queuedMax = queued;
+      if (isKey) { waitKey = false; return { send: true, wantKey: false }; }
+      if (waitKey || queued > maxQueued) { stats.dropped++; waitKey = true; return { send: false, wantKey: queued <= maxQueued }; }
+      return { send: true, wantKey: false };
+    },
+    isWaiting() { return waitKey; },
+    /** A send failed: the viewer lost a chunk, so wait for the next keyframe. */
+    markBroken() { waitKey = true; },
+    /** Counters since the last call (then reset). */
+    takeStats() { const s = { ...stats }; stats.dropped = 0; stats.queuedMax = 0; return s; },
+  };
+}
+module.exports = { createSendGovernor, FRAME, INPUT, MAX_FRAME_BYTES, MAX_CLIP_BYTES, MAX_CLIP_TEXT_BYTES, IDLE_REPEAT_MS, MAX_INPUT_PER_SEC, COORD_MAX, packFrame, FrameReader, packInput, unpackInput, normalizePoint, denormalizePoint, InputLimiter, tokenProof, checkProof, keyCodeFor, RdSession };
