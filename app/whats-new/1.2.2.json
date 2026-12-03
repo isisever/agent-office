@@ -1,0 +1,29 @@
+{
+  "version": "1.2.2",
+  "items": [
+    {
+      "id": "voice-reply-reconnect",
+      "experience": "both",
+      "title": {
+        "en": "Phone voice replies survive a reconnect",
+        "tr": "Telefondaki sesli yanıtlar bağlantı yenilense de okunuyor"
+      },
+      "body": {
+        "en": "Voice replies on your phone are now spoken even if the phone link reconnects mid-message, and the phone no longer hangs at \"Thinking…\".",
+        "tr": "Telefon bağlantısı mesajın ortasında yeniden bağlansa bile sesli yanıtlar artık okunuyor; telefon da \"Düşünüyor…\" ekranında takılmıyor."
+      }
+    },
+    {
+      "id": "remote-desktop-errors",
+      "experience": "both",
+      "title": {
+        "en": "Clearer remote desktop errors and recovery",
+        "tr": "Uzak masaüstünde daha net hatalar ve toparlanma"
+      },
+      "body": {
+        "en": "When the other machine can't share its screen, remote desktop now shows a clear error in your language instead of a black \"Connecting…\" window. It also recovers from decode errors and logs diagnostics to link/rd-debug.log.",
+        "tr": "Karşı makine ekranını paylaşamadığında uzak masaüstü artık siyah bir \"Bağlanıyor…\" penceresi yerine kendi dilinde net bir hata gösteriyor. Çözümleme hatalarından da toparlanıyor ve tanılama kayıtlarını link/rd-debug.log dosyasına yazıyor."
+      }
+    }
+  ]
+}
