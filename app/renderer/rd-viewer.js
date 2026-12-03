@@ -25,7 +25,7 @@ window.rd.on('rd:view-config', async (cfg) => {
 window.rd.on('rd:view-error', (e) => { failed = true; const k = { 'no-config': 'errorNoConfig', 'no-frame': 'errorNoFrame', closed: 'errorClosed', host: 'errorHost' }[e?.code]; statusEl.textContent = (k && tr(k, '')) || e?.detail || tr('errorConnect', 'Could not connect'); if (e?.code === 'host' && e.detail) statusEl.textContent = e.detail; });
 window.rd.on('rd:view-chunk', (key, ts, data) => {
   if (!decoder || decoder.state !== 'configured') return;
-  if (needKey && !key) return; needKey = false;
+  if (needKey && !key) { requestKeyframe(); return; } needKey = false;   // throttled retry: a swallowed request can never freeze the video
   if (decoder.decodeQueueSize > MAX_DECODE_QUEUE && !key) { dropped++; needKey = true; requestKeyframe(); return; }   // behind: drop the delta (the chain is broken, so wait for a keyframe) instead of showing stale video
   try { decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: ts, data })); } catch { needKey = true; window.rd.send('rd:view-kf'); }
 });
@@ -33,7 +33,7 @@ const MAX_DECODE_QUEUE = 3;
 let dropped = 0; let decoded = 0; let lastKfReq = 0;
 const requestKeyframe = () => { const now = Date.now(); if (now - lastKfReq > 500) { lastKfReq = now; window.rd.send('rd:view-kf'); } };
 // Measured stats for rd-debug.log every 2 s: input rate and decoder backlog.
-setInterval(() => { const s = pointer.takeStats(); rdLog('stats', { moves: s.moves, movesSent: s.sent, otherInput: s.other, decodeQueue: decoder?.decodeQueueSize ?? -1, decoded, dropped, secs: 2 }); decoded = 0; dropped = 0; }, 2000);
+setInterval(() => { const s = pointer.takeStats(); if (s.moves || s.other || decoded || dropped) rdLog('stats', { moves: s.moves, movesSent: s.sent, otherInput: s.other, decodeQueue: decoder?.decodeQueueSize ?? -1, decoded, dropped, secs: 2 }); decoded = 0; dropped = 0; }, 2000);
 const heldButtons = new Set();   // released on blur so nothing stays stuck on the host
 const rawSend = (e) => window.rd.send('rd:view-input', e);
 const pointer = /** @type {any} */ (window).rdPointer.createPointerCoalescer(rawSend, (fn) => requestAnimationFrame(fn));

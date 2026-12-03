@@ -71,3 +71,18 @@ test('capture params cap the stream width and keep the aspect ratio', () => {
   assert.ok(p.bitrate >= 2e6 && p.bitrate <= 8e6);
   const small = captureParams(1280, 720); assert.equal(small.maxWidth, 1280); assert.equal(small.maxHeight, 720);
 });
+
+test('baseline H.264 level follows size x fps', () => {
+  const { h264BaselineCodec } = require('../renderer/rd-pointer.js');
+  assert.equal(h264BaselineCodec(1280, 720, 30), 'avc1.42E01F');
+  assert.equal(h264BaselineCodec(1920, 1080, 30), 'avc1.42E028');
+  assert.equal(h264BaselineCodec(1920, 804, 60), 'avc1.42E02A');
+  assert.equal(h264BaselineCodec(1920, 1080, 60), 'avc1.42E02A');
+});
+
+test('viewer retries the keyframe request while waiting for one, and logs stats only when active', () => {
+  const src = fs.readFileSync(path.join(APP, 'renderer', 'rd-viewer.js'), 'utf8');
+  assert.match(src, /if \(needKey && !key\) \{ requestKeyframe\(\); return; \}/);
+  assert.match(src, /if \(s\.moves \|\| s\.other \|\| decoded \|\| dropped\) rdLog\('stats'/);
+  assert.match(src, /now - lastKfReq > 500/);   // the retry is throttled
+});

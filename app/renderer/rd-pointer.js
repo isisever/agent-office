@@ -20,6 +20,12 @@
       takeStats() { const s = { ...stats }; stats.moves = stats.sent = stats.other = 0; return s; },
     };
   }
+  /** H.264 codec string for the baseline fallback, with a level that fits w x h at fps (3.1 = 720p30, 4.0 = 1080p30, 4.2 = 1080p60). */
+  function h264BaselineCodec(w, h, fps) {
+    const rate = Math.ceil(w / 16) * Math.ceil(h / 16) * fps;   // macroblocks per second
+    const level = rate <= 108000 ? '1F' : rate <= 245760 ? '28' : '2A';
+    return `avc1.42E0${level}`;
+  }
   /* global module */
-  if (typeof module !== 'undefined' && module.exports) module.exports = { createPointerCoalescer }; else root.rdPointer = { createPointerCoalescer };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { createPointerCoalescer, h264BaselineCodec }; else root.rdPointer = { createPointerCoalescer, h264BaselineCodec };
 })(typeof window !== 'undefined' ? window : globalThis);
