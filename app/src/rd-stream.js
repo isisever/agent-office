@@ -7,16 +7,20 @@ const { tokenProof, checkProof, FrameReader, packFrame } = require('./rd-core');
 
 const HANDSHAKE_MS = 8000;
 const TOKEN_MS = 30000;          // spec 3.7: the token is single use and valid for 30 s
+const END_FRAME = 0x31;           // rd-core FRAME.END
+const END_FLUSH_MS = 400;
 const IDLE_MS = 30 * 60 * 1000;  // no frame from the controller for 30 min ends the session
 
 /** Controlled side. → { server: hex, token: hex, close() }. onStream(frames emitter) gets { send(type, payload), onFrame, close }. */
-async function hostStream({ dht, controllerPub, onSession, onClose, onExpire, onIdle, tokenMs = TOKEN_MS, idleMs = IDLE_MS }) {
+async function hostStream({ dht, controllerPub, onSession, onClose, onExpire, onIdle, onReject, tokenMs = TOKEN_MS, idleMs = IDLE_MS }) {
   const kp = dht.constructor.keyPair ? dht.constructor.keyPair(crypto.randomBytes(32)) : null;
   const token = crypto.randomBytes(32).toString('hex');
   const serverPub = kp.publicKey.toString('hex');
   let used = false;
   let dead = false;                 // token expired or session closed: no socket may authenticate any more
   const socks = new Set();
+  // Tell the controller why we hang up (best effort), then close once the bytes are flushed.
+  const endSock = (so, reason) => { try { so.end(packFrame(END_FRAME, Buffer.from(JSON.stringify({ reason: String(reason) })))); } catch { /* gone */ } const t = setTimeout(() => { try { so.destroy(); } catch { /* gone */ } }, END_FLUSH_MS); t.unref?.(); };
   const server = dht.createServer({ firewall: (remotePublicKey) => used || !Buffer.from(remotePublicKey).equals(Buffer.from(controllerPub, 'hex')) });
   let expiry = setTimeout(() => { if (used) return; used = true; dead = true; for (const so of socks) so.destroy(); try { server.close().catch(() => {}); } catch { /* gone */ } onExpire?.(); }, tokenMs);
   expiry.unref?.();
@@ -33,9 +37,9 @@ async function hostStream({ dht, controllerPub, onSession, onClose, onExpire, on
       try {
         if (authed) bump();
         if (!authed) {   // the first 32 bytes must be the proof; wrong or late = close (and the token is spent)
-          if (dead || chunk.length < 32 || !checkProof(token, controllerPub, serverPub, chunk.subarray(0, 32))) { used = true; return sock.destroy(); }
+          if (dead || chunk.length < 32 || !checkProof(token, controllerPub, serverPub, chunk.subarray(0, 32))) { used = true; const why = dead ? 'token-expired' : chunk.length < 32 ? 'short-proof' : 'bad-proof'; try { onReject?.(why); } catch { /* ignore */ } return endSock(sock, 'auth'); }
           authed = true; used = true; clearTimeout(timer); clearTimeout(expiry); bump();
-          onSession({ send: (type, payload) => sock.write(packFrame(type, payload)), onFrame: (fn) => handlers.push(fn), close: () => sock.destroy() });
+          onSession({ send: (type, payload) => sock.write(packFrame(type, payload)), onFrame: (fn) => handlers.push(fn), close: () => sock.destroy(), end: (reason) => endSock(sock, reason) });
           chunk = chunk.subarray(32);
           if (!chunk.length) return;
         }
@@ -46,7 +50,7 @@ async function hostStream({ dht, controllerPub, onSession, onClose, onExpire, on
     sock.on('close', () => { socks.delete(sock); clearTimeout(timer); if (idle) clearTimeout(idle); onClose?.(); });
   });
   await server.listen(kp);
-  return { server: serverPub, token, close: () => { clearTimeout(expiry); used = true; dead = true; for (const so of socks) so.destroy(); return server.close().catch(() => {}); } };
+  return { server: serverPub, token, close: (reason) => { clearTimeout(expiry); used = true; dead = true; for (const so of socks) { if (reason && reason !== 'user') endSock(so, reason); else so.destroy(); } return server.close().catch(() => {}); } };
 }
 
 /** Controlling side: connect with our link key pair, send the proof first. */

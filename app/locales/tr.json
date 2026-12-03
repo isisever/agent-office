@@ -1699,7 +1699,13 @@
       "viewer.errorDecoder": "Bu bilgisayar uzak ekran videosunu çözemiyor.",
       "viewer.errorConnect": "Uzak makineye bağlanılamadı.",
       "viewer.errorHost": "Uzak makine bir hata bildirdi.",
-      "viewer.reasonCapture": "Uzak makine ekranını yakalayamadı. Orada Agent Office’in ekran kaydı izni olduğunu kontrol et.",
+      "viewer.errorClosed": "Karşı bilgisayar görüntü gelmeden bağlantıyı kapattı.",
+      "viewer.reasonAuth": "Karşı bilgisayar bağlantıyı reddetti (yetkilendirme başarısız). Yeniden bağlanmayı dene.",
+      "viewer.reasonIdle": "Karşı bilgisayar, boşta kaldığı için oturumu bitirdi.",
+      "viewer.reasonRevoked": "Karşı bilgisayar bu bağlantıya artık izin vermiyor.",
+      "viewer.reasonHostUser": "Karşı bilgisayardaki kişi oturumu bitirdi.",
+      "viewer.reasonBusy": "Karşı bilgisayar zaten bir oturumda.",
+      "viewer.reasonCapture": "Karşı bilgisayar ekranı yakalayamadı. Orada Agent Office’in ekran kaydı izni olduğunu kontrol et.",
       "viewer.title": "Uzak masaüstü"
     }
   },

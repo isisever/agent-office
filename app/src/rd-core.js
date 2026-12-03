@@ -3,7 +3,7 @@
 // normalisation, the session token proof, a key map for the injector and the session state machine.
 const crypto = require('crypto');
 
-const FRAME = { VIDEO_CONFIG: 0x01, VIDEO_CHUNK: 0x02, INPUT: 0x10, KF_REQUEST: 0x11, CLIP: 0x20, STATS: 0x30 };
+const FRAME = { VIDEO_CONFIG: 0x01, VIDEO_CHUNK: 0x02, INPUT: 0x10, KF_REQUEST: 0x11, CLIP: 0x20, STATS: 0x30, END: 0x31 }   // END: host -> viewer, JSON { reason } sent right before the host closes the stream (old viewers ignore unknown frame types);
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
 const MAX_CLIP_BYTES = 1024 * 1024;
 const MAX_CLIP_TEXT_BYTES = 256 * 1024;   // clipboard text above this is skipped (logged), never sent or applied
