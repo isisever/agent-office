@@ -549,7 +549,9 @@ struct Bubble: View {
       Text(Self.markdown(text)).font(Theme.assistantFont()).lineSpacing(5)
         .foregroundColor(Theme.text)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)   // wrap at the proposed width; never take the text's ideal (single line) width
         .padding(.vertical, 4)
+        .chatAssistantRowFrame()
         .textSelection(.enabled)
     }
   }

@@ -250,7 +250,7 @@ final class WorkletModel: ObservableObject {
   @Published private(set) var state = "starting"
   @Published private(set) var paired: PairedDesktop?
   @Published private(set) var pairError: String?
-  @Published private(set) var projects: [Project] = []
+  @Published var projects: [Project] = []
   @Published private(set) var groups: [ProjectGroup] = []              // desktop group order with colors; empty on an older desktop
   @Published private(set) var hasView = false
   @Published private(set) var awayOn = false                           // Away mode on the Mac (ctl-away-state)
@@ -1171,6 +1171,9 @@ final class WorkletModel: ObservableObject {
     keepTask?.cancel(); keepTask = nil
   }
 
+  /// Layout diagnostic line: os_log plus the Settings diagnostics list.
+  func diag(_ line: String) { append("layout: " + line) }
+
   private func append(_ line: String) {
     logger.notice("\(line, privacy: .public)")
     lines.append(line)
@@ -1230,8 +1233,59 @@ final class WorkletModel: ObservableObject {
       HQItem(id: "a7", kind: "tool", at: now - 30_000, text: "Bash npm test", toolId: "u4"),
     ]
     live.toolResults = ["u1": false, "u2": false, "u3": false]
+#if DEBUG
+    // Layout repro fixture: launch with `-uiLong YES -uiSession YES` to fill the session with long unbreakable tokens.
+    if UserDefaults.standard.bool(forKey: "uiLong") {
+      let url = "https://example.com/very/long/path/segment/that/never/breaks/and/keeps/going/on/and/on/and/on/file_name_with_underscores_and_digits_1234567890.json?token=abcdefghijklmnopqrstuvwxyz0123456789"
+      live.items = [
+        HQItem(id: "l1", kind: "user", at: now - 900_000, text: "Check " + url, toolId: nil),
+        HQItem(id: "l2", kind: "assistant", at: now - 880_000, text: "The file lives at /Users/someone/Documents/Projects/agent-office/ios/AgentOfficeRemote/Sessions.swift_and_a_very_long_unbroken_identifier_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 and " + url, toolId: nil),
+        HQItem(id: "l3", kind: "tool", at: now - 870_000, text: "Agent", toolId: "x1"),
+        HQItem(id: "l4", kind: "tool", at: now - 860_000, text: "Bash " + url, toolId: "x2"),
+        HQItem(id: "l5", kind: "assistant", at: now - 850_000, text: "Short reply.", toolId: nil),
+        HQItem(id: "l6", kind: "tool", at: now - 840_000, text: "Read " + url, toolId: "x3"),
+        HQItem(id: "l7", kind: "tool", at: now - 830_000, text: "Grep " + url, toolId: "x4"),
+        HQItem(id: "l8", kind: "tool", at: now - 820_000, text: "Agent", toolId: "x5"),
+        HQItem(id: "l9", kind: "assistant", at: now - 100_000, text: "Normal text paragraph that should wrap at the inset like every other message in this transcript, however long it gets.", toolId: nil),
+      ]
+      live.toolResults = ["x1": false, "x2": false]
+      if UserDefaults.standard.bool(forKey: "uiStream") {   // streaming repro: grow the last assistant text and keep the typing dots up
+        Task { @MainActor [weak self] in
+          for n in 0..<400 {
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard let self else { return }
+            for key in ["p1", "p1/s1"] { self.streams[key]?.items[self.streams[key]!.items.count - 1].text += n % 7 == 0 ? " https://example.com/streaming/long/unbroken/path/segment/number/\(n)/abcdefghijklmnopqrstuvwxyz0123456789 " : "word\(n) " }
+          }
+        }
+      }
+    }
+#endif
     streams["p1/s1"] = live
     streams["p1"] = live   // the main session opens without a sid
+#if DEBUG
+    // Busy-state repro: `-uiBusy YES -uiSession YES` shows the typing row (working, no approval) and appends tool chips and text.
+    if UserDefaults.standard.bool(forKey: "uiBusy") {
+      // Real assistant messages (Turkish, bold, bullet list) from the session where the shift was photographed.
+      let replay: [String] = [
+        "Düzeltme: ilk mesajımda build 26'nın Apple'a hiç gitmediğini söylemiştim, bu yanlıştı. Apple'da build 26 var ve işlenmesi bitmiş görünüyor (durum: geçerli). Dün saat 18:30 civarında yüklenmiş; Expo'daki denemelerden biri sonunda tamamlanmış.\n\nTelefonda görmemenin iki olası nedeni var:\n- **Sürüm numarası:** build 26'nın içinde sürüm 1.2 değil 1.0 yazıyor. Yani TestFlight'ta \"1.2\" altında değil, ayrı bir **1.0 (26)** satırında duruyor olabilir. Önce TestFlight'ta 1.0 başlığına bak.\n- **Şifreleme beyanı veya test grubu:** Beyan eksikse ya da build bir test grubuna eklenmemişse, Apple'da geçerli görünse bile test edenlere açılmaz. Bu ikisi henüz kontrol edilmedi.\n\nAynı ajanı geri gönderdim. Build'in hangi sürüm altında durduğuna, şifreleme beyanına ve test grubuna bakacak. Beyan eksikse dolduracak, build'i 25'in bulunduğu test grubuna ekleyecek. Sonucu gelince yazacağım.",
+        "Nedeni bulundu. Build 26 yanlış sürüm numarasıyla derlenmiş: içinde 1.2 değil **1.0** yazıyor. Bu yüzden TestFlight'ta 1.2 altında değil, **1.0 (26)** başlığı altında duruyor. Telefonda 1.0 başlığına bakarsan oradan şimdi kurabilirsin; iç test grubunda açık ve şifreleme beyanı tamam.\n\nBunu kalıcı düzeltmek için doğru sürüm numarasıyla **1.2 (27)** derletip yüklüyorum.",
+        "Ajan önce 26'nın neden 1.0 olarak derlendiğini bulacak. Sonra güncel koddan doğru sürüm numarasıyla 1.2 (27)'yi derleyip doğrudan Apple'a yükleyecek ve iç test grubuna ekleyecek. Build'i dış test grubuna eklemeyecek, çünkü bu Apple'ın beta incelemesini başlatır.\n\nBu derleme, yükleme ve Apple'ın işlemesi yaklaşık yarım saat sürer. O sırada denemek istersen telefonda 1.0 (26)'yı kurabilirsin. 1.2 (27) TestFlight'ta görününce haber vereceğim."
+      ]
+      Task { @MainActor [weak self] in
+        for n in 0..<40 {
+          try? await Task.sleep(nanoseconds: 1_500_000_000)
+          guard let self else { return }
+          if n == 0 {
+            if let i = self.projects.firstIndex(where: { $0.id == "p1" }) { self.projects[i].status = "working" }
+            self.asks["p1"] = []
+          }
+          for key in ["p1", "p1/s1"] {
+            self.streams[key]?.items.append(HQItem(id: "b\(n)", kind: n % 2 == 0 ? "tool" : "assistant", at: Int(Date().timeIntervalSince1970 * 1000), text: n % 2 == 0 ? "Agent" : replay[(n / 2) % replay.count], toolId: n % 2 == 0 ? "bx\(n)" : nil))
+          }
+        }
+      }
+    }
+#endif
     details["p1"] = ProjectDetail(sessions: [
       ProjectSession(id: "s1", title: "Run the link tests and fix whatever fails", at: now - 30_000, running: true, main: true),
       ProjectSession(id: "s2", title: "Add the project screen to the iOS app", at: now - 7_200_000, running: true, main: false),
