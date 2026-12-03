@@ -49,6 +49,8 @@ function dispatchVoiceReply(t) {
   if (t.sink) { try { t.sink(t.payload.error ? VOICE_TURN.EMPTY : t.payload); } catch (e) { console.error('voice sink:', e.message); } } else send('voice:reply', t.payload);
 }
 function dispatchVoiceReplies(list) { for (const t of list) dispatchVoiceReply(t); }
+/** A settle may carry the earlier one it released (`before`): the chain, oldest first. */
+function voiceChain(t) { const l = []; for (let x = t; x; x = x.before) l.unshift(x); return l; }
 const GS = require('./src/gui-session.js');   // v3.108 GUI chat: the SDK protocol
 const GP = require('./src/gui-proc.js');
 const LM = require('./src/live-model.js');
@@ -1718,8 +1720,8 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   guiProc?.onMessage((m) => {
     if (terms.get(id) !== guiProc) return;
     if (m && (m.type === 'result' || m.type === 'control_cancel_request')) setImmediate(pushCtlAsks);   // v3.178 a finished turn or a withdrawn request clears the phones' ask now, not on the next attention tick
-    const flushed = voiceTurns.noteMessage(id, m); if (flushed) dispatchVoiceReply(flushed);   // an unprompted turn (a background agent's task notification) must not settle a voice turn
-    if (m && m.type === 'result') { const vp = voiceTurns.settleTurn(id, m); if (vp) dispatchVoiceReply(vp); }   // v3.212 the turn's final reply (or an error marker) for the voice conversation
+    const flushed = voiceTurns.noteMessage(id, m); if (flushed) dispatchVoiceReplies(voiceChain(flushed));   // an unprompted turn (a background agent's task notification) must not settle a voice turn
+    if (m && m.type === 'result') { const vp = voiceTurns.settleTurn(id, m); if (vp) dispatchVoiceReplies(voiceChain(vp)); }   // v3.212 the turn's final reply (or an error marker) for the voice conversation
     const a = activity.get(id);
     if (a) a.at = Date.now();
     const text = GS.errorText(m);

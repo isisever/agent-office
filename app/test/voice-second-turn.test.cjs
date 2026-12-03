@@ -286,3 +286,62 @@ test('a notice arriving after a held reply keeps it; a real user message drops i
   q.noteMessage('c1', { type: 'user', message: { content: 'new question' } });
   assert.equal(q.noteMessage('c1', IDLE) || null, null);
 });
+
+// review 4: the queue stays in step (pending returns to 0) whatever follows a held reply
+const heldVoice = (sink1 = () => {}) => {   // a notice during the voice turn, then its say-less result: held
+  const q = createTurnQueue();
+  q.push('c1', true, sink1);
+  q.noteMessage('c1', NOTICE);
+  assert.equal(q.settleTurn('c1', { type: 'result', result: 'v1 reply' }), null);
+  return q;
+};
+const chain = (t) => { const l = []; for (let x = t; x; x = x.before) l.unshift(x); return l; };
+test('a typed message queued behind a held reply: the held reply settles its own turn, the typed result the next', () => {
+  const q = heldVoice();
+  q.push('c1', false, null);
+  q.noteMessage('c1', NOTICE.owned_by_subagent ? NOTICE : { type: 'system', subtype: 'post_turn_summary' });
+  assert.equal(q.settleTurn('c1', { type: 'result', result: 'notification summary' }), null);   // the owed notification turn
+  const t = q.settleTurn('c1', { type: 'result', result: 'typed answer' });
+  const l = chain(t);
+  assert.equal(l.length, 1);
+  assert.match(l[0].payload.say, /v1 reply/);
+  assert.equal(q.pending('c1'), 0);
+});
+test('a new voice turn after the phone timed out while a reply is held: each turn gets its own reply, pending returns to 0', () => {
+  const q = heldVoice();
+  q.push('c1', true, () => {});
+  q.settleTurn('c1', { type: 'result', result: 'notification summary' });   // the owed notification turn
+  const t = q.settleTurn('c1', { type: 'result', result: '<say>v2 reply</say>' });
+  const l = chain(t);
+  assert.deepEqual(l.map((x) => x.payload.say), ['v1 reply', 'v2 reply']);
+  assert.equal(q.pending('c1'), 0);
+});
+test('a say-less second voice turn is answered at idle and the queue empties', () => {
+  const q = heldVoice();
+  q.push('c1', true, () => {});
+  q.settleTurn('c1', { type: 'result', result: 'v2 plain' });
+  const l = chain(q.noteMessage('c1', IDLE));
+  assert.equal(l.length, 2);
+  assert.match(l[1].payload.say, /v2 plain/);
+  assert.equal(q.pending('c1'), 0);
+});
+test('abandonVoice with a held reply: idle pops the dead turn, the next desktop voice turn gets its own <say>', () => {
+  const q = createTurnQueue();
+  q.push('c1', true, null);
+  q.noteMessage('c1', NOTICE);
+  assert.equal(q.settleTurn('c1', { type: 'result', result: 'v1 reply' }), null);
+  q.abandonVoice('c1');
+  assert.equal(q.noteMessage('c1', IDLE), null);   // nothing delivered for the abandoned turn
+  assert.equal(q.pending('c1'), 0);
+  q.push('c1', true, null);
+  const t = q.settleTurn('c1', { type: 'result', result: '<say>v2 reply</say>' });
+  assert.match(t.payload.say, /v2 reply/);
+  assert.equal(q.pending('c1'), 0);
+});
+test('a <say> that is not at the start of the result is spoken whole for a voice turn', () => {
+  const q = createTurnQueue();
+  q.push('c1', true, () => {});
+  const t = q.settleTurn('c1', { type: 'result', result: 'ok <say>the real reply</say>' });
+  assert.ok(t && /the real reply/.test(t.payload.say));
+  assert.equal(q.pending('c1'), 0);
+});
