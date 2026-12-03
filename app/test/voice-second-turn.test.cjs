@@ -80,6 +80,17 @@ test('notices: a sub-agent-owned or still-running one starts no main turn; a say
   assert.strictEqual(q.settleTurn('c1', { result: 'plain' }).payload.say, 'plain');
 });
 
+test('an unprompted mark expires after 120 s without any idle event, so a say-less voice reply is not swallowed', () => {
+  const real = Date.now; let t = 1000000; Date.now = () => t;
+  try {
+    const q = createTurnQueue();
+    q.noteMessage('c1', NOTE);
+    t += 121000;
+    q.push('c1', true);
+    assert.strictEqual(q.settleTurn('c1', { result: 'plain' }).payload.say, 'plain');
+  } finally { Date.now = real; }
+});
+
 test('a notice that arrives during our turn and runs as its own turn does not settle the next voice turn', () => {
   const q = createTurnQueue();
   q.push('c1', true);

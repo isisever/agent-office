@@ -116,7 +116,7 @@ function createTurnQueue() {
   const STALE_MS = 10000;   // how long after a Stop the aborted turn's own late `result` is still expected
   const stale = new Map();  // chat id -> when a Stop released a turn whose `result` may still arrive (that result must not settle a newer turn)
   const q = new Map();   // chat id -> [{ voice, sink }] (voice = a spoken turn; sink = the phone's ctl-voice sender, null for the desktop orb)
-  const NOTICE_TTL_MS = 300000;   // an unprompted-turn mark that no result consumed in this time is dropped, never swallowing a real reply for good
+  const NOTICE_TTL_MS = 120000;   // an unprompted-turn mark that no result consumed in this time is dropped, never swallowing a real reply for good
   const running = new Set();   // chat ids with a turn in flight (one of ours was sent, or an unprompted one began)
   const unprompted = new Map();   // chat id -> timestamps of unprompted turns (a task notification began them) that still owe a `result`
   const during = new Map();   // chat id -> notices that arrived while a turn of ours ran: they may run as their own turn once ours ends

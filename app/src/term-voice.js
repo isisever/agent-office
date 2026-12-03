@@ -54,6 +54,8 @@ function createTermVoice({ stateOf, lastAnswer, speak, deliver, now = Date.now, 
       pending.delete(k);
       deliver(k, e.sink, null);
     },
+    /** True when the tab's pending turn is a phone's (it has a sink): the desktop's think-timeout must not release it. */
+    hasSink(id) { const e = pending.get(String(id)); return Boolean(e && e.sink); },
     size: () => pending.size,
   };
 }

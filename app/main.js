@@ -7611,7 +7611,7 @@ ipcMain.handle('studio:runningCount', (e, projectId) => {
 // the voice conversation's think-timeout: the turn is given up on, so its queued mark goes (nothing is interrupted)
 ipcMain.handle('chat:abortVoice', (_e, id) => {
   voiceTurns.abandonVoice(String(id));   // its late result is consumed silently; other queued marks stay
-  TERM_VOICE.abort(id);
+  if (!TERM_VOICE.hasSink(id)) TERM_VOICE.abort(id);   // a phone-sink terminal turn keeps its own limit
   return 'ok';
 });
 ipcMain.handle('chat:interrupt', (_e, id) => {
