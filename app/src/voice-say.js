@@ -122,10 +122,25 @@ function createTurnQueue() {
       }
       const list = q.get(k);
       if (!list || !list.length) return null;
-      const e = list.shift();
+      const e = list[0];
+      // An unprompted turn (a background agent finished, a task notification) ends with its own `result` that no message of ours
+      // caused. A voice turn was told to answer with <say>, so a say-less result is held once: the real reply may still follow.
+      if (e.voice && !e.held && !extractSay(typeof m?.result === 'string' ? m.result : '').found && m?.is_error !== true) { e.held = m; return null; }
+      list.shift();
       if (!list.length) q.delete(k);
       if (!e.voice) return null;
       return out(k, e, m && m.is_error !== true && typeof m.result === 'string' ? replyPayload(k, m.result) : errorReplyPayload(k));
+    },
+    /** True while the oldest voice turn holds a say-less result (see settleTurn): the caller arms flushHeld. */
+    isHeld(id) { const l = q.get(String(id)); return Boolean(l && l[0] && l[0].held); },
+    /** The held result was the reply after all (no better one came): settle the oldest voice turn with it. */
+    flushHeld(id) {
+      const k = String(id);
+      const l = q.get(k);
+      if (!l || !l[0] || !l[0].held) return null;
+      const e = l.shift();
+      if (!l.length) q.delete(k);
+      return out(k, e, replyPayload(k, e.held.result));
     },
     /** Every pending turn ended without a result (Stop, process exit): one { payload, sink } error settle per voice turn. */
     abortTurns(id, { late = false } = {}) {   // late: a Stop (the process lives on), so the stopped turn's result may still arrive

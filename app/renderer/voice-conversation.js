@@ -146,7 +146,7 @@ async function endTurn(c) {
 
 async function sendText(text) {
   clearTimeout(thinkTimer);
-  thinkTimer = setTimeout(() => { if (model.state === 'thinking') dispatch({ type: 'error', reason: 'timeout' }); }, THINK_TIMEOUT_MS);
+  thinkTimer = setTimeout(() => { if (model.state === 'thinking') dispatch({ type: 'reply-error', autoListen: true }); }, THINK_TIMEOUT_MS);   // no reply ever came: back to listening, never a dead orb
   let r = 'error';
   try { r = await window.agentOffice.chat.send(chatId, text, undefined, { voice: true }); } catch (e) { console.error(e); }
   if (r !== 'ok' && model.state === 'thinking') { clearTimeout(thinkTimer); dispatch({ type: 'error', reason: String(r) }); }

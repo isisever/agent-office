@@ -36,6 +36,7 @@ const RP = require('./src/resume-pick.js');
 const CTLS = require('./src/ctl-sessions.js');
 const CHAT = require('./src/chat.js');
 const VOICE_SAY = require('./src/voice-say.js');
+const VOICE_HOLD_MS = 4000;   // how long a voice turn waits for a <say> reply after a say-less result (an unprompted background-agent turn)
 const voiceTurns = VOICE_SAY.createTurnQueue();   // per chat: the turns sent and not yet answered, each marked voice or not (the mark belongs to the turn)
 const VOICE_TURN = require('./src/voice-turn.js');
 /** The ONE place a voice turn settles: the phone's ctl-voice sink when the turn came from a phone, else the desktop orb. */
@@ -1712,7 +1713,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   guiProc?.onMessage((m) => {
     if (terms.get(id) !== guiProc) return;
     if (m && (m.type === 'result' || m.type === 'control_cancel_request')) setImmediate(pushCtlAsks);   // v3.178 a finished turn or a withdrawn request clears the phones' ask now, not on the next attention tick
-    if (m && m.type === 'result') { const vp = voiceTurns.settleTurn(id, m); if (vp) dispatchVoiceReply(vp); }   // v3.212 the turn's final reply (or an error marker) for the voice conversation
+    if (m && m.type === 'result') { const vp = voiceTurns.settleTurn(id, m); if (vp) dispatchVoiceReply(vp); else if (voiceTurns.isHeld(id)) { const t = setTimeout(() => { const h = voiceTurns.flushHeld(id); if (h) dispatchVoiceReply(h); }, VOICE_HOLD_MS); t.unref?.(); } }   // v3.212 the turn's final reply (or an error marker) for the voice conversation
     const a = activity.get(id);
     if (a) a.at = Date.now();
     const text = GS.errorText(m);
