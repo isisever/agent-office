@@ -40,7 +40,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   @Published private(set) var heard = ""
   @Published var message: String?
 
-  static let waitTimeout: Double = 90   // give up waiting for the Mac (no ctl-voice) after this long and listen again
+  static let waitTimeout: Double = 180  // give up waiting for the Mac (no ctl-voice) after this long and listen again
   static let silenceSeconds = 1.4     // no new words for this long = end of speech
   static let resumeDelay = 0.4        // mic stays off this long after the voice stops
   private static let maxEmptyRounds = 3
