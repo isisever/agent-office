@@ -8,7 +8,7 @@ const { debugLogger, createConfigReplay, createVideoWatchdog } = require('./rd-d
 
 const RENDERER = path.join(__dirname, '..', 'renderer');
 
-/** @returns {Promise<{ close(): void, win: any, showError(stage: string, detail?: string): void }>} */
+/** @returns {Promise<{ close(): void, win: any, showError(stage: string, detail?: string): void, hadVideo(): boolean }>} */
 async function openViewer({ stream, electron, title, onClosed, hostOs, sync = true, clip = true, strings = {}, log = /** @type {(...a: any[]) => void} */ (() => {}), noVideoMs, onNoVideo, onFatal, onEarlyClose }) {
   const { BrowserWindow, ipcMain } = electron;
   const win = new BrowserWindow({ width: 1280, height: 760, title, backgroundColor: '#000', webPreferences: { preload: path.join(RENDERER, 'rd-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
@@ -113,7 +113,7 @@ function createViewer(deps) {
     try {
       const stream = await require('./rd-stream').connectStream({ dht: deps.dht(), keyPair: link.keyPair, server: r.accept.server, token: r.accept.token });
       log('viewer', 'stream-open', { id: r.id });
-      let pendingEarly = null;
+      /** @type {{ id: string, hostReason: any } | null} */ let pendingEarly = null;
       const earlyClose = (id, hostReason) => {
         if (live?.id !== id) { pendingEarly = { id, hostReason }; return false; }   // closed while the window was still loading: replayed once the session is registered
         const s = live; log('viewer', 'early-close', { id, hostReason });
@@ -124,9 +124,9 @@ function createViewer(deps) {
         return true;
       };
       const endFailed = () => { if (live?.id === r.id) { const id = r.id; const peer = live.peer; live = null; audit('end', { id, peer, role: 'viewer', reason: 'error' }); link.rdEnd(id, 'error'); } };   // the window stays open to show the reason
-      const v = await openViewer({ stream, electron, title: name, hostOs: r.accept.os, clip, strings: strings(), log, noVideoMs: deps.noVideoMs, onNoVideo: endFailed, onFatal: endFailed, onEarlyClose: ({ hostReason }) => earlyClose(r.id, hostReason), onClosed: () => { if (live?.id === r.id) { const id = r.id; live = null; audit('end', { id, peer: name, role: 'viewer', reason: 'user' }); link.rdEnd(id, 'user'); } } });
+      const v = await openViewer({ stream, electron, title: name, hostOs: r.accept.os, clip, strings: strings(), log, noVideoMs: deps.noVideoMs, onNoVideo: endFailed, onFatal: endFailed, onEarlyClose: ({ hostReason }) => earlyClose(r.id, hostReason), onClosed: () => { if (live?.id === r.id) { const id = r.id; const early = live.early; clearTimeout(live.earlyTimer); live = null; const reason = early ? 'error' : 'user'; audit('end', { id, peer: name, role: 'viewer', reason }); link.rdEnd(id, reason); } } });
       live = { id: r.id, peer: name, close: v.close, showError: v.showError, early: false, earlyTimer: null };
-      if (pendingEarly?.id === r.id) earlyClose(r.id, pendingEarly.hostReason);
+      const pe = pendingEarly; if (pe && pe.id === r.id) earlyClose(r.id, pe.hostReason);
       audit('start', { id: r.id, peer: name, pub: String(pub).slice(0, 32), role: 'viewer' });
       return { ok: true };
     } catch (e) { log('viewer', 'connect-failed', { message: String(e?.message || e) }); link.rdEnd(r.id, 'error'); return { ok: false, reason: 'error' }; }

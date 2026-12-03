@@ -147,10 +147,10 @@ const RD_CAPTURE_PAGE = 'rd-capture.html';
 function mediaDecision({ permission, mediaTypes, requestingUrl, rendererDir }) {
   if (permission !== 'media') return null;
   const types = Array.isArray(mediaTypes) ? mediaTypes : [];
-  if (!types.length) return false;
-  const audioOnly = types.every((t) => t === 'audio');
+  const emptyOk = !types.length;   // Electron may omit mediaTypes for desktop capture: allowed for the capture page only (checked below)
+  const audioOnly = !emptyOk && types.every((t) => t === 'audio');
   // The remote desktop capture window gets video (desktop capture) and nothing else; every other page stays audio-only.
-  const videoOnly = types.every((t) => t === 'video');
+  const videoOnly = emptyOk || types.every((t) => t === 'video');
   if (!audioOnly && !videoOnly) return false;
   let file;
   try {

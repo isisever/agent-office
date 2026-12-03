@@ -22,7 +22,7 @@ window.rd.on('rd:view-config', async (cfg) => {
   decoder.configure({ codec: cfg.codec, optimizeForLatency: true, hardwareAcceleration: 'prefer-hardware' });
   needKey = true; window.rd.send('rd:view-kf'); canvas.focus();
 });
-window.rd.on('rd:view-error', (e) => { failed = true; const k = { 'no-config': 'errorNoConfig', 'no-frame': 'errorNoFrame', host: 'errorHost' }[e?.code]; statusEl.textContent = (k && tr(k, '')) || e?.detail || tr('errorConnect', 'Could not connect'); if (e?.code === 'host' && e.detail) statusEl.textContent = e.detail; });
+window.rd.on('rd:view-error', (e) => { failed = true; const k = { 'no-config': 'errorNoConfig', 'no-frame': 'errorNoFrame', closed: 'errorClosed', host: 'errorHost' }[e?.code]; statusEl.textContent = (k && tr(k, '')) || e?.detail || tr('errorConnect', 'Could not connect'); if (e?.code === 'host' && e.detail) statusEl.textContent = e.detail; });
 window.rd.on('rd:view-chunk', (key, ts, data) => {
   if (!decoder || decoder.state !== 'configured') return;
   if (needKey && !key) return; needKey = false;

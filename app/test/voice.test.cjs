@@ -109,6 +109,8 @@ test('mediaDecision: audio only, only the app page; other permissions untouched'
   assert.equal(VC.mediaDecision({ permission: 'media', mediaTypes: ['video'], requestingUrl: page, rendererDir }), false);
   const cap = new URL('file://' + require('path').join(rendererDir, 'rd-capture.html')).href;   // the rd capture window: video only
   assert.equal(VC.mediaDecision({ permission: 'media', mediaTypes: ['video'], requestingUrl: cap, rendererDir }), true);
+  assert.equal(VC.mediaDecision({ permission: 'media', mediaTypes: undefined, requestingUrl: cap, rendererDir }), true);
+  assert.equal(VC.mediaDecision({ permission: 'media', requestingUrl: page, rendererDir }), false, 'empty types on other pages stay denied');
   assert.equal(VC.mediaDecision({ permission: 'media', mediaTypes: ['audio', 'video'], requestingUrl: cap, rendererDir }), false);
   assert.equal(VC.mediaDecision({ permission: 'media', mediaTypes: ['video'], requestingUrl: 'https://example.com/rd-capture.html', rendererDir }), false);
   assert.equal(VC.mediaDecision({ permission: 'media', mediaTypes: ['audio', 'video'], requestingUrl: page, rendererDir }), false);

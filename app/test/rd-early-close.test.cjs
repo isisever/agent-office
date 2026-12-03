@@ -79,7 +79,7 @@ test('createViewer: older host (no END frame) -> control-plane rd-end reason is 
 
 test('hostStream: a bad proof is reported (onReject) and answered with an END frame', async () => {
   const { hostStream } = require('../src/rd-stream.js');
-  const written = []; let conn; let rejected = null;
+  const written = []; let rejected = null;
   const sock = Object.assign(new EventEmitter(), { end: (b) => written.push(b), destroy() {}, write() {} });
   const dht = { constructor: { keyPair: () => ({ publicKey: Buffer.alloc(32, 1) }) }, createServer: () => Object.assign(new EventEmitter(), { listen: async () => {}, close: async () => {} }) };
   const srv = dht.createServer; let server;
@@ -89,5 +89,42 @@ test('hostStream: a bad proof is reported (onReject) and answered with an END fr
   assert.equal(rejected, 'bad-proof');
   const f = new R.FrameReader().push(written[0])[0];
   assert.equal(f.type, R.FRAME.END); assert.equal(JSON.parse(Buffer.from(f.payload).toString()).reason, 'auth');
+  await hs.close();
+});
+
+test('createHost + real hostStream: capture-failed writes the END reason before the socket is destroyed', async () => {
+  const { createHost } = require('../src/rd-host.js');
+  const A = 'aa'.repeat(32);
+  const order = []; const written = [];
+  const sock = Object.assign(new EventEmitter(), { end: (b) => { order.push('end'); written.push(b); }, destroy: () => order.push('destroy'), write() {} });
+  const dht = { constructor: { keyPair: () => ({ publicKey: Buffer.alloc(32, 1) }) }, createServer: () => { dht.server = Object.assign(new EventEmitter(), { listen: async () => {}, close: async () => {} }); return dht.server; } };
+  class Win extends EventEmitter { constructor() { super(); this.webContents = Object.assign(new EventEmitter(), { id: 1, send() {} }); }
+    setAlwaysOnTop() {} setVisibleOnAllWorkspaces() {} loadFile() { return Promise.resolve(); } showInactive() {} destroy() {} }
+  const electron = { BrowserWindow: Win, ipcMain: new EventEmitter(), screen: { getPrimaryDisplay: () => ({ id: 1, scaleFactor: 1, size: { width: 100, height: 100 }, workArea: { x: 0, y: 0, width: 100, height: 100 } }) } };
+  const link = new EventEmitter(); link.rdEnd = (id, reason) => link.emit('rd-end', { id, role: 'host', reason });
+  const logs = [];
+  createHost({ link, electron, userData: os.tmpdir(), t: (k) => k, setTrayItem() {}, openSetup() {}, perms: () => ({ screen: 'granted', accessibility: true }), dht: () => dht,
+    audit() {}, log: (...a) => logs.push(a), input: { onInputEvent() {}, onClipboard() {}, stop() {} },
+    startCapture: async ({ stream }) => { setImmediate(() => { link.rdEnd('id1', 'capture-failed'); }); return { stop: () => stream.close() }; } });
+  const proof = R.tokenProof; let token;
+  link.emit('rd-open', { device: { pub: A, name: 'v' }, id: 'id1', want: { input: false, clip: false }, accept: (a) => { token = a.token; return true; }, deny() {} });
+  await new Promise((r) => setTimeout(r, 20));
+  const serverPub = Buffer.alloc(32, 1).toString('hex');
+  dht.server.emit('connection', sock); sock.emit('data', proof(token, A, serverPub));
+  await new Promise((r) => setTimeout(r, 50));
+  const end = written.map((b) => new R.FrameReader().push(b)[0]).find((f) => f && f.type === R.FRAME.END);
+  assert.ok(end, 'END frame written');
+  assert.equal(JSON.parse(Buffer.from(end.payload).toString()).reason, 'capture-failed');
+  assert.ok(order.indexOf('end') < (order.indexOf('destroy') < 0 ? 99 : order.indexOf('destroy')), 'end before destroy');
+});
+
+test('hostStream: a second chunk after a bad proof does not re-run the rejection', async () => {
+  const { hostStream } = require('../src/rd-stream.js');
+  let rejects = 0; const written = [];
+  const sock = Object.assign(new EventEmitter(), { end: (b) => written.push(b), destroy() {}, write() {} });
+  const dht = { constructor: { keyPair: () => ({ publicKey: Buffer.alloc(32, 1) }) }, createServer: () => { dht.server = Object.assign(new EventEmitter(), { listen: async () => {}, close: async () => {} }); return dht.server; } };
+  const hs = await hostStream({ dht, controllerPub: 'aa'.repeat(32), onSession() {}, onReject: () => { rejects++; } });
+  dht.server.emit('connection', sock); sock.emit('data', Buffer.alloc(40, 9)); sock.emit('data', Buffer.alloc(40, 9));
+  assert.equal(rejects, 1); assert.equal(written.length, 1);
   await hs.close();
 });

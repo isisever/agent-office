@@ -124,7 +124,7 @@ function createHost(deps) {
     audit('end', { id: s.id, peer: s.peer, pub: s.pub, role: 'host', reason, ...s.stats });
     log('host', 'session-end', { id: s.id, reason, ...s.stats });
     if (reason === 'offline') console.error(`rd: session ${s.id} with ${s.peer} ended: peer link dropped (offline)`);
-    try { s.stop(); } catch { /* ended */ } try { s.closeBanner(); } catch { /* ended */ } try { s.closeServer(reason); } catch { /* ended */ }
+    try { s.closeServer(reason); } catch { /* ended */ } try { s.stop(); } catch { /* ended */ } try { s.closeBanner(); } catch { /* ended */ }   // closeServer first: it writes the END reason before stop() can destroy the socket
     deps.setTrayItem(null);
   };
   link.on('rd-open', async ({ device, id, want, accept, deny: rawDeny }) => {

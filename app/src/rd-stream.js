@@ -20,7 +20,8 @@ async function hostStream({ dht, controllerPub, onSession, onClose, onExpire, on
   let dead = false;                 // token expired or session closed: no socket may authenticate any more
   const socks = new Set();
   // Tell the controller why we hang up (best effort), then close once the bytes are flushed.
-  const endSock = (so, reason) => { try { so.end(packFrame(END_FRAME, Buffer.from(JSON.stringify({ reason: String(reason) })))); } catch { /* gone */ } const t = setTimeout(() => { try { so.destroy(); } catch { /* gone */ } }, END_FLUSH_MS); t.unref?.(); };
+  const ending = new Set();   // sockets already told why: a later destroy() must not cut the END frame off
+  const endSock = (so, reason) => { if (ending.has(so)) return; ending.add(so); try { so.end(packFrame(END_FRAME, Buffer.from(JSON.stringify({ reason: String(reason) })))); } catch { /* gone */ } const t = setTimeout(() => { try { so.destroy(); } catch { /* gone */ } }, END_FLUSH_MS); t.unref?.(); };
   const server = dht.createServer({ firewall: (remotePublicKey) => used || !Buffer.from(remotePublicKey).equals(Buffer.from(controllerPub, 'hex')) });
   let expiry = setTimeout(() => { if (used) return; used = true; dead = true; for (const so of socks) so.destroy(); try { server.close().catch(() => {}); } catch { /* gone */ } onExpire?.(); }, tokenMs);
   expiry.unref?.();
@@ -35,11 +36,12 @@ async function hostStream({ dht, controllerPub, onSession, onClose, onExpire, on
     const bump = () => { if (idle) clearTimeout(idle); idle = setTimeout(() => { try { onIdle?.(); } catch { /* ignore */ } sock.destroy(); }, idleMs); idle.unref?.(); };
     sock.on('data', (chunk) => {
       try {
+        if (ending.has(sock)) return;   // already rejected or told to go: ignore anything further
         if (authed) bump();
         if (!authed) {   // the first 32 bytes must be the proof; wrong or late = close (and the token is spent)
           if (dead || chunk.length < 32 || !checkProof(token, controllerPub, serverPub, chunk.subarray(0, 32))) { used = true; const why = dead ? 'token-expired' : chunk.length < 32 ? 'short-proof' : 'bad-proof'; try { onReject?.(why); } catch { /* ignore */ } return endSock(sock, 'auth'); }
           authed = true; used = true; clearTimeout(timer); clearTimeout(expiry); bump();
-          onSession({ send: (type, payload) => sock.write(packFrame(type, payload)), onFrame: (fn) => handlers.push(fn), close: () => sock.destroy(), end: (reason) => endSock(sock, reason) });
+          onSession({ send: (type, payload) => sock.write(packFrame(type, payload)), onFrame: (fn) => handlers.push(fn), close: () => { if (!ending.has(sock)) sock.destroy(); }, end: (reason) => endSock(sock, reason) });
           chunk = chunk.subarray(32);
           if (!chunk.length) return;
         }
