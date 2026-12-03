@@ -1,0 +1,41 @@
+{
+  "version": "1.2.5",
+  "items": [
+    {
+      "id": "remote-desktop-smoother",
+      "experience": "both",
+      "title": {
+        "en": "Smoother remote desktop",
+        "tr": "Uzak masaüstü daha akıcı"
+      },
+      "body": {
+        "en": "Remote desktop streaming handles keyframes and backpressure better, so the picture stays smooth.",
+        "tr": "Uzak masaüstü yayını anahtar kareleri ve yoğunluğu daha iyi yönetiyor; görüntü akıcı kalıyor."
+      }
+    },
+    {
+      "id": "voice-reply-thinking",
+      "experience": "both",
+      "title": {
+        "en": "Voice replies no longer stick on Thinking",
+        "tr": "Sesli yanıtlar artık \"Düşünüyor\" ekranında takılmıyor"
+      },
+      "body": {
+        "en": "In voice mode the reply is now spoken as soon as it arrives instead of getting stuck on \"Thinking\".",
+        "tr": "Sesli modda yanıt gelir gelmez seslendiriliyor; artık \"Düşünüyor\" ekranında takılmıyor."
+      }
+    },
+    {
+      "id": "mobile-chat-pill-fix",
+      "experience": "both",
+      "title": {
+        "en": "Mobile chat text and status pill fixed",
+        "tr": "Mobil sohbet metni ve durum etiketi düzeltildi"
+      },
+      "body": {
+        "en": "The chat text on mobile and the layout of the status pill now display correctly.",
+        "tr": "Mobilde sohbet metni ve durum etiketinin düzeni artık doğru görünüyor."
+      }
+    }
+  ]
+}
