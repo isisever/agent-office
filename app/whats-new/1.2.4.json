@@ -1,0 +1,17 @@
+{
+  "version": "1.2.4",
+  "items": [
+    {
+      "id": "remote-desktop-labels-mouse",
+      "experience": "both",
+      "title": {
+        "en": "Remote desktop buttons show their names; smoother mouse",
+        "tr": "Uzak masaüstü düğmeleri artık adlarıyla görünüyor; fare daha akıcı"
+      },
+      "body": {
+        "en": "Remote desktop buttons now show their names instead of raw keys, and the mouse on the remote computer is smoother.",
+        "tr": "Uzak masaüstü düğmeleri artık ham anahtarlar yerine adlarıyla görünüyor; uzak bilgisayarda fare daha akıcı."
+      }
+    }
+  ]
+}
