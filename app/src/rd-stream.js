@@ -41,7 +41,7 @@ async function hostStream({ dht, controllerPub, onSession, onClose, onExpire, on
         if (!authed) {   // the first 32 bytes must be the proof; wrong or late = close (and the token is spent)
           if (dead || chunk.length < 32 || !checkProof(token, controllerPub, serverPub, chunk.subarray(0, 32))) { used = true; const why = dead ? 'token-expired' : chunk.length < 32 ? 'short-proof' : 'bad-proof'; try { onReject?.(why); } catch { /* ignore */ } return endSock(sock, 'auth'); }
           authed = true; used = true; clearTimeout(timer); clearTimeout(expiry); bump();
-          onSession({ send: (type, payload) => sock.write(packFrame(type, payload)), onFrame: (fn) => handlers.push(fn), close: () => { if (!ending.has(sock)) sock.destroy(); }, end: (reason) => endSock(sock, reason) });
+          onSession({ send: (type, payload) => sock.write(packFrame(type, payload)), queued: () => Number(sock.writableLength) || 0, onFrame: (fn) => handlers.push(fn), close: () => { if (!ending.has(sock)) sock.destroy(); }, end: (reason) => endSock(sock, reason) });
           chunk = chunk.subarray(32);
           if (!chunk.length) return;
         }

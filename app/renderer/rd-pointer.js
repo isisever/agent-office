@@ -26,6 +26,25 @@
     const level = rate <= 108000 ? '1F' : rate <= 245760 ? '28' : '2A';
     return `avc1.42E0${level}`;
   }
+  /**
+   * Viewer keyframe-request policy. The first request goes out at once; while the keyframe is still awaited a retry is
+   * allowed only after an exponentially growing wait (base, 2x, 4x ... max), so a 200 KB keyframe that is merely in flight
+   * on a slow link is not asked for again and again (each extra request makes the host encode and send another one).
+   * got() ends the wait. now() is injectable for tests.
+   */
+  function createKeyframeGate(now = Date.now, baseMs = 750, maxMs = 6000) {
+    let last = 0; let waitMs = baseMs; let waiting = false;
+    return {
+      request() {
+        const t = now();
+        if (!waiting) { waiting = true; waitMs = baseMs; last = t; return true; }
+        if (t - last < waitMs) return false;
+        last = t; waitMs = Math.min(maxMs, waitMs * 2); return true;
+      },
+      got() { waiting = false; waitMs = baseMs; },
+      isWaiting() { return waiting; },
+    };
+  }
   /* global module */
-  if (typeof module !== 'undefined' && module.exports) module.exports = { createPointerCoalescer, h264BaselineCodec }; else root.rdPointer = { createPointerCoalescer, h264BaselineCodec };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { createPointerCoalescer, h264BaselineCodec, createKeyframeGate }; else root.rdPointer = { createPointerCoalescer, h264BaselineCodec, createKeyframeGate };
 })(typeof window !== 'undefined' ? window : globalThis);
