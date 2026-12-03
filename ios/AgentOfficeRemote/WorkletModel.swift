@@ -1265,6 +1265,12 @@ final class WorkletModel: ObservableObject {
 #if DEBUG
     // Busy-state repro: `-uiBusy YES -uiSession YES` shows the typing row (working, no approval) and appends tool chips and text.
     if UserDefaults.standard.bool(forKey: "uiBusy") {
+      // Real assistant messages (Turkish, bold, bullet list) from the session where the shift was photographed.
+      let replay: [String] = [
+        "Düzeltme: ilk mesajımda build 26'nın Apple'a hiç gitmediğini söylemiştim, bu yanlıştı. Apple'da build 26 var ve işlenmesi bitmiş görünüyor (durum: geçerli). Dün saat 18:30 civarında yüklenmiş; Expo'daki denemelerden biri sonunda tamamlanmış.\n\nTelefonda görmemenin iki olası nedeni var:\n- **Sürüm numarası:** build 26'nın içinde sürüm 1.2 değil 1.0 yazıyor. Yani TestFlight'ta \"1.2\" altında değil, ayrı bir **1.0 (26)** satırında duruyor olabilir. Önce TestFlight'ta 1.0 başlığına bak.\n- **Şifreleme beyanı veya test grubu:** Beyan eksikse ya da build bir test grubuna eklenmemişse, Apple'da geçerli görünse bile test edenlere açılmaz. Bu ikisi henüz kontrol edilmedi.\n\nAynı ajanı geri gönderdim. Build'in hangi sürüm altında durduğuna, şifreleme beyanına ve test grubuna bakacak. Beyan eksikse dolduracak, build'i 25'in bulunduğu test grubuna ekleyecek. Sonucu gelince yazacağım.",
+        "Nedeni bulundu. Build 26 yanlış sürüm numarasıyla derlenmiş: içinde 1.2 değil **1.0** yazıyor. Bu yüzden TestFlight'ta 1.2 altında değil, **1.0 (26)** başlığı altında duruyor. Telefonda 1.0 başlığına bakarsan oradan şimdi kurabilirsin; iç test grubunda açık ve şifreleme beyanı tamam.\n\nBunu kalıcı düzeltmek için doğru sürüm numarasıyla **1.2 (27)** derletip yüklüyorum.",
+        "Ajan önce 26'nın neden 1.0 olarak derlendiğini bulacak. Sonra güncel koddan doğru sürüm numarasıyla 1.2 (27)'yi derleyip doğrudan Apple'a yükleyecek ve iç test grubuna ekleyecek. Build'i dış test grubuna eklemeyecek, çünkü bu Apple'ın beta incelemesini başlatır.\n\nBu derleme, yükleme ve Apple'ın işlemesi yaklaşık yarım saat sürer. O sırada denemek istersen telefonda 1.0 (26)'yı kurabilirsin. 1.2 (27) TestFlight'ta görününce haber vereceğim."
+      ]
       Task { @MainActor [weak self] in
         for n in 0..<40 {
           try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -1274,7 +1280,7 @@ final class WorkletModel: ObservableObject {
             self.asks["p1"] = []
           }
           for key in ["p1", "p1/s1"] {
-            self.streams[key]?.items.append(HQItem(id: "b\(n)", kind: n % 2 == 0 ? "tool" : "assistant", at: Int(Date().timeIntervalSince1970 * 1000), text: n % 2 == 0 ? "Agent" : "Busy-state update \(n): the transcript keeps its inset while the agent works.", toolId: n % 2 == 0 ? "bx\(n)" : nil))
+            self.streams[key]?.items.append(HQItem(id: "b\(n)", kind: n % 2 == 0 ? "tool" : "assistant", at: Int(Date().timeIntervalSince1970 * 1000), text: n % 2 == 0 ? "Agent" : replay[(n / 2) % replay.count], toolId: n % 2 == 0 ? "bx\(n)" : nil))
           }
         }
       }
