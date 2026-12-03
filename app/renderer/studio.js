@@ -991,7 +991,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         return el('div', { class: 'st-device-wrap' },
           el('div', { class: `st-row st-device${d.online ? '' : ' st-dim'}`, title: d.online ? t('studio.online') : t('studio.offline'), onclick: () => hooks.showPanel('#machines-panel') },
             icon('device'), el('span', { class: 'st-title' }, d.name), d.online ? el('span', { class: 'st-online' }, t('studio.online')) : null,
-            d.online ? el('button', { class: 'sb-x st-connect', type: 'button', disabled: st !== 'ready' || busy,
+            d.online ? el('button', { class: 'st-connect', type: 'button', disabled: st !== 'ready' || busy,
               title: t(st === 'ready' ? 'machines.connectTitle' : st === 'update' ? 'machines.connectNeedsUpdate' : 'machines.connectOff', { device: d.name }),
               onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); connectDevice(d); } }, t('machines.connect')) : null),
           rdNote[d.id] ? el('div', { class: 'st-sub st-warn' }, rdNote[d.id]) : null);
