@@ -43,7 +43,7 @@ test('C: a process exit abort leaves no stale guard behind', () => {
 
 test('C: Stop paths pass late:true', () => {
   const m = read('main.js');
-  assert.equal((m.match(/abortTurns\(.*?\{ late: true \}\)/g) || []).length, 2);
+  assert.equal((m.match(/abortTurns\(.*?\{ late: true \}\)/g) || []).length, 2);   // chat:interrupt and ctlStop
 });
 
 test('A: hidden panes and a hidden chat end their voice conversation', () => {

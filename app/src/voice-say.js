@@ -105,16 +105,39 @@ function errorReplyPayload(chatId) {
  * Per-chat FIFO of the turns sent and not yet answered, each marked voice or not. A result settles the oldest turn, so the
  * voice mark belongs to the turn and not to the chat.
  */
+/** The text of a stream `user` message (a string, or the text blocks of its content). */
+function userText(m) {
+  const c = m && m.message && m.message.content;
+  if (typeof c === 'string') return c;
+  return Array.isArray(c) ? c.map((b) => (b && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('') : '';
+}
+
 function createTurnQueue() {
   const STALE_MS = 10000;   // how long after a Stop the aborted turn's own late `result` is still expected
   const stale = new Map();  // chat id -> when a Stop released a turn whose `result` may still arrive (that result must not settle a newer turn)
   const q = new Map();   // chat id -> [{ voice, sink }] (voice = a spoken turn; sink = the phone's ctl-voice sender, null for the desktop orb)
+  const NOTICE_TTL_MS = 300000;   // an unprompted-turn mark that no result consumed in this time is dropped, never swallowing a real reply for good
+  const running = new Set();   // chat ids with a turn in flight (one of ours was sent, or an unprompted one began)
+  const unprompted = new Map();   // chat id -> timestamps of unprompted turns (a task notification began them) that still owe a `result`
+  const during = new Map();   // chat id -> notices that arrived while a turn of ours ran: they may run as their own turn once ours ends
+  const pruneNotes = (k, now = Date.now()) => { const l = (unprompted.get(k) || []).filter((t) => now - t < NOTICE_TTL_MS); if (l.length) unprompted.set(k, l); else unprompted.delete(k); return l.length; };
+  /** True for a message that begins a turn nobody typed: a main-session task notification (a sub-agent's own, or a still-running status, starts none). */
+  const isNotice = (m) => {
+    if (!m) return false;
+    if (m.type === 'system' && m.subtype === 'task_notification') return !m.owned_by_subagent && !['running', 'started', 'pending', 'progress'].includes(m.status);
+    return m.type === 'user' && !m.parent_tool_use_id && /^\s*<task-notification>/.test(userText(m));
+  };
   const out = (k, e, payload) => ({ payload, sink: e.sink });
   return {
-    push(id, voice, sink) { const k = String(id); if (!q.has(k)) q.set(k, []); q.get(k).push({ voice: voice === true, sink: typeof sink === 'function' ? sink : null }); },
+    push(id, voice, sink) { const k = String(id); running.add(k); if (!q.has(k)) q.set(k, []); q.get(k).push({ voice: voice === true, sink: typeof sink === 'function' ? sink : null }); },
     /** A result arrived: { payload, sink } when it settles a voice turn, else null. */
     settleTurn(id, m) {
       const k = String(id);
+      // the result of an unprompted turn (a task notification began it while nothing of ours ran): it answers no message of ours
+      const head = (q.get(k) || [])[0];
+      const ours = Boolean(head && head.voice && extractSay(typeof m?.result === 'string' ? m.result : '').found);   // a <say> reply answers our voice message
+      if (ours) unprompted.delete(k);
+      else if (pruneNotes(k)) { const l = unprompted.get(k); l.shift(); if (!l.length) unprompted.delete(k); const l0 = q.get(k); if (!l0 || !l0.length) running.delete(k); return null; }
       const at = stale.get(k);
       if (at !== undefined) {
         stale.delete(k);
@@ -123,15 +146,33 @@ function createTurnQueue() {
       const list = q.get(k);
       if (!list || !list.length) return null;
       const e = list.shift();
-      if (!list.length) q.delete(k);
+      if (!list.length) { q.delete(k); running.delete(k); }
+      const late = during.get(k) || [];   // notices that came during our turn now run as turns of their own
+      if (late.length) { during.delete(k); running.add(k); unprompted.set(k, [...(unprompted.get(k) || []), ...late.map(() => Date.now())]); }
       if (!e.voice) return null;
       return out(k, e, m && m.is_error !== true && typeof m.result === 'string' ? replyPayload(k, m.result) : errorReplyPayload(k));
+    },
+    /** Every stream message of the chat: a task notification that begins a turn while none of ours runs makes the next `result` unprompted. */
+    noteMessage(id, m) {
+      const k = String(id);
+      if (m && m.type === 'system' && m.subtype === 'session_state_changed' && m.state === 'idle') { unprompted.delete(k); during.delete(k); if (!q.has(k)) running.delete(k); return; }   // the turn went idle with no result owed
+      if (!isNotice(m)) return;
+      if (running.has(k)) { if (q.has(k) && !(during.get(k) || []).length && !unprompted.has(k)) during.set(k, [Date.now()]); return; }   // one mark per burst: the two shapes of one notice must not count twice
+      running.add(k);
+      unprompted.set(k, [Date.now()]);
+    },
+    /** The think-timeout gave up on the oldest desktop (sink-less) voice turn: its late result is consumed silently, queued marks stay. */
+    abandonVoice(id) {
+      const e = (q.get(String(id)) || []).find((x) => x.voice && !x.sink);
+      if (e) e.voice = false;
+      return Boolean(e);
     },
     /** Every pending turn ended without a result (Stop, process exit): one { payload, sink } error settle per voice turn. */
     abortTurns(id, { late = false } = {}) {   // late: a Stop (the process lives on), so the stopped turn's result may still arrive
       const k = String(id);
       const list = q.get(k) || [];
       q.delete(k);
+      running.delete(k); unprompted.delete(k); during.delete(k);
       if (late && list.length) stale.set(k, Date.now()); else stale.delete(k);
       return list.filter((e) => e.voice).map((e) => out(k, e, errorReplyPayload(k)));
     },

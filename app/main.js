@@ -38,6 +38,12 @@ const CHAT = require('./src/chat.js');
 const VOICE_SAY = require('./src/voice-say.js');
 const voiceTurns = VOICE_SAY.createTurnQueue();   // per chat: the turns sent and not yet answered, each marked voice or not (the mark belongs to the turn)
 const VOICE_TURN = require('./src/voice-turn.js');
+const TERM_VOICE_MOD = require('./src/term-voice.js');
+const TERM_VOICE = TERM_VOICE_MOD.createTermVoice({
+  stateOf: (id) => tabLive(id), lastAnswer: (id) => tabLastAnswer(id), speak: (text) => VOICE_SAY.replyPayload('', text),
+  deliver: (id, sink, payload) => dispatchVoiceReply({ sink, payload: payload ? { ...payload, chatId: String(id) } : VOICE_SAY.errorReplyPayload(id) }),
+});   // a voice message to a terminal tab settles when the tab goes idle (src/term-voice.js)
+setInterval(() => { try { TERM_VOICE.tick(); } catch (e) { console.error('term voice:', e.message); } }, 1500).unref();
 /** The ONE place a voice turn settles: the phone's ctl-voice sink when the turn came from a phone, else the desktop orb. */
 function dispatchVoiceReply(t) {
   if (t.sink) { try { t.sink(t.payload.error ? VOICE_TURN.EMPTY : t.payload); } catch (e) { console.error('voice sink:', e.message); } } else send('voice:reply', t.payload);
@@ -1712,6 +1718,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   guiProc?.onMessage((m) => {
     if (terms.get(id) !== guiProc) return;
     if (m && (m.type === 'result' || m.type === 'control_cancel_request')) setImmediate(pushCtlAsks);   // v3.178 a finished turn or a withdrawn request clears the phones' ask now, not on the next attention tick
+    voiceTurns.noteMessage(id, m);   // an unprompted turn (a background agent's task notification) must not settle a voice turn
     if (m && m.type === 'result') { const vp = voiceTurns.settleTurn(id, m); if (vp) dispatchVoiceReply(vp); }   // v3.212 the turn's final reply (or an error marker) for the voice conversation
     const a = activity.get(id);
     if (a) a.at = Date.now();
@@ -7278,6 +7285,7 @@ function chatSend(id, text, images, opts) {
     const sent = voiceTurn ? VOICE_SAY.withVoiceInstruction(body) : body;
     if (!typePrompt(id, ctx + sent, { images: img.images, supersede: true, voice: voiceTurn, voiceSay: voiceTurn ? opts.voiceSay : null })) return 'not-running';   // v3.166 only the person's composer supersedes open cards; typePrompt pushes the turn mark
     if (ctx) bashPending.delete(id);
+    if (TERM_VOICE_MOD.wantsTermVoice(gui, opts)) TERM_VOICE.start(id, opts.voiceSay);   // a terminal tab: its reply is spoken when the tab next goes idle
     boardNoteRequest(id, r, body);
     return 'ok';
   }
@@ -7600,11 +7608,18 @@ ipcMain.handle('studio:runningCount', (e, projectId) => {
   const p = fromWin(e) && typeof projectId === 'string' ? P.findProject(state, projectId) : null;
   return p && !p.hq && !p.staffOwner ? STOPT.runningCount(stopTabsOf(p)) : 0;
 });
+// the voice conversation's think-timeout: the turn is given up on, so its queued mark goes (nothing is interrupted)
+ipcMain.handle('chat:abortVoice', (_e, id) => {
+  voiceTurns.abandonVoice(String(id));   // its late result is consumed silently; other queued marks stay
+  TERM_VOICE.abort(id);
+  return 'ok';
+});
 ipcMain.handle('chat:interrupt', (_e, id) => {
   const t = terms.get(String(id));
   if (!t?.gui) return 'not-running';
   if (!t.interrupt()) return 'not-running';
   dispatchVoiceReplies(voiceTurns.abortTurns(String(id), { late: true }));   // Stop: a voice turn waiting for its reply is released
+  TERM_VOICE.abort(id);
   return 'ok';
 });
 // The person switches a tab between the GUI chat and its terminal: the same session goes on in the other (claude
@@ -7858,7 +7873,7 @@ function ctlSendNow(id, text, meta) {
   }
 }
 const ctlQueue = createCtlQueue({
-  attempt: (key, text, meta) => (key === HQ.HQ_ID ? ctlHqNow(text) : ctlSendNow(key, text, meta)),
+  attempt: (key, text, meta) => (key === HQ.HQ_ID ? ctlHqNow(text, meta) : ctlSendNow(key, text, meta)),
   precheck: (key) => (key === HQ.HQ_ID && !(hqSettings().enabled && P.hqProject(state)) ? 'no-hq' : null),
   // a message acked 'queued' that is later dropped is told to the phone that sent it (meta = its late-reject callback)
   onDrop: (key, text, reason, meta) => {
@@ -7887,11 +7902,17 @@ function ctlQueueSave() {
 try { ctlQueue.restore(loadQueue(fs.readFileSync(ctlQueueFile(), 'utf8'), Date.now())); } catch (e) { if (e.code !== 'ENOENT') console.error('ctl queue could not be loaded:', e.message); }
 setInterval(() => { try { ctlQueue.drain(); } catch (e) { console.error('ctl queue:', e.message); } }, 1000).unref();
 /** v3.179 a phone's HQ turn: 'ok', 'wait' while HQ is busy or an approval is open, or 'no-hq'. */
-function ctlHqNow(text) {
+function ctlHqNow(text, meta) {
+  const voice = meta?.voice === true;
   const r = LC.ctlTurn({ enabled: Boolean(hqSettings().enabled && P.hqProject(state)), busy: hqBusyNow(), approval: attention.get(HQ.HQ_ID) === 'permission',
     // v3.178 the paired phone is the owner: its HQ order mints a typed request id like the person's own prompt
-    type: () => { hqLastKey = Date.now(); hqMintTyped(); return typePrompt(HQ.HQ_ID, text); },
-    start: () => { hqMintTyped(); hqWanted = true; startPty(HQ.HQ_ID, { resume: true, prompt: text, forcePrompt: true }); hqRestarter.tick(true); } });
+    type: () => {
+      hqLastKey = Date.now(); hqMintTyped();
+      if (!voice) return typePrompt(HQ.HQ_ID, text);
+      if (terms.get(HQ.HQ_ID)?.gui) return typePrompt(HQ.HQ_ID, VOICE_SAY.withVoiceInstruction(text), { voice: true, voiceSay: meta.voiceSay });
+      const ok = typePrompt(HQ.HQ_ID, text); if (ok) TERM_VOICE.start(HQ.HQ_ID, meta.voiceSay); return ok;   // a terminal HQ: spoken at its next idle
+    },
+    start: () => { hqMintTyped(); hqWanted = true; startPty(HQ.HQ_ID, { resume: true, prompt: text, forcePrompt: true }); hqRestarter.tick(true); if (voice) VOICE_TURN.refuse(meta.voiceSay); } });
   return r === 'queued' ? 'ok' : r === 'busy' ? 'wait' : r;
 }
 /** A phone's Stop: interrupts the busy GUI turns of the project, or sends Esc to a terminal tab (src/ctl-stop.js). */
@@ -7902,7 +7923,7 @@ function ctlStop(r, id) {
   for (const { pid, how } of stopTargets([...tabs.filter((x) => x.pid === id), ...tabs.filter((x) => x.pid !== id)])) {
     const x = terms.get(pid);
     if (how === 'interrupt') { if (x?.interrupt()) { done = true; dispatchVoiceReplies(voiceTurns.abortTurns(pid, { late: true })); } }   // a phone's Stop settles its voice turn through the same path as the desktop's
-    else if (x?.write) { x.write('\x1b'); noteInput(pid, '\x1b'); done = true; }
+    else if (x?.write) { x.write('\x1b'); noteInput(pid, '\x1b'); done = true; TERM_VOICE.abort(pid); }
   }
   return done ? 'ok' : 'not-running';
 }

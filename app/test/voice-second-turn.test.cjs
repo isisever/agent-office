@@ -1,0 +1,199 @@
+// Regression: an unprompted turn (a background agent's task notification) ends with its own `result` that no voice
+// message caused; it must not eat the voice turn. A terminal tab's voice turn settles when the tab goes idle.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createTurnQueue, replyPayload, errorReplyPayload } = require('../src/voice-say.js');
+const { createTermVoice, wantsTermVoice } = require('../src/term-voice.js');
+
+const NOTE = { type: 'user', message: { role: 'user', content: '<task-notification>\n<task-id>a1</task-id>\n</task-notification>' } };
+const NOTE_SYS = { type: 'system', subtype: 'task_notification' };
+
+test('a notification turn first, then the slow real reply: the real reply is spoken', () => {
+  const q = createTurnQueue();
+  q.noteMessage('c1', NOTE);          // an unprompted turn begins (nothing of ours is running)
+  q.push('c1', true);                 // the person speaks meanwhile
+  assert.strictEqual(q.settleTurn('c1', { type: 'result', result: 'Background agent finished.' }), null);
+  assert.strictEqual(q.pending('c1'), 1);
+  const t = q.settleTurn('c1', { type: 'result', result: '<say>Done.</say> Details.' });
+  assert.strictEqual(t.payload.say, 'Done.');
+  assert.strictEqual(q.pending('c1'), 0);
+});
+
+test('two notification turns in a row settle nothing; the stream system message counts too', () => {
+  const q = createTurnQueue();
+  q.noteMessage('c1', NOTE_SYS);
+  assert.strictEqual(q.settleTurn('c1', { result: 'first' }), null);
+  q.push('c1', true);
+  q.noteMessage('c1', NOTE);          // a turn of ours runs: a notice is not a new unprompted turn
+  assert.strictEqual(q.settleTurn('c1', { result: '<say>Mine.</say>' }).payload.say, 'Mine.');
+  q.noteMessage('c1', NOTE);
+  assert.strictEqual(q.settleTurn('c1', { result: 'second' }), null);
+  q.push('c1', true);
+  assert.strictEqual(q.settleTurn('c1', { result: '<say>Again.</say>' }).payload.say, 'Again.');
+});
+
+test('a notice while the voice turn runs does not swallow the voice reply', () => {
+  const q = createTurnQueue();
+  q.push('c1', true);
+  q.noteMessage('c1', NOTE);
+  assert.strictEqual(q.settleTurn('c1', { result: '<say>Hi.</say>' }).payload.say, 'Hi.');
+});
+
+test('a non-voice turn and an error result still settle at once', () => {
+  const q = createTurnQueue();
+  q.push('c1', false);
+  assert.strictEqual(q.settleTurn('c1', { result: 'x' }), null);
+  q.push('c1', true);
+  assert.strictEqual(q.settleTurn('c1', { is_error: true, result: 'boom' }).payload.error, true);
+});
+
+test('think-timeout: abandonVoice marks only the in-flight desktop voice entry silent; other marks keep their order', () => {
+  const q = createTurnQueue();
+  const phone = () => {};
+  q.push('c1', true);            // desktop voice turn that times out
+  q.push('c1', true, phone);     // a phone voice turn behind it
+  q.push('c1', false);
+  assert.strictEqual(q.abandonVoice('c1'), true);
+  assert.strictEqual(q.pending('c1'), 3);   // nothing removed: no off-by-one
+  assert.strictEqual(q.settleTurn('c1', { result: '<say>Late.</say>' }), null);   // the late result is consumed silently
+  const t = q.settleTurn('c1', { result: '<say>Phone.</say>' });
+  assert.strictEqual(t.sink, phone); assert.strictEqual(t.payload.say, 'Phone.');
+  assert.strictEqual(q.settleTurn('c1', { result: 'x' }), null);
+  assert.strictEqual(q.pending('c1'), 0);
+});
+
+test('notices: a sub-agent-owned or still-running one starts no main turn; a say reply of ours is never swallowed', () => {
+  const q = createTurnQueue();
+  q.noteMessage('c1', { type: 'system', subtype: 'task_notification', owned_by_subagent: true });
+  q.noteMessage('c1', { type: 'system', subtype: 'task_notification', status: 'running' });
+  q.push('c1', true);
+  assert.strictEqual(q.settleTurn('c1', { result: '<say>Mine.</say>' }).payload.say, 'Mine.');
+  q.noteMessage('c1', NOTE);     // an unprompted turn that never produces a result ...
+  q.push('c1', true);
+  assert.strictEqual(q.settleTurn('c1', { result: '<say>Real.</say>' }).payload.say, 'Real.');   // ... does not swallow our <say> reply
+  q.noteMessage('c1', NOTE);
+  q.noteMessage('c1', { type: 'system', subtype: 'session_state_changed', state: 'idle' });   // idle with no result: the mark is cleared
+  q.push('c1', true);
+  assert.strictEqual(q.settleTurn('c1', { result: 'plain' }).payload.say, 'plain');
+});
+
+test('a notice that arrives during our turn and runs as its own turn does not settle the next voice turn', () => {
+  const q = createTurnQueue();
+  q.push('c1', true);
+  q.noteMessage('c1', NOTE);
+  assert.strictEqual(q.settleTurn('c1', { result: '<say>Ours.</say>' }).payload.say, 'Ours.');
+  q.push('c1', true);
+  assert.strictEqual(q.settleTurn('c1', { result: 'notice turn result' }), null);
+  assert.strictEqual(q.settleTurn('c1', { result: '<say>Next.</say>' }).payload.say, 'Next.');
+});
+
+test('terminal tab: the end of an earlier busy turn does not settle the voice turn; its own answer does', () => {
+  const { tv, st, sent, advance, NEW } = harness();
+  tv.start('tab', () => {});          // tab is busy with an earlier turn
+  st.answer = 'EARLIER turn answer.'; st.state = 'idle'; tv.tick();   // that turn ends
+  assert.strictEqual(sent.length, 0);
+  st.state = 'busy'; tv.tick(); advance(3000); st.state = 'idle'; st.answer = NEW; tv.tick();
+  assert.strictEqual(sent.length, 1); assert.strictEqual(sent[0].payload.say, 'All done.');
+});
+
+test('terminal tab: a turn that finished between ticks (never seen busy) is spoken after the quiet period, a stale answer is refused', () => {
+  const a = harness(); a.st.state = 'idle'; a.tv.start('tab', () => {}); a.tv.tick();
+  a.st.answer = a.NEW; a.advance(7000); a.tv.tick();
+  assert.strictEqual(a.sent[0].payload.say, 'All done.');
+  const b = harness(); b.st.state = 'idle'; b.tv.start('tab', () => {}); b.tv.tick(); b.advance(7000); b.tv.tick();
+  assert.strictEqual(b.sent[0].payload.error, true);
+});
+
+test('wiring: only a voice message to a non-GUI tab starts a terminal voice turn; main uses it and abandons on think-timeout', () => {
+  assert.strictEqual(wantsTermVoice(false, { voice: true }), true);
+  assert.strictEqual(wantsTermVoice(true, { voice: true }), false);
+  assert.strictEqual(wantsTermVoice(false, {}), false);
+  assert.strictEqual(wantsTermVoice(false, undefined), false);
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main, /if \(TERM_VOICE_MOD\.wantsTermVoice\(gui, opts\)\) TERM_VOICE\.start\(id, opts\.voiceSay\)/);
+  assert.match(main, /chat:abortVoice[\s\S]{0,200}voiceTurns\.abandonVoice\(String\(id\)\)/);
+  assert.match(main, /voiceTurns\.noteMessage\(id, m\)/);
+});
+
+test('think-timeout abort: abortTurns drops the pending voice turn with an error settle, and the main side exposes it', () => {
+  const q = createTurnQueue();
+  const sink = () => {};
+  q.push('c1', true, sink);
+  const out = q.abortTurns('c1', { late: true });
+  assert.strictEqual(out.length, 1);
+  assert.strictEqual(out[0].sink, sink);
+  assert.strictEqual(out[0].payload.error, true);
+  assert.strictEqual(q.pending('c1'), 0);
+  const root = path.join(__dirname, '..');
+  const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+  const preload = fs.readFileSync(path.join(root, 'preload.js'), 'utf8');
+  const rend = fs.readFileSync(path.join(root, 'renderer', 'voice-conversation.js'), 'utf8');
+  assert.match(main, /ipcMain\.handle\('chat:abortVoice'/);
+  assert.match(preload, /abortVoice: \(id\) => ipcRenderer\.invoke\('chat:abortVoice'/);
+  assert.match(rend, /chat\.abortVoice\(chatId\)/);
+  assert.match(rend, /autoListen: Boolean\(conv\.convAutoListen\)/);
+});
+
+function harness(over = {}) {
+  let t = 1000;
+  const st = { state: 'busy', answer: 'OLD answer from before.' };
+  const NEW = '<say>All done.</say> More text.';
+  const sent = [];
+  const tv = createTermVoice({
+    stateOf: () => st.state, lastAnswer: () => st.answer, speak: (x) => replyPayload('tab', x),
+    deliver: (id, sink, payload) => sent.push({ id, sink, payload: payload || errorReplyPayload(id) }), now: () => t, ...over,
+  });
+  return { tv, st, sent, NEW, advance: (ms) => { t += ms; } };
+}
+
+test('terminal tab: the voice turn settles on idle and the phone sink gets the spoken payload', () => {
+  const { tv, st, sent, advance, NEW } = harness();
+  const sink = () => {};
+  st.state = 'idle'; tv.start('tab', sink);
+  st.state = 'busy'; tv.tick(); assert.strictEqual(sent.length, 0);          // busy: keep waiting
+  advance(5000); st.state = 'idle'; st.answer = NEW; tv.tick();
+  assert.strictEqual(sent.length, 1);
+  assert.strictEqual(sent[0].sink, sink);
+  assert.strictEqual(sent[0].payload.say, 'All done.');
+  assert.strictEqual(tv.size(), 0);
+});
+
+test('terminal tab: a say-less answer is spoken through the fallback summary', () => {
+  const { tv, st, sent } = harness();
+  st.state = 'idle'; tv.start('tab', () => {}); st.state = 'busy'; tv.tick();
+  st.answer = 'The files are fixed. Tests pass. Extra detail follows here.'; st.state = 'idle'; tv.tick();
+  assert.strictEqual(sent[0].payload.say, 'The files are fixed. Tests pass.');
+});
+
+test('terminal tab: a later voice message replaces the pending one (earlier sink released, one reply)', () => {
+  const { tv, st, sent, NEW } = harness();
+  const a = () => {}; const b = () => {};
+  st.state = 'idle'; tv.start('tab', a); st.state = 'busy'; tv.tick();
+  tv.start('tab', b);
+  assert.strictEqual(sent.length, 1); assert.strictEqual(sent[0].sink, a); assert.strictEqual(sent[0].payload.error, true);
+  st.state = 'idle'; tv.tick(); st.state = 'busy'; tv.tick(); st.state = 'idle'; st.answer = NEW; tv.tick();
+  assert.strictEqual(sent.length, 2); assert.strictEqual(sent[1].sink, b); assert.strictEqual(sent[1].payload.say, 'All done.');
+});
+
+test('terminal tab: no idle within the limit refuses the turn so the phone listens again', () => {
+  const { tv, sent, advance } = harness();
+  const sink = () => {};
+  tv.start('tab', sink);
+  advance(60000); tv.tick(); assert.strictEqual(sent.length, 0);
+  advance(61000); tv.tick();
+  assert.strictEqual(sent.length, 1);
+  assert.strictEqual(sent[0].sink, sink);
+  assert.strictEqual(sent[0].payload.error, true);
+  assert.strictEqual(tv.size(), 0);
+});
+
+test('terminal tab: a tab that never ran, or is gone, or is stopped, refuses instead of speaking a stale answer', () => {
+  const h = harness(); h.st.state = 'idle';
+  h.tv.start('tab', () => {}); h.tv.tick(); assert.strictEqual(h.sent.length, 0);
+  h.advance(7000); h.tv.tick(); assert.strictEqual(h.sent[0].payload.error, true);
+  const g = harness(); g.st.state = 'gone'; g.tv.start('tab', () => {}); g.tv.tick(); assert.strictEqual(g.sent[0].payload.error, true);
+  const s = harness(); s.tv.start('tab', () => {}); s.tv.abort('tab'); assert.strictEqual(s.sent[0].payload.error, true);
+});
