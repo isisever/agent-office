@@ -249,3 +249,20 @@ test('flush runs the same notice bookkeeping as settleTurn (a notice that came d
   const r = q.settleTurn('c1', { type: 'result', result: 'x <say>y</say>' });
   assert.ok(r && r.payload.say);   // a later <say> reply still settles our next turn
 });
+
+test('bookkeeping messages between the held result and idle keep the held reply (live CLI order: result, post_turn_summary, idle)', () => {
+  const q = held();
+  for (const m of [{ type: 'system', subtype: 'post_turn_summary' }, { type: 'system', subtype: 'turn_duration' }, { type: 'system', subtype: 'files_persisted' }, { type: 'rate_limit_event' }]) assert.equal(q.noteMessage('c1', m), null);
+  const t = q.noteMessage('c1', IDLE);
+  assert.ok(t && /plain reply/.test(t.payload.say));
+});
+test('new assistant work after the held result drops it', () => {
+  const q = held();
+  q.noteMessage('c1', { type: 'assistant', message: { content: [] } });
+  assert.equal(q.noteMessage('c1', IDLE) || null, null);
+});
+test('sessionEnv asks the CLI for session state events unless the user set the variable', () => {
+  const A = require('../src/accounts.js');
+  assert.equal(A.sessionEnv({}).CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS, '1');
+  assert.equal(A.sessionEnv({ CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '0' }).CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS, '0');
+});

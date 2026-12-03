@@ -179,7 +179,7 @@ function createTurnQueue() {
         unprompted.delete(k); during.delete(k); if (!q.has(k)) running.delete(k);
         return flushed;
       }
-      if (m && m.type !== 'result') held.delete(k);   // more work followed the held result (it was a notification's): the real reply is still to come
+      if (m && (m.type === 'assistant' || m.type === 'user' || isNotice(m))) held.delete(k);   // new model work followed the held result (it was a notification's): the real reply is still to come; bookkeeping messages (post_turn_summary, turn_duration, files_persisted...) do not count
       if (!isNotice(m)) return null;
       if (running.has(k)) { if (q.has(k) && !(during.get(k) || []).length && !unprompted.has(k)) during.set(k, [Date.now()]); return null; }   // one mark per burst: the two shapes of one notice must not count twice
       running.add(k);

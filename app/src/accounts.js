@@ -162,6 +162,8 @@ const AGENT_MODEL_DEFAULT = 'sonnet';
 const CONTEXT_CAP_DEFAULT = 200000;
 function sessionEnv(env, { manager = true, agentModel = null, contextCap = null, savings = SAVINGS_DEFAULT, autoApprove = false, fullAccess = false } = {}) {
   const out = { ...env, AGENT_OFFICE_APP: '1' };
+  // the CLI reports a turn going idle (session_state_changed) only when asked: voice-say.js flushes a held reply on it. A user's own value wins.
+  if (out.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS === undefined || out.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS === '') out.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS = '1';
   // Full access (the project's Skip permissions): the plugin's manager brief says local reversible work needs no approval
   if (fullAccess === true) out.AGENT_OFFICE_FULL_ACCESS = '1';
   else delete out.AGENT_OFFICE_FULL_ACCESS;
