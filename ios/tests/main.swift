@@ -1,4 +1,4 @@
-// Run: swiftc ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/AgentOfficeRemote/TeamModel.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
+// Run: swiftc ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/AgentOfficeRemote/TeamModel.swift ios/AgentOfficeRemote/VoiceFallback.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
 import Foundation
 
 var failures = 0
@@ -83,6 +83,11 @@ vf("fallback ignores old items", VoiceFallback.text(items: [vfOld], known: vfKno
 vf("fallback ignores empty text", VoiceFallback.text(items: [VoiceFallback.Entry(id: "a3", kind: "assistant", text: " ")], known: vfKnown, projectStatus: nil) == nil)
 vf("fallback needs idle: approval", VoiceFallback.text(items: [vfOld, vfNew], known: vfKnown, projectStatus: "approval") == nil)
 vf("fallback needs idle: nil", VoiceFallback.text(items: [vfOld, vfNew], known: vfKnown, projectStatus: nil) == nil)
+func vfSpeak(_ t: String) -> String? { VoiceFallback.text(items: [VoiceFallback.Entry(id: "z", kind: "assistant", text: t)], known: [], projectStatus: "idle") }
+vf("fallback speaks only the say block", vfSpeak("<say>Done.</say>\n\nDetails here.") == "Done.")
+vf("fallback strips stray tags", vfSpeak("Hello <say>there") == "Hello there")
+vf("fallback strips an empty say block", vfSpeak("<say></say>Body") == "Body")
+vf("fallback leaves plain text alone", vfSpeak("a < b") == "a < b")
 vf("turn: no id from old Mac accepted", VoiceFallback.accepts(replyTurn: nil, current: "v1"))
 vf("turn: match accepted", VoiceFallback.accepts(replyTurn: "v1", current: "v1"))
 vf("turn: late reply of another turn ignored", !VoiceFallback.accepts(replyTurn: "v0", current: "v1"))

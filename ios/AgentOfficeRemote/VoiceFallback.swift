@@ -19,8 +19,21 @@ enum VoiceFallback {
   static func text(items: [Entry], known: Set<String>, projectStatus: String?) -> String? {
     guard projectStatus == "idle" else { return nil }   // working: more may come; approval or unknown: not a finished reply
     guard let last = items.last(where: { $0.kind == "assistant" && !known.contains($0.id) }) else { return nil }
-    let t = last.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let t = speakable(last.text)
     return t.isEmpty ? nil : String(t.prefix(maxChars))
+  }
+
+  /// Raw tags can still reach the phone (a non-voice turn or an older Mac sends the reply untouched): speak only the first
+  /// closed `<say>` block when there is one, otherwise the text with any say tags removed.
+  static func speakable(_ raw: String) -> String {
+    let ws = CharacterSet.whitespacesAndNewlines
+    if let open = raw.range(of: "<say>", options: .caseInsensitive),
+       let close = raw.range(of: "</say>", options: .caseInsensitive, range: open.upperBound..<raw.endIndex) {
+      let inner = raw[open.upperBound..<close.lowerBound].trimmingCharacters(in: ws)
+      if !inner.isEmpty { return inner }
+    }
+    let stripped = raw.replacingOccurrences(of: "</?say>", with: "", options: [.regularExpression, .caseInsensitive])
+    return stripped.trimmingCharacters(in: ws)
   }
 }
 
