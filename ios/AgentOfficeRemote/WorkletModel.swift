@@ -1171,6 +1171,9 @@ final class WorkletModel: ObservableObject {
     keepTask?.cancel(); keepTask = nil
   }
 
+  /// Layout diagnostic line: os_log plus the Settings diagnostics list.
+  func diag(_ line: String) { append("layout: " + line) }
+
   private func append(_ line: String) {
     logger.notice("\(line, privacy: .public)")
     lines.append(line)
@@ -1246,6 +1249,15 @@ final class WorkletModel: ObservableObject {
         HQItem(id: "l9", kind: "assistant", at: now - 100_000, text: "Normal text paragraph that should wrap at the inset like every other message in this transcript, however long it gets.", toolId: nil),
       ]
       live.toolResults = ["x1": false, "x2": false]
+      if UserDefaults.standard.bool(forKey: "uiStream") {   // streaming repro: grow the last assistant text and keep the typing dots up
+        Task { @MainActor [weak self] in
+          for n in 0..<400 {
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard let self else { return }
+            for key in ["p1", "p1/s1"] { self.streams[key]?.items[self.streams[key]!.items.count - 1].text += n % 7 == 0 ? " https://example.com/streaming/long/unbroken/path/segment/number/\(n)/abcdefghijklmnopqrstuvwxyz0123456789 " : "word\(n) " }
+          }
+        }
+      }
     }
 #endif
     streams["p1/s1"] = live

@@ -507,6 +507,8 @@ struct SessionView: View {
   var teamMember: TeamMember? = nil   // a team chat (project id "team:<staffId>"): the header shows the member
   var startsNew = false   // the "New message to this project" card: a send starts a new session
   @StateObject private var voice = VoiceConversation()
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var keyboardShown = false   // layout diagnostic only
   @State private var composerRequest = ComposerRequest()
   @State private var seededMember = false   // initialMember is applied once, so a later "Me" choice sticks
   @State private var memberId: String?   // nil = "Me"; the "Who?" choice of the New message screen
@@ -593,8 +595,18 @@ struct SessionView: View {
           if project?.status == "working" && (link.asksFor(projectId)).isEmpty { TypingRow() }
           Color.clear.frame(height: 1).id("end")
         }
+        .chatStackFrame()
         .padding(.horizontal, Space.l).padding(.top, Space.s)
       }
+      .chatScrollFrame()
+      .chatLayoutProbe { scroll, stack, row in
+        let w = UIScreen.main.bounds.width
+        let si = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets ?? .zero
+        link.diag("assistant row inset \(Int(row - (scroll.minX.isFinite ? scroll.minX : 0)))pt (row minX \(Int(row))) scroll x=\(scroll.minX) w=\(scroll.width) stack x=\(stack.minX) w=\(stack.width) screen w=\(Int(w)) safe l/r=\(Int(si.left))/\(Int(si.right)) keyboard=\(keyboardShown) streaming=\(project?.status == "working") scene=\(String(describing: scenePhase)) project=\(projectId)")
+        return nil
+      }
+      .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardShown = true }
+      .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardShown = false }
       .dismissKeyboardOnTapOutside()
             .onChange(of: stream.items.count) { _ in
         if stream.prependTick != lastPrependTick {   // older messages were prepended: keep the reader where they were

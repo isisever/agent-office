@@ -550,6 +550,7 @@ struct Bubble: View {
         .foregroundColor(Theme.text)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
+        .chatAssistantRowFrame()
         .textSelection(.enabled)
     }
   }
