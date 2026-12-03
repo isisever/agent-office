@@ -9,9 +9,9 @@ window.rd.on('rd:cap-start', async (opts) => {
   try { await capture(opts); } catch (e) { report(stage, e); }
 });
 let stage = 'start';
-async function capture({ sourceId, maxFps, idleMs = 1000, bitrate }) {
+async function capture({ sourceId, maxFps, idleMs = 1000, bitrate, maxWidth, maxHeight }) {
   stage = 'getUserMedia';
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: /** @type {any} */ ({ mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: sourceId, maxFrameRate: maxFps } }) });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: /** @type {any} */ ({ mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: sourceId, maxFrameRate: maxFps, ...(maxWidth ? { maxWidth, maxHeight } : {}) } }) });
   const track = stream.getVideoTracks()[0];
   if (!track) throw new Error('no video track');
   const { width, height } = track.getSettings();
@@ -41,7 +41,7 @@ async function capture({ sourceId, maxFps, idleMs = 1000, bitrate }) {
     if (done) { clearInterval(idleTimer); break; }
     try { lastFrame?.close(); } catch { /* already closed */ } lastFrame = frame.clone(); lastEnc = lastEncAt = Date.now();
     if (encoder.encodeQueueSize > 3) { frame.close(); continue; }   // never queue behind a slow encoder: latency over completeness
-    const key = forceKey || n % 90 === 0; forceKey = false; n++;
+    const key = forceKey || n % 240 === 0; forceKey = false; n++;
     encoder.encode(frame, { keyFrame: key }); frame.close();
   }
 }

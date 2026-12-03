@@ -37,6 +37,14 @@ const fingerprint = (pub) => String(pub || '').slice(0, 32);   // hex of the fir
  * Capture the primary display and stream it. stream = rd-stream session { send, onFrame, close }.
  * @returns {Promise<{ stop(): void, displays: any[] }>}
  */
+const CAPTURE_MAX_WIDTH = 1920;   // wider screens are scaled down for the stream; input is normalised 0..65535 so mapping is unaffected
+const CAPTURE_FPS = 60;
+/** Encoder size cap, frame rate and bitrate for a captured display of w x h physical pixels. */
+function captureParams(w, h) {
+  const k = Math.min(1, CAPTURE_MAX_WIDTH / Math.max(1, w));
+  const outW = Math.max(2, Math.round(w * k)); const outH = Math.max(2, Math.round(h * k));
+  return { maxFps: CAPTURE_FPS, maxWidth: outW, maxHeight: outH, bitrate: Math.min(8e6, Math.max(2e6, outW * outH * CAPTURE_FPS * 0.06)) };
+}
 async function startCapture({ stream, electron, input = inputStub, onEnd, onError, log = /** @type {(...a: any[]) => void} */ (() => {}), configMs = HOST_CONFIG_MS }) {
   const { BrowserWindow, desktopCapturer, ipcMain, screen } = electron;
   const disp = screen.getPrimaryDisplay();
@@ -48,6 +56,8 @@ async function startCapture({ stream, electron, input = inputStub, onEnd, onErro
   const win = new BrowserWindow({ show: false, width: 320, height: 200, webPreferences: webPrefs() });
   const wid = win.webContents.id;
   const limiter = new R.InputLimiter();
+  let inputN = 0; let inputDropped = 0;
+  const statsTimer = setInterval(() => { if (inputN || inputDropped) log('host', 'input-stats', { perSec: Math.round(inputN / 2), dropped: inputDropped }); inputN = 0; inputDropped = 0; }, 2000); statsTimer.unref?.();
   let stopped = false; let lastKf = 0; let lastCfg = null; let chunks = 0; let chunkBytes = 0;
   let cfgTimer = null;
   const mine = (e) => e.sender.id === wid;
@@ -71,13 +81,13 @@ async function startCapture({ stream, electron, input = inputStub, onEnd, onErro
   ipcMain.on('rd:cap-config', onCfg); ipcMain.on('rd:cap-chunk', onChunk); ipcMain.on('rd:cap-error', onCapErr); ipcMain.on('rd:cap-log', onCapLog);
   stream.onFrame((f) => {
     if (stopped) return;
-    if (f.type === R.FRAME.INPUT) { if (!limiter.take()) return; const evt = R.unpackInput(Buffer.from(f.payload)); if (evt) { try { input.onInputEvent(evt); } catch (e) { console.error('rd input:', e.message); } } }
+    if (f.type === R.FRAME.INPUT) { inputN++; if (!limiter.take()) { inputDropped++; return; } const evt = R.unpackInput(Buffer.from(f.payload)); if (evt) { try { input.onInputEvent(evt); } catch (e) { console.error('rd input:', e.message); } } }
     else if (f.type === R.FRAME.KF_REQUEST) { if (lastCfg) { try { stream.send(R.FRAME.VIDEO_CONFIG, lastCfg); } catch { /* closed */ } } const now = Date.now(); if (now - lastKf >= KF_MIN_MS) { lastKf = now; win.webContents.send('rd:cap-kf'); } }
     else if (f.type === R.FRAME.CLIP) { const text = Buffer.from(f.payload).toString('utf8'); try { input.onClipboard(text); } catch (e) { console.error('rd clip:', e.message); } }
   });
   await win.loadFile(path.join(RENDERER, 'rd-capture.html'));
   win.webContents.on('render-process-gone', (_e, d) => fail('renderer-gone', String(d?.reason || 'gone')));
-  win.webContents.send('rd:cap-start', { sourceId: src.id, maxFps: 30, idleMs: R.IDLE_REPEAT_MS, bitrate: Math.min(12e6, Math.max(2e6, disp.size.width * disp.size.height * sf * sf * 2.5)) });
+  win.webContents.send('rd:cap-start', { sourceId: src.id, ...captureParams(disp.size.width * sf, disp.size.height * sf), idleMs: R.IDLE_REPEAT_MS });
   cfgTimer = setTimeout(() => { cfgTimer = null; if (!lastCfg) fail('no-config', `capture sent no video config within ${configMs} ms`); }, configMs);
   cfgTimer.unref?.();
   log('host', 'capture-start', { sourceId: String(src.id), w: disp.size.width, h: disp.size.height, scale: sf });
@@ -88,6 +98,7 @@ async function startCapture({ stream, electron, input = inputStub, onEnd, onErro
     ipcMain.removeListener('rd:cap-config', onCfg); ipcMain.removeListener('rd:cap-chunk', onChunk); ipcMain.removeListener('rd:cap-error', onCapErr); ipcMain.removeListener('rd:cap-log', onCapLog);
     try { win.destroy(); } catch { /* gone */ }
     try { stream.close(); } catch { /* gone */ }
+    clearInterval(statsTimer);
     try { input.stop?.(); } catch { /* gone */ }
     onEnd?.();
   };
@@ -197,4 +208,4 @@ function createHost(deps) {
   return { end: (reason = 'host-user') => { if (live) link.rdEnd(live.id, reason); }, active: () => Boolean(live) };
 }
 
-module.exports = { startCapture, openBanner, createHost, auditLogger, fingerprint, debugLogger };
+module.exports = { captureParams, startCapture, openBanner, createHost, auditLogger, fingerprint, debugLogger };

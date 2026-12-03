@@ -1699,33 +1699,41 @@
     "rd": {
       "beingControlled": "Being controlled by {name}",
       "disconnect": "Disconnect",
-      "setup.screen.title": "Allow Screen Recording",
-      "setup.screen.body": "To share this screen, turn on Agent Office under System Settings > Privacy & Security > Screen Recording.",
-      "setup.accessibility.title": "Allow Accessibility",
-      "setup.accessibility.body": "To let another machine click and type here, turn on Agent Office under System Settings > Privacy & Security > Accessibility.",
-      "setup.relaunch": "After switching it on, quit and reopen Agent Office (macOS applies it after a restart).",
-      "setup.open": "Open System Settings",
-      "setup.relaunchBtn": "Relaunch now",
-      "setup.later": "Later",
-      "viewer.connecting": "Connecting…",
-      "viewer.waiting": "Waiting for video…",
-      "viewer.connected": "Connected",
-      "viewer.clipOn": "Clipboard: on",
-      "viewer.clipOff": "Clipboard: off",
-      "viewer.disconnect": "Disconnect",
-      "viewer.errorNoConfig": "The remote machine did not start sharing its screen. Make sure Agent Office is running there and try again.",
-      "viewer.errorNoFrame": "No picture arrived from the remote machine. Make sure Agent Office has screen recording permission on the remote machine.",
-      "viewer.errorDecoder": "This computer cannot decode the remote screen video.",
-      "viewer.errorConnect": "Could not connect to the remote machine.",
-      "viewer.errorHost": "The remote machine reported an error.",
-      "viewer.errorClosed": "The remote machine closed the connection before any video arrived.",
-      "viewer.reasonAuth": "The remote machine rejected the connection (authorization failed). Try connecting again.",
-      "viewer.reasonIdle": "The remote machine ended the session because it was idle.",
-      "viewer.reasonRevoked": "The remote machine no longer allows this connection.",
-      "viewer.reasonHostUser": "The person at the remote machine ended the session.",
-      "viewer.reasonBusy": "The remote machine is already in a session.",
-      "viewer.reasonCapture": "The remote machine could not capture its screen. Check that Agent Office has screen recording permission there.",
-      "viewer.title": "Remote desktop"
+      "setup": {
+        "screen": {
+          "title": "Allow Screen Recording",
+          "body": "To share this screen, turn on Agent Office under System Settings > Privacy & Security > Screen Recording."
+        },
+        "accessibility": {
+          "title": "Allow Accessibility",
+          "body": "To let another machine click and type here, turn on Agent Office under System Settings > Privacy & Security > Accessibility."
+        },
+        "relaunch": "After switching it on, quit and reopen Agent Office (macOS applies it after a restart).",
+        "open": "Open System Settings",
+        "relaunchBtn": "Relaunch now",
+        "later": "Later"
+      },
+      "viewer": {
+        "connecting": "Connecting…",
+        "waiting": "Waiting for video…",
+        "connected": "Connected",
+        "clipOn": "Clipboard: on",
+        "clipOff": "Clipboard: off",
+        "disconnect": "Disconnect",
+        "errorNoConfig": "The remote machine did not start sharing its screen. Make sure Agent Office is running there and try again.",
+        "errorNoFrame": "No picture arrived from the remote machine. Make sure Agent Office has screen recording permission on the remote machine.",
+        "errorDecoder": "This computer cannot decode the remote screen video.",
+        "errorConnect": "Could not connect to the remote machine.",
+        "errorHost": "The remote machine reported an error.",
+        "errorClosed": "The remote machine closed the connection before any video arrived.",
+        "reasonAuth": "The remote machine rejected the connection (authorization failed). Try connecting again.",
+        "reasonIdle": "The remote machine ended the session because it was idle.",
+        "reasonRevoked": "The remote machine no longer allows this connection.",
+        "reasonHostUser": "The person at the remote machine ended the session.",
+        "reasonBusy": "The remote machine is already in a session.",
+        "reasonCapture": "The remote machine could not capture its screen. Check that Agent Office has screen recording permission there.",
+        "title": "Remote desktop"
+      }
     }
   },
   "auth": {

@@ -1680,33 +1680,41 @@
     "rd": {
       "beingControlled": "{name} tarafından kontrol ediliyor",
       "disconnect": "Bağlantıyı kes",
-      "setup.screen.title": "Ekran Kaydı iznini ver",
-      "setup.screen.body": "Bu ekranı paylaşmak için Sistem Ayarları > Gizlilik ve Güvenlik > Ekran Kaydı bölümünde Agent Office'i aç.",
-      "setup.accessibility.title": "Erişilebilirlik iznini ver",
-      "setup.accessibility.body": "Başka bir makinenin burada tıklayıp yazabilmesi için Sistem Ayarları > Gizlilik ve Güvenlik > Erişilebilirlik bölümünde Agent Office'i aç.",
-      "setup.relaunch": "Açtıktan sonra Agent Office'ten çıkıp yeniden aç (macOS izni yeniden başlatmadan sonra uygular).",
-      "setup.open": "Sistem Ayarları'nı aç",
-      "setup.relaunchBtn": "Şimdi yeniden başlat",
-      "setup.later": "Sonra",
-      "viewer.connecting": "Bağlanıyor…",
-      "viewer.waiting": "Video bekleniyor…",
-      "viewer.connected": "Bağlandı",
-      "viewer.clipOn": "Pano: açık",
-      "viewer.clipOff": "Pano: kapalı",
-      "viewer.disconnect": "Bağlantıyı kes",
-      "viewer.errorNoConfig": "Uzak makine ekran paylaşımını başlatmadı. Orada Agent Office’in açık olduğundan emin ol ve tekrar dene.",
-      "viewer.errorNoFrame": "Uzak makineden görüntü gelmedi. Uzak makinede Agent Office'in ekran kaydı izni olduğundan emin ol.",
-      "viewer.errorDecoder": "Bu bilgisayar uzak ekran videosunu çözemiyor.",
-      "viewer.errorConnect": "Uzak makineye bağlanılamadı.",
-      "viewer.errorHost": "Uzak makine bir hata bildirdi.",
-      "viewer.errorClosed": "Karşı bilgisayar görüntü gelmeden bağlantıyı kapattı.",
-      "viewer.reasonAuth": "Karşı bilgisayar bağlantıyı reddetti (yetkilendirme başarısız). Yeniden bağlanmayı dene.",
-      "viewer.reasonIdle": "Karşı bilgisayar, boşta kaldığı için oturumu bitirdi.",
-      "viewer.reasonRevoked": "Karşı bilgisayar bu bağlantıya artık izin vermiyor.",
-      "viewer.reasonHostUser": "Karşı bilgisayardaki kişi oturumu bitirdi.",
-      "viewer.reasonBusy": "Karşı bilgisayar zaten bir oturumda.",
-      "viewer.reasonCapture": "Karşı bilgisayar ekranı yakalayamadı. Orada Agent Office’in ekran kaydı izni olduğunu kontrol et.",
-      "viewer.title": "Uzak masaüstü"
+      "setup": {
+        "screen": {
+          "title": "Ekran Kaydı iznini ver",
+          "body": "Bu ekranı paylaşmak için Sistem Ayarları > Gizlilik ve Güvenlik > Ekran Kaydı bölümünde Agent Office'i aç."
+        },
+        "accessibility": {
+          "title": "Erişilebilirlik iznini ver",
+          "body": "Başka bir makinenin burada tıklayıp yazabilmesi için Sistem Ayarları > Gizlilik ve Güvenlik > Erişilebilirlik bölümünde Agent Office'i aç."
+        },
+        "relaunch": "Açtıktan sonra Agent Office'ten çıkıp yeniden aç (macOS izni yeniden başlatmadan sonra uygular).",
+        "open": "Sistem Ayarları'nı aç",
+        "relaunchBtn": "Şimdi yeniden başlat",
+        "later": "Sonra"
+      },
+      "viewer": {
+        "connecting": "Bağlanıyor…",
+        "waiting": "Video bekleniyor…",
+        "connected": "Bağlandı",
+        "clipOn": "Pano: açık",
+        "clipOff": "Pano: kapalı",
+        "disconnect": "Bağlantıyı kes",
+        "errorNoConfig": "Uzak makine ekran paylaşımını başlatmadı. Orada Agent Office’in açık olduğundan emin ol ve tekrar dene.",
+        "errorNoFrame": "Uzak makineden görüntü gelmedi. Uzak makinede Agent Office'in ekran kaydı izni olduğundan emin ol.",
+        "errorDecoder": "Bu bilgisayar uzak ekran videosunu çözemiyor.",
+        "errorConnect": "Uzak makineye bağlanılamadı.",
+        "errorHost": "Uzak makine bir hata bildirdi.",
+        "errorClosed": "Karşı bilgisayar görüntü gelmeden bağlantıyı kapattı.",
+        "reasonAuth": "Karşı bilgisayar bağlantıyı reddetti (yetkilendirme başarısız). Yeniden bağlanmayı dene.",
+        "reasonIdle": "Karşı bilgisayar, boşta kaldığı için oturumu bitirdi.",
+        "reasonRevoked": "Karşı bilgisayar bu bağlantıya artık izin vermiyor.",
+        "reasonHostUser": "Karşı bilgisayardaki kişi oturumu bitirdi.",
+        "reasonBusy": "Karşı bilgisayar zaten bir oturumda.",
+        "reasonCapture": "Karşı bilgisayar ekranı yakalayamadı. Orada Agent Office’in ekran kaydı izni olduğunu kontrol et.",
+        "title": "Uzak masaüstü"
+      }
     }
   },
   "auth": {
