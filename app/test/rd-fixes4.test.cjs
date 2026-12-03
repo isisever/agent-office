@@ -235,3 +235,20 @@ test('host: startCapture throwing ends the session and stops the clipboard polle
   assert.ok(h.inputStops() >= 1);
   assert.equal(h.accepted() !== null, true);
 });
+
+test('viewer: an error shown stops the no-video watchdog, and a fatal page message ends the session', async () => {
+  const e = viewerEnv(); const timeouts = []; let fatal = 0;
+  const v = await openViewer({ stream: e.stream, electron: e.electron, title: 't', clip: false, noVideoMs: 50, onNoVideo: (s) => timeouts.push(s), onFatal: () => fatal++ });
+  v.showError('host', 'capture failed');
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual(timeouts, [], 'the watchdog must not fire after an error was shown');
+  assert.equal(e.sentToRenderer.filter((a) => a[0] === 'rd:view-error').length, 1, 'the specific message is not overwritten');
+  e.handlers.get('rd:view-fatal')({ sender: { id: 99 } }); assert.equal(fatal, 0, 'foreign senders are ignored');
+  e.handlers.get('rd:view-fatal')({ sender: { id: 7 } }); assert.equal(fatal, 1);
+  v.close();
+});
+
+test('viewer page reconfigures unless the decoder is configured', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'rd-viewer.js'), 'utf8');
+  assert.match(src, /key === lastCfgKey && decoder\?\.state === 'configured'/);
+});

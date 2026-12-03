@@ -55,3 +55,9 @@ test('rd-* wire messages are validated', () => {
   assert.equal(C.validateMessage({ t: 'rd-end', id, reason: 'host-user' }).t, 'rd-end');
   assert.ok(C.CAPS.includes('rd') && C.OUR_CAPS.includes('rd'));
 });
+
+test('rd-end with an unknown reason from another version is mapped to error, not dropped', () => {
+  const id = 'a'.repeat(16);
+  assert.equal(C.validateMessage({ t: 'rd-end', id, reason: 'from-the-future' }).reason, 'error');
+  assert.equal(C.validateMessage({ t: 'rd-end', id, reason: 'idle' }).reason, 'idle');
+});

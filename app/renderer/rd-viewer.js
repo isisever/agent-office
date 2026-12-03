@@ -11,10 +11,10 @@ let lastCfgKey = '';
 let failed = false;
 window.rd.on('rd:view-config', async (cfg) => {
   const key = `${cfg.codec}|${cfg.w}|${cfg.h}`;
-  if (key === lastCfgKey && decoder) return;   // the host re-sends the config on every keyframe request: never reset for an identical one
+  if (key === lastCfgKey && decoder?.state === 'configured') return;   // the host re-sends the config on every keyframe request: never reset for an identical one
   let supported = false;
   try { supported = Boolean((await VideoDecoder.isConfigSupported({ codec: cfg.codec, codedWidth: cfg.w, codedHeight: cfg.h })).supported); } catch { supported = false; }
-  if (!supported) { failed = true; rdLog('decoder-unsupported', { codec: cfg.codec }); statusEl.textContent = tr('errorDecoder', 'This computer cannot decode the remote screen video.'); return; }
+  if (!supported) { failed = true; rdLog('decoder-unsupported', { codec: cfg.codec }); statusEl.textContent = tr('errorDecoder', 'This computer cannot decode the remote screen video.'); window.rd.send('rd:view-fatal'); return; }
   lastCfgKey = key;
   canvas.width = cfg.w; canvas.height = cfg.h;
   decoder?.close?.();

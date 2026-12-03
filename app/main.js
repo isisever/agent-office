@@ -7865,7 +7865,7 @@ function ctlSendNow(id, text, meta) {
       return 'ok';
     }
     if (handoffLocked(id)) return 'wait';   // locked: chatSend would print a notice into the tab on every drain tick
-    const res = chatSend(id, text, [], meta?.voice === true ? { voice: true, voiceSay: meta.voiceSay } : undefined);
+    const res = chatSend(id, text, [], meta?.voice === true && typeof meta.voiceSay === 'function' ? { voice: true, voiceSay: meta.voiceSay } : undefined);
     const map = { 'too-long': 'too-large', permission: 'busy', draft: 'busy', unsupported: 'engine' };
     if (res === 'ok') return 'ok';
     const why = map[res] || (['not-running', 'locked', 'empty', 'busy', 'too-large'].includes(res) ? res : 'failed');

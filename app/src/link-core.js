@@ -452,7 +452,7 @@ function validateMessage(m) {
     case 'rd-deny':
       return isId(m.id) && RD_DENY_REASONS.includes(m.reason) ? { t: 'rd-deny', id: m.id, reason: m.reason } : null;
     case 'rd-end':
-      return isId(m.id) && RD_END_REASONS.includes(m.reason) ? { t: 'rd-end', id: m.id, reason: m.reason } : null;
+      return isId(m.id) ? { t: 'rd-end', id: m.id, reason: RD_END_REASONS.includes(m.reason) ? m.reason : 'error' } : null;   // an unknown reason from another version still clears the record
     case 'login-start':
       return isId(m.id) && isId(m.account) ? { t: 'login-start', id: m.id, account: m.account } : null;
     case 'login-url':   // the host allowlist is checked by the receiver's handler (a bad URL fails the login there)

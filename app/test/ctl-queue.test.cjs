@@ -135,3 +135,8 @@ test('queue reports queued vs delivered, snapshots, restores and notifies', () =
   assert.deepEqual(delivered, ['hi']); assert.equal(told, 1); assert.ok(changes >= 2); assert.deepEqual(q.snapshot(), []);
   assert.equal(q.submit('p', 'now'), 'ok');
 });
+
+test('a restored voice turn without a voiceSay sink is not handed to chatSend as a voice turn', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(src, /chatSend\(id, text, \[\], meta\?\.voice === true && typeof meta\.voiceSay === 'function' \?/);
+});
