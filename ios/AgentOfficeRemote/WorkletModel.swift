@@ -704,7 +704,7 @@ final class WorkletModel: ObservableObject {
     send(["t": "send", "msg": ["t": "ctl-avatar", "id": newId("a"), "hash": hash]])
   }
 
-  func sendToProject(_ project: String, _ text: String, fresh: Bool = false, attachments: [String] = [], sid: String? = nil, member: String? = nil, voice: Bool = false) {
+  func sendToProject(_ project: String, _ text: String, fresh: Bool = false, attachments: [String] = [], sid: String? = nil, member: String? = nil, voice: Bool = false, turn: String? = nil) {
     var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if t.isEmpty && !attachments.isEmpty { t = String(localized: "See the attached file.") }   // the desktop refuses an empty text
     guard !t.isEmpty else { return }
@@ -714,7 +714,7 @@ final class WorkletModel: ObservableObject {
     if !attachments.isEmpty { body["attachments"] = attachments }
     if let sid, !fresh { body["sid"] = sid }   // the open session this message is for
     if fresh, let member, attachments.isEmpty, membersSupported { body["member"] = member }   // started as this team member; absent = "Me"
-    if voice { body["voice"] = true }   // cap 'voice': the Mac sends the spoken reply back as ctl-voice
+    if voice { body["voice"] = true; if let turn { body["vturn"] = turn } }   // cap 'voice': the Mac sends the spoken reply back as ctl-voice
     if fresh { body["fresh"] = true }   // the "New message to this project" card: start a new session, not the main one
     request(PendingAck(op: "send", project: project, text: t, fresh: fresh, voice: voice), body, busyKey: "send:\(project)")
   }
@@ -1106,7 +1106,7 @@ final class WorkletModel: ObservableObject {
     case "ctl-away-state":
       awayOn = msg["on"] as? Bool ?? false
     case "ctl-voice":
-      if let project = msg["project"] as? String, let say = msg["say"] as? String { voiceSeq += 1; voiceReply = VoiceReply(seq: voiceSeq, project: project, say: say) }
+      if let project = msg["project"] as? String, let say = msg["say"] as? String { voiceSeq += 1; voiceReply = VoiceReply(seq: voiceSeq, project: project, say: say, turn: msg["turn"] as? String) }
     case "ctl-ack":
       guard let id = msg["id"] as? String else { break }
       if msg["op"] as? String == "attach" { uploadCenters.values.first { $0.owns(id) }?.ack(id, status: msg["status"] as? String ?? "rejected", reason: msg["reason"] as? String); break }
@@ -1262,4 +1262,4 @@ enum UIDeviceName {
 }
 
 /// One spoken reply from the Mac for a project (ctl-voice).
-struct VoiceReply: Equatable { let seq: Int; let project: String; let say: String }
+struct VoiceReply: Equatable { let seq: Int; let project: String; let say: String; var turn: String? = nil }

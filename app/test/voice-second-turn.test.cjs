@@ -209,14 +209,43 @@ test('terminal tab: a tab that never ran, or is gone, or is stopped, refuses ins
   const s = harness(); s.tv.start('tab', () => {}); s.tv.abort('tab'); assert.strictEqual(s.sent[0].payload.error, true);
 });
 
-// A say-less reply swallowed as an unprompted turn's result is spoken by flushHeld when no other result follows.
-test('flushHeld settles a swallowed say-less voice reply', () => {
-  const V = require('../src/voice-say.js');
-  const q = V.createTurnQueue();
-  q.noteMessage('c1', { type: 'system', subtype: 'task_notification', status: 'completed' });
+// A say-less reply swallowed as an unprompted turn's result is spoken when the chat goes idle with our turn still queued.
+const IDLE = { type: 'system', subtype: 'session_state_changed', state: 'idle' };
+const NOTICE = { type: 'system', subtype: 'task_notification', status: 'completed' };
+function held() {
+  const q = createTurnQueue();
+  q.noteMessage('c1', NOTICE);
   q.push('c1', true, () => {});
   assert.equal(q.settleTurn('c1', { type: 'result', result: 'plain reply' }), null);
-  const t = q.flushHeld('c1');
+  return q;
+}
+test('idle flushes a held say-less voice reply', () => {
+  const q = held();
+  const t = q.noteMessage('c1', IDLE);
   assert.ok(t && t.payload && !t.payload.error && t.payload.say);
-  assert.equal(q.flushHeld('c1'), null);
+  assert.equal(q.noteMessage('c1', IDLE), null);
+});
+test('a later <say> reply wins over the held notification result (no timer)', () => {
+  const q = held();
+  q.noteMessage('c1', { type: 'assistant', message: { content: [] } });   // work followed: the held result was a notification's
+  assert.equal(q.noteMessage('c1', IDLE) || null, null);
+  const t = q.settleTurn('c1', { type: 'result', result: 'ok <say>the real reply</say>' });
+  assert.ok(t && /the real reply/.test(t.payload.say));
+});
+test('abortTurns drops the held result', () => {
+  const q = held();
+  q.abortTurns('c1');
+  q.push('c1', true, () => {});
+  assert.equal(q.noteMessage('c1', IDLE), null);
+});
+test('flush runs the same notice bookkeeping as settleTurn (a notice that came during the turn becomes unprompted)', () => {
+  const q = createTurnQueue();
+  q.noteMessage('c1', NOTICE);
+  q.push('c1', true, () => {});
+  q.noteMessage('c1', NOTICE);   // second burst while our turn runs: parked in `during`... (running) 
+  assert.equal(q.settleTurn('c1', { type: 'result', result: 'plain' }), null);
+  assert.ok(q.noteMessage('c1', IDLE));
+  q.push('c1', true, () => {});
+  const r = q.settleTurn('c1', { type: 'result', result: 'x <say>y</say>' });
+  assert.ok(r && r.payload.say);   // a later <say> reply still settles our next turn
 });

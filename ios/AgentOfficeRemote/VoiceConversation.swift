@@ -54,6 +54,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   private var silence: Task<Void, Never>?
   private var resume: Task<Void, Never>?
   private var waiting: Task<Void, Never>?
+  private var turnId: String?           // id of the utterance in flight: a ctl-voice for another turn (a late one) is ignored
   private var emptyRounds = 0
   private var generation = 0          // bumped on every phase change: late callbacks of an older phase are ignored
 
@@ -149,7 +150,9 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
     guard let link, link.isOnline else { message = String(localized: "Not sent, offline"); end(); return }
     phase = .waiting
     heard = text
-    link.sendToProject(project, text, sid: sid, voice: true)
+    let turn = "v" + UUID().uuidString.prefix(8).lowercased()
+    turnId = turn
+    link.sendToProject(project, text, sid: sid, voice: true, turn: turn)
     AudioServicesPlaySystemSound(1113)   // earcon: the turn was handed over
     let key = WorkletModel.streamKey(project, sid)
     watchTranscript(gen: generation, key: key, known: VoiceFallback.assistantIds((link.streams[key]?.items ?? []).map { VoiceFallback.Entry(id: $0.id, kind: $0.kind, text: $0.text) }))
@@ -220,8 +223,8 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   // MARK: speaking
 
   /// The desktop's spoken reply for this project.
-  func handleReply(project: String, say: String) {
-    guard phase == .waiting, project == self.project else { return }
+  func handleReply(project: String, say: String, turn: String? = nil) {
+    guard phase == .waiting, project == self.project, VoiceFallback.accepts(replyTurn: turn, current: turnId) else { return }
     waiting?.cancel()
     let text = say.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { scheduleListen(after: Self.resumeDelay); return }
@@ -283,7 +286,7 @@ struct VoiceConversationBar: View {
         }.accessibilityLabel(Text("Start voice conversation"))
       }
     }
-    .onReceive(link.$voiceReply) { r in if let r { voice.handleReply(project: r.project, say: r.say) } }
+    .onReceive(link.$voiceReply) { r in if let r { voice.handleReply(project: r.project, say: r.say, turn: r.turn) } }
     .onDisappear { voice.end() }
     .onChange(of: scenePhase) { p in if p != .active { voice.end() } }   // backgrounded: same teardown as leaving the chat
     .alert("Voice", isPresented: Binding(get: { voice.message != nil }, set: { if !$0 { voice.message = nil } })) {
