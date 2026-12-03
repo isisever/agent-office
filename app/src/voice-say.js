@@ -105,16 +105,31 @@ function errorReplyPayload(chatId) {
  * Per-chat FIFO of the turns sent and not yet answered, each marked voice or not. A result settles the oldest turn, so the
  * voice mark belongs to the turn and not to the chat.
  */
+/** The text of a stream `user` message (a string, or the text blocks of its content). */
+function userText(m) {
+  const c = m && m.message && m.message.content;
+  if (typeof c === 'string') return c;
+  return Array.isArray(c) ? c.map((b) => (b && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('') : '';
+}
+
 function createTurnQueue() {
   const STALE_MS = 10000;   // how long after a Stop the aborted turn's own late `result` is still expected
   const stale = new Map();  // chat id -> when a Stop released a turn whose `result` may still arrive (that result must not settle a newer turn)
   const q = new Map();   // chat id -> [{ voice, sink }] (voice = a spoken turn; sink = the phone's ctl-voice sender, null for the desktop orb)
+  const running = new Set();   // chat ids with a turn in flight (one of ours was sent, or an unprompted one began)
+  const unprompted = new Map();   // chat id -> how many unprompted turns (a task notification began them) still owe a `result`
+  /** True for a message that begins a turn nobody typed: a background agent's task notification. */
+  const isNotice = (m) => Boolean(m && ((m.type === 'system' && m.subtype === 'task_notification')
+    || (m.type === 'user' && /^\s*<task-notification>/.test(userText(m)))));
   const out = (k, e, payload) => ({ payload, sink: e.sink });
   return {
-    push(id, voice, sink) { const k = String(id); if (!q.has(k)) q.set(k, []); q.get(k).push({ voice: voice === true, sink: typeof sink === 'function' ? sink : null }); },
+    push(id, voice, sink) { const k = String(id); running.add(k); if (!q.has(k)) q.set(k, []); q.get(k).push({ voice: voice === true, sink: typeof sink === 'function' ? sink : null }); },
     /** A result arrived: { payload, sink } when it settles a voice turn, else null. */
     settleTurn(id, m) {
       const k = String(id);
+      // the result of an unprompted turn (a task notification began it while nothing of ours ran): it answers no message of ours
+      const n = unprompted.get(k) || 0;
+      if (n > 0) { if (n > 1) unprompted.set(k, n - 1); else unprompted.delete(k); const l0 = q.get(k); if (!l0 || !l0.length) running.delete(k); return null; }
       const at = stale.get(k);
       if (at !== undefined) {
         stale.delete(k);
@@ -122,31 +137,24 @@ function createTurnQueue() {
       }
       const list = q.get(k);
       if (!list || !list.length) return null;
-      const e = list[0];
-      // An unprompted turn (a background agent finished, a task notification) ends with its own `result` that no message of ours
-      // caused. A voice turn was told to answer with <say>, so a say-less result is held once: the real reply may still follow.
-      if (e.voice && !e.held && !extractSay(typeof m?.result === 'string' ? m.result : '').found && m?.is_error !== true) { e.held = m; return null; }
-      list.shift();
-      if (!list.length) q.delete(k);
+      const e = list.shift();
+      if (!list.length) { q.delete(k); running.delete(k); }
       if (!e.voice) return null;
       return out(k, e, m && m.is_error !== true && typeof m.result === 'string' ? replyPayload(k, m.result) : errorReplyPayload(k));
     },
-    /** True while the oldest voice turn holds a say-less result (see settleTurn): the caller arms flushHeld. */
-    isHeld(id) { const l = q.get(String(id)); return Boolean(l && l[0] && l[0].held); },
-    /** The held result was the reply after all (no better one came): settle the oldest voice turn with it. */
-    flushHeld(id) {
+    /** Every stream message of the chat: a task notification that begins a turn while none of ours runs makes the next `result` unprompted. */
+    noteMessage(id, m) {
       const k = String(id);
-      const l = q.get(k);
-      if (!l || !l[0] || !l[0].held) return null;
-      const e = l.shift();
-      if (!l.length) q.delete(k);
-      return out(k, e, replyPayload(k, e.held.result));
+      if (!isNotice(m) || running.has(k)) return;
+      running.add(k);
+      unprompted.set(k, (unprompted.get(k) || 0) + 1);
     },
     /** Every pending turn ended without a result (Stop, process exit): one { payload, sink } error settle per voice turn. */
     abortTurns(id, { late = false } = {}) {   // late: a Stop (the process lives on), so the stopped turn's result may still arrive
       const k = String(id);
       const list = q.get(k) || [];
       q.delete(k);
+      running.delete(k); unprompted.delete(k);
       if (late && list.length) stale.set(k, Date.now()); else stale.delete(k);
       return list.filter((e) => e.voice).map((e) => out(k, e, errorReplyPayload(k)));
     },

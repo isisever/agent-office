@@ -10,7 +10,7 @@ test('B: a non-voice turn pushed ahead of a voice turn takes its own result, so 
   const q = createTurnQueue();
   q.push('c', false); q.push('c', true);
   assert.equal(q.settleTurn('c', { type: 'result', result: 'resume ack' }), null);
-  assert.equal(q.settleTurn('c', { type: 'result', result: '<say>Answer.</say>' }).payload.say, 'Answer.');
+  assert.equal(q.settleTurn('c', { type: 'result', result: 'Answer.' }).payload.say, 'Answer.');
 });
 
 test('B: the central send point (typePrompt GUI branch and the start prompt) pushes the mark; chatSend does not push again', () => {
@@ -31,19 +31,19 @@ test('C: after a Stop, the aborted turn\'s late result does not settle the next 
   assert.equal(q.abortTurns('c', { late: true }).length, 1);
   q.push('c', true);
   assert.equal(q.settleTurn('c', { type: 'result', is_error: true, result: 'interrupted' }), null);   // late result of the stopped turn
-  assert.equal(q.settleTurn('c', { type: 'result', result: '<say>Fresh.</say>' }).payload.say, 'Fresh.');
+  assert.equal(q.settleTurn('c', { type: 'result', result: 'Fresh.' }).payload.say, 'Fresh.');
 });
 
 test('C: a process exit abort leaves no stale guard behind', () => {
   const q = createTurnQueue();
   q.push('c', true); q.abortTurns('c', { late: true }); q.abortTurns('c');
   q.push('c', true);
-  assert.equal(q.settleTurn('c', { type: 'result', result: '<say>Ok.</say>' }).payload.say, 'Ok.');
+  assert.equal(q.settleTurn('c', { type: 'result', result: 'Ok.' }).payload.say, 'Ok.');
 });
 
 test('C: Stop paths pass late:true', () => {
   const m = read('main.js');
-  assert.equal((m.match(/abortTurns\(.*?\{ late: true \}\)/g) || []).length, 2);
+  assert.equal((m.match(/abortTurns\(.*?\{ late: true \}\)/g) || []).length, 3);   // chat:interrupt, ctlStop and the voice think-timeout abort
 });
 
 test('A: hidden panes and a hidden chat end their voice conversation', () => {
@@ -63,7 +63,7 @@ test('a Stop while nothing is in flight sets no late-result guard: the next voic
   const q = createTurnQueue();
   assert.deepEqual(q.abortTurns('c', { late: true }), []);
   q.push('c', true);
-  assert.equal(q.settleTurn('c', { type: 'result', result: '<say>Real reply.</say>' }).payload.say, 'Real reply.');
+  assert.equal(q.settleTurn('c', { type: 'result', result: 'Real reply.' }).payload.say, 'Real reply.');
   q.push('c', true);
   assert.equal(q.abortTurns('c', { late: true }).length, 1);   // a turn was in flight: its late result is still dropped
   q.push('c', true);

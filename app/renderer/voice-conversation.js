@@ -144,9 +144,16 @@ async function endTurn(c) {
   if (model.state === 'listening') void startListening();   // nothing usable was heard (empty, gate, echo): keep listening
 }
 
+/** No reply within the limit: main drops the chat's pending voice turn (a late reply must not settle the next one), then back to listening. */
+function onThinkTimeout() {
+  if (model.state !== 'thinking') return;
+  try { void window.agentOffice.chat.abortVoice(chatId)?.catch?.(() => {}); } catch (e) { console.error(e); }
+  dispatch({ type: 'reply-error', autoListen: Boolean(conv.convAutoListen) });
+}
+
 async function sendText(text) {
   clearTimeout(thinkTimer);
-  thinkTimer = setTimeout(() => { if (model.state === 'thinking') dispatch({ type: 'reply-error', autoListen: true }); }, THINK_TIMEOUT_MS);   // no reply ever came: back to listening, never a dead orb
+  thinkTimer = setTimeout(onThinkTimeout, THINK_TIMEOUT_MS);   // no reply ever came: back to listening, never a dead orb
   let r = 'error';
   try { r = await window.agentOffice.chat.send(chatId, text, undefined, { voice: true }); } catch (e) { console.error(e); }
   if (r !== 'ok' && model.state === 'thinking') { clearTimeout(thinkTimer); dispatch({ type: 'error', reason: String(r) }); }
