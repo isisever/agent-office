@@ -1,0 +1,17 @@
+{
+  "version": "1.2.3",
+  "items": [
+    {
+      "id": "remote-desktop-windows",
+      "experience": "both",
+      "title": {
+        "en": "Remote desktop works with Windows machines",
+        "tr": "Uzak masaüstü artık Windows makinelerle çalışıyor"
+      },
+      "body": {
+        "en": "Remote desktop no longer closes instantly when the other computer is Windows. If a connection fails, the window now shows the reason instead of closing silently.",
+        "tr": "Karşı bilgisayar Windows olduğunda uzak masaüstü artık anında kapanmıyor. Bağlantı başarısız olursa pencere sessizce kapanmak yerine nedenini gösteriyor."
+      }
+    }
+  ]
+}
