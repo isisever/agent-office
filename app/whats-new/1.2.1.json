@@ -1,0 +1,41 @@
+{
+  "version": "1.2.1",
+  "items": [
+    {
+      "id": "sidebar-connect",
+      "experience": "both",
+      "title": {
+        "en": "Connect button on paired machines in the sidebar",
+        "tr": "Kenar çubuğunda eşleşmiş makineler için Bağlan düğmesi"
+      },
+      "body": {
+        "en": "Paired machines in the sidebar now have a Connect button, so you can start a remote desktop session straight from the list.",
+        "tr": "Kenar çubuğundaki eşleşmiş makinelerde artık bir Bağlan düğmesi var; uzak masaüstü oturumunu doğrudan listeden başlatabilirsin."
+      }
+    },
+    {
+      "id": "voice-thinking-fix",
+      "experience": "both",
+      "title": {
+        "en": "Phone voice conversation no longer stuck at Thinking",
+        "tr": "Telefondaki sesli konuşma artık \"Düşünüyor…\" ekranında takılmıyor"
+      },
+      "body": {
+        "en": "A voice conversation from your phone no longer gets stuck at \"Thinking…\". Terminal chats now get spoken replies too, and reply and timeout problems are fixed.",
+        "tr": "Telefondan sesli konuşurken yanıt artık \"Düşünüyor…\" ekranında takılmıyor. Terminal sohbetleri de sesli yanıt alıyor; yanıt ve zaman aşımı sorunları düzeltildi."
+      }
+    },
+    {
+      "id": "tr-informal",
+      "experience": "both",
+      "title": {
+        "en": "Turkish interface uses informal address",
+        "tr": "Türkçe arayüz artık \"sen\" diye hitap ediyor"
+      },
+      "body": {
+        "en": "The Turkish interface now addresses you informally (\"sen\") everywhere.",
+        "tr": "Türkçe arayüz artık her yerde sana \"sen\" diye hitap ediyor."
+      }
+    }
+  ]
+}
