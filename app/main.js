@@ -8335,6 +8335,7 @@ async function createWindow() {
   win.webContents.session.setPermissionRequestHandler((_wc, permission, cb, details) => {
     const d = VC.mediaDecision({ permission, mediaTypes: /** @type {any} */ (details)?.mediaTypes, requestingUrl: details?.requestingUrl, rendererDir: path.join(__dirname, 'renderer') });
     cb(d === null ? true : d);
+    if (permission === 'media' && /rd-capture\.html/.test(String(details?.requestingUrl || ''))) { try { require('./src/rd-diag').debugLogger(path.join(app.getPath('userData'), 'link'))('host', 'media-permission', { mediaTypes: /** @type {any} */ (details)?.mediaTypes ?? null, allowed: d === null ? true : d }); } catch { /* logging only */ } }
   });
   // The window shows only its own page: no new windows, no navigating elsewhere; web links open in the browser.
   const openOutside = (url) => { if (/^https?:\/\//i.test(url)) eShell.openExternal(url).catch(() => {}); };

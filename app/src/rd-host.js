@@ -124,7 +124,7 @@ function createHost(deps) {
     audit('end', { id: s.id, peer: s.peer, pub: s.pub, role: 'host', reason, ...s.stats });
     log('host', 'session-end', { id: s.id, reason, ...s.stats });
     if (reason === 'offline') console.error(`rd: session ${s.id} with ${s.peer} ended: peer link dropped (offline)`);
-    try { s.stop(); } catch { /* ended */ } try { s.closeBanner(); } catch { /* ended */ } try { s.closeServer(); } catch { /* ended */ }
+    try { s.closeServer(reason); } catch { /* ended */ } try { s.stop(); } catch { /* ended */ } try { s.closeBanner(); } catch { /* ended */ }   // closeServer first: it writes the END reason before stop() can destroy the socket
     deps.setTrayItem(null);
   };
   link.on('rd-open', async ({ device, id, want, accept, deny: rawDeny }) => {
@@ -180,7 +180,8 @@ function createHost(deps) {
         onIdle: () => { if (live?.id === id) link.rdEnd(id, 'idle'); },
         // The media socket closing is NOT proof the peer link dropped: a viewer-initiated disconnect closes the socket just before its
         // control-plane rd-end ('user') arrives. Wait a short grace; if nothing ended the session, 'offline' only when the peer link is really gone.
-        onClose: () => { setTimeout(() => { if (live?.id !== id) return; const up = typeof link.isOnline === 'function' ? link.isOnline(device.pub) : Boolean(link.conns?.has?.(device.pub)); link.rdEnd(id, up ? 'error' : 'offline'); }, deps.closeGraceMs ?? 1500).unref?.(); },
+        onReject: (why) => log('host', 'stream-rejected', { id, why }),
+        onClose: () => { log('host', 'stream-closed', { id, live: live?.id === id }); setTimeout(() => { if (live?.id !== id) return; const up = typeof link.isOnline === 'function' ? link.isOnline(device.pub) : Boolean(link.conns?.has?.(device.pub)); link.rdEnd(id, up ? 'error' : 'offline'); }, deps.closeGraceMs ?? 1500).unref?.(); },
         onExpire: () => { if (live?.id === id) link.rdEnd(id, 'error'); } });
       const disp = electron.screen.getPrimaryDisplay(); const sf = disp.scaleFactor || 1;
       if (opening === id) opening = null;

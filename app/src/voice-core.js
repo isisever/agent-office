@@ -139,6 +139,7 @@ async function modelOk(file, id) {
   return (await sha256File(file)) === m.sha256;
 }
 
+const RD_CAPTURE_PAGE = 'rd-capture.html';
 /**
  * The microphone rule for the window's permission handler: `media` is allowed only for audio, only for the app's own
  * page (a file:// URL in the app's renderer folder). Other permissions are not this rule's business (null).
@@ -146,7 +147,11 @@ async function modelOk(file, id) {
 function mediaDecision({ permission, mediaTypes, requestingUrl, rendererDir }) {
   if (permission !== 'media') return null;
   const types = Array.isArray(mediaTypes) ? mediaTypes : [];
-  if (!types.length || types.some((t) => t !== 'audio')) return false;
+  const emptyOk = !types.length;   // Electron may omit mediaTypes for desktop capture: allowed for the capture page only (checked below)
+  const audioOnly = !emptyOk && types.every((t) => t === 'audio');
+  // The remote desktop capture window gets video (desktop capture) and nothing else; every other page stays audio-only.
+  const videoOnly = emptyOk || types.every((t) => t === 'video');
+  if (!audioOnly && !videoOnly) return false;
   let file;
   try {
     const u = new URL(String(requestingUrl || ''));
@@ -155,7 +160,9 @@ function mediaDecision({ permission, mediaTypes, requestingUrl, rendererDir }) {
   } catch { return false; }
   if (process.platform === 'win32' && /^\/[a-z]:/i.test(file)) file = file.slice(1);
   const rel = path.relative(path.resolve(rendererDir), path.resolve(file));
-  return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  if (videoOnly) return rel === RD_CAPTURE_PAGE;
+  return true;
 }
 
 /** Where whisper-server is: Resources/whisper in the packaged app, app/vendor/whisper/<os>-<arch> otherwise. */

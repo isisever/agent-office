@@ -1718,6 +1718,12 @@
       "viewer.errorDecoder": "This computer cannot decode the remote screen video.",
       "viewer.errorConnect": "Could not connect to the remote machine.",
       "viewer.errorHost": "The remote machine reported an error.",
+      "viewer.errorClosed": "The remote machine closed the connection before any video arrived.",
+      "viewer.reasonAuth": "The remote machine rejected the connection (authorization failed). Try connecting again.",
+      "viewer.reasonIdle": "The remote machine ended the session because it was idle.",
+      "viewer.reasonRevoked": "The remote machine no longer allows this connection.",
+      "viewer.reasonHostUser": "The person at the remote machine ended the session.",
+      "viewer.reasonBusy": "The remote machine is already in a session.",
       "viewer.reasonCapture": "The remote machine could not capture its screen. Check that Agent Office has screen recording permission there.",
       "viewer.title": "Remote desktop"
     }
