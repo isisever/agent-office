@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const R = require('./rd-core');
 const inputStub = require('./rd-input-stub');
+const { debugLogger, HOST_CONFIG_MS } = require('./rd-diag');
 
 const RENDERER = path.join(__dirname, '..', 'renderer');
 const webPrefs = () => ({ preload: path.join(RENDERER, 'rd-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false });
@@ -36,36 +37,55 @@ const fingerprint = (pub) => String(pub || '').slice(0, 32);   // hex of the fir
  * Capture the primary display and stream it. stream = rd-stream session { send, onFrame, close }.
  * @returns {Promise<{ stop(): void, displays: any[] }>}
  */
-async function startCapture({ stream, electron, input = inputStub, onEnd }) {
+async function startCapture({ stream, electron, input = inputStub, onEnd, onError, log = () => {}, configMs = HOST_CONFIG_MS }) {
   const { BrowserWindow, desktopCapturer, ipcMain, screen } = electron;
   const disp = screen.getPrimaryDisplay();
   const sf = disp.scaleFactor || 1;
   const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
   const src = sources.find((s) => String(s.display_id) === String(disp.id)) || sources[0];
+  log('host', 'capture-sources', { count: sources.length, chosen: src ? String(src.id) : null, display: String(disp.id) });
   if (!src) throw new Error('no-screen');
   const win = new BrowserWindow({ show: false, width: 320, height: 200, webPreferences: webPrefs() });
   const wid = win.webContents.id;
   const limiter = new R.InputLimiter();
-  let stopped = false; let lastKf = 0;
+  let stopped = false; let lastKf = 0; let lastCfg = null; let chunks = 0; let chunkBytes = 0;
+  let cfgTimer = null;
   const mine = (e) => e.sender.id === wid;
-  const onCfg = (e, cfg) => { if (mine(e)) stream.send(R.FRAME.VIDEO_CONFIG, Buffer.from(JSON.stringify({ codec: cfg.codec, w: cfg.w, h: cfg.h }))); };
+  const fail = (stage, message) => { if (stopped) return; log('host', 'capture-error', { stage, message }); console.error(`rd capture ${stage}: ${message}`); try { onError?.(stage, message); } catch { /* ended */ } };
+  const onCfg = (e, cfg) => {
+    if (!mine(e)) return;
+    if (cfgTimer) { clearTimeout(cfgTimer); cfgTimer = null; }
+    lastCfg = Buffer.from(JSON.stringify({ codec: cfg.codec, w: cfg.w, h: cfg.h }));
+    log('host', 'config-sent', { codec: cfg.codec, w: cfg.w, h: cfg.h });
+    stream.send(R.FRAME.VIDEO_CONFIG, lastCfg);
+  };
+  const onCapErr = (e, info) => { if (mine(e)) fail(String(info?.stage || 'unknown'), String(info?.message || '')); };
+  const onCapLog = (e, event, fields) => { if (mine(e)) log('host', String(event), fields && typeof fields === 'object' ? fields : {}); };
   const onChunk = (e, key, ts, data) => {
     if (!mine(e) || stopped) return;
+    if (chunks++ === 0) log('host', 'first-frame-sent', { key: Boolean(key), bytes: data?.byteLength || 0 });
+    chunkBytes += data?.byteLength || 0;
     const head = Buffer.alloc(9); head[0] = key ? 1 : 0; head.writeDoubleBE(Number(ts) || 0, 1);
     try { stream.send(R.FRAME.VIDEO_CHUNK, Buffer.concat([head, Buffer.from(data)])); } catch { /* frame too large: dropped, next keyframe heals */ }
   };
-  ipcMain.on('rd:cap-config', onCfg); ipcMain.on('rd:cap-chunk', onChunk);
+  ipcMain.on('rd:cap-config', onCfg); ipcMain.on('rd:cap-chunk', onChunk); ipcMain.on('rd:cap-error', onCapErr); ipcMain.on('rd:cap-log', onCapLog);
   stream.onFrame((f) => {
     if (stopped) return;
     if (f.type === R.FRAME.INPUT) { if (!limiter.take()) return; const evt = R.unpackInput(Buffer.from(f.payload)); if (evt) { try { input.onInputEvent(evt); } catch (e) { console.error('rd input:', e.message); } } }
-    else if (f.type === R.FRAME.KF_REQUEST) { const now = Date.now(); if (now - lastKf >= KF_MIN_MS) { lastKf = now; win.webContents.send('rd:cap-kf'); } }
+    else if (f.type === R.FRAME.KF_REQUEST) { if (lastCfg) { try { stream.send(R.FRAME.VIDEO_CONFIG, lastCfg); } catch { /* closed */ } } const now = Date.now(); if (now - lastKf >= KF_MIN_MS) { lastKf = now; win.webContents.send('rd:cap-kf'); } }
     else if (f.type === R.FRAME.CLIP) { const text = Buffer.from(f.payload).toString('utf8'); try { input.onClipboard(text); } catch (e) { console.error('rd clip:', e.message); } }
   });
   await win.loadFile(path.join(RENDERER, 'rd-capture.html'));
+  win.webContents.on('render-process-gone', (_e, d) => fail('renderer-gone', String(d?.reason || 'gone')));
   win.webContents.send('rd:cap-start', { sourceId: src.id, maxFps: 30, idleMs: R.IDLE_REPEAT_MS, bitrate: Math.min(12e6, Math.max(2e6, disp.size.width * disp.size.height * sf * sf * 2.5)) });
+  cfgTimer = setTimeout(() => { cfgTimer = null; if (!lastCfg) fail('no-config', `capture sent no video config within ${configMs} ms`); }, configMs);
+  cfgTimer.unref?.();
+  log('host', 'capture-start', { sourceId: String(src.id), w: disp.size.width, h: disp.size.height, scale: sf });
   const stop = () => {
     if (stopped) return; stopped = true;
-    ipcMain.removeListener('rd:cap-config', onCfg); ipcMain.removeListener('rd:cap-chunk', onChunk);
+    if (cfgTimer) { clearTimeout(cfgTimer); cfgTimer = null; }
+    log('host', 'capture-stop', { chunks, chunkBytes });
+    ipcMain.removeListener('rd:cap-config', onCfg); ipcMain.removeListener('rd:cap-chunk', onChunk); ipcMain.removeListener('rd:cap-error', onCapErr); ipcMain.removeListener('rd:cap-log', onCapLog);
     try { win.destroy(); } catch { /* gone */ }
     try { stream.close(); } catch { /* gone */ }
     try { input.stop?.(); } catch { /* gone */ }
@@ -96,17 +116,20 @@ function openBanner({ BrowserWindow, screen }, name, onDisconnect, ipcMain, labe
 function createHost(deps) {
   const { link, electron, userData, t } = deps;
   const audit = deps.audit || auditLogger(path.join(userData, 'link'));   // spec: userData/link/rd-audit.jsonl
+  const log = deps.log || debugLogger(path.join(userData, 'link'));   // userData/link/rd-debug.log
   let live = null;   // { id, peer, stats, stop, closeBanner, closeServer }
   let opening = null;   // id of an rd-open still preparing its stream: also counts as busy
   const finish = (reason) => {
     if (!live) return; const s = live; live = null;
     audit('end', { id: s.id, peer: s.peer, pub: s.pub, role: 'host', reason, ...s.stats });
+    log('host', 'session-end', { id: s.id, reason, ...s.stats });
     if (reason === 'offline') console.error(`rd: session ${s.id} with ${s.peer} ended: peer link dropped (offline)`);
     try { s.stop(); } catch { /* ended */ } try { s.closeBanner(); } catch { /* ended */ } try { s.closeServer(); } catch { /* ended */ }
     deps.setTrayItem(null);
   };
   link.on('rd-open', async ({ device, id, want, accept, deny: rawDeny }) => {
     const deny = (reason) => { audit('deny', { id, peer: device?.name, pub: fingerprint(device?.pub), role: 'host', reason }); return rawDeny(reason); };
+    log('host', 'rd-open', { id, peer: device?.name, want });
     if (live || opening) return deny('busy');   // never replace a live (or still opening) session: it would be orphaned
     opening = id;
     try {
@@ -121,6 +144,7 @@ function createHost(deps) {
       const hostStream = deps.hostStream || require('./rd-stream').hostStream;
       const hs = await hostStream({ dht: deps.dht(), controllerPub: device.pub,
         onSession: async (raw) => {
+          log('host', 'stream-session', { id });
           // count what crosses the stream (sizes only)
           const stream = { send: (type, payload) => { if (type === R.FRAME.CLIP && !clipAllowed()) return; stats.bytesOut += payload.length; if (type === R.FRAME.CLIP) stats.clipOut++; return raw.send(type, payload); }, onFrame: (fn) => raw.onFrame((f) => { stats.bytesIn += f.payload.length; fn(f); }), close: raw.close };   // every inbound frame counts (input, clipboard, key frames)
           try {
@@ -143,14 +167,14 @@ function createHost(deps) {
               stop: () => inner.stop?.(),
               setSink: (s) => inner.setSink?.(s),
             };
-            const cap = await (deps.startCapture || startCapture)({ stream, electron, input, onEnd: () => { if (live?.id === id) link.rdEnd(id, 'error'); } });
+            const cap = await (deps.startCapture || startCapture)({ stream, electron, input, onEnd: () => { if (live?.id === id) link.rdEnd(id, 'error'); }, log, onError: () => { if (live?.id === id) link.rdEnd(id, 'capture-failed'); } });
             // the session may have ended (banner Disconnect, viewer close, revoke) while capture was starting: nothing owns the capture now
             if (live?.id !== id) { try { cap.stop(); } catch { /* gone */ } try { inner?.stop?.(); } catch { /* gone */ } return; }
             sess = cap;
           } catch (e) {
-            console.error('rd capture:', e.message);
+            console.error('rd capture:', e.message); log('host', 'capture-error', { stage: 'start', message: e.message });
             try { inner?.stop?.(); } catch { /* gone */ }   // startCapture threw: the clipboard poller must not outlive the failed session
-            link.rdEnd(id, 'error');
+            link.rdEnd(id, 'capture-failed');
           }
         },
         onIdle: () => { if (live?.id === id) link.rdEnd(id, 'idle'); },
@@ -163,6 +187,7 @@ function createHost(deps) {
       live = { id, peer: device.name, pub: fingerprint(device.pub), stats, stop: () => { if (sess) sess.stop(); else inner?.stop?.(); }, closeBanner: () => closeBanner(), closeServer: hs.close };
       if (!accept({ server: hs.server, token: hs.token, os: process.platform, clip: shareClip, displays: [{ id: 0, w: Math.round(disp.size.width * sf), h: Math.round(disp.size.height * sf), scale: sf }] })) { finish('revoked'); return; }
       audit('start', { id, peer: device.name, pub: fingerprint(device.pub), role: 'host', input: wantInput, clip: shareClip });
+      log('host', 'accepted', { id, server: String(hs.server).slice(0, 12) });
     } catch (e) { console.error('rd-open:', e.message); deny('off'); } finally { if (opening === id) opening = null; }
   });
   // refusals the link itself made (not paired, paused, switch off, busy, rate limited) never reach rd-open: audit them here
@@ -171,4 +196,4 @@ function createHost(deps) {
   return { end: (reason = 'host-user') => { if (live) link.rdEnd(live.id, reason); }, active: () => Boolean(live) };
 }
 
-module.exports = { startCapture, openBanner, createHost, auditLogger, fingerprint };
+module.exports = { startCapture, openBanner, createHost, auditLogger, fingerprint, debugLogger };

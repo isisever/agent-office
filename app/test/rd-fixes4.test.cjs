@@ -82,7 +82,7 @@ test('viewer with clip off: no watcher, nothing sent, toolbar told off', async (
   await new Promise((r) => setTimeout(r, 1200));
   assert.equal(e.polls(), 0, 'clipboard never read');
   assert.deepEqual(e.sent, []);
-  assert.deepEqual(e.sentToRenderer.at(-1), ['rd:view-ready', { clip: false, clipAvail: false }]);
+  assert.deepEqual(e.sentToRenderer.at(-1), ['rd:view-ready', { clip: false, clipAvail: false, strings: {} }]);
   e.handlers.get('rd:view-clip-enabled')({ sender: { id: 7 } }, true);   // cannot be switched on when never granted
   e.handlers.get('rd:view-clip')({ sender: { id: 7 } }, 'pasted');
   await new Promise((r) => setTimeout(r, 1200));
@@ -93,7 +93,7 @@ test('viewer with clip off: no watcher, nothing sent, toolbar told off', async (
 test('viewer with clip on: toolbar on, toggle off stops the watcher, toggle on restarts it', async () => {
   const e = viewerEnv();
   const v = await openViewer({ stream: e.stream, electron: e.electron, title: 't', clip: true });
-  assert.deepEqual(e.sentToRenderer.at(-1), ['rd:view-ready', { clip: true, clipAvail: true }]);
+  assert.deepEqual(e.sentToRenderer.at(-1), ['rd:view-ready', { clip: true, clipAvail: true, strings: {} }]);
   await new Promise((r) => setTimeout(r, 1200));
   const n = e.polls(); assert.ok(n > 0, 'watcher polls while on');
   e.handlers.get('rd:view-clip-enabled')({ sender: { id: 7 } }, false);
@@ -194,7 +194,7 @@ test('host refusal (clip false) survives validateMessage and reaches the viewer 
   const e = viewerEnv();
   const v = await openViewer({ stream: e.stream, electron: e.electron, title: 't', clip: accept.clip });
   const ready = e.sentToRenderer.find((a) => a[0] === 'rd:view-ready');
-  assert.deepEqual(ready[1], { clip: false, clipAvail: false });
+  assert.deepEqual(ready[1], { clip: false, clipAvail: false, strings: {} });
   await new Promise((r) => setTimeout(r, 1200));
   assert.equal(e.polls(), 0, 'no clipboard watcher');
   v.close();
@@ -231,7 +231,7 @@ test('host: startCapture throwing ends the session and stops the clipboard polle
   await new Promise((r) => setImmediate(r));
   const origErr = console.error; console.error = () => {};
   try { await h.start(); } finally { console.error = origErr; }
-  assert.ok(ends.includes('error'));
+  assert.ok(ends.includes('capture-failed'));
   assert.ok(h.inputStops() >= 1);
   assert.equal(h.accepted() !== null, true);
 });
