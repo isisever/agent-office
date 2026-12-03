@@ -828,7 +828,7 @@
     },
     "mcpPresets": "Hazır:",
     "mcpPresetNote": {
-      "canva": "Canva kendi girişini kullanır, token gerekmez. Sunucuyu kayded; sonra bir masada /mcp yazıp canva → Authenticate ile tarayıcıda Canva hesabına bağlan (her Claude hesabı için bir kez)."
+      "canva": "Canva kendi girişini kullanır, token gerekmez. Sunucuyu kaydet; sonra bir masada /mcp yazıp canva → Authenticate ile tarayıcıda Canva hesabına bağlan (her Claude hesabı için bir kez)."
     },
     "group": "Grup",
     "groupPh": "yok (ör. Müşteriler, ERP)",
@@ -1592,7 +1592,7 @@
       "in-progress": "orada başka bir devir sürüyor",
       "cancelled": "klasör seçilmedi",
       "unknown-project": "böyle bir proje yok",
-      "changed": "aktarım sırasında klasörde dosya ya da commit değişti: yeniden devred",
+      "changed": "aktarım sırasında klasörde dosya ya da commit değişti: yeniden devret",
       "subfolder": "klasör daha büyük bir git deposunun alt klasörü: devretmek için deponun üst klasörünü proje olarak ekle",
       "push-declined": "kod 200 MB'tan büyük ve uzak depoya gönderme reddedildi",
       "push-failed": "kod 200 MB'tan büyük ve uzak depoya gönderme başarısız oldu"
@@ -2253,9 +2253,9 @@
     "discard": "Sil",
     "discardConfirm": "Taslak silinsin mi?",
     "retry": "Tekrar dene",
-    "retryUnknownConfirm": "Bu mail zaten gönderilmiş olabilir. Önce Gönderilmiş klasörünü kontrol ed. Yine de tekrar gönderilsin mi?",
+    "retryUnknownConfirm": "Bu mail zaten gönderilmiş olabilir. Önce Gönderilmiş klasörünü kontrol et. Yine de tekrar gönderilsin mi?",
     "error": {
-      "send-unknown": "Gönderilmiş olabilir, Gönderilmiş klasörünü kontrol ed.",
+      "send-unknown": "Gönderilmiş olabilir, Gönderilmiş klasörünü kontrol et.",
       "attachment": "Ek kullanılamadı.",
       "attachment-path": "Ek yolu geçerli değil.",
       "attachment-missing": "Bir ek dosyası bulunamadı.",
@@ -2295,13 +2295,13 @@
       "body": "Metin boş.",
       "too-large": "Metin çok uzun.",
       "unknown-account": "Hesap artık yok.",
-      "interrupted": "Gönderim yarıda kesildi; gidip gitmediğini Gönderilmiş Öğeler'den kontrol ed.",
+      "interrupted": "Gönderim yarıda kesildi; gidip gitmediğini Gönderilmiş Öğeler'den kontrol et.",
       "dns": "Sunucu adı bulunamadı (yazım ya da şirket ağı/VPN gerekli olabilir).",
       "refused-port": "Sunucu bu portta bağlantı kabul etmiyor (port ya da güvenlik duvarı).",
       "cert": "Sunucunun sertifikasına güvenilmiyor.",
       "login-disabled": "Bu sunucu şifreyle girişi kapatmış (Exchange Online / Office 365). Hesabı \"Microsoft 365 / Outlook\" ile ekle.",
       "auth-method": "Sunucu desteklediğimiz bir giriş yöntemi sunmuyor (yalnızca NTLM/Kerberos). BT ekibinden istemci bağlantısında Basic (LOGIN/PLAIN) girişi açmasını iste.",
-      "tls": "Sunucu şifreli bağlantı (STARTTLS) sunmuyor; şifre açıkta gönderilmez. Portu ya da güvenlik ayarını kontrol ed.",
+      "tls": "Sunucu şifreli bağlantı (STARTTLS) sunmuyor; şifre açıkta gönderilmez. Portu ya da güvenlik ayarını kontrol et.",
       "mailbox": "Gelen kutusu açılamadı.",
       "bad": "Sunucu komutu anlamadı.",
       "use-m365": "Bu bir Office 365 / Outlook.com adresi: şifreyle IMAP/SMTP girişi kapalı. \"Microsoft 365 / Outlook\" seçeneğiyle ekle."
@@ -2581,7 +2581,7 @@
     "noneManage": "Henüz şablon yok. HQ yazma kutusunda ya da bir emir kartında \"Şablon olarak kaydet\"i kullan.",
     "saveAs": "Şablon olarak kaydet",
     "saved": "\"{name}\" şablon olarak kaydedildi.",
-    "emptyText": "Önce emri yaz, sonra şablon olarak kayded.",
+    "emptyText": "Önce emri yaz, sonra şablon olarak kaydet.",
     "title": "Emir şablonları",
     "use": "Kullan",
     "rename": "Yeniden adlandır",
@@ -2622,7 +2622,7 @@
     "title": "Agent Office kuruluyor",
     "titleDone": "Kurulum bitti",
     "intro": "Agent Office'in ihtiyaç duyduğu bazı araçlar eksik. Senin için kurulur; sistem izin isteyebilir.",
-    "busy": "Kuruluyor. Bu pencereyi açık tut ya da gizleyip devam ed.",
+    "busy": "Kuruluyor. Bu pencereyi açık tut ya da gizleyip devam et.",
     "allSet": "Her şey kurulu.",
     "retry": "Yeniden dene",
     "close": "Kapat",
