@@ -127,17 +127,19 @@ function createTurnQueue() {
     if (m.type === 'system' && m.subtype === 'task_notification') return !m.owned_by_subagent && !['running', 'started', 'pending', 'progress'].includes(m.status);
     return m.type === 'user' && !m.parent_tool_use_id && /^\s*<task-notification>/.test(userText(m));
   };
+  const held = new Map();   // chat id -> the result swallowed as unprompted while a voice turn of ours was still waiting
   const out = (k, e, payload) => ({ payload, sink: e.sink });
   return {
     push(id, voice, sink) { const k = String(id); running.add(k); if (!q.has(k)) q.set(k, []); q.get(k).push({ voice: voice === true, sink: typeof sink === 'function' ? sink : null }); },
     /** A result arrived: { payload, sink } when it settles a voice turn, else null. */
     settleTurn(id, m) {
       const k = String(id);
+      held.delete(k);
       // the result of an unprompted turn (a task notification began it while nothing of ours ran): it answers no message of ours
       const head = (q.get(k) || [])[0];
       const ours = Boolean(head && head.voice && extractSay(typeof m?.result === 'string' ? m.result : '').found);   // a <say> reply answers our voice message
       if (ours) unprompted.delete(k);
-      else if (pruneNotes(k)) { const l = unprompted.get(k); l.shift(); if (!l.length) unprompted.delete(k); const l0 = q.get(k); if (!l0 || !l0.length) running.delete(k); return null; }
+      else if (pruneNotes(k)) { const l = unprompted.get(k); l.shift(); if (!l.length) unprompted.delete(k); const l0 = q.get(k); if (!l0 || !l0.length) running.delete(k); else if (head && head.voice) held.set(k, m); return null; }   // a say-less reply swallowed as an unprompted turn's result is kept: flushHeld speaks it if no other result follows
       const at = stale.get(k);
       if (at !== undefined) {
         stale.delete(k);
@@ -151,6 +153,16 @@ function createTurnQueue() {
       if (late.length) { during.delete(k); running.add(k); unprompted.set(k, [...(unprompted.get(k) || []), ...late.map(() => Date.now())]); }
       if (!e.voice) return null;
       return out(k, e, m && m.is_error !== true && typeof m.result === 'string' ? replyPayload(k, m.result) : errorReplyPayload(k));
+    },
+    /** The swallowed result was in fact the reply of our voice turn (a model that left out <say> while a background-agent notice was pending): settle with it now. */
+    flushHeld(id) {
+      const k = String(id);
+      const m = held.get(k);
+      held.delete(k);
+      const head = (q.get(k) || [])[0];
+      if (!m || !head || !head.voice) return null;
+      const list = q.get(k); list.shift(); if (!list.length) { q.delete(k); running.delete(k); }
+      return out(k, head, m.is_error !== true && typeof m.result === 'string' ? replyPayload(k, m.result) : errorReplyPayload(k));
     },
     /** Every stream message of the chat: a task notification that begins a turn while none of ours runs makes the next `result` unprompted. */
     noteMessage(id, m) {

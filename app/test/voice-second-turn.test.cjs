@@ -208,3 +208,15 @@ test('terminal tab: a tab that never ran, or is gone, or is stopped, refuses ins
   const g = harness(); g.st.state = 'gone'; g.tv.start('tab', () => {}); g.tv.tick(); assert.strictEqual(g.sent[0].payload.error, true);
   const s = harness(); s.tv.start('tab', () => {}); s.tv.abort('tab'); assert.strictEqual(s.sent[0].payload.error, true);
 });
+
+// A say-less reply swallowed as an unprompted turn's result is spoken by flushHeld when no other result follows.
+test('flushHeld settles a swallowed say-less voice reply', () => {
+  const V = require('../src/voice-say.js');
+  const q = V.createTurnQueue();
+  q.noteMessage('c1', { type: 'system', subtype: 'task_notification', status: 'completed' });
+  q.push('c1', true, () => {});
+  assert.equal(q.settleTurn('c1', { type: 'result', result: 'plain reply' }), null);
+  const t = q.flushHeld('c1');
+  assert.ok(t && t.payload && !t.payload.error && t.payload.say);
+  assert.equal(q.flushHeld('c1'), null);
+});

@@ -151,7 +151,29 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
     heard = text
     link.sendToProject(project, text, sid: sid, voice: true)
     AudioServicesPlaySystemSound(1113)   // earcon: the turn was handed over
+    let key = WorkletModel.streamKey(project, sid)
+    watchTranscript(gen: generation, key: key, known: VoiceFallback.assistantIds((link.streams[key]?.items ?? []).map { VoiceFallback.Entry(id: $0.id, kind: $0.kind, text: $0.text) }))
     watchWaiting(gen: generation)
+  }
+
+  /// Safety net: if the Mac's ctl-voice never arrives but the reply shows up in the transcript and the project is idle, speak that text.
+  private func watchTranscript(gen: Int, key: String, known: Set<String>) {
+    Task { [weak self] in
+      var stable = 0.0
+      while true {
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let done: Bool = await MainActor.run {
+          guard let self, self.generation == gen, self.phase == .waiting, let link = self.link else { return true }
+          let status = link.projects.first(where: { $0.id == self.project })?.status
+          if let text = VoiceFallback.text(items: (link.streams[key]?.items ?? []).map { VoiceFallback.Entry(id: $0.id, kind: $0.kind, text: $0.text) }, known: known, projectStatus: status) {
+            stable += 0.5
+            if stable >= VoiceFallback.graceSeconds { self.handleReply(project: self.project, say: text); return true }
+          } else { stable = 0 }
+          return false
+        }
+        if done { return }
+      }
+    }
   }
 
   /// While the Mac thinks: a gentle tick every 10 s, "still working" once after 30 s, and a hard stop after waitTimeout so the loop never hangs.

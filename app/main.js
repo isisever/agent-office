@@ -1719,7 +1719,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
     if (terms.get(id) !== guiProc) return;
     if (m && (m.type === 'result' || m.type === 'control_cancel_request')) setImmediate(pushCtlAsks);   // v3.178 a finished turn or a withdrawn request clears the phones' ask now, not on the next attention tick
     voiceTurns.noteMessage(id, m);   // an unprompted turn (a background agent's task notification) must not settle a voice turn
-    if (m && m.type === 'result') { const vp = voiceTurns.settleTurn(id, m); if (vp) dispatchVoiceReply(vp); }   // v3.212 the turn's final reply (or an error marker) for the voice conversation
+    if (m && m.type === 'result') { const vp = voiceTurns.settleTurn(id, m); if (vp) dispatchVoiceReply(vp); else setTimeout(() => { const hp = voiceTurns.flushHeld(id); if (hp) dispatchVoiceReply(hp); }, 4000).unref?.(); }   // v3.212 the turn's final reply (or an error marker) for the voice conversation
     const a = activity.get(id);
     if (a) a.at = Date.now();
     const text = GS.errorText(m);
