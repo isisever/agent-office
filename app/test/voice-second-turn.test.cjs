@@ -228,8 +228,7 @@ test('idle flushes a held say-less voice reply', () => {
 test('a later <say> reply wins over the held notification result (no timer)', () => {
   const q = held();
   q.noteMessage('c1', { type: 'assistant', message: { content: [] } });   // work followed: the held result was a notification's
-  assert.equal(q.noteMessage('c1', IDLE) || null, null);
-  const t = q.settleTurn('c1', { type: 'result', result: 'ok <say>the real reply</say>' });
+  const t = q.settleTurn('c1', { type: 'result', result: '<say>the real reply</say>' });
   assert.ok(t && /the real reply/.test(t.payload.say));
 });
 test('abortTurns drops the held result', () => {
@@ -256,13 +255,34 @@ test('bookkeeping messages between the held result and idle keep the held reply 
   const t = q.noteMessage('c1', IDLE);
   assert.ok(t && /plain reply/.test(t.payload.say));
 });
-test('new assistant work after the held result drops it', () => {
+test('a real user message after the held result drops it', () => {
   const q = held();
-  q.noteMessage('c1', { type: 'assistant', message: { content: [] } });
+  q.noteMessage('c1', { type: 'user', message: { content: 'hello again' } });
   assert.equal(q.noteMessage('c1', IDLE) || null, null);
 });
 test('sessionEnv asks the CLI for session state events unless the user set the variable', () => {
   const A = require('../src/accounts.js');
   assert.equal(A.sessionEnv({}).CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS, '1');
   assert.equal(A.sessionEnv({ CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '0' }).CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS, '0');
+});
+
+test('two background notifications after a say-less voice reply: spoken once on idle, no notification text spoken', () => {
+  const q = createTurnQueue();
+  q.push('c1', true, () => {});
+  q.noteMessage('c1', NOTICE);   // the notice arrives during our voice turn
+  assert.equal(q.settleTurn('c1', { type: 'result', result: 'the voice reply' }), null);
+  q.noteMessage('c1', NOTICE);   // a second notification turn
+  assert.equal(q.noteMessage('c1', { type: 'assistant', message: { content: [] } }), null);
+  assert.equal(q.settleTurn('c1', { type: 'result', result: 'notification one summary' }), null);
+  q.noteMessage('c1', NOTICE);
+  assert.equal(q.settleTurn('c1', { type: 'result', result: 'notification two summary' }), null);
+  const t = q.noteMessage('c1', IDLE);
+  assert.ok(t && /the voice reply/.test(t.payload.say) && !/notification/.test(t.payload.say));
+  assert.equal(q.noteMessage('c1', IDLE), null);
+});
+test('a notice arriving after a held reply keeps it; a real user message drops it', () => {
+  const q = held();
+  q.noteMessage('c1', NOTICE);
+  q.noteMessage('c1', { type: 'user', message: { content: 'new question' } });
+  assert.equal(q.noteMessage('c1', IDLE) || null, null);
 });

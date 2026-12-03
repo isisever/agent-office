@@ -143,12 +143,21 @@ function createTurnQueue() {
     /** A result arrived: { payload, sink } when it settles a voice turn, else null. */
     settleTurn(id, m) {
       const k = String(id);
-      held.delete(k);
+      const prev = held.get(k);
       // the result of an unprompted turn (a task notification began it while nothing of ours ran): it answers no message of ours
       const head = (q.get(k) || [])[0];
       const ours = Boolean(head && head.voice && extractSay(typeof m?.result === 'string' ? m.result : '').found);   // a <say> reply answers our voice message
-      if (ours) unprompted.delete(k);
+      if (ours) { held.delete(k); unprompted.delete(k); }
+      else if (prev) {   // a voice reply is held and another say-less result came: a notification turn's, it never settles the voice turn (idle flushes the held one)
+        if (pruneNotes(k)) { const l = unprompted.get(k); l.shift(); if (!l.length) unprompted.delete(k); }
+        return null;
+      }
       else if (pruneNotes(k)) { const l = unprompted.get(k); l.shift(); if (!l.length) unprompted.delete(k); const l0 = q.get(k); if (!l0 || !l0.length) running.delete(k); else if (head && head.voice) held.set(k, m); return null; }   // a say-less reply swallowed as an unprompted turn's result is kept: flushHeld speaks it if no other result follows
+      else if (head && head.voice && (during.get(k) || []).length) {   // a notice arrived during our voice turn and this say-less result may be either: hold it, the notice now owes its own result
+        unprompted.set(k, [...(unprompted.get(k) || []), ...during.get(k).map(() => Date.now())]); during.delete(k);
+        held.set(k, m);
+        return null;
+      }
       const at = stale.get(k);
       if (at !== undefined) {
         stale.delete(k);
@@ -179,7 +188,7 @@ function createTurnQueue() {
         unprompted.delete(k); during.delete(k); if (!q.has(k)) running.delete(k);
         return flushed;
       }
-      if (m && (m.type === 'assistant' || m.type === 'user' || isNotice(m))) held.delete(k);   // new model work followed the held result (it was a notification's): the real reply is still to come; bookkeeping messages (post_turn_summary, turn_duration, files_persisted...) do not count
+      if (m && m.type === 'user' && !m.parent_tool_use_id && !isNotice(m) && userText(m).trim()) held.delete(k);   // only a real new user turn drops the held reply; notices, notification turns' work and bookkeeping messages keep it
       if (!isNotice(m)) return null;
       if (running.has(k)) { if (q.has(k) && !(during.get(k) || []).length && !unprompted.has(k)) during.set(k, [Date.now()]); return null; }   // one mark per burst: the two shapes of one notice must not count twice
       running.add(k);
