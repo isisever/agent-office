@@ -236,7 +236,6 @@ function createTurnQueue() {
     },
     settle(id, m) { const t = this.settleTurn(id, m); return t ? t.payload : null; },
     abort(id, o) { return this.abortTurns(id, o).map((t) => t.payload); },
-    pending(id) { return (q.get(String(id)) || []).length; },
   };
 }
 
