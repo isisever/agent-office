@@ -3,6 +3,7 @@
 // handoff, local projects) and a prompt to a remote running Claude Code project (the v3.28 command).
 // mountMachines(el, { api, view, anchor }) → { show(), hide(), toggle(), shown(), render() }
 import { onLang, t, locale } from './i18n.js';
+import { rdConnectState, rdDenyReason } from '../src/rd-connect.mjs';
 
 /** @param {string} tag @param {Record<string, any>} [attrs] @param {...any} children @returns {HTMLElement} */
 function h(tag, attrs = {}, ...children) {
@@ -150,10 +151,10 @@ export function mountMachines(el, { api, view, anchor, onClose, onLogin }) {
   const rdNote = /** @type {Record<string, string>} */ ({});
   const rdBusy = new Set();
   function connectButton(/** @type {any} */ m) {
-    const can = m.online && m.caps?.includes('rd') && typeof api.link?.rdConnect === 'function';
-    return h('button', { class: 'sb-x mc-connect', disabled: !can || rdBusy.has(m.id), title: t(can ? 'machines.connectTitle' : 'machines.connectOff', { device: m.name }), onclick: () => {
+    const can = rdConnectState(m, api) === 'ready';
+    return h('button', { class: 'sb-x mc-connect', disabled: !can || rdBusy.has(m.id), title: t(can ? 'machines.connectTitle' : rdConnectState(m, api) === 'update' ? 'machines.connectNeedsUpdate' : 'machines.connectOff', { device: m.name }), onclick: () => {
       rdBusy.add(m.id); delete rdNote[m.id]; render();
-      api.link.rdConnect(m.id).then((/** @type {any} */ r) => { if (!r?.ok) rdNote[m.id] = t(`machines.rdDeny.${['off', 'paused', 'busy', 'no-screen-permission', 'no-accessibility', 'locked', 'rate-limited', 'not-allowed', 'offline', 'timeout'].includes(r?.reason) ? r.reason : 'error'}`, { device: m.name }); })
+      api.link.rdConnect(m.id).then((/** @type {any} */ r) => { if (!r?.ok) rdNote[m.id] = t(`machines.rdDeny.${rdDenyReason(r)}`, { device: m.name }); })
         .catch(() => { rdNote[m.id] = t('machines.rdDeny.error', { device: m.name }); }).finally(() => { rdBusy.delete(m.id); render(); });
     } }, t('machines.connect'));
   }

@@ -1959,6 +1959,7 @@
     },
     "connect": "Bağlan",
     "connectTitle": "{device} ekranını göster ve kontrol et",
+    "connectNeedsUpdate": "{device} uzak masaüstü için Agent Office 1.2 veya üstüne güncellenmeli",
     "connectOff": "{device} çevrimdışı veya uzaktan kontrolü desteklemiyor",
     "rdDeny": {
       "off": "{device} üzerinde uzaktan kontrol kapalı.",

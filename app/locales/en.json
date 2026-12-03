@@ -1987,6 +1987,7 @@
     },
     "connect": "Connect",
     "connectTitle": "Show and control {device}'s screen",
+    "connectNeedsUpdate": "{device} must update to Agent Office 1.2 or later for remote desktop",
     "connectOff": "{device} is offline or does not support remote control",
     "rdDeny": {
       "off": "Remote control is turned off on {device}.",

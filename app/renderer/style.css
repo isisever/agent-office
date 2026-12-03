@@ -2081,3 +2081,8 @@ body.studio.studio-board .hq-orders { display: none; }
 .chat-member-av { display: inline-flex; flex: 0 0 auto; }
 .chat-member-name { font-weight: 600; }
 .chat-member-role { opacity: .65; font-size: 0.9em; }
+#studio-sidebar .st-device .st-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#studio-sidebar .st-connect { flex: none; margin-left: 6px; padding: 0 8px; height: 20px; line-height: 18px; border: 1px solid var(--st-line, rgba(127,127,127,.35)); border-radius: 6px; background: transparent; color: inherit; font: 500 10.5px/18px var(--st-font, inherit); cursor: pointer; }
+#studio-sidebar .st-connect:hover:not(:disabled) { background: rgba(127,127,127,.15); }
+#studio-sidebar .st-connect:disabled { opacity: .45; cursor: not-allowed; }
+#studio-sidebar .st-device-wrap .st-warn { color: var(--st-amber, #d9a441); padding: 0 10px 4px 30px; }

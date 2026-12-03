@@ -12,6 +12,7 @@ import { GROUP_COLORS, groupCss } from '../src/project-groups.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
 import { groupRollup, groupToReveal } from '../src/studio-rollup.mjs';
 import { studioSections, pinSections, planMove, dropSide, groupNameOf, focusTargetId, GROUP_MAX, dropOnGroup } from '../src/studio-order.mjs';
+import { rdConnectState, rdDenyReason } from '../src/rd-connect.mjs';
 import { icon } from './studio-icons.js';
 import { openMenu } from './studio-menu.js';
 import { modePicker } from './mode-picker.js';
@@ -984,8 +985,17 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     if (revealScroll) { const row = lists.querySelector(`[data-project-id="${attrEsc(revealScroll)}"]`); if (row) { revealScroll = ''; /** @type {any} */ (row).scrollIntoView?.({ block: 'nearest' }); } }
     // paired machines: read-only (a remote target is send-as-task plus a read-only view, from HQ's board)
     machines.replaceChildren(...(devices.length ? [el('div', { class: 'st-head' }, t('studio.machines')),
-      ...devices.map((d) => el('div', { class: `st-row st-device${d.online ? '' : ' st-dim'}`, title: d.online ? t('studio.online') : t('studio.offline') },
-        icon('device'), el('span', { class: 'st-title' }, d.name), d.online ? el('span', { class: 'st-online' }, t('studio.online')) : null))] : []));
+      ...devices.map((d) => {
+        const st = rdConnectState(d, api);
+        const busy = rdBusy.has(d.id);
+        return el('div', { class: 'st-device-wrap' },
+          el('div', { class: `st-row st-device${d.online ? '' : ' st-dim'}`, title: d.online ? t('studio.online') : t('studio.offline'), onclick: () => hooks.showPanel('#machines-panel') },
+            icon('device'), el('span', { class: 'st-title' }, d.name), d.online ? el('span', { class: 'st-online' }, t('studio.online')) : null,
+            d.online ? el('button', { class: 'st-connect', type: 'button', disabled: st !== 'ready' || busy,
+              title: t(st === 'ready' ? 'machines.connectTitle' : st === 'update' ? 'machines.connectNeedsUpdate' : 'machines.connectOff', { device: d.name }),
+              onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); connectDevice(d); } }, t('machines.connect')) : null),
+          rdNote[d.id] ? el('div', { class: 'st-sub st-warn' }, rdNote[d.id]) : null);
+      })] : []));
     announceNeeds();
     drawTeam();
     // the footer: the current project's Claude account (main's user is the active project's; a picked project's label)
@@ -1246,6 +1256,15 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   };
   api.hq?.onBoard?.(takeBoard);
   Promise.resolve(api.hq?.get?.()).then(takeBoard).catch(() => {});
+
+  // remote desktop Connect on a paired machine's row (same enable logic as the Machines panel, renderer/machines.js)
+  const rdNote = /** @type {Record<string, string>} */ ({});
+  const rdBusy = new Set();
+  function connectDevice(/** @type {any} */ d) {
+    rdBusy.add(d.id); delete rdNote[d.id]; draw();
+    api.link.rdConnect(d.id).then((/** @type {any} */ r) => { if (!r?.ok) rdNote[d.id] = t(`machines.rdDeny.${rdDenyReason(r)}`, { device: d.name }); })
+      .catch(() => { rdNote[d.id] = t('machines.rdDeny.error', { device: d.name }); }).finally(() => { rdBusy.delete(d.id); draw(); });
+  }
 
   async function refresh() {
     if (!on) return;
