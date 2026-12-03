@@ -4,7 +4,6 @@ const test = require('node:test');
 const assert = require('node:assert');
 const EventEmitter = require('events');
 const C = require('../src/link-core.js');
-const W = require('../src/link-wire.js');
 const { Link } = require('../src/link.js');
 
 function fakeLink(caps) {
