@@ -52,22 +52,27 @@ private struct ChatLayoutProbe: ViewModifier {
 
   private var inset: CGFloat { row - (scroll.minX.isFinite ? scroll.minX : 0) }
 
+  /// Re-checks the inset after any of the three measurements changed; logs once a minute at most, after a one second settle.
+  private func evaluate() {
+    pending?.cancel()
+    guard row.isFinite, inset < minInset else { return }
+    // Settle first: pushes and rotations pass through transient frames. Log only if the bad inset is still there a second later.
+    pending = Task { @MainActor in
+      try? await Task.sleep(nanoseconds: 1_000_000_000)
+      guard !Task.isCancelled, row.isFinite, inset < minInset, Date().timeIntervalSince(lastLogged) >= 60 else { return }
+      lastLogged = Date()
+      _ = report(scroll, stack, row)
+    }
+  }
+
   func body(content: Content) -> some View {
     content
-      .onPreferenceChange(ScrollFrameKey.self) { scroll = $0 }
-      .onPreferenceChange(StackFrameKey.self) { stack = $0 }
+      .onPreferenceChange(ScrollFrameKey.self) { scroll = $0; evaluate() }
+      .onPreferenceChange(StackFrameKey.self) { stack = $0; evaluate() }
       .onPreferenceChange(RowMinXKey.self) { new in
         guard new.isFinite else { return }   // no assistant row realized right now: keep the last measurement
         row = new
-        pending?.cancel()
-        guard inset < minInset else { return }
-        // Settle first: pushes and rotations pass through transient frames. Log only if the bad inset is still there a second later.
-        pending = Task { @MainActor in
-          try? await Task.sleep(nanoseconds: 1_000_000_000)
-          guard !Task.isCancelled, row.isFinite, inset < minInset, Date().timeIntervalSince(lastLogged) >= 60 else { return }
-          lastLogged = Date()
-          _ = report(scroll, stack, row)
-        }
+        evaluate()
       }
   }
 }

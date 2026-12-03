@@ -556,7 +556,17 @@ struct SessionView: View {
     return out
   }
 
+  /// The transcript is laid out at exactly the visible width. A row that reports a wider size can then overflow (and be clipped)
+  /// but can no longer widen the scroll content, which would shift every other row sideways.
+  private func clampedWidth(_ w: CGFloat) -> CGFloat? {
+#if DEBUG
+    if UserDefaults.standard.bool(forKey: "uiNoClamp") { return nil }
+#endif
+    return w
+  }
+
   var body: some View {
+    GeometryReader { geo in
     ScrollViewReader { proxy in
       ScrollView {
         LazyVStack(spacing: 6) {
@@ -593,10 +603,16 @@ struct SessionView: View {
             }
           }
           if project?.status == "working" && (link.asksFor(projectId)).isEmpty { TypingRow() }
+#if DEBUG
+          if UserDefaults.standard.bool(forKey: "uiWide") {   // forced wide row: 40pt wider than the screen
+            Color.red.opacity(0.5).frame(width: UIScreen.main.bounds.width + 40, height: 8)
+          }
+#endif
           Color.clear.frame(height: 1).id("end")
         }
         .chatStackFrame()
         .padding(.horizontal, Space.l).padding(.top, Space.s)
+        .frame(width: clampedWidth(geo.size.width))
       }
       .chatScrollFrame()
       .chatLayoutProbe { scroll, stack, row in
@@ -624,6 +640,7 @@ struct SessionView: View {
         if !stream.items.isEmpty { reachedEnd = true }
       }
       .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in userScrolled = true })
+    }
     }
     .background(Theme.background)
     .navigationTitle(title.isEmpty ? (project?.name ?? "") : title)
