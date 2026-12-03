@@ -18,21 +18,28 @@ window.rd.on('rd:view-config', async (cfg) => {
   lastCfgKey = key;
   canvas.width = cfg.w; canvas.height = cfg.h;
   decoder?.close?.();
-  decoder = new VideoDecoder({ output: (f) => { ctx.drawImage(f, 0, 0, canvas.width, canvas.height); f.close(); if (!failed) statusEl.textContent = tr('connected', 'Connected'); }, error: (e) => { rdLog('decoder-error', { msg: String(e?.message || e) }); needKey = true; window.rd.send('rd:view-kf'); } });
+  decoder = new VideoDecoder({ output: (f) => { decoded++; ctx.drawImage(f, 0, 0, canvas.width, canvas.height); f.close(); if (!failed) statusEl.textContent = tr('connected', 'Connected'); }, error: (e) => { rdLog('decoder-error', { msg: String(e?.message || e) }); needKey = true; window.rd.send('rd:view-kf'); } });
   decoder.configure({ codec: cfg.codec, optimizeForLatency: true, hardwareAcceleration: 'prefer-hardware' });
   needKey = true; window.rd.send('rd:view-kf'); canvas.focus();
 });
 window.rd.on('rd:view-error', (e) => { failed = true; const k = { 'no-config': 'errorNoConfig', 'no-frame': 'errorNoFrame', closed: 'errorClosed', host: 'errorHost' }[e?.code]; statusEl.textContent = (k && tr(k, '')) || e?.detail || tr('errorConnect', 'Could not connect'); if (e?.code === 'host' && e.detail) statusEl.textContent = e.detail; });
 window.rd.on('rd:view-chunk', (key, ts, data) => {
   if (!decoder || decoder.state !== 'configured') return;
-  if (needKey && !key) return; needKey = false;
-  if (decoder.decodeQueueSize > 8 && !key) return;   // drop delta frames when behind; next keyframe heals
+  if (needKey && !key) { requestKeyframe(); return; } needKey = false;   // throttled retry: a swallowed request can never freeze the video
+  if (decoder.decodeQueueSize > MAX_DECODE_QUEUE && !key) { dropped++; needKey = true; requestKeyframe(); return; }   // behind: drop the delta (the chain is broken, so wait for a keyframe) instead of showing stale video
   try { decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: ts, data })); } catch { needKey = true; window.rd.send('rd:view-kf'); }
 });
+const MAX_DECODE_QUEUE = 3;
+let dropped = 0; let decoded = 0; let lastKfReq = 0;
+const requestKeyframe = () => { const now = Date.now(); if (now - lastKfReq > 500) { lastKfReq = now; window.rd.send('rd:view-kf'); } };
+// Measured stats for rd-debug.log every 2 s: input rate and decoder backlog.
+setInterval(() => { const s = pointer.takeStats(); if (s.moves || s.other || decoded || dropped) rdLog('stats', { moves: s.moves, movesSent: s.sent, otherInput: s.other, decodeQueue: decoder?.decodeQueueSize ?? -1, decoded, dropped, secs: 2 }); decoded = 0; dropped = 0; }, 2000);
 const heldButtons = new Set();   // released on blur so nothing stays stuck on the host
-const send = (e) => window.rd.send('rd:view-input', e);
+const rawSend = (e) => window.rd.send('rd:view-input', e);
+const pointer = /** @type {any} */ (window).rdPointer.createPointerCoalescer(rawSend, (fn) => requestAnimationFrame(fn));
+const send = (e) => pointer.event(e);   // every non-move event flushes the pending move first
 const norm = (ev) => { const r = canvas.getBoundingClientRect(); return { x: ((ev.clientX - r.left) / r.width) * 65535, y: ((ev.clientY - r.top) / r.height) * 65535 }; };
-canvas.addEventListener('pointermove', (ev) => send({ k: 'move', ...norm(ev) }));
+canvas.addEventListener('pointermove', (ev) => { const p = norm(ev); pointer.move(p.x, p.y); });   // latest position per animation frame
 canvas.addEventListener('pointerdown', (ev) => { canvas.focus(); try { canvas.setPointerCapture(ev.pointerId); } catch { /* ignore */ } heldButtons.add(ev.button); send({ k: 'move', ...norm(ev) }); send({ k: 'button', down: true, b: ev.button }); });
 canvas.addEventListener('pointerup', (ev) => { heldButtons.delete(ev.button); try { canvas.releasePointerCapture(ev.pointerId); } catch { /* ignore */ } send({ k: 'button', down: false, b: ev.button }); });
 canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());

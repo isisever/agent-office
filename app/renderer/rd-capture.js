@@ -9,16 +9,16 @@ window.rd.on('rd:cap-start', async (opts) => {
   try { await capture(opts); } catch (e) { report(stage, e); }
 });
 let stage = 'start';
-async function capture({ sourceId, maxFps, idleMs = 1000, bitrate }) {
+async function capture({ sourceId, maxFps, idleMs = 1000, bitrate, maxWidth, maxHeight }) {
   stage = 'getUserMedia';
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: /** @type {any} */ ({ mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: sourceId, maxFrameRate: maxFps } }) });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: /** @type {any} */ ({ mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: sourceId, maxFrameRate: maxFps, ...(maxWidth ? { maxWidth, maxHeight } : {}) } }) });
   const track = stream.getVideoTracks()[0];
   if (!track) throw new Error('no video track');
   const { width, height } = track.getSettings();
   note('getUserMedia-ok', { width, height, label: String(track.label || '').slice(0, 60) });
   stage = 'encoder';
   const w = width & ~1; const h = height & ~1;
-  /** @type {any[]} */ const tries = [{ codec: 'avc1.640033', avc: { format: 'annexb' }, hardwareAcceleration: 'prefer-hardware' }, { codec: 'avc1.640033', avc: { format: 'annexb' } }, { codec: 'avc1.42E01F', avc: { format: 'annexb' } }, { codec: 'vp8' }];
+  /** @type {any[]} */ const tries = [{ codec: 'avc1.640033', avc: { format: 'annexb' }, hardwareAcceleration: 'prefer-hardware' }, { codec: 'avc1.640033', avc: { format: 'annexb' } }, { codec: window.rdPointer.h264BaselineCodec(w, h, maxFps), avc: { format: 'annexb' } }, { codec: 'vp8' }];
   /** @type {any} */ let chosen = null;
   for (const t of tries) { /** @type {any} */ const cfg = { ...t, width: w, height: h, bitrate, framerate: maxFps, latencyMode: 'realtime' }; try { const ok = (await VideoEncoder.isConfigSupported(cfg)).supported; note('encoder-probe', { codec: t.codec, hw: t.hardwareAcceleration || 'default', supported: ok }); if (ok) { chosen = cfg; break; } } catch (e) { note('encoder-probe', { codec: t.codec, error: String(e?.message || e) }); } }
   if (!chosen) throw new Error('no encoder');
@@ -41,7 +41,7 @@ async function capture({ sourceId, maxFps, idleMs = 1000, bitrate }) {
     if (done) { clearInterval(idleTimer); break; }
     try { lastFrame?.close(); } catch { /* already closed */ } lastFrame = frame.clone(); lastEnc = lastEncAt = Date.now();
     if (encoder.encodeQueueSize > 3) { frame.close(); continue; }   // never queue behind a slow encoder: latency over completeness
-    const key = forceKey || n % 90 === 0; forceKey = false; n++;
+    const key = forceKey || n % 240 === 0; forceKey = false; n++;
     encoder.encode(frame, { keyFrame: key }); frame.close();
   }
 }
