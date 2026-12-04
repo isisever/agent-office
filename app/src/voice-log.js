@@ -57,7 +57,11 @@ function createVoiceLog({ file, now = () => new Date(), maxBytes = 512 * 1024, f
  * @param {{ line: Function, guardSink: Function } | null} vlog
  */
 function ctlOpVoiceArgs(ev, vlog) {
-  if (!ev || ev.voice !== true || typeof ev.voiceSay !== 'function') return {};
+  if (!ev) return {};
+  if (ev.voice !== true || typeof ev.voiceSay !== 'function') {   // a send without the voice flag is logged too: no log at all must mean no send reached the app
+    vlog?.line('received', { project: ev.project, voice: false, textLen: String(ev.text || '').length, ...(ev.voice === true ? { noSink: true } : {}) });
+    return {};
+  }
   const ctx = { project: ev.project, ...(ev.sid ? { sid: ev.sid } : {}), ...(ev.vturn ? { turn: ev.vturn } : {}) };
   vlog?.line('received', { ...ctx, textLen: String(ev.text || '').length });
   return { voice: true, voiceSay: vlog ? vlog.guardSink(ev.voiceSay, ctx) : ev.voiceSay };

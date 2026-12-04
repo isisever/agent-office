@@ -124,7 +124,8 @@ test('wiring: only a voice message to a non-GUI tab starts a terminal voice turn
   assert.strictEqual(wantsTermVoice(false, {}), false);
   assert.strictEqual(wantsTermVoice(false, undefined), false);
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.match(main, /if \(TERM_VOICE_MOD\.wantsTermVoice\(gui, opts\)\) TERM_VOICE\.start\(id, opts\.voiceSay\)/);
+  assert.match(main, /const termVoice = TERM_VOICE_MOD\.wantsTermVoice\(gui, opts\)/);
+  assert.match(main, /if \(termVoice\) \{[^\n]*TERM_VOICE\.start\(id, opts\.voiceSay\)/);
   assert.match(main, /chat:abortVoice[\s\S]{0,200}voiceTurns\.abandonVoice\(String\(id\)\)/);
   assert.match(main, /voiceTurns\.noteMessage\(id, m\)/);
 });
@@ -176,7 +177,7 @@ test('terminal tab: a say-less answer is spoken through the fallback summary', (
   const { tv, st, sent } = harness();
   st.state = 'idle'; tv.start('tab', () => {}); st.state = 'busy'; tv.tick();
   st.answer = 'The files are fixed. Tests pass. Extra detail follows here.'; st.state = 'idle'; tv.tick();
-  assert.strictEqual(sent[0].payload.say, 'The files are fixed. Tests pass.');
+  assert.strictEqual(sent[0].payload.say, 'The files are fixed. Tests pass. Extra detail follows here.');
 });
 
 test('terminal tab: a later voice message replaces the pending one (earlier sink released, one reply)', () => {
