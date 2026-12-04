@@ -230,6 +230,8 @@ private struct PendingAck {
   var askId: String?
   var fresh: Bool = false
   var voice: Bool = false
+  var busyKey: String = ""
+  var at = Date()
 }
 
 /// One VPN request waiting for a one-time code or password on the Mac (ctl-vpn-state). It never holds the secret.
@@ -303,6 +305,7 @@ final class WorkletModel: ObservableObject {
   private var wanted: [String: (project: String, sid: String?)] = [:]
   private var attempts: [String: Int] = [:]
   private var pendingAcks: [String: PendingAck] = [:]
+  private var lastResumeAt: Date?
   /// Files being uploaded for the message in the composer.
   private var uploadCenters: [String: UploadCenter] = [:]
   /// The composer of each project (or "hq") has its own upload list, so chips never show up in another chat.
@@ -464,11 +467,23 @@ final class WorkletModel: ObservableObject {
     append("suspend (linger 5 s)")
   }
 
+  /// After a suspend or a reconnect the 8 s ack timers may never have fired: reject what is overdue and drop busy flags nothing owns.
+  func resyncBusy() {
+    for id in BusyResync.expired(pendingAcks.map { ($0.key, $0.value.at) }, now: Date(), resumedAt: lastResumeAt) { finish(id, status: "rejected", reason: "offline") }
+    for k in BusyResync.orphanKeys(busy: busy, live: Set(pendingAcks.values.map { $0.busyKey })) { busy.remove(k) }
+  }
+
   func resume() {
     guard worklet != nil else { return }
     worklet?.resume()
     send(["t": "resume"])
+    lastResumeAt = Date()
     append("resume")
+    // Acks held during the suspension arrive right after the worklet resumes: give them a moment to win before expiring anything.
+    Task { [weak self] in
+      try? await Task.sleep(nanoseconds: UInt64((BusyResync.resumeGrace + 0.2) * 1_000_000_000))
+      self?.resyncBusy()
+    }
   }
 
   func terminate() {
@@ -807,6 +822,8 @@ final class WorkletModel: ObservableObject {
     let id = newId("a")
     var msg = body
     msg["id"] = id
+    var ack = ack
+    ack.busyKey = busyKey
     pendingAcks[id] = ack
     busy.insert(busyKey)
     send(["t": "send", "msg": msg])
@@ -926,6 +943,7 @@ final class WorkletModel: ObservableObject {
   private func setState(_ s: String) {
     let was = state
     state = s
+    if s == "online" && was != "online" { resyncBusy(); refreshOffice() }   // reconnected: re-sync busy flags and project status from the Mac
     if s == "pairing" { pairError = nil }
     if s == "connecting" {
       if was != "connecting" {

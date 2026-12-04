@@ -23,6 +23,31 @@ enum VoiceFallback {
     return t.isEmpty ? nil : String(t.prefix(maxChars))
   }
 
+  /// How long the project must stay idle with no new assistant message before the phone gives up waiting and listens again.
+  static let idleNoReplySeconds = 15.0
+
+  /// True when the Mac reports the turn finished (idle) but nothing new was said: the voice UI must not stay on "Thinking".
+  /// The idle counter may only run once the turn is under way: the project was seen non-idle since the send, or the send's ack
+  /// has arrived. The "idle" that was true before the send must never trigger it.
+  static func idleGateOpen(seenNonIdle: Bool, ackArrived: Bool) -> Bool { seenNonIdle || ackArrived }
+
+  static func idleWithoutReply(items: [Entry], known: Set<String>, projectStatus: String?, gateOpen: Bool = true) -> Bool {
+    gateOpen && projectStatus == "idle" && !items.contains { $0.kind == "assistant" && !known.contains($0.id) }
+  }
+
+  enum ScheduledListen { case listen, skip, deferToRecovery }
+  /// What a delayed listen does when it fires: a newer phase cancels it; an interruption that began in the gap hands the listen to recovery.
+  static func scheduledListen(generationMatches: Bool, off: Bool, interrupted: Bool) -> ScheduledListen {
+    guard generationMatches, !off else { return .skip }
+    return interrupted ? .deferToRecovery : .listen
+  }
+
+  /// An interruption that begins while a turn is thinking marks it "interrupted while waiting" (so recovery just keeps waiting) only
+  /// the first time: a second interruption while already paused, or with a listen pending, must not flip that flag back.
+  static func marksWaitingInterruption(waiting: Bool, interrupted: Bool, pendingListen: Bool) -> Bool {
+    waiting && !interrupted && !pendingListen
+  }
+
   /// Raw tags can still reach the phone (a non-voice turn or an older Mac sends the reply untouched): speak only the first
   /// closed `<say>` block when there is one, otherwise the text with any say tags removed.
   static func speakable(_ raw: String) -> String {

@@ -56,6 +56,13 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   private var waiting: Task<Void, Never>?
   private var turnId: String?           // id of the utterance in flight: a ctl-voice for another turn (a late one) is ignored
   private var emptyRounds = 0
+  private var foreground = true         // the microphone and the voice only start while the app is active
+  private var heldReply: String?        // a reply that arrived in the background: spoken on return
+  private var pendingListen = false     // a listen that was due in the background: started on return
+  @Published private(set) var paused = false   // audio interrupted: nothing is running until it recovers
+  private var interruptedWhileWaiting = false
+  private var recovering = false        // the next listen() follows an interruption: the audio session may not be free yet
+  private var interrupted = false       // a phone call, Siri or an alarm took the audio session
   private var generation = 0          // bumped on every phase change: late callbacks of an older phase are ignored
 
   var isActive: Bool { phase != .off }
@@ -63,6 +70,54 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   override init() {
     super.init()
     synth.delegate = self
+    NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
+      let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+      Task { @MainActor in 
+        let opts = n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+        self?.handleInterruption(began: raw == AVAudioSession.InterruptionType.began.rawValue,
+                                 shouldResume: AVAudioSession.InterruptionOptions(rawValue: opts).contains(.shouldResume)) }
+    }
+  }
+
+  /// Audio interruption: stop the recognizer and the voice without sending partial words; listen again when it ends.
+  private func handleInterruption(began: Bool, shouldResume: Bool = true) {
+    guard phase != .off else { return }
+    if began {
+      if VoiceFallback.marksWaitingInterruption(waiting: phase == .waiting, interrupted: interrupted, pendingListen: pendingListen) {   // the turn is still thinking: keep the watchers, but a reply during the call must be held, not spoken
+        paused = true; interrupted = true; interruptedWhileWaiting = true
+        return
+      }
+      if phase == .waiting { return }   // already paused (or a listen is pending): the first interruption owns the recovery
+      guard phase == .listening || phase == .speaking else { return }
+      interruptedWhileWaiting = false
+      generation += 1   // late callbacks (watchDictation, silence timer) must not run finishUtterance on a half sentence
+      silence?.cancel(); resume?.cancel()
+      if dictation.isListening { dictation.stop() }
+      synth.stopSpeaking(at: .immediate)
+      heard = ""
+      phase = .waiting   // no listening or speaking is running now; the bar shows "Paused" until recovery
+      paused = true
+      interrupted = true
+    } else if interrupted, shouldResume {
+      recoverFromInterruption()
+    }   // no .shouldResume: stay interrupted and paused; a tap or coming back to the foreground recovers
+  }
+
+  /// Leaves the paused state: plays a reply held during the interruption, otherwise listens again (a turn that is still thinking just keeps waiting).
+  private func recoverFromInterruption() {
+    let wasWaiting = interruptedWhileWaiting
+    interrupted = false; paused = false; interruptedWhileWaiting = false
+    if let r = heldReply { heldReply = nil; handleReply(project: project, say: r) }
+    else if !wasWaiting { recovering = true; listen() }
+  }
+
+  /// The view reports whether the app is active. Returning to the foreground plays a held reply and starts a due listen.
+  func setForeground(_ on: Bool) {
+    foreground = on
+    guard on, phase != .off else { return }
+    if interrupted { pendingListen = false; recoverFromInterruption(); return }   // iOS may never send .ended
+    if let r = heldReply { heldReply = nil; pendingListen = false; handleReply(project: project, say: r); return }
+    if pendingListen { listen() }
   }
 
   func start(link: WorkletModel, project: String, sid: String?, language: String) {
@@ -79,13 +134,15 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
     silence?.cancel(); resume?.cancel(); waiting?.cancel()
     if dictation.isListening { dictation.stop() }
     synth.stopSpeaking(at: .immediate)
-    phase = .off; heard = ""
+    phase = .off; paused = false; interruptedWhileWaiting = false; recovering = false; heard = ""; heldReply = nil; pendingListen = false; interrupted = false
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 
   /// A tap on the screen: while speaking it cuts the voice and listens at once; while listening it sends what was heard now.
   func tap() {
     switch phase {
+    case .waiting where paused:
+      recoverFromInterruption()
     case .speaking:
       generation += 1
       synth.stopSpeaking(at: .immediate)
@@ -99,6 +156,10 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   // MARK: listening
 
   private func listen() {
+    pendingListen = false
+    guard foreground else { pendingListen = true; phase = .waiting; return }   // never open the microphone in the background
+    interrupted = false; paused = false
+    let canRetry = recovering; recovering = false
     generation += 1
     let gen = generation
     silence?.cancel(); resume?.cancel()
@@ -110,12 +171,22 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
     // Dictation ends by itself on its own end-of-speech or on an error: watch for that.
     Task { [weak self] in
       try? await Task.sleep(nanoseconds: 600_000_000)
-      await self?.watchDictation(gen: gen)
+      await self?.watchDictation(gen: gen, canRetry: canRetry)
     }
   }
 
-  private func watchDictation(gen: Int) async {
+  private func watchDictation(gen: Int, canRetry: Bool = false) async {
+    var canRetry = canRetry
     while generation == gen, phase == .listening {
+      if dictation.message != nil, canRetry {   // right after an interruption the session may still be busy: retry once
+        canRetry = false
+        dictation.message = nil
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        guard generation == gen, phase == .listening else { return }
+        recovering = false
+        listen()
+        return
+      }
       if dictation.message != nil { message = dictation.message; dictation.message = nil; end(); return }
       if !dictation.isListening { finishUtterance(); return }
       try? await Task.sleep(nanoseconds: 300_000_000)
@@ -163,6 +234,8 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   private func watchTranscript(gen: Int, key: String, known: Set<String>) {
     Task { [weak self] in
       var stable = 0.0
+      var idleFor = 0.0
+      var seenNonIdle = false
       while true {
         try? await Task.sleep(nanoseconds: 500_000_000)
         let done: Bool = await MainActor.run {
@@ -172,6 +245,19 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
             stable += 0.5
             if stable >= VoiceFallback.graceSeconds { self.handleReply(project: self.project, say: text); return true }
           } else { stable = 0 }
+          // Re-sync from the Mac: it says idle and nothing new arrived, so the turn ended without a reply. Do not hang on "Thinking".
+          let entries = (link.streams[key]?.items ?? []).map { VoiceFallback.Entry(id: $0.id, kind: $0.kind, text: $0.text) }
+          if let st = status, st != "idle" { seenNonIdle = true }
+          let gate = VoiceFallback.idleGateOpen(seenNonIdle: seenNonIdle, ackArrived: !link.busy.contains("send:\(self.project)"))
+          if VoiceFallback.idleWithoutReply(items: entries, known: known, projectStatus: status, gateOpen: gate) {
+            idleFor += 0.5
+            if idleFor >= VoiceFallback.idleNoReplySeconds {
+              self.waiting?.cancel(); self.generation += 1
+              if !self.paused { self.message = String(localized: "No answer from the Mac, listening again") }
+              self.scheduleListen(after: Self.resumeDelay)
+              return true
+            }
+          } else { idleFor = 0 }
           return false
         }
         if done { return }
@@ -196,8 +282,8 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
         if stop { return }
       }
       await MainActor.run {
-        guard let self, self.generation == gen, self.phase == .waiting else { return }
-        self.message = String(localized: "No answer from the Mac, listening again")
+        guard let self, self.generation == gen, self.phase == .waiting, self.heldReply == nil else { return }
+        if !self.paused { self.message = String(localized: "No answer from the Mac, listening again") }
         self.generation += 1
         self.scheduleListen(after: 0.3)
       }
@@ -212,11 +298,20 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
 
   private func scheduleListen(after seconds: Double) {
     resume?.cancel()
+    // Paused by an audio interruption: never open the microphone now. Recovery (ended, tap, foreground) listens, since the turn is over.
+    if interrupted { interruptedWhileWaiting = false; return }
     let gen = generation
     resume = Task { [weak self] in
       try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
       guard !Task.isCancelled else { return }
-      await MainActor.run { if let self, self.generation == gen, self.phase != .off { self.listen() } }
+      await MainActor.run {
+        guard let self else { return }
+        switch VoiceFallback.scheduledListen(generationMatches: self.generation == gen, off: self.phase == .off, interrupted: self.interrupted) {
+        case .listen: self.listen()
+        case .deferToRecovery: self.interruptedWhileWaiting = false   // an interruption began in the gap: the turn is over, so recovery must listen
+        case .skip: break
+        }
+      }
     }
   }
 
@@ -225,7 +320,9 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   /// The desktop's spoken reply for this project.
   func handleReply(project: String, say: String, turn: String? = nil) {
     guard phase == .waiting, project == self.project, VoiceFallback.accepts(replyTurn: turn, current: turnId) else { return }
+    guard foreground, !paused else { heldReply = say; return }   // spoken (and listened on) when the app is active again
     waiting?.cancel()
+    heldReply = nil
     let text = say.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { scheduleListen(after: Self.resumeDelay); return }
     generation += 1
@@ -288,19 +385,25 @@ struct VoiceConversationBar: View {
     }
     .onReceive(link.$voiceReply) { r in if let r { voice.handleReply(project: r.project, say: r.say, turn: r.turn) } }
     .onDisappear { voice.end() }
-    .onChange(of: scenePhase) { p in if p != .active { voice.end() } }   // backgrounded: same teardown as leaving the chat
+    .onChange(of: scenePhase) { p in
+      // Only a real background tears the conversation down. A brief .inactive (notification shade, app switcher peek) keeps it,
+      // and a turn that is still being thought about keeps waiting: the transcript watcher re-syncs from the Mac on return.
+      voice.setForeground(p == .active)
+      if p == .background && voice.phase != .waiting { voice.end() }
+      if p == .active { link.refreshOffice() }   // resume() schedules the busy re-sync itself
+    }
     .alert("Voice", isPresented: Binding(get: { voice.message != nil }, set: { if !$0 { voice.message = nil } })) {
       Button("OK", role: .cancel) {}
     } message: { Text(voice.message ?? "") }
   }
 
   private var icon: String {
-    switch voice.phase { case .listening: return "mic.fill"; case .waiting: return "ellipsis"; case .speaking: return "speaker.wave.2.fill"; case .off: return "waveform" }
+    switch voice.phase { case .listening: return "mic.fill"; case .waiting: return voice.paused ? "pause.fill" : "ellipsis"; case .speaking: return "speaker.wave.2.fill"; case .off: return "waveform" }
   }
   private var status: String {
     switch voice.phase {
     case .listening: return voice.heard.isEmpty ? String(localized: "Listening...") : voice.heard
-    case .waiting: return String(localized: "Thinking...")
+    case .waiting: return voice.paused ? String(localized: "Paused") : String(localized: "Thinking...")
     case .speaking: return String(localized: "Speaking. Tap to interrupt.")
     case .off: return ""
     }

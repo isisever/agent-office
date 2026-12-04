@@ -1,4 +1,4 @@
-// Run: swiftc ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/AgentOfficeRemote/TeamModel.swift ios/AgentOfficeRemote/VoiceFallback.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
+// Run: swiftc ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/AgentOfficeRemote/TeamModel.swift ios/AgentOfficeRemote/VoiceFallback.swift ios/AgentOfficeRemote/BusyResync.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
 import Foundation
 
 var failures = 0
@@ -93,4 +93,31 @@ vf("turn: match accepted", VoiceFallback.accepts(replyTurn: "v1", current: "v1")
 vf("turn: late reply of another turn ignored", !VoiceFallback.accepts(replyTurn: "v0", current: "v1"))
 vf("turn: reply after turn cleared ignored", !VoiceFallback.accepts(replyTurn: "v1", current: nil))
 
+
+// BusyResync and VoiceFallback.idleWithoutReply
+func expect(_ name: String, _ cond: Bool) { if cond { print("ok   \(name)") } else { failures += 1; print("FAIL \(name)") } }
+let t0 = Date()
+expect("busy: overdue ack expires", BusyResync.expired([("a", t0.addingTimeInterval(-9)), ("b", t0.addingTimeInterval(-2))], now: t0) == ["a"])
+expect("busy: nothing pending", BusyResync.expired([], now: t0).isEmpty)
+expect("busy: orphan keys dropped", BusyResync.orphanKeys(busy: ["send:p1", "stop:p2"], live: ["stop:p2"]) == ["send:p1"])
+let known: Set<String> = ["a1"]
+let old = [VoiceFallback.Entry(id: "a1", kind: "assistant", text: "old")]
+expect("idle without reply: idle and nothing new", VoiceFallback.idleWithoutReply(items: old, known: known, projectStatus: "idle"))
+expect("idle without reply: still working", !VoiceFallback.idleWithoutReply(items: old, known: known, projectStatus: "working"))
+expect("idle without reply: new assistant message exists", !VoiceFallback.idleWithoutReply(items: old + [VoiceFallback.Entry(id: "a2", kind: "assistant", text: "new")], known: known, projectStatus: "idle"))
+expect("idle gate: pre-send idle never opens it", !VoiceFallback.idleGateOpen(seenNonIdle: false, ackArrived: false))
+expect("idle gate: seen working opens it", VoiceFallback.idleGateOpen(seenNonIdle: true, ackArrived: false))
+expect("idle gate: ack arrived opens it", VoiceFallback.idleGateOpen(seenNonIdle: false, ackArrived: true))
+expect("idle without reply: closed gate blocks", !VoiceFallback.idleWithoutReply(items: old, known: known, projectStatus: "idle", gateOpen: false))
+let resumedAt = Date()
+expect("resume grace: nothing expires right after resume", BusyResync.expired([("a", resumedAt.addingTimeInterval(-30))], now: resumedAt.addingTimeInterval(1), resumedAt: resumedAt).isEmpty)
+expect("resume grace: expires after the grace", BusyResync.expired([("a", resumedAt.addingTimeInterval(-30))], now: resumedAt.addingTimeInterval(2.5), resumedAt: resumedAt) == ["a"])
+expect("interruption: first one while waiting marks it", VoiceFallback.marksWaitingInterruption(waiting: true, interrupted: false, pendingListen: false))
+expect("interruption: second one while paused does not", !VoiceFallback.marksWaitingInterruption(waiting: true, interrupted: true, pendingListen: false))
+expect("interruption: not while a listen is pending", !VoiceFallback.marksWaitingInterruption(waiting: true, interrupted: false, pendingListen: true))
+expect("interruption: not outside waiting", !VoiceFallback.marksWaitingInterruption(waiting: false, interrupted: false, pendingListen: false))
+expect("scheduled listen: normal", VoiceFallback.scheduledListen(generationMatches: true, off: false, interrupted: false) == .listen)
+expect("scheduled listen: interruption in the gap defers to recovery", VoiceFallback.scheduledListen(generationMatches: true, off: false, interrupted: true) == .deferToRecovery)
+expect("scheduled listen: stale generation skips", VoiceFallback.scheduledListen(generationMatches: false, off: false, interrupted: true) == .skip)
+expect("scheduled listen: voice off skips", VoiceFallback.scheduledListen(generationMatches: true, off: true, interrupted: false) == .skip)
 exit(failures == 0 ? 0 : 1)
