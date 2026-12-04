@@ -34,6 +34,7 @@ const TR = require('./src/transfer.js');
 const TIO = require('./src/transfer-io.js');
 const RP = require('./src/resume-pick.js');
 const CTLS = require('./src/ctl-sessions.js');
+const phoneGate = require('./src/phone-gate.js').createPhoneGate();   // a phone's messages are typed one turn at a time (src/phone-gate.js)
 const CHAT = require('./src/chat.js');
 const VOICE_SAY = require('./src/voice-say.js');
 const voiceTurns = VOICE_SAY.createTurnQueue();   // per chat: the turns sent and not yet answered, each marked voice or not (the mark belongs to the turn)
@@ -7867,9 +7868,11 @@ function ctlSendNow(id, text, meta) {
       return 'ok';
     }
     if (handoffLocked(id)) return 'wait';   // locked: chatSend would print a notice into the tab on every drain tick
+    // a message typed mid-turn is absorbed by Claude Code and never answered: it waits until the tab is idle and the last phone message's turn is over
+    if (!phoneGate.ready(id, t.gui ? Boolean(t.live().busy) : !idleSession(id))) return 'wait';
     const res = chatSend(id, text, [], meta?.voice === true && typeof meta.voiceSay === 'function' ? { voice: true, voiceSay: meta.voiceSay } : undefined);
     const map = { 'too-long': 'too-large', permission: 'busy', draft: 'busy', unsupported: 'engine' };
-    if (res === 'ok') return 'ok';
+    if (res === 'ok') { phoneGate.typed(id); return 'ok'; }
     const why = map[res] || (['not-running', 'locked', 'empty', 'busy', 'too-large'].includes(res) ? res : 'failed');
     return ['busy', 'locked', 'not-running'].includes(why) ? 'wait' : why;
   }
