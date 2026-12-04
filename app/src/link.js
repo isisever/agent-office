@@ -206,9 +206,9 @@ class Link extends EventEmitter {
   flushDevOut(pub) {
     const list = this.devOut && this.devOut.get(pub);
     if (!list) return;
-    this.devOut.delete(pub);
     const cc = this.ctlConns.get(pub);
-    if (!cc) return;
+    if (!cc) return;   // keep the held messages until a controller connection exists
+    this.devOut.delete(pub);
     for (const e of list) if (this.now() - e.at <= DEV_OUT_TTL_MS) this.write(cc.conn, e.m);
   }
 

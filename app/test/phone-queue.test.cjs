@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { createCtlQueue } = require('../src/ctl-queue.js');
-const { createPhoneGate } = require('../src/phone-gate.js');
+const { createPhoneGate, tabBusy } = require('../src/phone-gate.js');
 const V = require('../src/voice-say.js');
 
 // The attempt of main.js ctlSendNow, reduced: wait while the tab is busy or the last phone message's turn is not over.
@@ -82,4 +82,14 @@ test('link: an ack and a spoken reply reach the phone after a reconnect (address
   assert.deepEqual(written, [['new', { t: 'ctl-ack', id: 'a' }]]);
   Cls.prototype.toDevice.call(fakeThis, 'pub', { t: 'ctl-voice' });   // online: straight to the current connection
   assert.equal(written.length, 2);
+});
+
+test('tabBusy: a terminal tab is busy only mid-turn or with a draft; non-Claude tabs and background agents are not', () => {
+  assert.equal(tabBusy({ gui: false, why: 'turn' }), true);
+  assert.equal(tabBusy({ gui: false, why: 'draft' }), true);
+  assert.equal(tabBusy({ gui: false, why: 'session' }), false);   // shell/non-Claude/no pid file: chatSend refuses at once
+  assert.equal(tabBusy({ gui: false, why: 'agents' }), false);    // the CLI accepts input while agents run
+  assert.equal(tabBusy({ gui: false, why: '' }), false);
+  assert.equal(tabBusy({ gui: true, liveBusy: true }), true);
+  assert.equal(tabBusy({ gui: true, liveBusy: false, why: 'turn' }), false);
 });

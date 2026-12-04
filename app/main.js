@@ -34,6 +34,7 @@ const TR = require('./src/transfer.js');
 const TIO = require('./src/transfer-io.js');
 const RP = require('./src/resume-pick.js');
 const CTLS = require('./src/ctl-sessions.js');
+const phoneTabBusy = require('./src/phone-gate.js').tabBusy;
 const phoneGate = require('./src/phone-gate.js').createPhoneGate();   // a phone's messages are typed one turn at a time (src/phone-gate.js)
 const CHAT = require('./src/chat.js');
 const VOICE_SAY = require('./src/voice-say.js');
@@ -7869,7 +7870,7 @@ function ctlSendNow(id, text, meta) {
     }
     if (handoffLocked(id)) return 'wait';   // locked: chatSend would print a notice into the tab on every drain tick
     // a message typed mid-turn is absorbed by Claude Code and never answered: it waits until the tab is idle and the last phone message's turn is over
-    if (!phoneGate.ready(id, t.gui ? Boolean(t.live().busy) : !idleSession(id))) return 'wait';
+    if (!phoneGate.ready(id, phoneTabBusy({ gui: t.gui, liveBusy: t.gui ? t.live().busy : false, why: t.gui ? '' : idleState(id).why }))) return 'wait';
     const res = chatSend(id, text, [], meta?.voice === true && typeof meta.voiceSay === 'function' ? { voice: true, voiceSay: meta.voiceSay } : undefined);
     const map = { 'too-long': 'too-large', permission: 'busy', draft: 'busy', unsupported: 'engine' };
     if (res === 'ok') { phoneGate.typed(id); return 'ok'; }

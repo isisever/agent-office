@@ -26,4 +26,15 @@ function createPhoneGate({ now = Date.now, graceMs = 8000 } = {}) {
   };
 }
 
-module.exports = { createPhoneGate };
+/**
+ * Is a tab really mid-turn (so a phone message would be absorbed)? A terminal tab is busy only when idleState says why
+ * 'turn' or 'draft'. Other reasons ('session': not Claude, a shell tab or no pid file; 'agents': background work) are not
+ * busy: chatSend refuses the first at once and the CLI accepts input in the second.
+ * @param {{ gui?: boolean, liveBusy?: boolean, why?: string }} o
+ */
+function tabBusy({ gui, liveBusy, why }) {
+  if (gui) return Boolean(liveBusy);
+  return why === 'turn' || why === 'draft';
+}
+
+module.exports = { createPhoneGate, tabBusy };
