@@ -60,6 +60,8 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   private var heldReply: String?        // a reply that arrived in the background: spoken on return
   private var pendingListen = false     // a listen that was due in the background: started on return
   @Published private(set) var paused = false   // audio interrupted: nothing is running until it recovers
+  private var interruptedWhileWaiting = false
+  private var recovering = false        // the next listen() follows an interruption: the audio session may not be free yet
   private var interrupted = false       // a phone call, Siri or an alarm took the audio session
   private var generation = 0          // bumped on every phase change: late callbacks of an older phase are ignored
 
@@ -81,7 +83,12 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   private func handleInterruption(began: Bool, shouldResume: Bool = true) {
     guard phase != .off else { return }
     if began {
+      if phase == .waiting {   // the turn is still thinking: keep the watchers, but a reply during the call must be held, not spoken
+        paused = true; interrupted = true; interruptedWhileWaiting = true
+        return
+      }
       guard phase == .listening || phase == .speaking else { return }
+      interruptedWhileWaiting = false
       generation += 1   // late callbacks (watchDictation, silence timer) must not run finishUtterance on a half sentence
       silence?.cancel(); resume?.cancel()
       if dictation.isListening { dictation.stop() }
@@ -90,19 +97,25 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
       phase = .waiting   // no listening or speaking is running now; the bar shows "Paused" until recovery
       paused = true
       interrupted = true
-    } else if interrupted {
-      interrupted = false
-      paused = false
-      if shouldResume { if let r = heldReply { heldReply = nil; handleReply(project: project, say: r) } else { listen() } }   // no .shouldResume: stay paused; coming back to the foreground retries
-    }
+    } else if interrupted, shouldResume {
+      recoverFromInterruption()
+    }   // no .shouldResume: stay interrupted and paused; a tap or coming back to the foreground recovers
+  }
+
+  /// Leaves the paused state: plays a reply held during the interruption, otherwise listens again (a turn that is still thinking just keeps waiting).
+  private func recoverFromInterruption() {
+    let wasWaiting = interruptedWhileWaiting
+    interrupted = false; paused = false; interruptedWhileWaiting = false
+    if let r = heldReply { heldReply = nil; handleReply(project: project, say: r) }
+    else if !wasWaiting { recovering = true; listen() }
   }
 
   /// The view reports whether the app is active. Returning to the foreground plays a held reply and starts a due listen.
   func setForeground(_ on: Bool) {
     foreground = on
     guard on, phase != .off else { return }
+    if interrupted { pendingListen = false; recoverFromInterruption(); return }   // iOS may never send .ended
     if let r = heldReply { heldReply = nil; pendingListen = false; handleReply(project: project, say: r); return }
-    if interrupted { interrupted = false; paused = false; if let r = heldReply { heldReply = nil; handleReply(project: project, say: r) } else { listen() }; return }   // iOS may never send .ended
     if pendingListen { listen() }
   }
 
@@ -120,13 +133,15 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
     silence?.cancel(); resume?.cancel(); waiting?.cancel()
     if dictation.isListening { dictation.stop() }
     synth.stopSpeaking(at: .immediate)
-    phase = .off; paused = false; heard = ""; heldReply = nil; pendingListen = false; interrupted = false
+    phase = .off; paused = false; interruptedWhileWaiting = false; recovering = false; heard = ""; heldReply = nil; pendingListen = false; interrupted = false
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 
   /// A tap on the screen: while speaking it cuts the voice and listens at once; while listening it sends what was heard now.
   func tap() {
     switch phase {
+    case .waiting where paused:
+      recoverFromInterruption()
     case .speaking:
       generation += 1
       synth.stopSpeaking(at: .immediate)
@@ -143,6 +158,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
     pendingListen = false
     guard foreground else { pendingListen = true; phase = .waiting; return }   // never open the microphone in the background
     interrupted = false; paused = false
+    let canRetry = recovering; recovering = false
     generation += 1
     let gen = generation
     silence?.cancel(); resume?.cancel()
@@ -154,12 +170,22 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
     // Dictation ends by itself on its own end-of-speech or on an error: watch for that.
     Task { [weak self] in
       try? await Task.sleep(nanoseconds: 600_000_000)
-      await self?.watchDictation(gen: gen)
+      await self?.watchDictation(gen: gen, canRetry: canRetry)
     }
   }
 
-  private func watchDictation(gen: Int) async {
+  private func watchDictation(gen: Int, canRetry: Bool = false) async {
+    var canRetry = canRetry
     while generation == gen, phase == .listening {
+      if dictation.message != nil, canRetry {   // right after an interruption the session may still be busy: retry once
+        canRetry = false
+        dictation.message = nil
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        guard generation == gen, phase == .listening else { return }
+        recovering = false
+        listen()
+        return
+      }
       if dictation.message != nil { message = dictation.message; dictation.message = nil; end(); return }
       if !dictation.isListening { finishUtterance(); return }
       try? await Task.sleep(nanoseconds: 300_000_000)
