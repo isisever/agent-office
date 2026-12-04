@@ -1,0 +1,41 @@
+{
+  "version": "1.2.7",
+  "items": [
+    {
+      "id": "win-own-frame-buttons",
+      "experience": "both",
+      "title": {
+        "en": "Windows host stays online when you use its own window buttons",
+        "tr": "Windows ana makine kendi pencere düğmelerine basınca çevrimdışı kalmıyor"
+      },
+      "body": {
+        "en": "The Windows host no longer freezes and drops offline when you click its own minimize, maximize or close buttons during remote control.",
+        "tr": "Uzaktan kontrol sırasında Windows ana makinenin kendi küçült, büyüt ya da kapat düğmelerine basınca artık donup çevrimdışı olmuyor."
+      }
+    },
+    {
+      "id": "voice-reply-iphone",
+      "experience": "both",
+      "title": {
+        "en": "iPhone voice messages get a spoken reply",
+        "tr": "iPhone sesli mesajlarına sesli yanıt geliyor"
+      },
+      "body": {
+        "en": "iPhone voice messages now get a spoken reply. The voice flag was being dropped on the Mac.",
+        "tr": "iPhone'dan gönderilen sesli mesajlara artık sesli yanıt veriliyor. Ses bayrağı Mac'te kayboluyordu."
+      }
+    },
+    {
+      "id": "new-diagnostic-logs",
+      "experience": "both",
+      "title": {
+        "en": "New diagnostic logs",
+        "tr": "Yeni tanılama günlükleri"
+      },
+      "body": {
+        "en": "New logs help diagnose problems: voice-debug.log, input-button lines in rd-debug.log, and main-loop-stall lines in exit.log on Windows.",
+        "tr": "Sorunları teşhis etmek için yeni günlükler eklendi: voice-debug.log, rd-debug.log içinde input-button satırları ve Windows'ta exit.log içinde main-loop-stall satırları."
+      }
+    }
+  ]
+}
