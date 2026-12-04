@@ -11,6 +11,7 @@ const S = require('./sealed.js');
 const CHAT = require('./chat.js');
 const H = require('./handoff.js');
 const { createLoginRelay } = require('./login-relay.js');
+const { ctlOpVoiceArgs } = require('./voice-log.js');   // the phone's voice flag and ctl-voice sender reach ctlOp (dropped here before 1.2.7)
 
 const QUEUE_MAX = 5;                    // waiting commands per project
 const QUEUE_TTL_MS = 30 * 60 * 1000;    // a command that waited this long is dropped ('expired')
@@ -221,7 +222,7 @@ function setupLink(d) {
         }, () => reply('rejected', 'failed'));
       });
       if (d.ctlAttach) link.on('ctl-attach', ({ device, msg, reply }) => { Promise.resolve().then(() => d.ctlAttach(device.pub, msg)).then((r) => reply(r), () => reply('failed')); });
-      if (d.ctlOp) link.on('ctl-op', ({ device, op, project, text, fresh, member, sid, attachments, task, askId, answer, late, delivered, reply }) => { Promise.resolve().then(() => d.ctlOp(op, project, { text, fresh, member, sid, attachments, device: device?.pub, askId, answer, late, delivered, task })).then((r) => reply(r), () => reply('failed')); });
+      if (d.ctlOp) link.on('ctl-op', ({ device, op, project, text, fresh, member, sid, attachments, task, askId, answer, late, delivered, reply, voice, voiceSay, vturn }) => { const va = op === 'send' ? ctlOpVoiceArgs({ voice, voiceSay, vturn, project, sid, text }, d.voiceLog || null) : {}; Promise.resolve().then(() => d.ctlOp(op, project, { text, fresh, member, sid, attachments, device: device?.pub, askId, answer, late, delivered, task, ...va })).then((r) => reply(r), () => reply('failed')); });
       if (d.ctlVpnCode) link.on('ctl-vpn-code', ({ req, code, reply }) => { Promise.resolve().then(() => d.ctlVpnCode(req, code)).then((r) => reply(r), () => reply('failed')); });
       if (d.ctlVpn) d.ctlVpn((list) => link.setVpnAsks(list));   // the app calls this with its open VPN code requests whenever they change
       if (d.ctlVpnCancel) link.on('ctl-vpn-cancel', ({ req, reply }) => { Promise.resolve().then(() => d.ctlVpnCancel(req)).then((r) => reply(r), () => reply('failed')); });
