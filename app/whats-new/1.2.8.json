@@ -1,0 +1,41 @@
+{
+  "version": "1.2.8",
+  "items": [
+    {
+      "id": "voice-spoken-natural",
+      "experience": "both",
+      "title": {
+        "en": "Phone voice replies sound natural",
+        "tr": "Telefon sesli yanıtları doğal duyuluyor"
+      },
+      "body": {
+        "en": "Voice replies on your phone are now spoken naturally: links, symbols and code are no longer read aloud.",
+        "tr": "Telefondaki sesli yanıtlar artık doğal okunuyor: bağlantılar, semboller ve kod sesli okunmuyor."
+      }
+    },
+    {
+      "id": "voice-terminal-short",
+      "experience": "both",
+      "title": {
+        "en": "Terminal sessions answer in a short spoken style",
+        "tr": "Terminal oturumları kısa, konuşma dilinde yanıt veriyor"
+      },
+      "body": {
+        "en": "Terminal sessions are now asked to answer voice messages in a short, spoken style.",
+        "tr": "Terminal oturumlarından sesli mesajlara kısa ve konuşma diliyle yanıt vermeleri isteniyor."
+      }
+    },
+    {
+      "id": "voice-send-log",
+      "experience": "both",
+      "title": {
+        "en": "Every phone send is logged",
+        "tr": "Telefondan her gönderim kayda geçiyor"
+      },
+      "body": {
+        "en": "Every message sent from the phone is now logged to voice-debug.log, which helps diagnose voice problems.",
+        "tr": "Telefondan gönderilen her mesaj artık voice-debug.log dosyasına kaydediliyor; bu, ses sorunlarını teşhis etmeyi kolaylaştırır."
+      }
+    }
+  ]
+}
