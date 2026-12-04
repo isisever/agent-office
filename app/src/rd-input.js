@@ -2,7 +2,7 @@
 // Host-side input injector. Maps decoded rd input events (see rd-core unpackInput) onto the native addon
 // (CGEvent on macOS, SendInput on Windows). The native module is injectable so the mapping is unit-testable.
 const { InputLimiter, COORD_MAX } = require('./rd-core');
-const { createFrameTracker } = require('./rd-own-frame');
+const { createFrameTracker, findFrameHit } = require('./rd-own-frame');
 
 const MOD = { SHIFT: 1, CTRL: 2, ALT: 4, META: 8 };
 
@@ -59,6 +59,10 @@ function createInjector(opts) {
   const dragButton = () => (held.has(0) ? 0 : held.has(2) ? 2 : held.has(1) ? 1 : -1);
   const setMods = (m) => { if (m !== mods) { mods = m; if (native.setFlags) native.setFlags(m); } };
 
+  function ownFrameAtPointer() {
+    try { return !!findFrameHit(pos.x, pos.y, ownFrame.frames() || []); } catch { return false; }
+  }
+
   // Left button on Windows with own-frame protection. Returns null to fall through to the normal injection.
   function handleOwnFrame(e) {
     let frames = [];
@@ -92,6 +96,10 @@ function createInjector(opts) {
           if (ownFrame && e.b === 0) {
             const r = handleOwnFrame(e);
             if (r !== null) return r;
+          } else if (ownFrame && ownFrameAtPointer()) {
+            // right/middle on our own frame: a right-click on the caption opens the system menu (a modal loop), so drop it
+            dbg('input-button', { b: e.b, down: !!e.down, ownFrame: true, action: 'drop' });
+            return true;
           } else dbg('input-button', { b: e.b, down: !!e.down, ownFrame: false, action: 'inject' });
           if (e.down) {
             const now = Date.now();

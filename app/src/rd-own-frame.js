@@ -30,8 +30,8 @@ function findFrameHit(x, y, frames) {
 
 /** Caption button under the point (top-right zone of the frame), or null. Rightmost = close, then maximize, then minimize. */
 function captionButtonAt(x, y, frame) {
-  const b = frame.bounds, c = frame.content, s = frame.scale > 0 ? frame.scale : 1;
-  const captionBottom = Math.max(c.y, b.y + Math.round(32 * s));
+  const b = frame.bounds, s = frame.scale > 0 ? frame.scale : 1;
+  const captionBottom = b.y + Math.round(32 * s);   // the menu bar (if any) sits below this, outside the content area
   if (y < b.y || y >= captionBottom) return null;
   const fromRight = b.x + b.width - x;
   if (fromRight <= 0 || fromRight > BUTTONS_ZONE * s) return null;

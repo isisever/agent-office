@@ -82,3 +82,29 @@ test('watchdog: stall then resume are logged', () => {
   t = 8000; beat(t);
   assert.deepEqual(logs[1], ['main-loop-resume', { stalledMs: 8000 }]);
 });
+
+test('menu bar below the caption row is not a caption button', () => {
+  const m = { ...F, content: { x: 108, y: 160, width: 784, height: 532 } };   // menu bar between y=132 and y=160
+  assert.equal(captionButtonAt(890, 100 + 40, m), null);
+  assert.equal(captionButtonAt(890, 110, m), 'close');
+});
+
+test('injector: right and middle clicks on our frame are dropped, elsewhere injected', () => {
+  const r = rig(); r.at(300, 110);
+  r.inj.handle({ k: 'button', b: 2, down: true });
+  r.inj.handle({ k: 'button', b: 1, down: false });
+  assert.equal(r.calls.length, 0);
+  assert.deepEqual(r.logs.map((l) => [l[1].ownFrame, l[1].action]), [[true, 'drop'], [true, 'drop']]);
+  r.at(300, 400);
+  r.inj.handle({ k: 'button', b: 2, down: true });
+  assert.deepEqual(r.calls, [[2, true]]);
+});
+
+test('ownFrameProvider: only visible, focused, non-minimized windows count', () => {
+  const { ownFrameProvider } = require('../src/rd-session');
+  const mk = (id, o) => ({ id, isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, isFocused: () => true,
+    getBounds: () => ({ x: 0, y: 0, width: 100, height: 100 }), getContentBounds: () => ({ x: 4, y: 30, width: 92, height: 66 }), ...o });
+  const wins = [mk(1), mk(2, { isFocused: () => false }), mk(3, { isVisible: () => false }), mk(4, { isMinimized: () => true })];
+  const electron = { BrowserWindow: { getAllWindows: () => wins }, screen: { dipToScreenRect: (_w, r) => r } };
+  assert.deepEqual(ownFrameProvider(electron).frames().map((f) => f.id), [1]);
+});

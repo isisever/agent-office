@@ -58,7 +58,9 @@ function ownFrameProvider(electron) {
     frames() {
       const out = [];
       for (const w of BrowserWindow.getAllWindows()) {
-        if (w.isDestroyed() || !w.isVisible() || w.isMinimized()) continue;
+        // Only a focused window counts as ours at the pointer: if another app's window were on top, a click there
+        // would have focused it. (JS cannot see the global z-order; a native WindowFromPoint check would be exact.)
+        if (w.isDestroyed() || !w.isVisible() || w.isMinimized() || !w.isFocused()) continue;
         const b = toPx(w.getBounds(), w), c = toPx(w.getContentBounds(), w);
         out.push({ id: w.id, bounds: b, content: c, scale: b.width > 0 ? b.width / Math.max(1, w.getBounds().width) : 1 });
       }
