@@ -124,7 +124,8 @@ test('wiring: only a voice message to a non-GUI tab starts a terminal voice turn
   assert.strictEqual(wantsTermVoice(false, {}), false);
   assert.strictEqual(wantsTermVoice(false, undefined), false);
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.match(main, /if \(TERM_VOICE_MOD\.wantsTermVoice\(gui, opts\)\) TERM_VOICE\.start\(id, opts\.voiceSay\)/);
+  assert.match(main, /const termVoice = TERM_VOICE_MOD\.wantsTermVoice\(gui, opts\)/);
+  assert.match(main, /if \(termVoice\) \{[^\n]*TERM_VOICE\.start\(id, opts\.voiceSay\)/);
   assert.match(main, /chat:abortVoice[\s\S]{0,200}voiceTurns\.abandonVoice\(String\(id\)\)/);
   assert.match(main, /voiceTurns\.noteMessage\(id, m\)/);
 });

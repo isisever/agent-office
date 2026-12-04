@@ -113,3 +113,22 @@ test('an op that already settled through its sink (desk start, a queue refusal) 
   const plain = withVoiceSettle({ text: 'x' }, () => 'stale', () => { throw new Error('no refuse for a non-voice send'); });
   assert.strictEqual(plain, 'stale');
 });
+
+test('a real file is written for every voice step and for a send without the voice flag (no log must mean no send arrived)', () => {
+  const os = require('os'); const fs = require('fs'); const path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vlog-'));
+  const file = path.join(dir, 'link', 'voice-debug.log');
+  const v = createVoiceLog({ file: () => file });
+  ctlOpVoiceArgs({ text: 'plain' , project: 'p' }, v);
+  ctlOpVoiceArgs({ voice: true, voiceSay: () => 'live', project: 'p', text: 'abc' }, v);
+  v.line('term-start', { key: 'p', instruction: true });
+  const steps = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l).step);
+  assert.deepStrictEqual(steps, ['received', 'received', 'term-start']);
+  assert.strictEqual((fs.statSync(file).mode & 0o777), 0o600);
+});
+
+test('main.js logs the terminal voice path and types the one-line hint there', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(src, /VOICE_LOG\.line\('term-start'/);
+  assert.match(src, /withTermInstruction\(body\)/);
+});

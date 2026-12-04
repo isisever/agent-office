@@ -7293,11 +7293,12 @@ function chatSend(id, text, images, opts) {
     const ctx = gui && CB ? CB.buildContext(bashPending.get(id)) : '';
     // v3.170 voice mode (GUI chats only): the person's words, then the hidden [voice-mode] instruction
     const voiceTurn = gui && opts && opts.voice === true;
-    const sent = voiceTurn ? VOICE_SAY.withVoiceInstruction(body) : body;
+    const termVoice = TERM_VOICE_MOD.wantsTermVoice(gui, opts);   // a terminal tab has no turn queue: its hint is one line after the words
+    const sent = voiceTurn ? VOICE_SAY.withVoiceInstruction(body) : termVoice ? VOICE_SAY.withTermInstruction(body) : body;
     if (!typePrompt(id, ctx + sent, { images: img.images, supersede: true, voice: voiceTurn, voiceSay: voiceTurn ? opts.voiceSay : null })) return 'not-running';   // v3.166 only the person's composer supersedes open cards; typePrompt pushes the turn mark
     if (ctx) bashPending.delete(id);
-    if (opts && opts.voice === true) VOICE_LOG.line('turn', { key: id, gui, instruction: voiceTurn, pending: voiceTurns.pending(id) });
-    if (TERM_VOICE_MOD.wantsTermVoice(gui, opts)) TERM_VOICE.start(id, opts.voiceSay);   // a terminal tab: its reply is spoken when the tab next goes idle
+    if (opts && opts.voice === true) VOICE_LOG.line('turn', { key: id, gui, instruction: voiceTurn || termVoice, pending: voiceTurns.pending(id) });
+    if (termVoice) { VOICE_LOG.line('term-start', { key: id, instruction: true, sink: typeof opts.voiceSay === 'function' }); TERM_VOICE.start(id, opts.voiceSay); }   // a terminal tab: its reply is spoken when the tab next goes idle
     boardNoteRequest(id, r, body);
     return 'ok';
   }

@@ -80,3 +80,10 @@ test('chatItems: voice user message hides the instruction; assistant <say> never
   assert.deepEqual([items[1].text, items[1].say], ['Detay.', 'Selam.']);
   assert.deepEqual([items[2].text, items[2].say], ['Sadece bu.', undefined]);
 });
+test('terminal hint: one line after the words, stripped again, speech takes the <say> block', () => {
+  const sent = V.withTermInstruction('merhaba\nnasılsın');
+  assert.ok(!sent.includes('\n') && sent.startsWith('merhaba nasılsın [voice-mode'));
+  assert.deepEqual(V.stripVoiceInstruction(sent), { text: 'merhaba nasılsın', voice: true });
+  assert.equal(V.replyPayload('t', '<say>İyiyim, sen nasılsın?</say>\nDetay https://x.io/a').say, 'İyiyim, sen nasılsın?');
+  assert.equal(V.replyPayload('t', 'Tamam. Bakınız /a/b/c.js 3f2a9c1d8e').say, 'Tamam. Bakınız');
+});

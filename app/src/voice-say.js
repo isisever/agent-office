@@ -15,12 +15,20 @@ const VOICE_INSTRUCTION = `[voice-mode] The person is talking to you by voice. T
 - If you do not know something, say so plainly in <say>.`;
 
 /** Hidden tail of a voice message in the transcript: from the marker to the end. */
-const INSTRUCTION_RE = /\n*\[voice-mode\] The person is talking to you by voice\.[\s\S]*$/;
+/** The one-line form typed into a terminal (PTY) tab: it must stay a single line for Claude Code's input. */
+const TERM_INSTRUCTION = '[voice-mode: spoken message. Begin your reply with <say>two or three plain spoken sentences in my language: no markdown, lists, links, paths, code or ids</say>, then any detail as normal text.]';
+const INSTRUCTION_RE = /\n*\[voice-mode\] The person is talking to you by voice\.[\s\S]*$|\s*\[voice-mode: spoken message\.[^\]\n]*\]\s*$/;
 
 /** The text sent to Claude for a voice turn: the person's words, then the instruction. */
 function withVoiceInstruction(body) {
   const t = String(body ?? '').trim();
   return t ? `${t}\n\n${VOICE_INSTRUCTION}` : t;
+}
+
+/** The text typed into a terminal tab for a voice turn: the person's words, then the one-line instruction (a space apart, never a newline). */
+function withTermInstruction(body) {
+  const t = String(body ?? '').replace(/\s*\n+\s*/g, ' ').trim();
+  return t ? `${t} ${TERM_INSTRUCTION}` : t;
 }
 
 /** A user message from the transcript without the instruction; `voice` says it had one. */
@@ -226,4 +234,4 @@ function createTurnQueue() {
   };
 }
 
-module.exports = { createTurnQueue, errorReplyPayload, replyPayload, SAY_MAX, VOICE_INSTRUCTION, withVoiceInstruction, stripVoiceInstruction, extractSay, plainSpeech, capSpeech, fallbackSummary, speechFor };
+module.exports = { createTurnQueue, errorReplyPayload, replyPayload, SAY_MAX, VOICE_INSTRUCTION, TERM_INSTRUCTION, withVoiceInstruction, withTermInstruction, stripVoiceInstruction, extractSay, plainSpeech, capSpeech, fallbackSummary, speechFor };
