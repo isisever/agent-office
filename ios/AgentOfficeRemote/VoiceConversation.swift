@@ -323,7 +323,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
     guard foreground, !paused else { heldReply = say; return }   // spoken (and listened on) when the app is active again
     waiting?.cancel()
     heldReply = nil
-    let text = say.trimmingCharacters(in: .whitespacesAndNewlines)
+    let text = VoiceFallback.speakable(say)   // safety net: an older Mac may send the reply raw
     guard !text.isEmpty else { scheduleListen(after: Self.resumeDelay); return }
     generation += 1
     phase = .speaking

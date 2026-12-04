@@ -1,4 +1,4 @@
-// Run: swiftc ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/AgentOfficeRemote/TeamModel.swift ios/AgentOfficeRemote/VoiceFallback.swift ios/AgentOfficeRemote/BusyResync.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
+// Run: swiftc ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/AgentOfficeRemote/TeamModel.swift ios/AgentOfficeRemote/VoiceFallback.swift ios/AgentOfficeRemote/SpeechText.swift ios/AgentOfficeRemote/BusyResync.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
 import Foundation
 
 var failures = 0
@@ -120,4 +120,31 @@ expect("scheduled listen: normal", VoiceFallback.scheduledListen(generationMatch
 expect("scheduled listen: interruption in the gap defers to recovery", VoiceFallback.scheduledListen(generationMatches: true, off: false, interrupted: true) == .deferToRecovery)
 expect("scheduled listen: stale generation skips", VoiceFallback.scheduledListen(generationMatches: false, off: false, interrupted: true) == .skip)
 expect("scheduled listen: voice off skips", VoiceFallback.scheduledListen(generationMatches: true, off: true, interrupted: false) == .skip)
+// SpeechText: markdown-heavy replies must read as plain speech
+func sp(_ s: String, cap: Int = 600) -> String { SpeechText.normalize(s, cap: cap) }
+func noJunk(_ s: String) -> Bool { !s.contains("http") && !s.contains("://") && !s.contains("/Users") && !s.contains("`") && !s.contains("**") && !s.contains("](") }
+let enRaw = "Done, the fix is live: see [the release notes](https://github.com/isisever/agent-office/releases/tag/v1.2.7) and https://example.com/a/b?x=1.\n\n- Edited `ios/AgentOfficeRemote/VoiceFallback.swift`\n- Commit 51becfe1a2 on main\n- Version 1.2.7 shipped\n\n```sh\nnpm test\n```"
+let enOut = sp(enRaw)
+expect("speech en: no urls/paths/code", noJunk(enOut) && !enOut.contains("51becfe1a2") && !enOut.contains("VoiceFallback.swift"))
+expect("speech en: keeps link text", enOut.contains("Done, the fix is live"))
+expect("speech en: first paragraph preferred", !enOut.contains("Version") && !enOut.contains("npm"))
+let trRaw = "## Özet\n\n**Tamamlandı**: değişiklikler https://github.com/isisever/agent-office/pull/42 adresinde ve /Users/savas/Documents/Projects/agent-office/app/src/main.js dosyasında.\n\n- İlk madde\n- İkinci madde"
+let trOut = sp(trRaw)
+expect("speech tr: no urls/paths/markup", noJunk(trOut) && !trOut.contains("main.js") && !trOut.contains("#"))
+expect("speech tr: keeps words", trOut.contains("Tamamlandı"))
+expect("speech: bullets become sentences", sp("- first item\n- second item;\n- third") == "first item. second item. third.")
+expect("speech: version numbers survive", sp("Upgraded to 1.2.7 today") == "Upgraded to 1.2.7 today")
+expect("speech: long digit runs stay, hashes go", sp("Order 12345678 and 8f3a9c1d2e done") == "Order 12345678 and done")
+expect("speech: link text kept", sp("Open [the docs](https://x.io/docs) now") == "Open the docs now")
+expect("speech: uuid dropped", !sp("id 123e4567-e89b-12d3-a456-426614174000 ok").contains("123e"))
+expect("speech: TL;DR preferred", sp("Long intro here that goes on.\n\nTL;DR: shipped the fix to production.\n\nMore detail.") == "shipped the fix to production.")
+expect("speech: ozet preferred", sp("Uzun giriş yazısı burada.\n\nÖzet: düzeltme yayınlandı ve test edildi.\n\nDetaylar.") == "düzeltme yayınlandı ve test edildi.")
+expect("speech: unclosed fence dropped", sp("Before the code.\n\n```js\nconst a = 1;").hasPrefix("Before the code."))
+let longText = (0..<80).map { "Sentence number \($0) is here." }.joined(separator: " ")
+let capped = sp(longText)
+expect("speech: capped at a sentence end", capped.count <= 600 && capped.hasSuffix("."))
+expect("speech: custom cap", sp(longText, cap: 100).count <= 100)
+expect("speech: empty stays empty", sp("```\ncode only\n```") == "")
+expect("speakable: no say normalizes", VoiceFallback.speakable("See https://a.io/x for **details**.") == "See for details.")
+expect("speakable: say block wins", VoiceFallback.speakable("<say>Hello there</say> https://a.io") == "Hello there")
 exit(failures == 0 ? 0 : 1)

@@ -49,7 +49,7 @@ enum VoiceFallback {
   }
 
   /// Raw tags can still reach the phone (a non-voice turn or an older Mac sends the reply untouched): speak only the first
-  /// closed `<say>` block when there is one, otherwise the text with any say tags removed.
+  /// closed `<say>` block when there is one, otherwise the text normalized for speech.
   static func speakable(_ raw: String) -> String {
     let ws = CharacterSet.whitespacesAndNewlines
     if let open = raw.range(of: "<say>", options: .caseInsensitive),
@@ -57,8 +57,8 @@ enum VoiceFallback {
       let inner = raw[open.upperBound..<close.lowerBound].trimmingCharacters(in: ws)
       if !inner.isEmpty { return inner }
     }
-    let stripped = raw.replacingOccurrences(of: "</?say>", with: "", options: [.regularExpression, .caseInsensitive])
-    return stripped.trimmingCharacters(in: ws)
+    // No say block: the transcript holds raw markdown, so normalize it into plain speech (no URLs, paths, bullets or ids).
+    return SpeechText.normalize(raw)
   }
 }
 
