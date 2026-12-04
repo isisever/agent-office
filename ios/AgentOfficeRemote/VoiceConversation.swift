@@ -59,6 +59,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   private var foreground = true         // the microphone and the voice only start while the app is active
   private var heldReply: String?        // a reply that arrived in the background: spoken on return
   private var pendingListen = false     // a listen that was due in the background: started on return
+  @Published private(set) var paused = false   // audio interrupted: nothing is running until it recovers
   private var interrupted = false       // a phone call, Siri or an alarm took the audio session
   private var generation = 0          // bumped on every phase change: late callbacks of an older phase are ignored
 
@@ -69,12 +70,15 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
     synth.delegate = self
     NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
       let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-      Task { @MainActor in self?.handleInterruption(began: raw == AVAudioSession.InterruptionType.began.rawValue) }
+      Task { @MainActor in 
+        let opts = n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+        self?.handleInterruption(began: raw == AVAudioSession.InterruptionType.began.rawValue,
+                                 shouldResume: AVAudioSession.InterruptionOptions(rawValue: opts).contains(.shouldResume)) }
     }
   }
 
   /// Audio interruption: stop the recognizer and the voice without sending partial words; listen again when it ends.
-  private func handleInterruption(began: Bool) {
+  private func handleInterruption(began: Bool, shouldResume: Bool = true) {
     guard phase != .off else { return }
     if began {
       guard phase == .listening || phase == .speaking else { return }
@@ -83,11 +87,13 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
       if dictation.isListening { dictation.stop() }
       synth.stopSpeaking(at: .immediate)
       heard = ""
-      phase = .listening
+      phase = .waiting   // no listening or speaking is running now; the bar shows "Paused" until recovery
+      paused = true
       interrupted = true
     } else if interrupted {
       interrupted = false
-      listen()
+      paused = false
+      if shouldResume { if let r = heldReply { heldReply = nil; handleReply(project: project, say: r) } else { listen() } }   // no .shouldResume: stay paused; coming back to the foreground retries
     }
   }
 
@@ -95,8 +101,9 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   func setForeground(_ on: Bool) {
     foreground = on
     guard on, phase != .off else { return }
-    if let r = heldReply { heldReply = nil; handleReply(project: project, say: r); return }
-    if pendingListen { pendingListen = false; listen() }
+    if let r = heldReply { heldReply = nil; pendingListen = false; handleReply(project: project, say: r); return }
+    if interrupted { interrupted = false; paused = false; if let r = heldReply { heldReply = nil; handleReply(project: project, say: r) } else { listen() }; return }   // iOS may never send .ended
+    if pendingListen { listen() }
   }
 
   func start(link: WorkletModel, project: String, sid: String?, language: String) {
@@ -113,7 +120,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
     silence?.cancel(); resume?.cancel(); waiting?.cancel()
     if dictation.isListening { dictation.stop() }
     synth.stopSpeaking(at: .immediate)
-    phase = .off; heard = ""; heldReply = nil; pendingListen = false; interrupted = false
+    phase = .off; paused = false; heard = ""; heldReply = nil; pendingListen = false; interrupted = false
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 
@@ -133,8 +140,9 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   // MARK: listening
 
   private func listen() {
+    pendingListen = false
     guard foreground else { pendingListen = true; phase = .waiting; return }   // never open the microphone in the background
-    interrupted = false
+    interrupted = false; paused = false
     generation += 1
     let gen = generation
     silence?.cancel(); resume?.cancel()
@@ -276,7 +284,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   /// The desktop's spoken reply for this project.
   func handleReply(project: String, say: String, turn: String? = nil) {
     guard phase == .waiting, project == self.project, VoiceFallback.accepts(replyTurn: turn, current: turnId) else { return }
-    guard foreground else { heldReply = say; return }   // spoken (and listened on) when the app is active again
+    guard foreground, !paused else { heldReply = say; return }   // spoken (and listened on) when the app is active again
     waiting?.cancel()
     heldReply = nil
     let text = say.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -346,7 +354,7 @@ struct VoiceConversationBar: View {
       // and a turn that is still being thought about keeps waiting: the transcript watcher re-syncs from the Mac on return.
       voice.setForeground(p == .active)
       if p == .background && voice.phase != .waiting { voice.end() }
-      if p == .active { link.resyncBusy(); link.refreshOffice() }
+      if p == .active { link.refreshOffice() }   // resume() schedules the busy re-sync itself
     }
     .alert("Voice", isPresented: Binding(get: { voice.message != nil }, set: { if !$0 { voice.message = nil } })) {
       Button("OK", role: .cancel) {}
@@ -354,12 +362,12 @@ struct VoiceConversationBar: View {
   }
 
   private var icon: String {
-    switch voice.phase { case .listening: return "mic.fill"; case .waiting: return "ellipsis"; case .speaking: return "speaker.wave.2.fill"; case .off: return "waveform" }
+    switch voice.phase { case .listening: return "mic.fill"; case .waiting: return voice.paused ? "pause.fill" : "ellipsis"; case .speaking: return "speaker.wave.2.fill"; case .off: return "waveform" }
   }
   private var status: String {
     switch voice.phase {
     case .listening: return voice.heard.isEmpty ? String(localized: "Listening...") : voice.heard
-    case .waiting: return String(localized: "Thinking...")
+    case .waiting: return voice.paused ? String(localized: "Paused") : String(localized: "Thinking...")
     case .speaking: return String(localized: "Speaking. Tap to interrupt.")
     case .off: return ""
     }
