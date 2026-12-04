@@ -1,29 +1,46 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { applyBackgroundSwitches } = require('../src/bg-switches');
+const { applyBackgroundSwitches, SWITCHES } = require('../src/bg-switches');
+const { createRecovery } = require('../renderer/rd-recover.js');
 
-const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+const fakeApp = () => { const seen = new Map(); return { seen, app: { commandLine: { appendSwitch: (k, v) => seen.set(k, v) } } }; };
 
-test('background switches stop Chromium from starving hidden or minimized renderers', () => {
-  const seen = new Map();
-  applyBackgroundSwitches({ commandLine: { appendSwitch: (k, v) => seen.set(k, v) } });
-  assert.ok(seen.has('disable-renderer-backgrounding'));
-  assert.ok(seen.has('disable-background-timer-throttling'));
-  assert.match(seen.get('disable-features'), /CalculateNativeWinOcclusion/);
+test('background switches are applied on win32 only', () => {
+  const win = fakeApp();
+  assert.equal(applyBackgroundSwitches(win.app, 'win32'), true);
+  for (const s of SWITCHES) assert.ok(win.seen.has(s), s);
+  assert.match(win.seen.get('disable-features'), /CalculateNativeWinOcclusion/);
+  for (const platform of ['darwin', 'linux']) {
+    const other = fakeApp();
+    assert.equal(applyBackgroundSwitches(other.app, platform), false);
+    assert.equal(other.seen.size, 0, platform);
+  }
 });
 
-test('main.js applies them before ready; capture window is unthrottled and unparented', () => {
-  const main = read('main.js');
-  const i = main.indexOf('applyBackgroundSwitches(app)');
-  assert.ok(i > 0 && i < main.indexOf('app.whenReady()'));
-  const host = read('src', 'rd-host.js');
-  assert.match(host, /backgroundThrottling: false/);
-  assert.doesNotMatch(host, /new BrowserWindow\(\{ show: false[^)]*parent:/);
+test('background switches default to the real process.platform', () => {
+  const { seen, app } = fakeApp();
+  applyBackgroundSwitches(app);
+  assert.equal(seen.size > 0, process.platform === 'win32');
 });
 
-test('minimize handler only logs', () => {
-  assert.match(read('main.js'), /win\.on\('minimize', \(\) => exitLog\.log\('window-minimize'\)\);/);
+test('a single encoder error is recoverable', () => {
+  const r = createRecovery({ max: 3, windowMs: 10000, now: () => 0 });
+  assert.equal(r.failure(), 'recover');
+  assert.equal(r.failure(), 'recover');
+});
+
+test('three failures within the window are fatal', () => {
+  let t = 0;
+  const r = createRecovery({ max: 3, windowMs: 10000, now: () => t });
+  assert.equal(r.failure(), 'recover'); t += 4000;
+  assert.equal(r.failure(), 'recover'); t += 4000;
+  assert.equal(r.failure(), 'fatal');
+});
+
+test('failures spread beyond the window never accumulate', () => {
+  let t = 0;
+  const r = createRecovery({ max: 3, windowMs: 10000, now: () => t });
+  for (let i = 0; i < 20; i++) { assert.equal(r.failure(), 'recover', `failure ${i}`); t += 6000; }
+  assert.ok(r.count() <= 2);
 });

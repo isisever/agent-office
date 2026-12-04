@@ -9079,7 +9079,7 @@ ipcMain.handle('language:set', (_e, setting) => {
 // One app at a time (packaged app only: under npm start a second copy may run beside the installed one). A second
 // launch passes its folder or .agentoffice file to this one. macOS opens files with open-file, also at launch.
 require('./src/bg-switches').applyBackgroundSwitches(app);   // keep renderers (rd capture, link) at full speed while minimized/hidden
-const isSecondInstance = app.isPackaged &&!app.requestSingleInstanceLock();
+const isSecondInstance = app.isPackaged && !app.requestSingleInstanceLock();
 if (isSecondInstance) app.exit(0);
 else {
   try { require('./src/away-failsafe.js').clearStale(); } catch { /* none */ }

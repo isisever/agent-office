@@ -24,9 +24,26 @@ async function capture({ sourceId, maxFps, idleMs = 1000, bitrate, maxWidth, max
   /** @type {any} */ let chosen = null;
   for (const t of tries) { /** @type {any} */ const cfg = { ...t, width: w, height: h, bitrate, framerate: maxFps, latencyMode: 'realtime' }; try { const ok = (await VideoEncoder.isConfigSupported(cfg)).supported; note('encoder-probe', { codec: t.codec, hw: t.hardwareAcceleration || 'default', supported: ok }); if (ok) { chosen = cfg; break; } } catch (e) { note('encoder-probe', { codec: t.codec, error: String(e?.message || e) }); } }
   if (!chosen) throw new Error('no encoder');
-  const st = { framesIn: 0, skipped: 0, encoded: 0, keys: 0, bytes: 0, encMs: 0, encMax: 0 }; const started = new Map();   // frame timestamp -> encode start, for the encode time
-  encoder = new VideoEncoder({ output: (chunk) => { const t0 = started.get(chunk.timestamp); if (t0 !== undefined) { started.delete(chunk.timestamp); const ms = performance.now() - t0; st.encMs += ms; if (ms > st.encMax) st.encMax = ms; } st.encoded++; st.bytes += chunk.byteLength; if (chunk.type === 'key') st.keys++; const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); window.rd.send('rd:cap-chunk', chunk.type === 'key', chunk.timestamp, b); }, error: (e) => { console.error('encoder', e); report('encoder-runtime', e); } });
-  encoder.configure(chosen);
+  const st = { framesIn: 0, skipped: 0, encoded: 0, keys: 0, bytes: 0, encMs: 0, encMax: 0, recoveries: 0 }; const started = new Map();   // frame timestamp -> encode start, for the encode time
+  const recovery = window.rdRecover.createRecovery({ max: 3, windowMs: 10000 });
+  // Builds a fresh encoder. Encoder errors are usually transient (driver hiccup, GPU reset, minimized window): rebuild and carry on.
+  const makeEncoder = () => {
+    const enc = new VideoEncoder({ output: (chunk) => { if (enc !== encoder) return; const t0 = started.get(chunk.timestamp); if (t0 !== undefined) { started.delete(chunk.timestamp); const ms = performance.now() - t0; st.encMs += ms; if (ms > st.encMax) st.encMax = ms; } st.encoded++; st.bytes += chunk.byteLength; if (chunk.type === 'key') st.keys++; const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); window.rd.send('rd:cap-chunk', chunk.type === 'key', chunk.timestamp, b); }, error: (e) => { if (enc === encoder) recover('encoder-runtime', e); } });
+    enc.configure(chosen);
+    return enc;
+  };
+  // Returns true when the encoder was rebuilt; false when failures are repeated and the session must end.
+  const recover = (where, e) => {
+    for (;;) {
+      st.recoveries++;
+      if (recovery.failure() === 'fatal') { console.error('encoder', e); report(where, e); return false; }
+      note('encoder-recover', { where, message: String(e?.message || e).slice(0, 120), recoveries: st.recoveries });
+      const old = encoder; encoder = null; started.clear();
+      try { old?.close(); } catch { /* already closed */ }
+      try { encoder = makeEncoder(); forceKey = true; return true; } catch (e2) { e = e2; where = 'encoder-rebuild'; }
+    }
+  };
+  encoder = makeEncoder();
   note('encoder-chosen', { codec: chosen.codec, hw: chosen.hardwareAcceleration || 'default', w, h });
   stage = 'capture';
   window.rd.send('rd:cap-config', { codec: chosen.codec, w, h });
@@ -34,21 +51,22 @@ async function capture({ sourceId, maxFps, idleMs = 1000, bitrate, maxWidth, max
   reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
   let n = 0; let lastEnc = Date.now(); let lastEncAt = Date.now(); let lastFrame = null;
   // Damage-driven capture delivers nothing while the screen is still: re-encode the last frame about every idleMs so the viewer never stalls.
-  const encodeOne = (f, keyFrame) => { started.set(f.timestamp, performance.now()); if (started.size > 64) started.delete(started.keys().next().value); encoder.encode(f, { keyFrame }); };
+  const encodeOne = (f, keyFrame) => { if (!encoder) return; started.set(f.timestamp, performance.now()); if (started.size > 64) started.delete(started.keys().next().value); try { encoder.encode(f, { keyFrame }); } catch (e) { recover('encode', e); } };
   reencode = (now) => {
     if (!lastFrame || !encoder || (!now && Date.now() - lastEnc < idleMs) || encoder.encodeQueueSize > 3) return;
-    try { const f = new VideoFrame(lastFrame, { timestamp: lastFrame.timestamp + (Date.now() - lastEncAt) * 1000 + 1 }); lastFrame.close(); lastFrame = f; lastEncAt = Date.now(); encodeOne(f, forceKey); forceKey = false; lastEnc = lastEncAt; } catch { /* frame closed or encoder gone */ }
+    let f; try { f = new VideoFrame(lastFrame, { timestamp: lastFrame.timestamp + (Date.now() - lastEncAt) * 1000 + 1 }); } catch { return; }   // held frame unusable: try again next tick, never end the session for it
+    try { lastFrame.close(); } catch { /* already closed */ } lastFrame = f; lastEncAt = Date.now(); const k = forceKey; forceKey = false; encodeOne(f, k); lastEnc = lastEncAt;
   };
   const idleTimer = setInterval(() => reencode(false), Math.max(100, idleMs / 4));
   // Measured every 2 s into the host rd-debug.log: frames from the screen, frames skipped behind the encoder, encode time, output size.
-  const statsTimer = setInterval(() => { if (st.framesIn) note('capture-stats', { fpsIn: Math.round(st.framesIn / 2), skipped: st.skipped, encodedPerSec: Math.round(st.encoded / 2), keys: st.keys, kbps: Math.round(st.bytes * 8 / 2000), avgEncMs: st.encoded ? Math.round(st.encMs / st.encoded * 10) / 10 : 0, maxEncMs: Math.round(st.encMax), encodeQueue: encoder?.encodeQueueSize ?? -1, secs: 2 }); Object.assign(st, { framesIn: 0, skipped: 0, encoded: 0, keys: 0, bytes: 0, encMs: 0, encMax: 0 }); }, 2000);
+  const statsTimer = setInterval(() => { note('capture-stats', { recoveries: st.recoveries, fpsIn: Math.round(st.framesIn / 2), skipped: st.skipped, encodedPerSec: Math.round(st.encoded / 2), keys: st.keys, kbps: Math.round(st.bytes * 8 / 2000), avgEncMs: st.encoded ? Math.round(st.encMs / st.encoded * 10) / 10 : 0, maxEncMs: Math.round(st.encMax), encodeQueue: encoder?.encodeQueueSize ?? -1, secs: 2 }); Object.assign(st, { framesIn: 0, skipped: 0, encoded: 0, keys: 0, bytes: 0, encMs: 0, encMax: 0 }); }, 2000);   // emitted even at 0 fps in: a stalled track must show in the log
   window.addEventListener('beforeunload', () => { clearInterval(idleTimer); clearInterval(statsTimer); });
   for (;;) {
     const { value: frame, done } = await reader.read();
-    if (done) { clearInterval(idleTimer); clearInterval(statsTimer); break; }
+    if (done) { note('track-ended', {}); break; }   // keep the timers: the held frame keeps being re-encoded, a finished track never ends the session
     st.framesIn++;
     try { lastFrame?.close(); } catch { /* already closed */ } lastFrame = frame.clone(); lastEnc = lastEncAt = Date.now();
-    if (encoder.encodeQueueSize > 3) { st.skipped++; frame.close(); continue; }   // never queue behind a slow encoder: latency over completeness
+    if (!encoder || encoder.encodeQueueSize > 3) { st.skipped++; frame.close(); continue; }   // never queue behind a slow encoder: latency over completeness
     const key = forceKey || n % 240 === 0; forceKey = false; n++;
     encodeOne(frame, key); frame.close();
   }

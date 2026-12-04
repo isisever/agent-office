@@ -134,13 +134,16 @@ function openBanner({ BrowserWindow, screen }, name, onDisconnect, ipcMain, labe
 function createHost(deps) {
   const { link, electron, userData, t } = deps;
   const audit = deps.audit || auditLogger(path.join(userData, 'link'));   // spec: userData/link/rd-audit.jsonl
-  const log = deps.log || debugLogger(path.join(userData, 'link'));   // userData/link/rd-debug.log
+  const baseLog = deps.log || debugLogger(path.join(userData, 'link'));   // userData/link/rd-debug.log
+  let lastCaptureStats = null;   // newest capture-stats line from the capture window: written with every session end
+  const log = (src, event, fields) => { if (event === 'capture-stats') lastCaptureStats = fields; return baseLog(src, event, fields); };
   let live = null;   // { id, peer, stats, stop, closeBanner, closeServer }
   let opening = null;   // id of an rd-open still preparing its stream: also counts as busy
   const finish = (reason) => {
     if (!live) return; const s = live; live = null;
     audit('end', { id: s.id, peer: s.peer, pub: s.pub, role: 'host', reason, ...s.stats });
-    log('host', 'session-end', { id: s.id, reason, ...s.stats });
+    log('host', 'session-end', { id: s.id, reason, ...s.stats, lastCaptureStats });
+    lastCaptureStats = null;
     if (reason === 'offline') console.error(`rd: session ${s.id} with ${s.peer} ended: peer link dropped (offline)`);
     try { s.closeServer(reason); } catch { /* ended */ } try { s.stop(); } catch { /* ended */ } try { s.closeBanner(); } catch { /* ended */ }   // closeServer first: it writes the END reason before stop() can destroy the socket
     deps.setTrayItem(null);
