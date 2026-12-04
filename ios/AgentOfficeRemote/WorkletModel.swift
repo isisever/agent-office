@@ -305,6 +305,7 @@ final class WorkletModel: ObservableObject {
   private var wanted: [String: (project: String, sid: String?)] = [:]
   private var attempts: [String: Int] = [:]
   private var pendingAcks: [String: PendingAck] = [:]
+  private var lastResumeAt: Date?
   /// Files being uploaded for the message in the composer.
   private var uploadCenters: [String: UploadCenter] = [:]
   /// The composer of each project (or "hq") has its own upload list, so chips never show up in another chat.
@@ -468,16 +469,21 @@ final class WorkletModel: ObservableObject {
 
   /// After a suspend or a reconnect the 8 s ack timers may never have fired: reject what is overdue and drop busy flags nothing owns.
   func resyncBusy() {
-    for id in BusyResync.expired(pendingAcks.map { ($0.key, $0.value.at) }, now: Date()) { finish(id, status: "rejected", reason: "offline") }
+    for id in BusyResync.expired(pendingAcks.map { ($0.key, $0.value.at) }, now: Date(), resumedAt: lastResumeAt) { finish(id, status: "rejected", reason: "offline") }
     for k in BusyResync.orphanKeys(busy: busy, live: Set(pendingAcks.values.map { $0.busyKey })) { busy.remove(k) }
   }
 
   func resume() {
     guard worklet != nil else { return }
-    resyncBusy()
     worklet?.resume()
     send(["t": "resume"])
+    lastResumeAt = Date()
     append("resume")
+    // Acks held during the suspension arrive right after the worklet resumes: give them a moment to win before expiring anything.
+    Task { [weak self] in
+      try? await Task.sleep(nanoseconds: UInt64((BusyResync.resumeGrace + 0.2) * 1_000_000_000))
+      self?.resyncBusy()
+    }
   }
 
   func terminate() {
