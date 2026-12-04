@@ -47,47 +47,24 @@ function extractSay(text) {
   return { say, rest, found: true };
 }
 
-/** Plain speakable text: no code, links, paths or markdown. */
-function plainSpeech(text) {
-  return String(text ?? '')
-    .replace(/```[\s\S]*?(```|$)/g, ' ')
-    .replace(/`[^`]*`/g, ' ')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/https?:\/\/[^\s)]+/gi, ' ')
-    .replace(/(?:^|\s)(?:~|\.{0,2})?(?:\/[\w.@-]+){2,}\/?/g, ' ')
-    .replace(/^\s*\|.*\|\s*$/gm, ' ')
-    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
-    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
-    .replace(/^\s*>\s?/gm, '')
-    .replace(/(\*\*|__|\*|_|~~)/g, '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+const SN = require('./speech-normalize.js');
+
+/** Plain speakable text: no code, links, paths, ids or markdown (see speech-normalize.js). */
+const plainSpeech = SN.normalizeSpeech;
 
 /** At most `max` characters, cut at the last sentence end, else the last space, with an ellipsis only in the latter cases. */
-function capSpeech(s, max = SAY_MAX) {
-  if (s.length <= max) return s;
-  const head = s.slice(0, max);
-  const stop = Math.max(head.lastIndexOf('. '), head.lastIndexOf('! '), head.lastIndexOf('? '));
-  if (stop > max * 0.4) return head.slice(0, stop + 1);
-  const sp = head.lastIndexOf(' ');
-  return `${head.slice(0, sp > 0 ? sp : max - 1).replace(/[\s,;:]+$/, '')}…`;
-}
+const capSpeech = (s, max = SAY_MAX) => SN.capAtSentence(s, max);
 
-/** The first two sentences of a reply that came without <say>, plain and capped. */
+/** A reply that came without <say>: its TL;DR or first paragraph, normalized and capped at about 600 characters. */
 function fallbackSummary(text) {
-  const plain = plainSpeech(text);
-  if (!plain) return '';
-  const sentences = plain.match(/[^.!?…]+(?:[.!?…]+|$)/g) || [plain];
-  return capSpeech(sentences.slice(0, 2).map((x) => x.trim()).filter(Boolean).join(' '));
+  return SN.spokenSummary(text, SN.SPEECH_MAX);
 }
 
-/** What to speak for a final reply: the <say> block, else the fallback summary. */
+/** What to speak for a final reply: the <say> block (normalized too), else the fallback summary. */
 function speechFor(text) {
-  const { say, found } = extractSay(text);
-  const spoken = found && plainSpeech(say) ? capSpeech(plainSpeech(say)) : fallbackSummary(extractSay(text).rest);
-  return { text: spoken, fromSay: found && Boolean(plainSpeech(say)) };
+  const { say, rest, found } = extractSay(text);
+  const said = found ? plainSpeech(say) : '';
+  return { text: said ? capSpeech(said) : fallbackSummary(rest), fromSay: Boolean(said) };
 }
 
 /** The turn-final `voice:reply` payload: what to speak (`say`) and the reply to show (`text`, tags removed). */

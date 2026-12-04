@@ -176,7 +176,7 @@ test('terminal tab: a say-less answer is spoken through the fallback summary', (
   const { tv, st, sent } = harness();
   st.state = 'idle'; tv.start('tab', () => {}); st.state = 'busy'; tv.tick();
   st.answer = 'The files are fixed. Tests pass. Extra detail follows here.'; st.state = 'idle'; tv.tick();
-  assert.strictEqual(sent[0].payload.say, 'The files are fixed. Tests pass.');
+  assert.strictEqual(sent[0].payload.say, 'The files are fixed. Tests pass. Extra detail follows here.');
 });
 
 test('terminal tab: a later voice message replaces the pending one (earlier sink released, one reply)', () => {

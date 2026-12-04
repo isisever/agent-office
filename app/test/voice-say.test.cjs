@@ -43,20 +43,20 @@ test('turn queue: error, Stop and exit always release a voice turn', () => {
   assert.deepEqual(q.abort('c'), [V.errorReplyPayload('c'), V.errorReplyPayload('c')]);
   assert.equal(q.pending('c'), 0);
 });
-test('fallbackSummary: first two sentences, markdown and code stripped, capped at 350', () => {
+test('fallbackSummary: markdown and code stripped, capped at 600', () => {
   const t = '# Title\n\n```js\nconst a = 1;\n```\nI fixed **the bug** in `main.js` (see https://x.io/a). It works now. Third one.';
-  assert.equal(V.fallbackSummary(t), 'Title I fixed the bug in (see ). It works now.');
+  assert.equal(V.fallbackSummary(t), 'Title. I fixed the bug in. It works now. Third one.');
   const long = `${'word '.repeat(200)}.`;
-  assert.ok(V.fallbackSummary(long).length <= 350);
+  assert.ok(V.fallbackSummary(long).length <= 601);
   assert.equal(V.fallbackSummary('```x```'), '');
 });
 test('plainSpeech drops paths and tables', () => {
   assert.ok(!V.plainSpeech('see /Users/a/b/c.js now').includes('/Users'));
-  assert.equal(V.plainSpeech('| a | b |\n|---|---|\nok'), 'ok');
+  assert.equal(V.plainSpeech('| a | b |\n|---|---|\nok'), 'a, b. ok');
 });
 test('speechFor: say first, fallback when missing or empty, capped', () => {
   assert.deepEqual(V.speechFor('<say>Merhaba.</say> x'), { text: 'Merhaba.', fromSay: true });
-  assert.deepEqual(V.speechFor('Done it. Really. Yes.'), { text: 'Done it. Really.', fromSay: false });
+  assert.deepEqual(V.speechFor('Done it. Really. Yes.'), { text: 'Done it. Really. Yes.', fromSay: false });
   assert.equal(V.speechFor('<say> </say>Body here.').fromSay, false);
   assert.ok(V.speechFor(`<say>${'a '.repeat(400)}</say>`).text.length <= 350);
 });
