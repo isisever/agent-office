@@ -51,14 +51,14 @@ function createFrameTracker() {
     down(x, y, frames) {
       const f = findFrameHit(x, y, frames);
       if (!f) { pending = null; return { hold: false, ownFrame: false }; }
-      pending = { id: f.id, button: captionButtonAt(x, y, f) };
+      pending = { id: f.id, button: f.focused ? captionButtonAt(x, y, f) : null };   // unfocused: another window may be on top, never act directly
       return { hold: true, ownFrame: true, id: f.id, button: pending.button };
     },
     up(x, y, frames) {
       if (!pending) return { release: true, ownFrame: false };
       const p = pending; pending = null;
       const f = (frames || []).find((w) => w.id === p.id);
-      const same = f && p.button && captionButtonAt(x, y, f) === p.button;
+      const same = f && f.focused && p.button && captionButtonAt(x, y, f) === p.button;
       return { release: false, ownFrame: true, id: p.id, action: same ? p.button : 'click' };
     },
     hasPending: () => pending !== null,

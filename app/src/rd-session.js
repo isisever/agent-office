@@ -58,11 +58,11 @@ function ownFrameProvider(electron) {
     frames() {
       const out = [];
       for (const w of BrowserWindow.getAllWindows()) {
-        // Only a focused window counts as ours at the pointer: if another app's window were on top, a click there
-        // would have focused it. (JS cannot see the global z-order; a native WindowFromPoint check would be exact.)
-        if (w.isDestroyed() || !w.isVisible() || w.isMinimized() || !w.isFocused()) continue;
+        // Focus is NOT required for the hit test (an unfocused host window must still be protected from a raw
+        // down on its caption); `focused` only decides whether a caption action may be called directly.
+        if (w.isDestroyed() || !w.isVisible() || w.isMinimized()) continue;
         const b = toPx(w.getBounds(), w), c = toPx(w.getContentBounds(), w);
-        out.push({ id: w.id, bounds: b, content: c, scale: b.width > 0 ? b.width / Math.max(1, w.getBounds().width) : 1 });
+        out.push({ id: w.id, focused: w.isFocused(), bounds: b, content: c, scale: b.width > 0 ? b.width / Math.max(1, w.getBounds().width) : 1 });
       }
       return out;
     },

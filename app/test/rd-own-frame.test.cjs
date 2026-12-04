@@ -5,7 +5,7 @@ const { findFrameHit, captionButtonAt, createFrameTracker } = require('../src/rd
 const { createInjector } = require('../src/rd-input');
 const { runWatchdog } = require('../src/main-watchdog');
 
-const F = { id: 1, scale: 1, bounds: { x: 100, y: 100, width: 800, height: 600 }, content: { x: 108, y: 132, width: 784, height: 560 } };
+const F = { id: 1, focused: true, scale: 1, bounds: { x: 100, y: 100, width: 800, height: 600 }, content: { x: 108, y: 132, width: 784, height: 560 } };
 const D = { x: 0, y: 0, w: 1001, h: 1001 };
 
 test('frame hit: caption and border hit, content and outside miss', () => {
@@ -100,11 +100,25 @@ test('injector: right and middle clicks on our frame are dropped, elsewhere inje
   assert.deepEqual(r.calls, [[2, true]]);
 });
 
-test('ownFrameProvider: only visible, focused, non-minimized windows count', () => {
+test('ownFrameProvider: visible non-minimized windows count, focus is only reported', () => {
   const { ownFrameProvider } = require('../src/rd-session');
   const mk = (id, o) => ({ id, isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, isFocused: () => true,
     getBounds: () => ({ x: 0, y: 0, width: 100, height: 100 }), getContentBounds: () => ({ x: 4, y: 30, width: 92, height: 66 }), ...o });
   const wins = [mk(1), mk(2, { isFocused: () => false }), mk(3, { isVisible: () => false }), mk(4, { isMinimized: () => true })];
   const electron = { BrowserWindow: { getAllWindows: () => wins }, screen: { dipToScreenRect: (_w, r) => r } };
-  assert.deepEqual(ownFrameProvider(electron).frames().map((f) => f.id), [1]);
+  assert.deepEqual(ownFrameProvider(electron).frames().map((f) => [f.id, f.focused]), [[1, true], [2, false]]);
+});
+
+test('injector: unfocused window, left down on the minimize button -> no raw down, paired click on up, no direct action', () => {
+  const calls = [], acts = [];
+  const native = { move() {}, button: (b, d) => calls.push([b, d]), wheel() {}, key() {}, text() {} };
+  const inj = createInjector({ native, platform: 'win32', getDisplay: () => D, ownFrame: { frames: () => [{ ...F, focused: false }], act: (...a) => acts.push(a) } });
+  inj.handle({ k: 'move', x: Math.round(800 / 1000 * 65535), y: Math.round(110 / 1000 * 65535) });
+  inj.handle({ k: 'button', b: 0, down: true });
+  assert.deepEqual(calls, []);
+  inj.handle({ k: 'button', b: 0, down: false });
+  assert.deepEqual(calls, [[0, true], [0, false]]);
+  assert.deepEqual(acts, []);
+  inj.handle({ k: 'button', b: 2, down: true });
+  assert.equal(calls.length, 2);
 });
