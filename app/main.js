@@ -22,6 +22,7 @@ const KILL_TREE = require('./src/kill-tree.js');
 const PG = require('./src/pty-guard.js');
 const { shouldHideOnClose } = require('./src/window-close.js');
 const exitLog = require('./src/exit-log.js').createExitLog(path.join(app.getPath('logs')));
+require('./src/main-watchdog.js').startMainWatchdog(app.getPath('logs'));   // win32 only: logs main-loop-stall / main-loop-resume to exit.log
 const L = require('./src/locales.js');
 const PP = require('./src/phone-push.js');
 const APNS = require('./src/apns-direct.js');

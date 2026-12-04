@@ -50,6 +50,32 @@ function primaryBounds(electron) {
   return { x: px.x, y: px.y, w: px.width, h: px.height };
 }
 
+/** Windows: our visible BrowserWindows as screen-pixel frames, plus the direct window actions (see rd-own-frame.js). */
+function ownFrameProvider(electron) {
+  const { BrowserWindow, screen } = electron;
+  const toPx = (r, win) => (screen.dipToScreenRect ? screen.dipToScreenRect(win, r) : r);
+  return {
+    frames() {
+      const out = [];
+      for (const w of BrowserWindow.getAllWindows()) {
+        // Focus is NOT required for the hit test (an unfocused host window must still be protected from a raw
+        // down on its caption); `focused` only decides whether a caption action may be called directly.
+        if (w.isDestroyed() || !w.isVisible() || w.isMinimized()) continue;
+        const b = toPx(w.getBounds(), w), c = toPx(w.getContentBounds(), w);
+        out.push({ id: w.id, focused: w.isFocused(), bounds: b, content: c, scale: b.width > 0 ? b.width / Math.max(1, w.getBounds().width) : 1 });
+      }
+      return out;
+    },
+    act(id, action) {
+      const w = BrowserWindow.fromId(id);
+      if (!w || w.isDestroyed()) return;
+      if (action === 'minimize') w.minimize();
+      else if (action === 'maximize') { if (w.isMaximized()) w.unmaximize(); else w.maximize(); }
+      else if (action === 'close') w.close();
+    },
+  };
+}
+
 /**
  * Host side. Returns the sink rd-host's startCapture expects: { onInputEvent, onClipboard, stop }.
  * opts: electron, stream, allowInput/shareClip (default true; from the controller's want and the host setting), viewerOs (for the Cmd/Ctrl mapping; unknown = no mapping), native/clipboard (test seams).
@@ -60,7 +86,7 @@ function createHostInput(opts) {
   const native = st.native;
   if (!native && opts.allowInput !== false) console.warn(`rd input disabled: ${st.reason}`);
   const clipboard = opts.clipboard || electron.clipboard;
-  const injector = native ? createInjector({ native, getDisplay: () => primaryBounds(electron) }) : null;
+  const injector = native ? createInjector({ native, getDisplay: () => primaryBounds(electron), log: opts.log, ownFrame: process.platform === 'win32' ? (opts.ownFrame || ownFrameProvider(electron)) : null }) : null;
   const allowInput = opts.allowInput !== false;
   const shareClip = opts.shareClip !== false;
   const clipAllowed = opts.clipAllowed || (() => true);
@@ -83,4 +109,4 @@ function createViewerSync({ clipboard, stream }) {
   return { receive: (p) => clip.receive(Buffer.from(p)), start: () => clip.start(), stop: () => clip.stop() };
 }
 
-module.exports = { nativeStatus, createHostInput, createViewerSync, mapShortcutEvent, primaryBounds };
+module.exports = { ownFrameProvider, nativeStatus, createHostInput, createViewerSync, mapShortcutEvent, primaryBounds };

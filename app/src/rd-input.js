@@ -2,6 +2,7 @@
 // Host-side input injector. Maps decoded rd input events (see rd-core unpackInput) onto the native addon
 // (CGEvent on macOS, SendInput on Windows). The native module is injectable so the mapping is unit-testable.
 const { InputLimiter, COORD_MAX } = require('./rd-core');
+const { createFrameTracker, findFrameHit } = require('./rd-own-frame');
 
 const MOD = { SHIFT: 1, CTRL: 2, ALT: 4, META: 8 };
 
@@ -46,13 +47,42 @@ function toGlobal(nx, ny, display) {
 
 /**
  * opts: native (addon), platform, getDisplay() -> {x,y,w,h} of the captured display (global coords), limiter.
+ * Windows only: ownFrame = { frames() -> [{id,bounds,content,scale}] in screen px, act(id, 'minimize'|'maximize'|'close') } holds back
+ * a left-down on our own window frame (see rd-own-frame.js); log(event, fields) writes proof lines (rd-debug.log).
  * handle(event) never throws; returns true when the event was injected.
  */
 function createInjector(opts) {
   const native = opts.native, platform = opts.platform || process.platform, limiter = opts.limiter || new InputLimiter();
   let pos = { x: 0, y: 0 }, held = new Set(), heldKeys = new Map(), mods = 0, clicks = { t: 0, b: -1, n: 0, x: 0, y: 0 };
+  const ownFrame = platform === 'win32' ? opts.ownFrame : null, tracker = createFrameTracker();
+  const dbg = (event, fields) => { try { opts.log?.(event, fields); } catch { /* best effort */ } };
   const dragButton = () => (held.has(0) ? 0 : held.has(2) ? 2 : held.has(1) ? 1 : -1);
   const setMods = (m) => { if (m !== mods) { mods = m; if (native.setFlags) native.setFlags(m); } };
+
+  function ownFrameAtPointer() {
+    try { return !!findFrameHit(pos.x, pos.y, ownFrame.frames() || []); } catch { return false; }
+  }
+
+  // Left button on Windows with own-frame protection. Returns null to fall through to the normal injection.
+  function handleOwnFrame(e) {
+    let frames = [];
+    try { frames = ownFrame.frames() || []; } catch { /* no frames: behave as before */ }
+    if (e.down) {
+      const d = tracker.down(pos.x, pos.y, frames);
+      if (d.hold) { dbg('input-button', { b: 0, down: true, ownFrame: true, action: 'hold' }); return true; }
+      dbg('input-button', { b: 0, down: true, ownFrame: false, action: 'inject' });
+      return null;
+    }
+    const u = tracker.up(pos.x, pos.y, frames);
+    if (u.release) { dbg('input-button', { b: 0, down: false, ownFrame: false, action: 'inject' }); return null; }
+    dbg('input-button', { b: 0, down: false, ownFrame: true, action: u.action });
+    if (u.action === 'click') {
+      // down and up back to back: any modal loop the down starts is ended by the up straight away
+      native.button(0, true, pos.x, pos.y, 1);
+      native.button(0, false, pos.x, pos.y, 1);
+    } else ownFrame.act(u.id, u.action);
+    return true;
+  }
 
   function handle(e) {
     if (!native || !e || !limiter.take()) return false;
@@ -63,6 +93,14 @@ function createInjector(opts) {
         case 'move': pos = toGlobal(e.x, e.y, display); native.move(pos.x, pos.y, dragButton()); return true;
         case 'button': {
           if (!(e.b >= 0 && e.b <= 4)) return false;
+          if (ownFrame && e.b === 0) {
+            const r = handleOwnFrame(e);
+            if (r !== null) return r;
+          } else if (ownFrame && ownFrameAtPointer()) {
+            // right/middle on our own frame: a right-click on the caption opens the system menu (a modal loop), so drop it
+            dbg('input-button', { b: e.b, down: !!e.down, ownFrame: true, action: 'drop' });
+            return true;
+          } else dbg('input-button', { b: e.b, down: !!e.down, ownFrame: false, action: 'inject' });
           if (e.down) {
             const now = Date.now();
             const near = Math.abs(pos.x - clicks.x) < 5 && Math.abs(pos.y - clicks.y) < 5;
@@ -91,7 +129,7 @@ function createInjector(opts) {
   /** Release everything the controller still holds (call on session end so no key/button stays stuck). */
   function releaseAll() {
     for (const b of held) try { native.button(b, false, pos.x, pos.y, 1); } catch { /* ignore */ }
-    held = new Set();
+    held = new Set(); tracker.cancel();
     for (const k of heldKeys.values()) try { native.key(k.vk, false, k.ext); } catch { /* ignore */ }   // key-ups: setFlags(0) does nothing on Windows
     heldKeys = new Map();
     if (native && native.setFlags) { try { native.setFlags(0); } catch { /* ignore */ } }
