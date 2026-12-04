@@ -68,3 +68,48 @@ test('a logging failure never throws into the voice path', () => {
   const orig = console.error; console.error = () => {};
   try { assert.doesNotThrow(() => v.line('typed', { key: 'a' })); } finally { console.error = orig; }
 });
+
+const { withVoiceSettle } = require('../src/voice-log.js');
+const EMPTY = { say: '', text: '' };
+const setup = () => {
+  const f = tmp();
+  const v = createVoiceLog({ file: f });
+  const got = [];
+  const sink = v.guardSink((p) => { got.push(p); return 'live'; }, { project: 'p' });
+  const refuse = (s, why) => { v.line('refused', { why }); s(EMPTY); };
+  return { f, got, ev: { text: 'hi', voice: true, voiceSay: sink }, refuse };
+};
+const terminal = (f) => read(f).filter((e) => e.step === 'ctl-voice').length;
+
+test('an early return (stale, unknown-project) of a voice send sends exactly one empty ctl-voice and logs the reason', () => {
+  for (const why of ['stale', 'unknown-project', 'engine', 'bad-attachment']) {
+    const s = setup();
+    assert.strictEqual(withVoiceSettle(s.ev, () => why, s.refuse), why);
+    assert.deepStrictEqual(s.got, [EMPTY]);
+    assert.strictEqual(terminal(s.f), 1);
+    assert.strictEqual(read(s.f).find((e) => e.step === 'refused').why, why);
+  }
+});
+
+test('a throw and a rejected promise settle once; ok and queued leave the turn to its reply', async () => {
+  let s = setup();
+  assert.throws(() => withVoiceSettle(s.ev, () => { throw new Error('x'); }, s.refuse));
+  assert.strictEqual(s.got.length, 1);
+  s = setup();
+  await assert.rejects(withVoiceSettle(s.ev, () => Promise.reject(new Error('x')), s.refuse));
+  assert.strictEqual(s.got.length, 1);
+  s = setup();
+  assert.strictEqual(await withVoiceSettle(s.ev, () => Promise.resolve('failed'), s.refuse), 'failed');
+  assert.strictEqual(s.got.length, 1);
+  for (const r of ['ok', 'queued']) { s = setup(); withVoiceSettle(s.ev, () => r, s.refuse); assert.strictEqual(s.got.length, 0); }
+});
+
+test('an op that already settled through its sink (desk start, a queue refusal) is not settled twice', () => {
+  const s = setup();
+  withVoiceSettle(s.ev, (arg) => { s.refuse(arg.voiceSay, 'member-desk-start'); return 'ok'; }, s.refuse);
+  withVoiceSettle(s.ev, (arg) => { arg.voiceSay(EMPTY); return 'busy'; }, s.refuse);
+  assert.strictEqual(terminal(s.f), 1);
+  assert.strictEqual(s.got.length, 1);
+  const plain = withVoiceSettle({ text: 'x' }, () => 'stale', () => { throw new Error('no refuse for a non-voice send'); });
+  assert.strictEqual(plain, 'stale');
+});

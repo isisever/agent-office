@@ -40,6 +40,7 @@ const CHAT = require('./src/chat.js');
 const VOICE_SAY = require('./src/voice-say.js');
 const voiceTurns = VOICE_SAY.createTurnQueue();   // per chat: the turns sent and not yet answered, each marked voice or not (the mark belongs to the turn)
 const VOICE_TURN = require('./src/voice-turn.js');
+const VOICE_SETTLE = require('./src/voice-log.js').withVoiceSettle;
 const VOICE_LOG = require('./src/voice-log.js').createVoiceLog({ file: () => path.join(app.getPath('userData'), 'link', 'voice-debug.log') });   // one line per step of a phone voice turn
 /** Settle a phone voice turn empty (the phone listens again), logged with where it happened. */
 function voiceRefuse(sink, why) { if (typeof sink === 'function') VOICE_LOG.line('refused', { why }); VOICE_TURN.refuse(sink); }
@@ -7749,7 +7750,9 @@ function ctlAttach(device, m) {
   return m.t === 'ctl-attach-chunk' ? phoneUploads.chunk(device, m) : phoneUploads.end(device, m);
 }
 /** v3.178 a phone's ctl-send / ctl-answer / ctl-stop → 'ok' or an ack refusal reason. */
-function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer, late, delivered, sid, task, voice, voiceSay }) {
+/** A phone's ctl op. A voice send that ends in a refusal (an early return or a throw) settles its turn with one empty ctl-voice. */
+function ctlOp(op, id, o) { return VOICE_SETTLE(o, (arg) => ctlOpRun(op, id, arg), (sink, why) => voiceRefuse(sink, `ctlOp:${why}`)); }
+function ctlOpRun(op, id, { text, fresh, member, attachments, device, askId, answer, late, delivered, sid, task, voice, voiceSay }) {
   id = String(id);
   if (op === 'stop-task' || op === 'stop-all') return ctlStopOps(op, id, task);
   if (op === 'new-session') return ctlNewSession(id, device);
@@ -7790,6 +7793,7 @@ function ctlOp(op, id, { text, fresh, member, attachments, device, askId, answer
   if (op === 'send' && fresh === true && !viaSid && typeof member === 'string' && member) {
     const m = teamOn() ? memberById(member) : null;
     if (m && ST.mayWork(m, r.project) && (String(text || '').trim() || paths)) {
+      if (voice === true) voiceRefuse(voiceSay, 'ctlOp:member-desk-start');   // a member's new desk session is not a tracked voice turn: the phone listens again
       const cbs = files ? { late: (why) => { settle(false); late?.(why); }, delivered: () => { settle(true); delivered?.(); }, paths } : { late, delivered };
       const started = ctlDeskStart(r.project.id, m.id, text, cbs);
       return files ? started.then((res) => { if (res !== 'queued') settle(res === 'ok'); return res; }, (e) => { console.error('phone member desk start failed:', e?.message); settle(false); return 'failed'; }) : started;
@@ -7890,7 +7894,7 @@ const ctlQueue = createCtlQueue({
   precheck: (key) => (key === HQ.HQ_ID && !(hqSettings().enabled && P.hqProject(state)) ? 'no-hq' : null),
   // a message acked 'queued' that is later dropped is told to the phone that sent it (meta = its late-reject callback)
   onDrop: (key, text, reason, meta) => {
-    console.error(`phone message for ${key} dropped (${reason}):`, String(text).slice(0, 80));
+    console.error(`phone message for ${key} dropped (${reason}), ${String(text).length} chars`);
     if (meta?.voice === true) VOICE_LOG.line('dropped', { key, reason });
     voiceRefuse(meta?.voiceSay, 'main:7887');   // v3.215 a dropped voice turn: the phone stops waiting for its spoken reply
     try { meta?.late?.(reason === 'expired' ? 'stale' : reason); } catch (e) { console.error('ctl late reject:', e.message); }

@@ -63,4 +63,23 @@ function ctlOpVoiceArgs(ev, vlog) {
   return { voice: true, voiceSay: vlog ? vlog.guardSink(ev.voiceSay, ctx) : ev.voiceSay };
 }
 
-module.exports = { createVoiceLog, ctlOpVoiceArgs };
+/**
+ * Run a phone's ctl op and make sure a voice send that ends in a refusal (any result but 'ok' or 'queued', or a throw)
+ * still settles its turn: refuse(sink, reason) once, unless the op already settled it through the sink it was given.
+ * 'ok' and 'queued' leave the turn to its reply (the turn queue or the ctl queue holds the sink).
+ * @param {any} ev the ctl op arguments ({ voice, voiceSay, ... })
+ * @param {(ev: any) => any} run
+ * @param {(sink: Function, why: string) => void} refuse
+ */
+function withVoiceSettle(ev, run, refuse) {
+  if (!ev || ev.voice !== true || typeof ev.voiceSay !== 'function') return run(ev);
+  let settled = false;
+  const voiceSay = (p) => { settled = true; return ev.voiceSay(p); };
+  const fin = (r) => { if (!settled && r !== 'ok' && r !== 'queued') { settled = true; refuse(ev.voiceSay, String(r || 'failed')); } return r; };
+  let r;
+  try { r = run({ ...ev, voiceSay }); } catch (e) { fin('error'); throw e; }
+  if (r && typeof r.then === 'function') return r.then(fin, (e) => { fin('error'); throw e; });
+  return fin(r);
+}
+
+module.exports = { createVoiceLog, ctlOpVoiceArgs, withVoiceSettle };
