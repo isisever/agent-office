@@ -23,6 +23,14 @@ enum VoiceFallback {
     return t.isEmpty ? nil : String(t.prefix(maxChars))
   }
 
+  /// How long the project must stay idle with no new assistant message before the phone gives up waiting and listens again.
+  static let idleNoReplySeconds = 15.0
+
+  /// True when the Mac reports the turn finished (idle) but nothing new was said: the voice UI must not stay on "Thinking".
+  static func idleWithoutReply(items: [Entry], known: Set<String>, projectStatus: String?) -> Bool {
+    projectStatus == "idle" && !items.contains { $0.kind == "assistant" && !known.contains($0.id) }
+  }
+
   /// Raw tags can still reach the phone (a non-voice turn or an older Mac sends the reply untouched): speak only the first
   /// closed `<say>` block when there is one, otherwise the text with any say tags removed.
   static func speakable(_ raw: String) -> String {

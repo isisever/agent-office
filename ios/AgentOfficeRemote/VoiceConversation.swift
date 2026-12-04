@@ -163,6 +163,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   private func watchTranscript(gen: Int, key: String, known: Set<String>) {
     Task { [weak self] in
       var stable = 0.0
+      var idleFor = 0.0
       while true {
         try? await Task.sleep(nanoseconds: 500_000_000)
         let done: Bool = await MainActor.run {
@@ -172,6 +173,17 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
             stable += 0.5
             if stable >= VoiceFallback.graceSeconds { self.handleReply(project: self.project, say: text); return true }
           } else { stable = 0 }
+          // Re-sync from the Mac: it says idle and nothing new arrived, so the turn ended without a reply. Do not hang on "Thinking".
+          let entries = (link.streams[key]?.items ?? []).map { VoiceFallback.Entry(id: $0.id, kind: $0.kind, text: $0.text) }
+          if VoiceFallback.idleWithoutReply(items: entries, known: known, projectStatus: status) {
+            idleFor += 0.5
+            if idleFor >= VoiceFallback.idleNoReplySeconds {
+              self.waiting?.cancel(); self.generation += 1
+              self.message = String(localized: "No answer from the Mac, listening again")
+              self.scheduleListen(after: Self.resumeDelay)
+              return true
+            }
+          } else { idleFor = 0 }
           return false
         }
         if done { return }
@@ -288,7 +300,12 @@ struct VoiceConversationBar: View {
     }
     .onReceive(link.$voiceReply) { r in if let r { voice.handleReply(project: r.project, say: r.say, turn: r.turn) } }
     .onDisappear { voice.end() }
-    .onChange(of: scenePhase) { p in if p != .active { voice.end() } }   // backgrounded: same teardown as leaving the chat
+    .onChange(of: scenePhase) { p in
+      // Only a real background tears the conversation down. A brief .inactive (notification shade, app switcher peek) keeps it,
+      // and a turn that is still being thought about keeps waiting: the transcript watcher re-syncs from the Mac on return.
+      if p == .background && voice.phase != .waiting { voice.end() }
+      if p == .active { link.resyncBusy(); link.refreshOffice() }
+    }
     .alert("Voice", isPresented: Binding(get: { voice.message != nil }, set: { if !$0 { voice.message = nil } })) {
       Button("OK", role: .cancel) {}
     } message: { Text(voice.message ?? "") }

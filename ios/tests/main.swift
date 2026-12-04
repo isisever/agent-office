@@ -1,4 +1,4 @@
-// Run: swiftc ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/AgentOfficeRemote/TeamModel.swift ios/AgentOfficeRemote/VoiceFallback.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
+// Run: swiftc ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/AgentOfficeRemote/TeamModel.swift ios/AgentOfficeRemote/VoiceFallback.swift ios/AgentOfficeRemote/BusyResync.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
 import Foundation
 
 var failures = 0
@@ -93,4 +93,16 @@ vf("turn: match accepted", VoiceFallback.accepts(replyTurn: "v1", current: "v1")
 vf("turn: late reply of another turn ignored", !VoiceFallback.accepts(replyTurn: "v0", current: "v1"))
 vf("turn: reply after turn cleared ignored", !VoiceFallback.accepts(replyTurn: "v1", current: nil))
 
+
+// BusyResync and VoiceFallback.idleWithoutReply
+func expect(_ name: String, _ cond: Bool) { if cond { print("ok   \(name)") } else { failures += 1; print("FAIL \(name)") } }
+let t0 = Date()
+expect("busy: overdue ack expires", BusyResync.expired([("a", t0.addingTimeInterval(-9)), ("b", t0.addingTimeInterval(-2))], now: t0) == ["a"])
+expect("busy: nothing pending", BusyResync.expired([], now: t0).isEmpty)
+expect("busy: orphan keys dropped", BusyResync.orphanKeys(busy: ["send:p1", "stop:p2"], live: ["stop:p2"]) == ["send:p1"])
+let known: Set<String> = ["a1"]
+let old = [VoiceFallback.Entry(id: "a1", kind: "assistant", text: "old")]
+expect("idle without reply: idle and nothing new", VoiceFallback.idleWithoutReply(items: old, known: known, projectStatus: "idle"))
+expect("idle without reply: still working", !VoiceFallback.idleWithoutReply(items: old, known: known, projectStatus: "working"))
+expect("idle without reply: new assistant message exists", !VoiceFallback.idleWithoutReply(items: old + [VoiceFallback.Entry(id: "a2", kind: "assistant", text: "new")], known: known, projectStatus: "idle"))
 exit(failures == 0 ? 0 : 1)

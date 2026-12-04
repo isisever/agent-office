@@ -775,13 +775,13 @@ struct StepsRow: View {
     HStack(spacing: 6) {
       Image(systemName: failed ? "xmark.circle.fill" : (allDone ? "checkmark.circle.fill" : "gearshape.fill"))
         .foregroundColor(failed ? Theme.danger : (allDone ? Theme.working : Theme.muted))
-      Text("\(items.count) steps · \(items.last?.text ?? "")").lineLimit(1)
+      Text("\(items.count) steps · \(items.last?.text ?? "")").lineLimit(1).truncationMode(.middle)
     }
     .font(.caption).foregroundColor(Theme.muted)
     .padding(.horizontal, 10).padding(.vertical, 5)
     .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).stroke(Theme.stroke))
-    .frame(maxWidth: .infinity, alignment: .leading)
+    .chatRowWidth(.leading)
   }
 }
 

@@ -536,20 +536,19 @@ struct Bubble: View {
   var body: some View {
     if mine || tint != nil {
       // Studio's person bubble: warm beige pill on the right (tinted for send errors or pending sends).
-      HStack {
-        Spacer(minLength: 48)
-        Text(Self.markdown(text)).font(.body)
-          .foregroundColor(tint == nil ? Theme.text : Theme.onAccent)
-          .padding(.horizontal, 16).padding(.vertical, 10)
-          .background(tint ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
-          .textSelection(.enabled)
-      }
+      Text(Self.markdown(text)).font(.body)
+        .foregroundColor(tint == nil ? Theme.text : Theme.onAccent)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(tint ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)   // wrap long unbroken strings inside the bubble
+        .padding(.leading, 48)                           // keeps the bubble off the far edge, like the old Spacer
+        .frame(maxWidth: .infinity, alignment: .trailing)
     } else {
       // Studio's assistant text: plain serif on the surface, no pill.
       Text(Self.markdown(text)).font(Theme.assistantFont()).lineSpacing(5)
         .foregroundColor(Theme.text)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)   // wrap at the proposed width; never take the text's ideal (single line) width
+        .chatRowWidth(.leading)   // wrap at the proposed width; never take the text's ideal (single line) width
         .padding(.vertical, 4)
         .chatAssistantRowFrame()
         .textSelection(.enabled)
@@ -573,15 +572,15 @@ struct ItemRow: View {
       HStack(spacing: 6) {
         Image(systemName: failed ? "xmark.circle.fill" : (done ? "checkmark.circle.fill" : "gearshape.fill"))
           .foregroundColor(failed ? Theme.danger : (done ? Theme.working : Theme.muted))
-        Text(item.text).lineLimit(1)
+        Text(item.text).lineLimit(1).truncationMode(.middle)
       }
       .font(.caption).foregroundColor(Theme.muted)
       .padding(.horizontal, 10).padding(.vertical, 5)
       .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
       .overlay(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).stroke(Theme.stroke))
-      .frame(maxWidth: .infinity, alignment: .leading)
+      .chatRowWidth(.leading)
     default:
-      Text(item.text).font(.caption).foregroundColor(Theme.muted).frame(maxWidth: .infinity)
+      Text(item.text).font(.caption).foregroundColor(Theme.muted).multilineTextAlignment(.center).chatRowWidth(.center)
     }
   }
 }
@@ -606,7 +605,7 @@ struct OutRow: View {
       }
       .font(.caption2).foregroundColor(message.status == .rejected ? Theme.danger : Theme.muted)
     }
-    .frame(maxWidth: .infinity, alignment: .trailing)
+    .chatRowWidth(.trailing)
   }
   static func reason(_ r: String?) -> String {
     switch r {
