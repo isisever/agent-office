@@ -49,3 +49,14 @@ test('empty and code-only input give an empty string', () => {
   assert.equal(S.spokenSummary('```x```'), '');
   assert.equal(S.spokenSummary(null), '');
 });
+
+test('words made of a-f letters survive; mixed hex ids go', () => {
+  assert.equal(S.normalizeSpeech('The defaced facade, id 3f2a9c1d8e.'), 'The defaced facade, id.');
+});
+test('emoji and pictographs are removed', () => {
+  assert.equal(S.normalizeSpeech('Done \u{1F389}\u{2705} \u{1F468}‍\u{1F469} fine ❤️'), 'Done fine');
+});
+test('a lone numbered line keeps its number; a run of list lines becomes sentences', () => {
+  assert.equal(S.normalizeSpeech('Bunu 2. sürüm olarak yayınla.\n2. sürüm hazır.'), 'Bunu 2. sürüm olarak yayınla. 2. sürüm hazır.');
+  assert.equal(S.normalizeSpeech('1. Birinci\n2. İkinci'), 'Birinci. İkinci.');
+});

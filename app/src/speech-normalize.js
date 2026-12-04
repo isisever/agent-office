@@ -7,6 +7,15 @@ const SPEECH_MAX = 600;
 
 const ABBREV = /\b(?:e\.g|i\.e|etc|vs|Dr|Mr|Mrs|Ms|No|örn|vb|vs|bkz)\.$/i;
 
+const LIST_LINE = /^\s*(?:[-*+•]|\d+[.)])\s+/;
+/** A numbered line is a list item only inside a run of 2 or more list lines; alone ("2. sürüm") its number stays. */
+function numberedItems(s) {
+  const lines = s.split('\n');
+  const isList = lines.map((l) => LIST_LINE.test(l));
+  return lines.map((l, i) => (/^\s*\d+[.)]\s+/.test(l) && (isList[i - 1] || isList[i + 1])
+    ? `${l.replace(/^\s*\d+[.)]\s+/, '').trim().replace(/[.!?…;:,]+$/, '')}.` : l)).join('\n');
+}
+
 /** Remove code, markdown syntax, links, paths and ids; bullets become sentences; whitespace is collapsed. */
 function normalizeSpeech(text) {
   let s = String(text ?? '').replace(/\r\n?/g, '\n');
@@ -25,12 +34,14 @@ function normalizeSpeech(text) {
     .replace(/(^|[\s(])(?:[\w.@-]+\/){1,}[\w@-]+\.[A-Za-z0-9]{1,6}\b/g, '$1 ')  // src/dir/file.ext
     .replace(/(^|[\s(])[A-Za-z]:\\[^\s]*/g, '$1 ')        // Windows paths
     .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, ' ')
-    .replace(/\b[0-9a-f]{7,}\b/gi, (m) => (/[a-f]/i.test(m) && /\d/.test(m) ? ' ' : /^\d+$/.test(m) ? m : ' '))   // hex hashes and ids (pure digits stay: numbers)
+    .replace(/\b[0-9a-f]{7,}\b/gi, (m) => (/\d/.test(m) && /[a-f]/i.test(m) ? ' ' : m))   // hex hashes and ids need a digit and a letter: plain numbers and words like "defaced" stay
     .replace(/^\s*\|?[\s:|-]{3,}\|?\s*$/gm, ' ')          // table separator rows
     .replace(/^\s*\|(.*)\|\s*$/gm, (_, row) => row.split('|').map((c) => c.trim()).filter(Boolean).join(', ') + '.')   // table rows read as one clause
     .replace(/^\s{0,3}#{1,6}\s+(.*)$/gm, '$1.')           // headings become short sentences
-    .replace(/^\s*>\s?/gm, '')
-    .replace(/^\s*(?:[-*+•]|\d+[.)])\s+(.*)$/gm, (_, item) => `${item.trim().replace(/[.!?…;:,]+$/, '')}.`)   // bullets become sentences
+    .replace(/^\s*>\s?/gm, '');
+  s = numberedItems(s)
+  s = s.replace(/^\s*[-*+•]\s+(.*)$/gm, (_, item) => `${item.trim().replace(/[.!?…;:,]+$/, '')}.`)   // bullets become sentences
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{FE0E}\u200D]/gu, ' ')   // emoji and pictographs
     .replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, ' ')
     .replace(/<[^>\n]+>/g, ' ')                           // stray html
     .replace(/(\*\*|__|~~)/g, '')

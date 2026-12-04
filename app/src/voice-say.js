@@ -28,7 +28,7 @@ function withVoiceInstruction(body) {
 /** The text typed into a terminal tab for a voice turn: the person's words, then the one-line instruction (a space apart, never a newline). */
 function withTermInstruction(body) {
   const t = String(body ?? '').replace(/\s*\n+\s*/g, ' ').trim();
-  return t ? `${t} ${TERM_INSTRUCTION}` : t;
+  return t && !t.startsWith('/') ? `${t} ${TERM_INSTRUCTION}` : t;   // a slash command takes no extra arguments
 }
 
 /** A user message from the transcript without the instruction; `voice` says it had one. */

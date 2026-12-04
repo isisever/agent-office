@@ -87,3 +87,7 @@ test('terminal hint: one line after the words, stripped again, speech takes the 
   assert.equal(V.replyPayload('t', '<say>İyiyim, sen nasılsın?</say>\nDetay https://x.io/a').say, 'İyiyim, sen nasılsın?');
   assert.equal(V.replyPayload('t', 'Tamam. Bakınız /a/b/c.js 3f2a9c1d8e').say, 'Tamam. Bakınız');
 });
+test('terminal hint is skipped for slash commands', () => {
+  assert.equal(V.withTermInstruction('/clear'), '/clear');
+  assert.ok(V.withTermInstruction('merhaba').includes('[voice-mode'));
+});
