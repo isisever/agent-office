@@ -35,6 +35,12 @@ enum VoiceFallback {
     gateOpen && projectStatus == "idle" && !items.contains { $0.kind == "assistant" && !known.contains($0.id) }
   }
 
+  /// An interruption that begins while a turn is thinking marks it "interrupted while waiting" (so recovery just keeps waiting) only
+  /// the first time: a second interruption while already paused, or with a listen pending, must not flip that flag back.
+  static func marksWaitingInterruption(waiting: Bool, interrupted: Bool, pendingListen: Bool) -> Bool {
+    waiting && !interrupted && !pendingListen
+  }
+
   /// Raw tags can still reach the phone (a non-voice turn or an older Mac sends the reply untouched): speak only the first
   /// closed `<say>` block when there is one, otherwise the text with any say tags removed.
   static func speakable(_ raw: String) -> String {

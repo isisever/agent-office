@@ -83,10 +83,11 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
   private func handleInterruption(began: Bool, shouldResume: Bool = true) {
     guard phase != .off else { return }
     if began {
-      if phase == .waiting {   // the turn is still thinking: keep the watchers, but a reply during the call must be held, not spoken
+      if VoiceFallback.marksWaitingInterruption(waiting: phase == .waiting, interrupted: interrupted, pendingListen: pendingListen) {   // the turn is still thinking: keep the watchers, but a reply during the call must be held, not spoken
         paused = true; interrupted = true; interruptedWhileWaiting = true
         return
       }
+      if phase == .waiting { return }   // already paused (or a listen is pending): the first interruption owns the recovery
       guard phase == .listening || phase == .speaking else { return }
       interruptedWhileWaiting = false
       generation += 1   // late callbacks (watchDictation, silence timer) must not run finishUtterance on a half sentence
@@ -297,11 +298,13 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
 
   private func scheduleListen(after seconds: Double) {
     resume?.cancel()
+    // Paused by an audio interruption: never open the microphone now. Recovery (ended, tap, foreground) listens, since the turn is over.
+    if interrupted { interruptedWhileWaiting = false; return }
     let gen = generation
     resume = Task { [weak self] in
       try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
       guard !Task.isCancelled else { return }
-      await MainActor.run { if let self, self.generation == gen, self.phase != .off { self.listen() } }
+      await MainActor.run { if let self, self.generation == gen, self.phase != .off, !self.interrupted { self.listen() } }
     }
   }
 

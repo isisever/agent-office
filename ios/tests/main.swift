@@ -112,4 +112,8 @@ expect("idle without reply: closed gate blocks", !VoiceFallback.idleWithoutReply
 let resumedAt = Date()
 expect("resume grace: nothing expires right after resume", BusyResync.expired([("a", resumedAt.addingTimeInterval(-30))], now: resumedAt.addingTimeInterval(1), resumedAt: resumedAt).isEmpty)
 expect("resume grace: expires after the grace", BusyResync.expired([("a", resumedAt.addingTimeInterval(-30))], now: resumedAt.addingTimeInterval(2.5), resumedAt: resumedAt) == ["a"])
+expect("interruption: first one while waiting marks it", VoiceFallback.marksWaitingInterruption(waiting: true, interrupted: false, pendingListen: false))
+expect("interruption: second one while paused does not", !VoiceFallback.marksWaitingInterruption(waiting: true, interrupted: true, pendingListen: false))
+expect("interruption: not while a listen is pending", !VoiceFallback.marksWaitingInterruption(waiting: true, interrupted: false, pendingListen: true))
+expect("interruption: not outside waiting", !VoiceFallback.marksWaitingInterruption(waiting: false, interrupted: false, pendingListen: false))
 exit(failures == 0 ? 0 : 1)
