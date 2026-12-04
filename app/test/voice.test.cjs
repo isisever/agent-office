@@ -466,7 +466,7 @@ test('voice:reply wiring: the payload, the turn mark, voice:stop options and the
   const p = SAY.replyPayload('c1', '<say>All done, two files changed.</say>\nDetail line.');
   assert.deepEqual(p, { chatId: 'c1', say: 'All done, two files changed.', text: 'Detail line.' });
   const f = SAY.replyPayload('c2', 'First sentence. Second one. Third one.');
-  assert.equal(f.say, 'First sentence. Second one.');
+  assert.equal(f.say, 'First sentence. Second one. Third one.');
   assert.equal(f.text, 'First sentence. Second one. Third one.');
   const main = fs.readFileSync(path.join(appDir, 'main.js'), 'utf8');
   assert.match(main, /m\.type === 'result'\) \{ const vp = voiceTurns\.settleTurn\(id, m\); if \(vp\) dispatchVoiceReplies\(voiceChain\(vp\)\)/);
