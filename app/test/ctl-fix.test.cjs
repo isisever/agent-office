@@ -79,6 +79,6 @@ test('link-host passes the delivered callback of a ctl-op through to ctlOp (seco
   const HOST = fs.readFileSync(path.join(__dirname, '..', 'src', 'link-host.js'), 'utf8');
   const line = HOST.split('\n').find((l) => l.includes("link.on('ctl-op'"));
   assert.ok(line);
-  assert.match(line, /answer, late, delivered, reply \}/);
+  assert.match(line, /answer, late, delivered, reply(?:, voice, voiceSay, vturn)? \}/);
   assert.match(line, /d\.ctlOp\(op, project, \{ [^}]*\bdelivered\b[^}]* \}\)/);
 });
