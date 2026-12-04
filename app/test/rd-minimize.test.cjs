@@ -44,3 +44,15 @@ test('failures spread beyond the window never accumulate', () => {
   for (let i = 0; i < 20; i++) { assert.equal(r.failure(), 'recover', `failure ${i}`); t += 6000; }
   assert.ok(r.count() <= 2);
 });
+
+test('encoder rebuild falls back from hardware to software, then stays', () => {
+  const { nextEncoderConfig } = require('../renderer/rd-recover.js');
+  const hw = { codec: 'avc1.640033', hardwareAcceleration: 'prefer-hardware', width: 2, height: 2 };
+  const sw = nextEncoderConfig(hw);
+  assert.equal(sw.hardwareAcceleration, 'prefer-software');
+  assert.equal(sw.codec, hw.codec);
+  assert.equal(hw.hardwareAcceleration, 'prefer-hardware');
+  assert.equal(nextEncoderConfig(sw), sw);
+  const plain = { codec: 'vp8' };
+  assert.equal(nextEncoderConfig(plain), plain);
+});

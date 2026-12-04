@@ -36,11 +36,11 @@ async function capture({ sourceId, maxFps, idleMs = 1000, bitrate, maxWidth, max
   const recover = (where, e) => {
     for (;;) {
       st.recoveries++;
-      if (recovery.failure() === 'fatal') { console.error('encoder', e); report(where, e); return false; }
+      if (recovery.failure() === 'fatal') { console.error('encoder', e); report(where, e); const dead = encoder; encoder = null; started.clear(); try { dead?.close(); } catch { /* already closed */ } return false; }
       note('encoder-recover', { where, message: String(e?.message || e).slice(0, 120), recoveries: st.recoveries });
       const old = encoder; encoder = null; started.clear();
       try { old?.close(); } catch { /* already closed */ }
-      try { encoder = makeEncoder(); forceKey = true; return true; } catch (e2) { e = e2; where = 'encoder-rebuild'; }
+      try { chosen = window.rdRecover.nextEncoderConfig(chosen); encoder = makeEncoder(); forceKey = true; note('encoder-chosen', { codec: chosen.codec, hw: chosen.hardwareAcceleration || 'default', rebuilt: true }); return true; } catch (e2) { e = e2; where = 'encoder-rebuild'; }
     }
   };
   encoder = makeEncoder();
@@ -49,21 +49,23 @@ async function capture({ sourceId, maxFps, idleMs = 1000, bitrate, maxWidth, max
   window.rd.send('rd:cap-config', { codec: chosen.codec, w, h });
   console.log(`rd capture encoder: ${chosen.codec} hardware=${chosen.hardwareAcceleration === 'prefer-hardware' ? 'preferred' : 'software'} ${w}x${h} bitrate=${Math.round(bitrate)} fps<=${maxFps}`);   // debug: which encoder tier was chosen
   reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
-  let n = 0; let lastEnc = Date.now(); let lastEncAt = Date.now(); let lastFrame = null;
+  let n = 0; let lastEnc = Date.now(); let lastEncAt = Date.now(); let lastFrame = null; let heldLostLogged = false;
   // Damage-driven capture delivers nothing while the screen is still: re-encode the last frame about every idleMs so the viewer never stalls.
   const encodeOne = (f, keyFrame) => { if (!encoder) return; started.set(f.timestamp, performance.now()); if (started.size > 64) started.delete(started.keys().next().value); try { encoder.encode(f, { keyFrame }); } catch (e) { recover('encode', e); } };
   reencode = (now) => {
     if (!lastFrame || !encoder || (!now && Date.now() - lastEnc < idleMs) || encoder.encodeQueueSize > 3) return;
-    let f; try { f = new VideoFrame(lastFrame, { timestamp: lastFrame.timestamp + (Date.now() - lastEncAt) * 1000 + 1 }); } catch { return; }   // held frame unusable: try again next tick, never end the session for it
+    let f; try { f = new VideoFrame(lastFrame, { timestamp: lastFrame.timestamp + (Date.now() - lastEncAt) * 1000 + 1 }); } catch (e) { if (!heldLostLogged) { heldLostLogged = true; note('held-frame-lost', { message: String(e?.message || e).slice(0, 120) }); } return; }   // held frame unusable: try again next tick, never end the session for it
     try { lastFrame.close(); } catch { /* already closed */ } lastFrame = f; lastEncAt = Date.now(); const k = forceKey; forceKey = false; encodeOne(f, k); lastEnc = lastEncAt;
   };
   const idleTimer = setInterval(() => reencode(false), Math.max(100, idleMs / 4));
   // Measured every 2 s into the host rd-debug.log: frames from the screen, frames skipped behind the encoder, encode time, output size.
   const statsTimer = setInterval(() => { note('capture-stats', { recoveries: st.recoveries, fpsIn: Math.round(st.framesIn / 2), skipped: st.skipped, encodedPerSec: Math.round(st.encoded / 2), keys: st.keys, kbps: Math.round(st.bytes * 8 / 2000), avgEncMs: st.encoded ? Math.round(st.encMs / st.encoded * 10) / 10 : 0, maxEncMs: Math.round(st.encMax), encodeQueue: encoder?.encodeQueueSize ?? -1, secs: 2 }); Object.assign(st, { framesIn: 0, skipped: 0, encoded: 0, keys: 0, bytes: 0, encMs: 0, encMax: 0 }); }, 2000);   // emitted even at 0 fps in: a stalled track must show in the log
+  // A stall is not an end. Only a track that really ended (screen gone, source lost) ends the session, after a grace period.
+  track.addEventListener('ended', () => { note('track-ended', {}); setTimeout(() => { if (track.readyState === 'ended') report('track-ended', new Error('screen track ended')); }, 5000); });
   window.addEventListener('beforeunload', () => { clearInterval(idleTimer); clearInterval(statsTimer); });
   for (;;) {
     const { value: frame, done } = await reader.read();
-    if (done) { note('track-ended', {}); break; }   // keep the timers: the held frame keeps being re-encoded, a finished track never ends the session
+    if (done) { note('reader-done', {}); break; }   // keep the timers: the held frame keeps being re-encoded, a finished track never ends the session
     st.framesIn++;
     try { lastFrame?.close(); } catch { /* already closed */ } lastFrame = frame.clone(); lastEnc = lastEncAt = Date.now();
     if (!encoder || encoder.encodeQueueSize > 3) { st.skipped++; frame.close(); continue; }   // never queue behind a slow encoder: latency over completeness

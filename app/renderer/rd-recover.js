@@ -15,6 +15,10 @@
       count: () => times.length,
     };
   }
+  /** Next encoder config after a failure: a broken hardware encoder falls back to software (same codec); anything else stays. */
+  function nextEncoderConfig(cfg) {
+    return cfg && cfg.hardwareAcceleration === 'prefer-hardware' ? { ...cfg, hardwareAcceleration: 'prefer-software' } : cfg;
+  }
   /* global module */
-  if (typeof module !== 'undefined' && module.exports) module.exports = { createRecovery }; else root.rdRecover = { createRecovery };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { createRecovery, nextEncoderConfig }; else root.rdRecover = { createRecovery, nextEncoderConfig };
 })(typeof window !== 'undefined' ? window : globalThis);
