@@ -192,9 +192,11 @@ class Link extends EventEmitter {
    * A late answer for a phone (a send ack, a spoken reply): written to the device's CURRENT connection, so it survives a
    * reconnect. A device that is offline gets it on its next hello, for a few minutes (DEV_OUT_TTL_MS, DEV_OUT_MAX messages).
    */
-  toDevice(pub, m) {
+  toDevice(pub, m, via) {
     const cc = this.ctlConns.get(pub);
-    if (cc && !cc.conn.destroyed && this.peers.has(pub)) return void this.write(cc.conn, m);
+    if (cc && !cc.conn.destroyed) return void this.write(cc.conn, m);
+    if (!cc && via && !via.destroyed) return void this.write(via, m);   // the connection that asked, when none is registered as the device's session
+    if (!this.devOut) this.devOut = new Map();
     const list = this.devOut.get(pub) || [];
     list.push({ m, at: this.now() });
     while (list.length > DEV_OUT_MAX) list.shift();
@@ -202,7 +204,7 @@ class Link extends EventEmitter {
   }
   /** Deliver what toDevice held for this device (its hello arrived); expired messages are dropped. */
   flushDevOut(pub) {
-    const list = this.devOut.get(pub);
+    const list = this.devOut && this.devOut.get(pub);
     if (!list) return;
     this.devOut.delete(pub);
     const cc = this.ctlConns.get(pub);
@@ -1221,7 +1223,7 @@ class Link extends EventEmitter {
     } else if (m.t === 'ctl-send' || m.t === 'ctl-answer' || m.t === 'ctl-stop' || m.t === 'ctl-close' || m.t === 'ctl-retry') {   // v3.178 cap 'ctl2': a phone drives any project
       if (!this.ctl2(d.pub)) return onInvalid();
       const op = m.t.slice(4);
-      const ack = (status, reason, waiting) => this.toDevice(d.pub, { t: 'ctl-ack', id: m.id, op, status, ...(reason ? { reason } : {}), ...(waiting ? { waiting: true } : {}) });   // by device, not by this connection: a late ack must survive a reconnect
+      const ack = (status, reason, waiting) => this.toDevice(d.pub, { t: 'ctl-ack', id: m.id, op, status, ...(reason ? { reason } : {}), ...(waiting ? { waiting: true } : {}) }, conn);   // by device, not by this connection: a late ack must survive a reconnect
       if (m.t !== 'ctl-retry' && m.project.includes(':') && m.t !== 'ctl-answer' && this.colonBlocked(d.pub, m.project)) return ack('rejected', 'unknown-project');
       if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');   // 16 burst, one per 2 s after
       let arg = null;
@@ -1233,7 +1235,7 @@ class Link extends EventEmitter {
         if (!s.ok) return ack('rejected', W.CTL_ACK_REASONS.includes(s.reason) ? s.reason : 'failed');
         if (m.attachments !== undefined && !this.attach(d.pub)) return ack('rejected', 'bad-attachment');
         if (m.voice === true && !this.peers.get(d.pub)?.caps?.includes('voice')) this.log?.('ctl-send voice honored although the peer has no voice cap on record (stale peers entry or older phone build)');
-        arg = { text: s.text, ...(m.fresh === true ? { fresh: true } : {}), ...(m.member && m.fresh === true && this.members(d.pub) ? { member: m.member } : {}), ...(m.sid ? { sid: m.sid } : {}), ...(m.voice === true ? { voice: true, voiceSay: (p) => { this.toDevice(d.pub, { t: 'ctl-voice', project: m.project, say: p.say, text: p.text, ...(m.vturn ? { turn: m.vturn } : {}) }); } } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) };
+        arg = { text: s.text, ...(m.fresh === true ? { fresh: true } : {}), ...(m.member && m.fresh === true && this.members(d.pub) ? { member: m.member } : {}), ...(m.sid ? { sid: m.sid } : {}), ...(m.voice === true ? { voice: true, voiceSay: (p) => { this.toDevice(d.pub, { t: 'ctl-voice', project: m.project, say: p.say, text: p.text, ...(m.vturn ? { turn: m.vturn } : {}) }, conn); } } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) };
       } else if (m.t === 'ctl-answer') arg = { askId: m.askId, answer: m.answer };
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       // the host replies 'ok' or a refusal reason; send is only queued into the session, answer and stop are done
