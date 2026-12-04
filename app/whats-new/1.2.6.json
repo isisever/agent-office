@@ -1,0 +1,53 @@
+{
+  "version": "1.2.6",
+  "items": [
+    {
+      "id": "rd-minimize-windows",
+      "experience": "both",
+      "title": {
+        "en": "Remote desktop survives minimizing on Windows",
+        "tr": "Windows'ta uzak masaüstü küçültünce kopmuyor"
+      },
+      "body": {
+        "en": "On Windows, remote desktop no longer drops when Agent Office is minimized.",
+        "tr": "Windows'ta Agent Office küçültüldüğünde uzak masaüstü artık kopmuyor."
+      }
+    },
+    {
+      "id": "phone-messages-wait-turn",
+      "experience": "both",
+      "title": {
+        "en": "Phone messages are no longer swallowed mid-turn",
+        "tr": "Telefondan gelen mesajlar artık turun ortasında kaybolmuyor"
+      },
+      "body": {
+        "en": "A message sent from the phone while a turn is running now waits for the turn to end, then gets its own reply.",
+        "tr": "Tur sürerken telefondan gönderilen mesaj, tur bitene kadar bekliyor ve ardından kendi yanıtını alıyor."
+      }
+    },
+    {
+      "id": "phone-replies-after-reconnect",
+      "experience": "both",
+      "title": {
+        "en": "Replies reach the phone after it reconnects",
+        "tr": "Yanıtlar telefon yeniden bağlanınca ulaşıyor"
+      },
+      "body": {
+        "en": "Replies and acknowledgements are now delivered to the phone after it reconnects.",
+        "tr": "Yanıtlar ve onaylar, telefon yeniden bağlandığında ona iletiliyor."
+      }
+    },
+    {
+      "id": "ios-chat-layout-voice",
+      "experience": "both",
+      "title": {
+        "en": "iOS chat layout and voice fixes",
+        "tr": "iOS sohbet düzeni ve ses düzeltmeleri"
+      },
+      "body": {
+        "en": "In the iOS app (TestFlight build 29), chat rows no longer shift or stick to the left, and voice no longer gets stuck on Thinking.",
+        "tr": "iOS uygulamasında (TestFlight build 29) sohbet satırları artık kaymıyor ya da sola yapışmıyor; ses de \"Düşünüyor\" ekranında takılmıyor."
+      }
+    }
+  ]
+}

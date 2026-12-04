@@ -2,6 +2,7 @@
 interface Window {
   agentOffice: any
   rd: any
+  rdRecover: any
 }
 
 // Voice bridge (preload `voice`, contract v3.119 + v3.212). The bridge itself stays `any`; these name the conversation additions.
