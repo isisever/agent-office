@@ -253,7 +253,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
             idleFor += 0.5
             if idleFor >= VoiceFallback.idleNoReplySeconds {
               self.waiting?.cancel(); self.generation += 1
-              self.message = String(localized: "No answer from the Mac, listening again")
+              if !self.paused { self.message = String(localized: "No answer from the Mac, listening again") }
               self.scheduleListen(after: Self.resumeDelay)
               return true
             }
@@ -283,7 +283,7 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
       }
       await MainActor.run {
         guard let self, self.generation == gen, self.phase == .waiting, self.heldReply == nil else { return }
-        self.message = String(localized: "No answer from the Mac, listening again")
+        if !self.paused { self.message = String(localized: "No answer from the Mac, listening again") }
         self.generation += 1
         self.scheduleListen(after: 0.3)
       }
@@ -304,7 +304,14 @@ final class VoiceConversation: NSObject, ObservableObject, AVSpeechSynthesizerDe
     resume = Task { [weak self] in
       try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
       guard !Task.isCancelled else { return }
-      await MainActor.run { if let self, self.generation == gen, self.phase != .off, !self.interrupted { self.listen() } }
+      await MainActor.run {
+        guard let self else { return }
+        switch VoiceFallback.scheduledListen(generationMatches: self.generation == gen, off: self.phase == .off, interrupted: self.interrupted) {
+        case .listen: self.listen()
+        case .deferToRecovery: self.interruptedWhileWaiting = false   // an interruption began in the gap: the turn is over, so recovery must listen
+        case .skip: break
+        }
+      }
     }
   }
 

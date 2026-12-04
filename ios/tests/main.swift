@@ -116,4 +116,8 @@ expect("interruption: first one while waiting marks it", VoiceFallback.marksWait
 expect("interruption: second one while paused does not", !VoiceFallback.marksWaitingInterruption(waiting: true, interrupted: true, pendingListen: false))
 expect("interruption: not while a listen is pending", !VoiceFallback.marksWaitingInterruption(waiting: true, interrupted: false, pendingListen: true))
 expect("interruption: not outside waiting", !VoiceFallback.marksWaitingInterruption(waiting: false, interrupted: false, pendingListen: false))
+expect("scheduled listen: normal", VoiceFallback.scheduledListen(generationMatches: true, off: false, interrupted: false) == .listen)
+expect("scheduled listen: interruption in the gap defers to recovery", VoiceFallback.scheduledListen(generationMatches: true, off: false, interrupted: true) == .deferToRecovery)
+expect("scheduled listen: stale generation skips", VoiceFallback.scheduledListen(generationMatches: false, off: false, interrupted: true) == .skip)
+expect("scheduled listen: voice off skips", VoiceFallback.scheduledListen(generationMatches: true, off: true, interrupted: false) == .skip)
 exit(failures == 0 ? 0 : 1)

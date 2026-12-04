@@ -35,6 +35,13 @@ enum VoiceFallback {
     gateOpen && projectStatus == "idle" && !items.contains { $0.kind == "assistant" && !known.contains($0.id) }
   }
 
+  enum ScheduledListen { case listen, skip, deferToRecovery }
+  /// What a delayed listen does when it fires: a newer phase cancels it; an interruption that began in the gap hands the listen to recovery.
+  static func scheduledListen(generationMatches: Bool, off: Bool, interrupted: Bool) -> ScheduledListen {
+    guard generationMatches, !off else { return .skip }
+    return interrupted ? .deferToRecovery : .listen
+  }
+
   /// An interruption that begins while a turn is thinking marks it "interrupted while waiting" (so recovery just keeps waiting) only
   /// the first time: a second interruption while already paused, or with a listen pending, must not flip that flag back.
   static func marksWaitingInterruption(waiting: Bool, interrupted: Bool, pendingListen: Bool) -> Bool {
