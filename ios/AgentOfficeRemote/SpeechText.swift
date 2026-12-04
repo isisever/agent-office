@@ -63,6 +63,23 @@ enum SpeechText {
   private static let heading = re(#"^\s{0,3}#{1,6}\s+(.*)$"#, .anchorsMatchLines)
   private static let quote = re(#"^\s*>\s?"#, .anchorsMatchLines)
   private static let bullet = re(#"^\s*(?:[-*+•]|\d+[.)])\s+(.*)$"#, .anchorsMatchLines)
+  private static let numbered = re(#"^\s*\d+[.)]\s+"#)
+
+  /// Bullets become sentences. A numbered line is only a list item inside a run of 2 or more list lines, so a lone
+  /// "2. sürüm: hazır" keeps its number.
+  private static func bulletsToSentences(_ s: String) -> String {
+    let lines = s.components(separatedBy: "\n")
+    func isList(_ l: String) -> Bool { bullet.firstMatch(in: l, range: NSRange(l.startIndex..., in: l)) != nil }
+    return lines.enumerated().map { i, l in
+      guard isList(l) else { return l }
+      let isNumbered = numbered.firstMatch(in: l, range: NSRange(l.startIndex..., in: l)) != nil
+      if isNumbered && !((i > 0 && isList(lines[i - 1])) || (i + 1 < lines.count && isList(lines[i + 1]))) { return l }
+      return sub(l, bullet) { m, ns in
+        sub(group(m, ns, 1).trimmingCharacters(in: .whitespaces), trailingPunct, "") + "."
+      }
+    }.joined(separator: "\n")
+  }
+  private static let emoji = re(#"[\p{Extended_Pictographic}\x{FE0E}\x{FE0F}\x{200D}]"#)
   private static let rule = re(#"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$"#, .anchorsMatchLines)
   private static let tail: [(NSRegularExpression, String)] = [
     (re(#"<[^>\n]+>"#), " "),
@@ -77,12 +94,12 @@ enum SpeechText {
   static func clean(_ text: String) -> String {
     var s = sub(text, re(#"\r\n?"#), "\n")
     for (r, t) in steps { s = sub(s, r, t) }
+    s = sub(s, emoji, " ")
     s = sub(s, hexId) { m, ns in
       let h = ns.substring(with: m.range)
       let hasLetter = h.range(of: "[a-f]", options: [.regularExpression, .caseInsensitive]) != nil
       let hasDigit = h.range(of: "[0-9]", options: .regularExpression) != nil
-      if hasLetter && hasDigit { return " " }
-      return h.allSatisfy({ $0.isASCII && $0.isNumber }) ? h : " "   // pure digits stay: they are numbers
+      return hasLetter && hasDigit ? " " : h   // an id needs a digit and a letter: pure digits are numbers, pure letters are words ("defaced")
     }
     s = sub(s, tableSep, " ")
     s = sub(s, tableRow) { m, ns in
@@ -91,10 +108,7 @@ enum SpeechText {
     }
     s = sub(s, heading, "$1.")
     s = sub(s, quote, "")
-    s = sub(s, bullet) { m, ns in
-      let item = group(m, ns, 1).trimmingCharacters(in: .whitespaces)
-      return sub(item, trailingPunct, "") + "."
-    }
+    s = bulletsToSentences(s)
     s = sub(s, rule, " ")
     for (r, t) in tail { s = sub(s, r, t) }
     s = sub(s, re(#"\s+([.,;:!?])"#), "$1")
