@@ -13,6 +13,8 @@ const TW = require('./team-wire.js');
 const OWED_MS = 4 * 3600 * 1000 + 30 * 60 * 1000;
 // v3.48 dispatcher task records: an offline device's task waits in the outbox this long (then 'expired')
 const OUTBOX_TTL_MS = 24 * 3600 * 1000;
+const DEV_OUT_TTL_MS = 3 * 60 * 1000;   // a late answer for an offline phone is kept this long
+const DEV_OUT_MAX = 12;
 const TASK_REC = ['held', 'sent', 'queued', 'delivered', 'running', 'needs-approval', 'unknown', 'reported', 'rejected', 'expired', 'lost'];
 const TASK_DONE = new Set(['reported', 'rejected', 'expired', 'lost']);
 const SEEN_OPEN = ['queued', 'delivered', 'running', 'needs-approval'];   // tasks-seen entries never evicted while young
@@ -111,6 +113,7 @@ class Link extends EventEmitter {
     this.queryLimiter = new C.RateLimiter({ burst: 16, everyMs: 2000, now: this.now });
     this.log = o.log || ((...a) => console.warn('[link]', ...a));
     this.destroyed = false;
+    this.devOut = new Map();     // device pub → [{ m, at }] late answers (acks, spoken replies) waiting for its next hello
     this.ctlConns = new Map();   // v3.121 phone controllers: pub → { conn, sentJson, statuses }
     this.awayOn = false;         // Away mode, pushed to phone controllers (setAway)
     this.ctlHq = 'idle';         // the HQ status the controller view shows (setCtlHq)
@@ -184,6 +187,29 @@ class Link extends EventEmitter {
   write(conn, m) {
     const line = C.encode(m);
     if (line && conn && !conn.destroyed) conn.write(line);
+  }
+  /**
+   * A late answer for a phone (a send ack, a spoken reply): written to the device's CURRENT connection, so it survives a
+   * reconnect. A device that is offline gets it on its next hello, for a few minutes (DEV_OUT_TTL_MS, DEV_OUT_MAX messages).
+   */
+  toDevice(pub, m, via) {
+    const cc = this.ctlConns.get(pub);
+    if (cc && !cc.conn.destroyed) return void this.write(cc.conn, m);
+    if (!cc && via && !via.destroyed) return void this.write(via, m);   // the connection that asked, when none is registered as the device's session
+    if (!this.devOut) this.devOut = new Map();
+    const list = this.devOut.get(pub) || [];
+    list.push({ m, at: this.now() });
+    while (list.length > DEV_OUT_MAX) list.shift();
+    this.devOut.set(pub, list);
+  }
+  /** Deliver what toDevice held for this device (its hello arrived); expired messages are dropped. */
+  flushDevOut(pub) {
+    const list = this.devOut && this.devOut.get(pub);
+    if (!list) return;
+    const cc = this.ctlConns.get(pub);
+    if (!cc) return;   // keep the held messages until a controller connection exists
+    this.devOut.delete(pub);
+    for (const e of list) if (this.now() - e.at <= DEV_OUT_TTL_MS) this.write(cc.conn, e.m);
   }
 
   // --- pairing
@@ -1126,6 +1152,7 @@ class Link extends EventEmitter {
       const again = this.peers.has(d.pub);
       this.peers.set(d.pub, { v: Number(raw.v) || 0, app: '', caps });
       // v3.180: a repeat hello on the same connection is the phone's Office refresh: send the current view again (own 2 s pace, not queryLimiter)
+      this.flushDevOut(d.pub);
       const cc = this.ctlConns.get(d.pub);
       if (again && cc && (cc.refreshAt === undefined || this.now() - cc.refreshAt >= 2000)) { cc.refreshAt = this.now(); cc.sentJson = ''; this.flushCtl(); return; }
       if (cc && this.ctl2(d.pub)) this.write(conn, { t: 'ctl-away-state', on: this.awayOn, at: this.now() });
@@ -1196,7 +1223,7 @@ class Link extends EventEmitter {
     } else if (m.t === 'ctl-send' || m.t === 'ctl-answer' || m.t === 'ctl-stop' || m.t === 'ctl-close' || m.t === 'ctl-retry') {   // v3.178 cap 'ctl2': a phone drives any project
       if (!this.ctl2(d.pub)) return onInvalid();
       const op = m.t.slice(4);
-      const ack = (status, reason, waiting) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op, status, ...(reason ? { reason } : {}), ...(waiting ? { waiting: true } : {}) }); };
+      const ack = (status, reason, waiting) => this.toDevice(d.pub, { t: 'ctl-ack', id: m.id, op, status, ...(reason ? { reason } : {}), ...(waiting ? { waiting: true } : {}) }, conn);   // by device, not by this connection: a late ack must survive a reconnect
       if (m.t !== 'ctl-retry' && m.project.includes(':') && m.t !== 'ctl-answer' && this.colonBlocked(d.pub, m.project)) return ack('rejected', 'unknown-project');
       if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');   // 16 burst, one per 2 s after
       let arg = null;
@@ -1208,7 +1235,7 @@ class Link extends EventEmitter {
         if (!s.ok) return ack('rejected', W.CTL_ACK_REASONS.includes(s.reason) ? s.reason : 'failed');
         if (m.attachments !== undefined && !this.attach(d.pub)) return ack('rejected', 'bad-attachment');
         if (m.voice === true && !this.peers.get(d.pub)?.caps?.includes('voice')) this.log?.('ctl-send voice honored although the peer has no voice cap on record (stale peers entry or older phone build)');
-        arg = { text: s.text, ...(m.fresh === true ? { fresh: true } : {}), ...(m.member && m.fresh === true && this.members(d.pub) ? { member: m.member } : {}), ...(m.sid ? { sid: m.sid } : {}), ...(m.voice === true ? { voice: true, voiceSay: (p) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-voice', project: m.project, say: p.say, text: p.text, ...(m.vturn ? { turn: m.vturn } : {}) }); } } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) };
+        arg = { text: s.text, ...(m.fresh === true ? { fresh: true } : {}), ...(m.member && m.fresh === true && this.members(d.pub) ? { member: m.member } : {}), ...(m.sid ? { sid: m.sid } : {}), ...(m.voice === true ? { voice: true, voiceSay: (p) => { this.toDevice(d.pub, { t: 'ctl-voice', project: m.project, say: p.say, text: p.text, ...(m.vturn ? { turn: m.vturn } : {}) }, conn); } } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) };
       } else if (m.t === 'ctl-answer') arg = { askId: m.askId, answer: m.answer };
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       // the host replies 'ok' or a refusal reason; send is only queued into the session, answer and stop are done

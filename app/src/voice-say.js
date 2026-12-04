@@ -113,6 +113,7 @@ function userText(m) {
 }
 
 function createTurnQueue() {
+  const ORPHAN_MIN_MS = 1500;   // a turn younger than this is not an orphan of an idle that came with it
   const STALE_MS = 10000;   // how long after a Stop the aborted turn's own late `result` is still expected
   const stale = new Map();  // chat id -> when a Stop released a turn whose `result` may still arrive (that result must not settle a newer turn)
   const q = new Map();   // chat id -> [{ voice, sink }] (voice = a spoken turn; sink = the phone's ctl-voice sender, null for the desktop orb)
@@ -149,7 +150,7 @@ function createTurnQueue() {
     return out(k, head, m && m.is_error !== true && typeof m.result === 'string' ? replyPayload(k, m.result) : errorReplyPayload(k));
   };
   return {
-    push(id, voice, sink) { const k = String(id); running.add(k); if (!q.has(k)) q.set(k, []); q.get(k).push({ voice: voice === true, sink: typeof sink === 'function' ? sink : null }); },
+    push(id, voice, sink) { const k = String(id); running.add(k); if (!q.has(k)) q.set(k, []); q.get(k).push({ voice: voice === true, sink: typeof sink === 'function' ? sink : null, at: Date.now() }); },
     /** A result arrived: { payload, sink } when it settles a voice turn, else null. */
     settleTurn(id, m) {
       const k = String(id);
@@ -207,7 +208,16 @@ function createTurnQueue() {
       const k = String(id);
       const idle = Boolean(m && m.type === 'system' && m.subtype === 'session_state_changed' && m.state === 'idle');
       if (idle) {   // the turn went idle: a held say-less result with our voice turn still queued was its reply
-        const flushed = this.flushHeld(k);
+        let flushed = this.flushHeld(k);
+        // idle = the CLI has nothing left to run: a turn still pending was absorbed into another one or abandoned and will
+        // never get a result of its own. Settle it (an error for a voice turn) so no later reply lands on the wrong turn.
+        // A turn typed a moment ago is spared: an idle that was already on its way must not take it.
+        const orphans = (q.get(k) || []).filter((e) => Date.now() - (e.at || 0) >= ORPHAN_MIN_MS);
+        if (orphans.length) {
+          q.set(k, (q.get(k) || []).filter((e) => !orphans.includes(e)));
+          if (!q.get(k).length) q.delete(k);
+          for (const e of orphans) if (e.voice) { const o = out(k, e, errorReplyPayload(k)); if (flushed) o.before = flushed; flushed = o; }
+        }
         unprompted.delete(k); during.delete(k); if (!q.has(k)) running.delete(k);
         return flushed;
       }
