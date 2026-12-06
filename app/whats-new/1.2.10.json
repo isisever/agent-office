@@ -1,0 +1,17 @@
+{
+  "version": "1.2.10",
+  "items": [
+    {
+      "id": "remote-mouse-background",
+      "experience": "both",
+      "title": {
+        "en": "Remote desktop mouse works in the background",
+        "tr": "Uzak masaüstü faresi arka planda da çalışıyor"
+      },
+      "body": {
+        "en": "Remote desktop: the mouse works when the viewer window is not in front (first click accepted, no background throttling). On a Windows host, input blocked by an app running as administrator is now logged.",
+        "tr": "Uzak masaüstü: görüntüleyici penceresi önde olmasa da fare çalışıyor (ilk tıklama kabul ediliyor, arka planda yavaşlatma yok). Windows ana makinede, yönetici olarak çalışan bir uygulamanın engellediği girdi artık günlüğe yazılıyor."
+      }
+    }
+  ]
+}
