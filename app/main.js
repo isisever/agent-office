@@ -6970,6 +6970,20 @@ ipcMain.handle('projects:setPinned', (_e, id, pin) => {
   broadcast();
   return { ok: true };
 });
+ipcMain.handle('studio:setSessionPin', (e, entry, pin) => {
+  if (!fromWin(e) || !entry || typeof entry !== 'object') return { ok: false };
+  if (typeof entry.sessionId !== 'string' || typeof entry.projectId !== 'string' || !STU.validSessionId(entry.sessionId)) return { ok: false };
+  const e2 = { sessionId: entry.sessionId, projectId: entry.projectId, title: typeof entry.title === 'string' ? entry.title : '' };
+  const next = P.setSessionPin(state, e2, Boolean(pin));
+  if (next === state) {
+    // unchanged: already in the requested state is fine; an unknown or staff project is refused (the renderer shows pinFailed)
+    const has = (state.sessionPins || []).some((p) => p.sessionId === e2.sessionId);
+    return { ok: pin ? has : !has };
+  }
+  commit(next);
+  broadcast();
+  return { ok: true };
+});
 ipcMain.handle('projects:menu', (_e, id) => {
   const p = P.findProject(state, id);
   if (!p || !win) return;
@@ -8697,7 +8711,7 @@ ipcMain.handle('prefs:get', () => prefs());
 const studioSince = new Map();   // pty id → when it was first seen asleep (the 24 h rule; starts again after a restart)
 const studioIds = () => state.projects.map((p) => p.id);
 const studioRecent = () => STU.normalizeRecent(state.studioRecent, studioIds());
-const STUDIO_RECENT_SHOWN = 10;
+const STUDIO_RECENT_SHOWN = STU.RECENT_LISTED;   // per project; the sidebar shows 10 and pages the rest ("Show more")
 /** v3.162 the saved Recent entries plus each project's transcripts, as listSessions' `recent` (per project, newest first). */
 function studioRecentWithHistory() {
   const kept = studioRecent();
@@ -8764,6 +8778,7 @@ ipcMain.handle('studio:sessions', (e) => {
   const projects = state.projects.filter((p) => !p.hq).map((p) => ({ id: p.id, name: p.name, group: p.group || '', dir: p.dir, engine: P.engineOf(p), tabs: P.tabsOf(p) }));
   return {
     pinned: state.pinned || [],   // Studio pinned projects (state.pinned: project ids, pin order)
+    sessionPins: state.sessionPins || [],   // Studio pinned sessions (state.sessionPins: { sessionId, projectId, title }, newest first)
     groupColors: state.groupColors || {},   // v3.182 per-group color ids (state.groupColors)
     experience: STU.normalizeExperience(state.experience),
     user: studioUser(P.findProject(state, state.activeId)),

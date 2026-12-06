@@ -298,6 +298,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
   // v3.120 Studio experience: its sidebar's sessions (running and recent per project) and opening one
   studio: {
     sessions: () => ipcRenderer.invoke('studio:sessions'),                        // { experience, user: { name, email, account }, projects: StudioProject[] } | null
+    setSessionPin: (entry, pin) => ipcRenderer.invoke('studio:setSessionPin', entry, pin),   // pin / unpin a session ({ sessionId, projectId, title }) → { ok }
     renameSession: (sessionId, name) => ipcRenderer.invoke('studio:renameSession', sessionId, name),   // v3.157 custom session name, '' clears it → { ok, name }
     stopTasks: (projectId, ptyId) => ipcRenderer.invoke('studio:stopTasks', projectId, ptyId),   // { ok, stopped }: ptyId omitted = every running task of the project
     runningCount: (projectId) => ipcRenderer.invoke('studio:runningCount', projectId),   // busy turns + running workers of the project

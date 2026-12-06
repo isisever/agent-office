@@ -6,7 +6,8 @@
 const EXPERIENCES = ['office', 'studio'];
 const ASLEEP_CLOSE_MS = 24 * 60 * 60 * 1000;   // a Studio session asleep longer than this closes (it stays in Recent)
 const RECENT_MAX = 50;                          // recent sessions kept in state.json, all projects together
-const RECENT_PER_PROJECT = 10;                  // recent sessions listed per project
+const RECENT_PER_PROJECT = 10;                  // closed sessions listed per project (recent ones: RECENT_LISTED)
+const RECENT_LISTED = 50;                       // recent sessions sent per project; the sidebar pages them (chat.js SESSIONS_MAX reads at most 50)
 const MAIN_TAB = 1;                             // a project's main tab (src/projects.js); its pty id is the project id
 const SID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/;
 
@@ -203,7 +204,7 @@ function memberFieldsOf(m) {
 
 /**
  * What the Studio sidebar lists: per project, its running sessions (the main tab first, then the tabs by number; a
- * plain shell tab is no session) and its recent ones (newest first, at most RECENT_PER_PROJECT). Asleep sessions are
+ * plain shell tab is no session) and its recent ones (newest first, at most RECENT_LISTED; the sidebar shows a page and pages the rest with "Show more"; closed ones: RECENT_PER_PROJECT). Asleep sessions are
  * running ones that will start again when shown.
  * accountOf(project) → the label of the Claude account the project runs on (A.accountOf, the Office's account name);
  * only the label is listed, never a token or a config folder.
@@ -241,7 +242,7 @@ function listSessions({ projects, status, recent, activeId = null, staff = [], a
     })(new Set()));
     const mineRec = rec.filter((r) => r.projectId === p.id).sort((a, b) => b.at - a.at);
     const shape = (r) => ({ sessionId: r.sessionId, title: names[r.sessionId] || r.title || baseName(r.dir) || p.name, at: r.at, ...(r.staffId ? memberFieldsOf(memberOf(r.staffId)) : {}) });
-    const recentHere = mineRec.filter((r) => r.closed !== true).slice(0, RECENT_PER_PROJECT).map(shape);
+    const recentHere = mineRec.filter((r) => r.closed !== true).slice(0, RECENT_LISTED).map(shape);
     const closedHere = mineRec.filter((r) => r.closed === true).slice(0, RECENT_PER_PROJECT).map(shape);
     const label = accountOf(p);
     const account = typeof label === 'string' ? label.trim().slice(0, 80) : '';
@@ -257,7 +258,7 @@ function listSessions({ projects, status, recent, activeId = null, staff = [], a
  * @param {{ id: string, title?: string, prompt?: string, headless?: boolean, at: number }[]} history
  * @param {{ limit?: number, exclude?: Iterable<string>, names?: Record<string, string>, known?: Iterable<string> }} [o]
  */
-function mergeRecent(kept, history, { limit = RECENT_PER_PROJECT, exclude = [], names = {}, known = [] } = {}) {
+function mergeRecent(kept, history, { limit = RECENT_LISTED, exclude = [], names = {}, known = [] } = {}) {
   const skip = new Set(exclude);
   const mine = new Set(known);   // sessions the app opened or the person named: a headless transcript is listed only for these
   const seen = new Set();
@@ -394,6 +395,6 @@ module.exports = {
   entersBypass,
   managerAnswers, restartPickArgs,
   guiSessionId, mergeRecent,
-  EXPERIENCES, ASLEEP_CLOSE_MS, RECENT_MAX, RECENT_PER_PROJECT,
+  EXPERIENCES, ASLEEP_CLOSE_MS, RECENT_MAX, RECENT_PER_PROJECT, RECENT_LISTED,
   normalizeExperience, validSessionId, normalizeRecent, addRecent, dropRecent, trackAsleep, dueToClose, sweepStep, closable, prefsPatch, idleMoveTarget, tabTitle, closedEntry, claimSession, listSessions, accountDisplayName, modeLock, settingAllowed, leavesBypass, turnsAutoApproveOn, guiStartModeArgs, guiAutoUpgrade, autoApproveAfterSet, modelListPending,
 };
