@@ -8,7 +8,7 @@
       ["OS=='mac'", {
         "xcode_settings": { "OTHER_LDFLAGS": ["-framework ApplicationServices", "-framework CoreGraphics"], "MACOSX_DEPLOYMENT_TARGET": "11.0" }
       }],
-      ["OS=='win'", { "libraries": ["user32.lib"], "msvs_settings": { "VCCLCompilerTool": { "ExceptionHandling": 0 } } }]
+      ["OS=='win'", { "libraries": ["user32.lib", "advapi32.lib"], "msvs_settings": { "VCCLCompilerTool": { "ExceptionHandling": 0 } } }]
     ]
   }]
 }

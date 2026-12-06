@@ -85,17 +85,21 @@ function createInjector(opts) {
     return true;
   }
 
-  // Windows SendInput failures (the addon returns 0 on success, a Win32 error otherwise; older builds return undefined).
-  // One log line per few seconds, with whether an elevated foreground app is the reason (UIPI).
+  // Windows: a failed SendInput (the addon returns 0 on success, a Win32 error otherwise; older builds return undefined) and,
+  // on every button-down, an elevated foreground window (UIPI drops our input there with no error at all). Both are logged,
+  // at most one line per FAIL_LOG_MS.
   let lastFail = 0;
-  function noteResult(r, what) {
-    if (typeof r !== 'number' || r === 0) return;
+  const elevatedForeground = () => { try { return !!(native.foregroundElevated && native.foregroundElevated()); } catch { return false; } };
+  function noteResult(r, what, isButtonDown) {
+    const failed = typeof r === 'number' && r !== 0;
+    if (!failed && !isButtonDown) return;
+    const elevated = elevatedForeground();
+    if (!failed && !elevated) return;
     const now = Date.now();
     if (now - lastFail < FAIL_LOG_MS) return;
     lastFail = now;
-    let elevatedForeground = false;
-    try { elevatedForeground = !!(native.foregroundElevated && native.foregroundElevated()); } catch { /* best effort */ }
-    dbg('input-failed', { what, err: r, elevatedForeground });
+    if (failed) dbg('input-failed', { what, err: r, elevatedForeground: elevated });
+    else dbg('input-maybe-blocked', { what, elevatedForeground: true });
   }
 
   function handle(e) {
@@ -121,7 +125,7 @@ function createInjector(opts) {
             clicks = { t: now, b: e.b, n: clicks.b === e.b && near && now - clicks.t < 500 ? clicks.n + 1 : 1, x: pos.x, y: pos.y };
             held.add(e.b);
           } else held.delete(e.b);
-          noteResult(native.button(e.b, !!e.down, pos.x, pos.y, clicks.n), 'button');
+          noteResult(native.button(e.b, !!e.down, pos.x, pos.y, clicks.n), 'button', !!e.down);
           return true;
         }
         case 'wheel': noteResult(native.wheel(Math.sign(e.dx) * Math.min(Math.ceil(Math.abs(e.dx) / 40), 20), -Math.sign(e.dy) * Math.min(Math.ceil(Math.abs(e.dy) / 40), 20)), 'wheel'); return true;

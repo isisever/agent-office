@@ -31,8 +31,9 @@ static void Post(CGEventRef e) { if (!e) return; CGEventSetFlags(e, g_flags); CG
 #endif
 
 #ifdef _WIN32
-// Sends n INPUT records. Returns 0 on success, else the Win32 error (5 = access denied, e.g. UIPI: the foreground window is
-// elevated and this process is not; 0xFFFFFFFF-style failures map to 1). JS treats undefined (older builds) as success.
+// Sends n INPUT records. Returns 0 on success, else the Win32 error (or 1 when none is set). NOTE: UIPI (an elevated or
+// higher-integrity foreground window) does NOT show up here: SendInput still reports success and the event is dropped
+// silently. Use foregroundElevated() to detect that case. JS treats undefined (older builds) as success.
 static Napi::Value Send(const Napi::CallbackInfo& i, INPUT* in, UINT n) {
   SetLastError(0);
   UINT sent = SendInput(n, in, sizeof(INPUT));
@@ -159,22 +160,37 @@ static Napi::Value Text(const Napi::CallbackInfo& i) {
   return i.Env().Undefined();
 }
 
-// foregroundElevated(): Windows only. true when the foreground window belongs to an elevated process while we are not
-// (Windows blocks our SendInput to it); false otherwise or when it cannot be told.
+// foregroundElevated(): Windows only. true when the foreground window's process has a higher integrity level than ours
+// (or cannot be opened/read because access is denied), i.e. Windows (UIPI) drops our SendInput to it. false otherwise.
 static Napi::Value ForegroundElevated(const Napi::CallbackInfo& i) {
   bool r = false;
 #ifdef _WIN32
-  auto elevated = [](HANDLE proc) {
-    HANDLE tok = NULL; TOKEN_ELEVATION el = {}; DWORD len = 0; bool e = false;
-    if (OpenProcessToken(proc, TOKEN_QUERY, &tok)) { if (GetTokenInformation(tok, TokenElevation, &el, sizeof(el), &len)) e = el.TokenIsElevated != 0; CloseHandle(tok); }
-    return e;
+  // Integrity RID of a process token, or -1 when it cannot be read; *denied is set on ERROR_ACCESS_DENIED.
+  auto integrity = [](HANDLE proc, bool* denied) -> long {
+    HANDLE tok = NULL; long rid = -1;
+    if (!OpenProcessToken(proc, TOKEN_QUERY, &tok)) { if (GetLastError() == ERROR_ACCESS_DENIED) *denied = true; return -1; }
+    DWORD len = 0; GetTokenInformation(tok, TokenIntegrityLevel, NULL, 0, &len);
+    if (len) {
+      std::vector<BYTE> buf(len);
+      if (GetTokenInformation(tok, TokenIntegrityLevel, buf.data(), len, &len)) {
+        PSID sid = ((TOKEN_MANDATORY_LABEL*)buf.data())->Label.Sid;
+        rid = (long)*GetSidSubAuthority(sid, (DWORD)(*GetSidSubAuthorityCount(sid) - 1));
+      }
+    }
+    CloseHandle(tok);
+    return rid;
   };
   HWND w = GetForegroundWindow(); DWORD pid = 0;
   if (w) GetWindowThreadProcessId(w, &pid);
   if (pid) {
+    bool denied = false;
     HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (h) { r = elevated(h) && !elevated(GetCurrentProcess()); CloseHandle(h); }
-    else r = GetLastError() == ERROR_ACCESS_DENIED;   // cannot even open it: it is a higher integrity process
+    if (!h) r = GetLastError() == ERROR_ACCESS_DENIED;   // cannot even open it: a higher integrity process
+    else {
+      long fg = integrity(h, &denied), mine = integrity(GetCurrentProcess(), &denied);
+      r = denied || (fg >= 0 && mine >= 0 && fg > mine);
+      CloseHandle(h);
+    }
   }
 #endif
   return Napi::Boolean::New(i.Env(), r);

@@ -179,3 +179,12 @@ test('SendInput failures are logged once per window with the elevated-foreground
   old.handle({ k: 'move', x: 1, y: 1 });
   assert.strictEqual(quiet.filter((e) => e === 'input-failed').length, 0);
 });
+
+test('a button-down with an elevated foreground window logs input-maybe-blocked even when SendInput succeeded (UIPI), throttled', () => {
+  const logs = [];
+  const native = { move() { return 0; }, button() { return 0; }, wheel() {}, key() {}, text() {}, setFlags() {}, foregroundElevated: () => true };
+  const inj = createInjector({ native, platform: 'win32', getDisplay: () => ({ x: 0, y: 0, w: 100, h: 100 }), log: (ev, f) => logs.push([ev, f]), limiter: { take: () => true } });
+  inj.handle({ k: 'move', x: 1, y: 1 });
+  inj.handle({ k: 'button', b: 0, down: true }); inj.handle({ k: 'button', b: 0, down: false }); inj.handle({ k: 'button', b: 0, down: true });
+  assert.deepStrictEqual(logs.filter((l) => l[0] === 'input-maybe-blocked'), [['input-maybe-blocked', { what: 'button', elevatedForeground: true }]]);
+});
