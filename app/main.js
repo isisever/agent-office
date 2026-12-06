@@ -7273,6 +7273,13 @@ ipcMain.handle('chat:pick', async (_e, id, wantImages, kind) => {
 });
 // The person typed in the chat: typed into the tab like a prompt (an HQ request is minted as if typed in its terminal).
 ipcMain.handle('chat:send', (_e, id, text, images, opts) => chatSend(id, text, images, opts));
+// The account a chat tab (project tab or HQ) runs on, so an expired login is renewed for that account and never Default's by accident.
+ipcMain.handle('chat:account', (_e, id) => {
+  const r = P.resolvePty(state, String(id));
+  if (!r || r.tab?.shell || P.engineOf(r.project) !== 'claude') return null;
+  const a = A.accountOf(state, r.project);
+  return a ? { id: a.id, label: a.label || a.id } : null;
+});
 /** The body of chat:send, shared with a phone's ctl-send. */
 function chatSend(id, text, images, opts) {
   id = String(id);

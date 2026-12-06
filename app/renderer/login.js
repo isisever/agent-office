@@ -43,6 +43,7 @@ export function mountLogin(parent, { getTheme = () => ({}), onClose = () => {} }
     const extDone = c.ext && code === 0;
     if (extDone || auth?.state === 'in') {
       c.closing = true;
+      window.dispatchEvent(new CustomEvent('ao:login-done', { detail: { accountId: c.id } }));
       clearTimers(c);
       c.retry.hidden = true;
       setStatus(() => (extDone ? done() : `${done()} · ${auth?.email || t('login.loggedIn')}`), 'ok');
@@ -135,6 +136,7 @@ export function mountLogin(parent, { getTheme = () => ({}), onClose = () => {} }
       c.term.destroy();
     }
     c.root.remove();
+    window.dispatchEvent(new CustomEvent('ao:login-closed', { detail: { accountId: c.id } }));
     onClose();
   }
 
