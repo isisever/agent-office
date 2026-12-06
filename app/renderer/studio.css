@@ -2099,3 +2099,7 @@ body.studio .chat-row .voice-orb:focus-visible { outline: 2px solid var(--st-acc
 .st-set-range { width: 160px; }
 /* the spoken line of a voice reply: a subtle quote above the reply text */
 body.studio .chat-say { margin: 0 0 8px; padding: 0 0 0 10px; border-left: 2px solid var(--st-line, rgba(127,127,127,.35)); color: var(--st-dim, rgba(127,127,127,.9)); font-style: italic; font-size: .92em; line-height: 1.5; }
+/* pinned sessions inside the Pinned section (renderer/studio.js pinnedSessionRows): not nested, so no project indent */
+body.studio #studio-sidebar .st-pinned { padding-left: 8px; gap: 8px; }
+body.studio #studio-sidebar .st-pinned .st-pin-mark { flex: 0 0 auto; display: grid; place-items: center; color: var(--st-faint); }
+body.studio #studio-sidebar .st-pinned .st-acct { flex: 0 1 auto; max-width: 35%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

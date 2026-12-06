@@ -91,7 +91,8 @@ function normalizeState(raw, { id = newId } = {}) {
   const gc = PG.pruneGroupColors({ projects, remoteGroups: cleanRemoteGroups(r.remoteGroups), groupColors: PG.cleanGroupColors(r.groupColors) }).groupColors;   // v3.182
   const rg = cleanRemoteGroups(r.remoteGroups);   // v3.183
   const pinned = PIN.prunePinned({ projects, pinned: r.pinned }).pinned;
-  return { projects, accounts, activeId, ...(pinned ? { pinned } : {}), ...(rg && Object.keys(rg).length ? { remoteGroups: rg } : {}), ...(gc && Object.keys(gc).length ? { groupColors: gc } : {}) };
+  const sessionPins = PIN.pruneSessionPins({ projects, sessionPins: r.sessionPins }).sessionPins;
+  return { projects, accounts, activeId, ...(pinned ? { pinned } : {}), ...(sessionPins ? { sessionPins } : {}), ...(rg && Object.keys(rg).length ? { remoteGroups: rg } : {}), ...(gc && Object.keys(gc).length ? { groupColors: gc } : {}) };
 }
 
 // --- v3.86 project groups: a name the person gives, one line, ≤ 40 characters (the same rule as project-groups.mjs)
@@ -848,7 +849,7 @@ function stateFile(prev, state) {
   const { lastProject, ...rest } = prev && typeof prev === 'object' ? prev : {};
   const out = { ...rest, ...state };
   // v3.183 an emptied map is omitted from the state: say so explicitly, or the old one would come back from the file
-  for (const k of ['remoteGroups', 'groupColors', 'pinned', 'vpnConsent', 'vpnConsentMac', 'vpnMfa', 'vpnMfaMac', 'authenticator', 'authenticatorMac']) if (state && !(k in state)) out[k] = undefined;
+  for (const k of ['remoteGroups', 'groupColors', 'pinned', 'sessionPins', 'vpnConsent', 'vpnConsentMac', 'vpnMfa', 'vpnMfaMac', 'authenticator', 'authenticatorMac']) if (state && !(k in state)) out[k] = undefined;
   for (const k of ['mcpServers']) if (Array.isArray(out[k])) {
     out[k] = out[k].map(({ id, name, type, url, scope, held }) => ({ id, name, type, url, scope, ...(held ? { held } : {}) }));
   }
@@ -889,7 +890,7 @@ module.exports = {
   historyDir,
   MAIN_TAB, normalizeTabs, tabsOf, tabPtyId, parsePtyId, ptyIdsOf, allPtyIdsOf, tabDir, resolvePty, followsProjectAccount,
   nextTabNumber, worktreeRoot, worktreeBranch, worktreeDir, addTab, removeTab, sessionAliases, projectPlaces,
-  setParallel, desksOf, deskOf, setDeskSession, setGroup, setRemoteGroup, dropMachineGroups, cleanRemoteGroups, setGroupColor: PG.setGroupColor, setPinned: PIN.setPinned, reorderProjects, renameGroup, renameProject, nameTaken, cleanName, NAME_MAX,
+  setParallel, desksOf, deskOf, setDeskSession, setGroup, setRemoteGroup, dropMachineGroups, cleanRemoteGroups, setGroupColor: PG.setGroupColor, setPinned: PIN.setPinned, setSessionPin: PIN.setSessionPin, reorderProjects, renameGroup, renameProject, nameTaken, cleanName, NAME_MAX,
   newId, projectName, findProject, setHqDir, hqProject, isHqId,
   /** state.hq (v3.46) normalized next to the rest */
   normalizeState: (raw, o) => ({ ...normalizeState(raw, o), hq: HQ.normalizeHq(raw?.hq), routines: ROUT.normalizeRoutines(raw?.routines), routinesCfg: ROUT.normalizeCfg(raw?.routinesCfg) }), findByDir,

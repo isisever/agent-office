@@ -6970,6 +6970,14 @@ ipcMain.handle('projects:setPinned', (_e, id, pin) => {
   broadcast();
   return { ok: true };
 });
+ipcMain.handle('studio:setSessionPin', (e, entry, pin) => {
+  if (!fromWin(e) || !entry || typeof entry !== 'object') return { ok: false };
+  const e2 = { sessionId: String(entry.sessionId || ''), projectId: String(entry.projectId || ''), title: String(entry.title || '') };
+  if (!e2.sessionId || (pin && !P.findProject(state, e2.projectId))) return { ok: false };
+  commit(P.setSessionPin(state, e2, Boolean(pin)));
+  broadcast();
+  return { ok: true };
+});
 ipcMain.handle('projects:menu', (_e, id) => {
   const p = P.findProject(state, id);
   if (!p || !win) return;
@@ -8764,6 +8772,7 @@ ipcMain.handle('studio:sessions', (e) => {
   const projects = state.projects.filter((p) => !p.hq).map((p) => ({ id: p.id, name: p.name, group: p.group || '', dir: p.dir, engine: P.engineOf(p), tabs: P.tabsOf(p) }));
   return {
     pinned: state.pinned || [],   // Studio pinned projects (state.pinned: project ids, pin order)
+    sessionPins: state.sessionPins || [],   // Studio pinned sessions (state.sessionPins: { sessionId, projectId, title }, newest first)
     groupColors: state.groupColors || {},   // v3.182 per-group color ids (state.groupColors)
     experience: STU.normalizeExperience(state.experience),
     user: studioUser(P.findProject(state, state.activeId)),

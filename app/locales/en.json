@@ -11,6 +11,7 @@
     "pin": "Pin",
     "unpin": "Unpin",
     "pinFailed": "Could not change the pin.",
+    "pinGone": "This pinned session can no longer be opened. Unpin it from its menu.",
     "pinned": "Pinned",
     "wakeNow": "Wake",
     "sleepRefused": "Cannot sleep now: {reason}",

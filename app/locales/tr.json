@@ -11,6 +11,7 @@
     "pin": "Sabitle",
     "unpin": "Sabitlemeyi kaldır",
     "pinFailed": "Sabitleme değiştirilemedi.",
+    "pinGone": "Sabitlenen bu oturum artık açılamıyor. Menüsünden sabitlemeyi kaldırın.",
     "pinned": "Sabitlenenler",
     "wakeNow": "Uyandır",
     "sleepRefused": "Şu an uyutulamaz: {reason}",

@@ -11,6 +11,7 @@ import { trackNeedsFade } from '../src/project-groups.mjs';
 import { GROUP_COLORS, groupCss } from '../src/project-groups.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
 import { groupRollup, groupToReveal } from '../src/studio-rollup.mjs';
+import { pinnedRows, isPinned } from '../src/studio-pins.mjs';
 import { studioSections, pinSections, planMove, dropSide, groupNameOf, focusTargetId, GROUP_MAX, dropOnGroup } from '../src/studio-order.mjs';
 import { rdConnectState, rdDenyReason } from '../src/rd-connect.mjs';
 import { icon } from './studio-icons.js';
@@ -352,6 +353,13 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const r = await api.studio.open(projectId, ref).catch(() => null);
     if (r?.ok) { picked = r.projectId; hooks.selectSession(r.projectId, r.n); }
     refresh();
+    return Boolean(r?.ok);
+  }
+  /** A short note at the bottom left that fades after a few seconds (a failed pin, a pin that cannot be opened). */
+  function toast(/** @type {string} */ text) {
+    const note = el('div', { class: 'st-ctx st-sleep-note', role: 'status', style: 'left:16px;bottom:16px;top:auto;padding:8px 12px' }, text);
+    document.body.append(note);
+    setTimeout(() => note.remove(), 4000);
   }
 
   /** A running session's own stop button: the same interrupt as the chat's Stop (src/stop-tasks.js). Only while its turn runs. */
@@ -398,18 +406,26 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const ctx = el('div', { class: 'st-menu st-ctx', role: 'menu', hidden: true });
   document.body.append(ctx);
   const closeCtx = () => { ctx.hidden = true; };
-  function sessionMenu(/** @type {MouseEvent} */ e, /** @type {string} */ key, /** @type {string} */ name, /** @type {string} */ sid, /** @type {string} */ pty) {
+  function sessionMenu(/** @type {MouseEvent} */ e, /** @type {string} */ key, /** @type {string} */ name, /** @type {string} */ sid, /** @type {string} */ pty, /** @type {string} */ projectId = '') {
     e.preventDefault();
     e.stopPropagation();
+    const pinned = isPinned(view.sessionPins, sid);
+    const canPin = Boolean(sid && projectId && api.studio?.setSessionPin);
     ctx.replaceChildren(el('button', { class: 'st-menu-item', role: 'menuitem', type: 'button',
-      onclick: () => { closeCtx(); renaming = { key, value: name, focus: true }; draw(); } }, icon('edit', 14), el('span', { class: 'st-title' }, t('studio.renameSession'))));
+      onclick: () => { closeCtx(); renaming = { key, value: name, focus: true }; draw(); } }, icon('edit', 14), el('span', { class: 'st-title' }, t('studio.renameSession'))),
+    ...(canPin ? [el('button', { class: 'st-menu-item', role: 'menuitem', type: 'button',
+      onclick: () => { closeCtx(); toggleSessionPin({ sessionId: sid, projectId, title: name }, !pinned); } }, icon('pin', 14), el('span', { class: 'st-title' }, pinned ? t('studio.unpin') : t('studio.pin')))] : []));
     ctx.hidden = false;
     ctx.dataset.sid = sid;
     ctx.dataset.pty = pty;
     const r = ctx.getBoundingClientRect();
-    const view = { width: window.innerWidth, height: window.innerHeight };
-    ctx.style.left = `${Math.min(e.clientX, Math.max(8, view.width - r.width - 8))}px`;
-    ctx.style.top = `${Math.min(e.clientY, Math.max(8, view.height - r.height - 8))}px`;
+    const vp = { width: window.innerWidth, height: window.innerHeight };
+    ctx.style.left = `${Math.min(e.clientX, Math.max(8, vp.width - r.width - 8))}px`;
+    ctx.style.top = `${Math.min(e.clientY, Math.max(8, vp.height - r.height - 8))}px`;
+  }
+  /** Pins or unpins a session in main's state (studio:setSessionPin); a refusal shows the same note as a failed project pin. */
+  function toggleSessionPin(/** @type {{ sessionId: string, projectId: string, title: string }} */ entry, /** @type {boolean} */ pin) {
+    Promise.resolve(api.studio?.setSessionPin?.(entry, pin)).then((/** @type {any} */ r) => { if (r && r.ok === false) throw new Error('refused'); }).catch(() => toast(t('studio.pinFailed'))).then(refresh);
   }
   async function saveName(/** @type {string} */ sid, /** @type {string} */ pty, /** @type {string} */ value) {
     const name = renameText(value);
@@ -453,7 +469,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     return el('div', { class: `st-row st-session${active ? ' active' : ''}${rs === 'needs' ? ' st-needs' : ''}${rs === 'asleep' ? ' st-asleep' : ''}`, title: [name, s.label, s.branch, rs === 'asleep' ? t('studio.asleep') : ''].filter(Boolean).join(' · '),
       ...(stateText ? { 'aria-label': rowAria(name, stateText) } : {}),
       onclick: () => { if (renaming?.key !== key) open(g.id, { n: s.n }); },
-      oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, s.title || '', s.sessionId || '', s.ptyId) },
+      oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, s.title || '', s.sessionId || '', s.ptyId, g.id) },
       rs === 'working' ? live : null,
       rs === 'asleep' ? el('span', { class: 'st-moon', 'aria-hidden': 'true' }, icon('moon', 11)) : null,
       titleBlock(titleEl(key, name, s.sessionId || '', s.ptyId), s),
@@ -540,10 +556,24 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       el('span', { class: ok ? 'st-check' : 'st-worker-failed', role: 'img', 'aria-label': t(ok ? 'studio.workerDone' : 'studio.workerFailed') }, ok ? icon('check', 11) : '!'),
       el('span', { class: 'st-title' }, label), el('span', { class: 'st-time' }, rel(d.doneAt)));
   }
+  /** Pinned sessions (state.sessionPins): rows in the Pinned section, after the pinned projects; the session also stays in its project. */
+  function pinnedSessionRows() {
+    return pinnedRows(view.sessionPins, view.projects, { query, untitled: t('studio.untitled') }).map((p) => {
+      const key = `pin:${p.pin.sessionId}`;
+      const active = p.running && Boolean(p.ptyId) && hooks.activePty() === p.ptyId && !rview?.active() && !wview?.active();
+      return el('div', { class: `st-row st-session st-pinned${active ? ' active' : ''}`, title: [p.title, p.projectName].filter(Boolean).join(' · '),
+        onclick: () => { if (renaming?.key !== key) open(p.projectId, p.ref).then((ok) => { if (!ok) toast(t('studio.pinGone')); }); },
+        oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, p.title, p.pin.sessionId, p.ptyId, p.projectId) },
+      el('span', { class: 'st-pin-mark', 'aria-hidden': 'true' }, icon('pin', 12)),
+      titleEl(key, p.title, p.pin.sessionId, p.ptyId),
+      p.projectName ? el('span', { class: 'st-acct' }, p.projectName) : null,
+      p.at ? el('span', { class: 'st-time' }, rel(p.at)) : null);
+    });
+  }
   function recentRow(/** @type {any} */ g, /** @type {any} */ r) {
     const key = `rec:${r.sessionId}`;
     return el('div', { class: 'st-row st-session st-recent', title: `${r.title || ''}\n${new Date(r.at).toLocaleString()}`.trim(), onclick: () => { if (renaming?.key !== key) open(g.id, { sessionId: r.sessionId }); },
-      oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, r.title || '', r.sessionId, '') },
+      oncontextmenu: (/** @type {MouseEvent} */ e) => sessionMenu(e, key, r.title || '', r.sessionId, '', g.id) },
       titleBlock(titleEl(key, displayTitle(r.title, t('studio.pastedText')) || t('studio.untitled'), r.sessionId, ''), r), r.at ? el('span', { class: 'st-time' }, rel(r.at)) : null);
   }
   /** v3.150 One flat project row: caret, name (wraps), small account tag, state, session count, hover "+". Sessions only while expanded. */
@@ -811,11 +841,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       x, y, focusFirst: byKey, onClose: () => { if (byKey) focusProjectHead(g.id); },
       items: [
         { label: t('studio.renameProject'), onSelect: () => { renamingProject = g.id; projectDraft = {}; draw(); } },
-        { label: isPinned ? t('studio.unpin') : t('studio.pin'), onSelect: () => { Promise.resolve(api.projects?.setPinned?.(g.id, !isPinned)).then((/** @type {any} */ r) => { if (r && r.ok === false) throw new Error('refused'); }).catch(() => {
-          const note = el('div', { class: 'st-ctx st-sleep-note', role: 'status', style: 'left:16px;bottom:16px;top:auto;padding:8px 12px' }, t('studio.pinFailed'));
-          document.body.append(note);
-          setTimeout(() => note.remove(), 4000);
-        }).then(refresh).then(() => focusProjectHead(g.id)); } },
+        { label: isPinned ? t('studio.unpin') : t('studio.pin'), onSelect: () => { Promise.resolve(api.projects?.setPinned?.(g.id, !isPinned)).then((/** @type {any} */ r) => { if (r && r.ok === false) throw new Error('refused'); }).catch(() => toast(t('studio.pinFailed'))).then(refresh).then(() => focusProjectHead(g.id)); } },
         { label: t('studio.moveToGroup'), submenu: groupItems },
         ...(accountItems.length ? [{ label: t('studio.changeAccount'), submenu: accountItems }] : []),
         ...(canSleep ? [{ label: main?.isAsleep ? t('studio.wakeNow') : t('studio.sleepNow'), onSelect: () => sleepNow(g.id, main?.isAsleep ? 'wake' : 'sleep') }] : []),
@@ -946,8 +972,10 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       if (name) { closedSect.delete(name); saveClosedSect(); }
       if (name || !query) revealScroll = want;
     }
-    return [heading, ...fresh, ...sections.flatMap((sec) => {
-      if (sec.pinned) return [el('div', { class: 'st-sect-head st-sect-fixed st-sect-pinned' }, el('span', { class: 'st-sect-name' }, t('studio.pinned'))), ...sec.items.map((g) => withMenu(groupEl(g, tags, ''), g))];
+    const pinRows = pinnedSessionRows();   // after the pinned projects, inside the one Pinned section
+    const pinHead = () => el('div', { class: 'st-sect-head st-sect-fixed st-sect-pinned' }, el('span', { class: 'st-sect-name' }, t('studio.pinned')));
+    return [heading, ...fresh, ...(pinRows.length && !sections.some((sec) => sec.pinned) ? [pinHead(), ...pinRows] : []), ...sections.flatMap((sec) => {
+      if (sec.pinned) return [pinHead(), ...sec.items.map((g) => withMenu(groupEl(g, tags, ''), g)), ...pinRows];
       const cards = (!query && sec.name && closedSect.has(sec.name)) ? [] : sec.items.map((g) => (g.remote ? remoteEl(g, sec.color) : withDrag(groupEl(g, tags, sec.color), g)));
       return flat ? cards : [sectionHead(sec), ...cards];
     }), ...(remote.length && !flat ? [el('div', { class: 'st-sect-head st-sect-fixed' }, el('span', { class: 'st-sect-name' }, t('studio.remote.heading')))] : []), ...remote];
