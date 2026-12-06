@@ -6058,6 +6058,7 @@ ipcMain.handle('staff:desks', () => deskStates());
 
 ipcMain.handle('projects:remove', (_e, id) => {
   const p = P.findProject(state, id);
+  if (!P.isRemovable(p)) return;   // HQ and a staff member's personal workspace are not removed here
   if (p && P.projectFilesOf(p)) syncProjectFiles(p, { gone: true }); // our files leave with the project (v3.38)
   if (p) dropProjectServers(p.id); // v3.44: the project's own MCP servers and their tokens go with it
   for (const pid of p ? P.allPtyIdsOf(p) : [id]) {
@@ -7058,6 +7059,8 @@ ipcMain.handle('projects:menu', (_e, id) => {
     },
     { type: 'separator' },
     showFolderItem(p),
+    { type: 'separator' },
+    { label: T('main.deleteProject'), click: () => send('projects:removeStart', p.id) },   // the renderer confirms, then calls projects:remove
     { type: 'separator' },
     { label: T('main.moveSession'), enabled: P.engineOf(p) === 'claude', click: () => exportSession(p.id) },
     ...handoffMenu(p),
@@ -8830,7 +8833,7 @@ function studioHistory(p) {
 }
 ipcMain.handle('studio:sessions', (e) => {
   if (!fromWin(e)) return null;
-  const projects = state.projects.filter((p) => !p.hq).map((p) => ({ id: p.id, name: p.name, group: p.group || '', dir: p.dir, engine: P.engineOf(p), tabs: P.tabsOf(p) }));
+  const projects = state.projects.filter((p) => !p.hq).map((p) => ({ id: p.id, name: p.name, group: p.group || '', dir: p.dir, engine: P.engineOf(p), tabs: P.tabsOf(p), ...(p.staffOwner ? { staffOwner: p.staffOwner } : {}) }));
   return {
     pinned: state.pinned || [],   // Studio pinned projects (state.pinned: project ids, pin order)
     sessionPins: state.sessionPins || [],   // Studio pinned sessions (state.sessionPins: { sessionId, projectId, title }, newest first)

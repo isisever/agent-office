@@ -371,6 +371,11 @@ function addProject(state, dir, { id = newId, accountId = DEFAULT_ID, now = Date
 }
 
 // If the active project is deleted, its neighbor (the next one, else the previous) takes its place.
+/** Whether the user may delete this project row: not HQ, not a staff member's personal workspace, not a remote row. */
+function isRemovable(p) {
+  return Boolean(p) && !p.hq && !p.staffOwner && !p.remote && !p.key;
+}
+
 function removeProject(state, id) {
   const i = state.projects.findIndex((p) => p.id === id);
   if (i < 0) return state;
@@ -894,7 +899,7 @@ module.exports = {
   newId, projectName, findProject, setHqDir, hqProject, isHqId,
   /** state.hq (v3.46) normalized next to the rest */
   normalizeState: (raw, o) => ({ ...normalizeState(raw, o), hq: HQ.normalizeHq(raw?.hq), routines: ROUT.normalizeRoutines(raw?.routines), routinesCfg: ROUT.normalizeCfg(raw?.routinesCfg) }), findByDir,
-  addProject, removeProject, setActive, setProjectAccount, setProjectManager, managerOf, setProjectChrome, chromeOf, chromeArgs,
+  addProject, removeProject, isRemovable, setActive, setProjectAccount, setProjectManager, managerOf, setProjectChrome, chromeOf, chromeArgs,
   BOSS_MODELS, BOSS_MODELS_BY_ENGINE, bossModelValue, setProjectBossModel, bossModelOf, bossModelArgs,
   AGENT_MODELS, setProjectAgentModel, agentModelOf, MODEL_ORDER, limitModelOf, fallbackModelOf, setProjectLimitModel, CUSTOM_MODEL_RE, customModelValue,
   CONTEXT_CAPS, CONTEXT_CAP_DEFAULT, setProjectContextCap, contextCapOf, effectiveContextCap, AGENT_MODEL_DEFAULT, effectiveAgentModel,
