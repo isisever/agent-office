@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createPointerCoalescer } = require('../renderer/rd-pointer.js');
+const { createPointerCoalescer, scheduleFrame } = require('../renderer/rd-pointer.js');
 const { captureParams } = require('../src/rd-host.js');
 
 const APP = path.join(__dirname, '..');
@@ -85,4 +85,11 @@ test('viewer retries the keyframe request while waiting for one, and logs stats 
   assert.match(src, /if \(needKey && !key\) \{ requestKeyframe\(\); return; \}/);
   assert.match(src, /if \(s\.moves \|\| s\.other \|\| dropped \|\| kfReqs \|\| chunksIn > 4\) rdLog\('stats'/);
   assert.match(src, /kfGate\.request\(\)/);   // the retry goes through the backed-off gate
+});
+
+test('scheduleFrame falls back to the timer when no animation frame comes (window in the background) and runs once', () => {
+  let n = 0, timer = null, frame = null;
+  scheduleFrame(() => n++, (f) => { frame = f; }, (f) => { timer = f; });
+  timer(); assert.strictEqual(n, 1);
+  frame(); assert.strictEqual(n, 1);
 });

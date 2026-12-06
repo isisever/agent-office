@@ -11,7 +11,7 @@ const RENDERER = path.join(__dirname, '..', 'renderer');
 /** @returns {Promise<{ close(): void, win: any, showError(stage: string, detail?: string): void, hadVideo(): boolean }>} */
 async function openViewer({ stream, electron, title, onClosed, hostOs, sync = true, clip = true, strings = {}, log = /** @type {(...a: any[]) => void} */ (() => {}), noVideoMs, onNoVideo, onFatal, onEarlyClose }) {
   const { BrowserWindow, ipcMain } = electron;
-  const win = new BrowserWindow({ width: 1280, height: 760, title, backgroundColor: '#000', webPreferences: { preload: path.join(RENDERER, 'rd-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
+  const win = new BrowserWindow({ width: 1280, height: 760, title, backgroundColor: '#000', acceptFirstMouse: true, webPreferences: { backgroundThrottling: false, preload: path.join(RENDERER, 'rd-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
   const wid = win.webContents.id;
   let closed = false; let errorShown = false; let haveVideo = false; let hostReason = null;
   const toPage = (ch, ...a) => { try { if (!win.isDestroyed()) win.webContents.send(ch, ...a); } catch { /* window gone */ } };
