@@ -42,12 +42,19 @@ export function shouldStartRelogin(item, guard, accountId) {
   return true;
 }
 
+/** Clock skew allowed between the transcript's timestamps and the chat view's mount time. */
+export const LIVE_SKEW_MS = 5000;
+
 /**
- * Should this chat item start a sign-in? Only a live (arrived after the chat's first poll) error that matches, that the
- * session has not moved past, and whose account is not already signed in. History never triggers.
- * @param {{ kind?: string, text?: string }} item
- * @param {{ live: boolean, superseded?: boolean, authState?: string }} ctx
+ * Should this chat item start a sign-in? Only an error that matches, that the session has not moved past, and that
+ * happened after this chat view mounted (item.at, ms; a missing time is history) and after its first poll finished.
+ * The time decides, not the batch: a new session's first read is flagged `reset` yet holds the real error, while an
+ * old page loaded later (loadOlder) holds only errors from before the mount. The account's 'in' state is not used:
+ * `claude auth status` reports a stored but expired login as signed in.
+ * @param {{ kind?: string, text?: string, at?: number }} item
+ * @param {{ firstPollDone: boolean, mountedAt: number, superseded?: boolean, skewMs?: number }} ctx
  */
-export function shouldTriggerRelogin(item, { live, superseded = false, authState = '' }) {
-  return Boolean(live) && !superseded && authState !== 'in' && item?.kind === 'error' && isAuthExpiredError(item.text);
+export function shouldTriggerRelogin(item, { firstPollDone, mountedAt, superseded = false, skewMs = LIVE_SKEW_MS }) {
+  if (!firstPollDone || superseded || item?.kind !== 'error' || !isAuthExpiredError(item.text)) return false;
+  return Number.isFinite(item.at) && item.at > 0 && item.at >= mountedAt - skewMs;
 }

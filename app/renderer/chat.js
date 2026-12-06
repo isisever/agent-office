@@ -570,16 +570,13 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     api.chat.account(ptyId).then(async (a) => {
       if (!a) { row.remove(); window.removeEventListener('ao:login-done', onDone); return; }
       acct = a;
-      let authState = '';
-      try { authState = (await api.accounts.list()).find((/** @type {any} */ x) => x.id === a.id)?.auth?.state || ''; } catch { /* unknown: treated as not signed in */ }
-      if (authState === 'in') { row.remove(); window.removeEventListener('ao:login-done', onDone); return; }   // already signed in again
       text.textContent = t('chat.reloginNotice', { account: a.label });
       if (shouldStartRelogin(it, reloginGuard, a.id)) open();
     }).catch((e) => console.error(e));
     return row;
   }
-  /** @param {boolean} [live] the batch arrived after the first poll (never history, a reset re-read or older pages) @param {boolean} [older] a loadOlder page */
-  function append(items, live = false, older = false) {
+  /** @param {boolean} [older] a loadOlder page (never starts a sign-in; its errors predate the mount anyway) */
+  function append(items, older = false) {
     if (!items.length) return;
     const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
     const frag = document.createDocumentFragment();
@@ -610,7 +607,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       if (!older && it.kind === 'user' && typeof it.text === 'string' && it.text.trim()) lastUserText = it.text;
       if (n) frag.append(n);
       const movedOn = gone.has(String(it.key)) || items.slice(items.indexOf(it) + 1).some((x) => x.kind === 'assistant');
-      if (n && !source && api.chat.account && shouldTriggerRelogin(it, { live, superseded: movedOn })) frag.append(reloginNotice(it, lastUserText));
+      if (n && !older && !source && api.chat.account && shouldTriggerRelogin(it, { firstPollDone, mountedAt, superseded: movedOn })) frag.append(reloginNotice(it, lastUserText));
     }
     for (const row of /** @type {NodeListOf<HTMLElement>} */ (list.querySelectorAll('.chat-msg.error'))) if (gone.has(row.dataset.key)) markSuperseded(row);
     for (const row of /** @type {NodeListOf<HTMLElement>} */ (frag.querySelectorAll('.chat-msg.error'))) if (gone.has(row.dataset.key)) markSuperseded(row);
@@ -853,7 +850,8 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     if (live.textContent !== txt) live.textContent = txt;
   }
 
-  let firstPollDone = false;   // items read after the first poll are live; the first read, resets and older pages are history
+  const mountedAt = Date.now();   // an error is live only if it happened after this (see shouldTriggerRelogin)
+  let firstPollDone = false;      // set once the first catch-up has drained
   async function poll() {
     if (!shown || reading) return;
     reading = true;
@@ -864,12 +862,12 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
         if (r.reset || r.sid !== sid) { clear(); pagedBack = false; head = source ? 0 : Number(r.head) || 0; syncOlder(); }
         sid = r.sid;
         cursor = r.cursor;
-        append(r.items || [], firstPollDone && !r.reset);
+        append(r.items || []);
         setGui(r.gui || null);
-        if (!r.more || !shown) break;
+        if (!r.more) { firstPollDone = true; break; }
+        if (!shown) break;
       }
       empty.hidden = list.childElementCount > 0;
-      firstPollDone = true;
     } catch (e) { console.error(e); } finally { reading = false; }
     // v3.115 the sub-agents every AGENTS_MS (a folder listing), the open one's conversation with every read
     if (Date.now() - agentsAt >= AGENTS_MS) readAgents();
@@ -887,7 +885,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       const items = (r.items || []).filter((it) => !(it.kind === 'user' && it.key !== undefined && seenUserKeys.has(String(it.key))));
       const prevH = list.scrollHeight, prevTop = list.scrollTop;
       const before = new Set(list.children);
-      append(items, false, true);   // appended at the end (or before pending), moved to the top below
+      append(items, true);   // appended at the end (or before pending), moved to the top below
       const added = [...list.children].filter((n) => !before.has(n) && n !== streamEl);
       const frag = document.createDocumentFragment();
       for (const n of added) frag.append(n);

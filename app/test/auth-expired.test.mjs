@@ -27,11 +27,17 @@ test('matches /login, invalid key and revoked token errors', () => {
   for (const s of ['Please run /login', 'Invalid API key · Please run /login', 'OAuth token has been revoked', 'Your OAuth token was revoked'])
     assert.equal(isAuthExpiredError(s), true, s);
 });
-test('replay rule: only live, current, signed-out errors trigger', () => {
-  const err = { kind: 'error', text: REAL };
-  assert.equal(shouldTriggerRelogin(err, { live: true }), true);
-  assert.equal(shouldTriggerRelogin(err, { live: false }), false);
-  assert.equal(shouldTriggerRelogin(err, { live: true, superseded: true }), false);
-  assert.equal(shouldTriggerRelogin(err, { live: true, authState: 'in' }), false);
-  assert.equal(shouldTriggerRelogin({ kind: 'assistant', text: REAL }, { live: true }), false);
+test('time rule: only errors after the mount, after the first poll, not superseded', () => {
+  const T = 1_000_000;
+  const err = (at) => ({ kind: 'error', text: REAL, at });
+  const ctx = { firstPollDone: true, mountedAt: T };
+  assert.equal(shouldTriggerRelogin(err(T + 10), ctx), true);
+  assert.equal(shouldTriggerRelogin(err(T - 1000), ctx), true, 'within the skew');
+  assert.equal(shouldTriggerRelogin(err(T - 60_000), ctx), false, 'before the mount, even after the first poll');
+  assert.equal(shouldTriggerRelogin(err(0), ctx), false, 'no time means history');
+  assert.equal(shouldTriggerRelogin({ kind: 'error', text: REAL }, ctx), false);
+  assert.equal(shouldTriggerRelogin(err(T + 10), { ...ctx, firstPollDone: false }), false);
+  assert.equal(shouldTriggerRelogin(err(T + 10), { ...ctx, superseded: true }), false);
+  assert.equal(shouldTriggerRelogin({ kind: 'assistant', text: REAL, at: T + 10 }, ctx), false);
+  assert.equal(shouldTriggerRelogin(err(T - 6000), { ...ctx, skewMs: 10_000 }), true);
 });
