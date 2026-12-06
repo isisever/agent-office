@@ -20,6 +20,14 @@
       takeStats() { const s = { ...stats }; stats.moves = stats.sent = stats.other = 0; return s; },
     };
   }
+  /**
+   * Runs fn once on the next animation frame, or after fallbackMs when no frame comes (requestAnimationFrame is paused for
+   * a window that is not frontmost/visible, which would freeze every pointer move). Whichever fires first wins.
+   */
+  function scheduleFrame(fn, raf, timeout, fallbackMs = 16) {
+    let done = false; const run = () => { if (done) return; done = true; fn(); };
+    raf(run); timeout(run, fallbackMs);
+  }
   /** H.264 codec string for the baseline fallback, with a level that fits w x h at fps (3.1 = 720p30, 4.0 = 1080p30, 4.2 = 1080p60). */
   function h264BaselineCodec(w, h, fps) {
     const rate = Math.ceil(w / 16) * Math.ceil(h / 16) * fps;   // macroblocks per second
@@ -49,5 +57,5 @@
     };
   }
   /* global module */
-  if (typeof module !== 'undefined' && module.exports) module.exports = { createPointerCoalescer, h264BaselineCodec, createKeyframeGate }; else root.rdPointer = { createPointerCoalescer, h264BaselineCodec, createKeyframeGate };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { scheduleFrame, createPointerCoalescer, h264BaselineCodec, createKeyframeGate }; else root.rdPointer = { scheduleFrame, createPointerCoalescer, h264BaselineCodec, createKeyframeGate };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -167,3 +167,24 @@ test('createClipSync copes with an async readText (Promise) and never sends a no
   const bad = createClipSync({ clipboard: { readText: () => ({}) }, sendText: (t) => sent.push(t) });
   assert.doesNotThrow(() => { bad.start(); bad.stop(); });
 });
+
+test('SendInput failures are logged once per window with the elevated-foreground hint; old builds (undefined) stay silent', () => {
+  const logs = [];
+  const native = { ...fakeNative(), move: () => 5, foregroundElevated: () => true };
+  const inj = createInjector({ native, platform: 'win32', getDisplay: () => ({ x: 0, y: 0, w: 100, h: 100 }), log: (ev, f) => logs.push([ev, f]), limiter: { take: () => true } });
+  inj.handle({ k: 'move', x: 1, y: 1 }); inj.handle({ k: 'move', x: 2, y: 2 });
+  assert.deepStrictEqual(logs.filter((l) => l[0] === 'input-failed'), [['input-failed', { what: 'move', err: 5, elevatedForeground: true }]]);
+  const quiet = [];
+  const old = createInjector({ native: { move() {}, button() {}, wheel() {}, key() {}, text() {}, setFlags() {} }, platform: 'win32', getDisplay: () => ({ x: 0, y: 0, w: 100, h: 100 }), log: (ev) => quiet.push(ev), limiter: { take: () => true } });
+  old.handle({ k: 'move', x: 1, y: 1 });
+  assert.strictEqual(quiet.filter((e) => e === 'input-failed').length, 0);
+});
+
+test('a button-down with an elevated foreground window logs input-maybe-blocked even when SendInput succeeded (UIPI), throttled', () => {
+  const logs = [];
+  const native = { move() { return 0; }, button() { return 0; }, wheel() {}, key() {}, text() {}, setFlags() {}, foregroundElevated: () => true };
+  const inj = createInjector({ native, platform: 'win32', getDisplay: () => ({ x: 0, y: 0, w: 100, h: 100 }), log: (ev, f) => logs.push([ev, f]), limiter: { take: () => true } });
+  inj.handle({ k: 'move', x: 1, y: 1 });
+  inj.handle({ k: 'button', b: 0, down: true }); inj.handle({ k: 'button', b: 0, down: false }); inj.handle({ k: 'button', b: 0, down: true });
+  assert.deepStrictEqual(logs.filter((l) => l[0] === 'input-maybe-blocked'), [['input-maybe-blocked', { what: 'button', elevatedForeground: true }]]);
+});

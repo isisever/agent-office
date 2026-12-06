@@ -30,6 +30,19 @@ static CGEventFlags g_flags = (CGEventFlags)0;
 static void Post(CGEventRef e) { if (!e) return; CGEventSetFlags(e, g_flags); CGEventPost(kCGHIDEventTap, e); CFRelease(e); }
 #endif
 
+#ifdef _WIN32
+// Sends n INPUT records. Returns 0 on success, else the Win32 error (or 1 when none is set). NOTE: UIPI (an elevated or
+// higher-integrity foreground window) does NOT show up here: SendInput still reports success and the event is dropped
+// silently. Use foregroundElevated() to detect that case. JS treats undefined (older builds) as success.
+static Napi::Value Send(const Napi::CallbackInfo& i, INPUT* in, UINT n) {
+  SetLastError(0);
+  UINT sent = SendInput(n, in, sizeof(INPUT));
+  if (sent == n) return Napi::Number::New(i.Env(), 0);
+  DWORD err = GetLastError();
+  return Napi::Number::New(i.Env(), err ? err : 1);
+}
+#endif
+
 // move(x, y, dragButton): dragButton -1 none, 0 left, 1 middle, 2 right (DOM numbering).
 static Napi::Value Move(const Napi::CallbackInfo& i) {
   double x = i[0].As<Napi::Number>().DoubleValue(), y = i[1].As<Napi::Number>().DoubleValue();
@@ -42,11 +55,11 @@ static Napi::Value Move(const Napi::CallbackInfo& i) {
 #elif defined(_WIN32)
   int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
   int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN), vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-  if (vw < 2 || vh < 2) return i.Env().Undefined();
+  if (vw < 2 || vh < 2) return Napi::Number::New(i.Env(), 0);
   INPUT in = {}; in.type = INPUT_MOUSE;
   in.mi.dx = (LONG)(((x - vx) * 65535.0) / (vw - 1)); in.mi.dy = (LONG)(((y - vy) * 65535.0) / (vh - 1));
   in.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-  SendInput(1, &in, sizeof(INPUT));
+  return Send(i, &in, 1);
 #endif
   (void)drag; (void)x; (void)y;
   return i.Env().Undefined();
@@ -71,7 +84,7 @@ static Napi::Value Button(const Napi::CallbackInfo& i) {
     case 2: in.mi.dwFlags = down ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP; break;
     default: in.mi.dwFlags = down ? MOUSEEVENTF_XDOWN : MOUSEEVENTF_XUP; in.mi.mouseData = b == 3 ? XBUTTON1 : XBUTTON2;
   }
-  SendInput(1, &in, sizeof(INPUT));
+  return Send(i, &in, 1);
 #endif
   (void)b; (void)down; (void)x; (void)y; (void)clicks;
   return i.Env().Undefined();
@@ -83,8 +96,10 @@ static Napi::Value Wheel(const Napi::CallbackInfo& i) {
 #ifdef __APPLE__
   Post(CGEventCreateScrollWheelEvent2(NULL, kCGScrollEventUnitLine, 2, dy, dx, 0));
 #elif defined(_WIN32)
-  if (dy) { INPUT in = {}; in.type = INPUT_MOUSE; in.mi.dwFlags = MOUSEEVENTF_WHEEL; in.mi.mouseData = (DWORD)(dy * WHEEL_DELTA); SendInput(1, &in, sizeof(INPUT)); }
-  if (dx) { INPUT in = {}; in.type = INPUT_MOUSE; in.mi.dwFlags = MOUSEEVENTF_HWHEEL; in.mi.mouseData = (DWORD)(dx * WHEEL_DELTA); SendInput(1, &in, sizeof(INPUT)); }
+  Napi::Value r = Napi::Number::New(i.Env(), 0);
+  if (dy) { INPUT in = {}; in.type = INPUT_MOUSE; in.mi.dwFlags = MOUSEEVENTF_WHEEL; in.mi.mouseData = (DWORD)(dy * WHEEL_DELTA); r = Send(i, &in, 1); }
+  if (dx) { INPUT in = {}; in.type = INPUT_MOUSE; in.mi.dwFlags = MOUSEEVENTF_HWHEEL; in.mi.mouseData = (DWORD)(dx * WHEEL_DELTA); Napi::Value r2 = Send(i, &in, 1); if (r2.As<Napi::Number>().Int32Value() != 0) r = r2; }
+  return r;
 #endif
   (void)dx; (void)dy;
   return i.Env().Undefined();
@@ -114,7 +129,7 @@ static Napi::Value Key(const Napi::CallbackInfo& i) {
   INPUT in = {}; in.type = INPUT_KEYBOARD;
   in.ki.wVk = (WORD)code; in.ki.wScan = (WORD)MapVirtualKeyW(code, MAPVK_VK_TO_VSC);
   in.ki.dwFlags = (down ? 0 : KEYEVENTF_KEYUP) | (ext ? KEYEVENTF_EXTENDEDKEY : 0);
-  SendInput(1, &in, sizeof(INPUT));
+  return Send(i, &in, 1);
 #endif
   (void)code; (void)down; (void)ext;
   return i.Env().Undefined();
@@ -139,10 +154,46 @@ static Napi::Value Text(const Napi::CallbackInfo& i) {
     INPUT a = {}; a.type = INPUT_KEYBOARD; a.ki.wScan = (WORD)c; a.ki.dwFlags = KEYEVENTF_UNICODE; v.push_back(a);
     a.ki.dwFlags |= KEYEVENTF_KEYUP; v.push_back(a);
   }
-  if (!v.empty()) SendInput((UINT)v.size(), v.data(), sizeof(INPUT));
+  if (!v.empty()) return Send(i, v.data(), (UINT)v.size());
 #endif
   (void)s;
   return i.Env().Undefined();
+}
+
+// foregroundElevated(): Windows only. true when the foreground window's process has a higher integrity level than ours
+// (or cannot be opened/read because access is denied), i.e. Windows (UIPI) drops our SendInput to it. false otherwise.
+static Napi::Value ForegroundElevated(const Napi::CallbackInfo& i) {
+  bool r = false;
+#ifdef _WIN32
+  // Integrity RID of a process token, or -1 when it cannot be read; *denied is set on ERROR_ACCESS_DENIED.
+  auto integrity = [](HANDLE proc, bool* denied) -> long {
+    HANDLE tok = NULL; long rid = -1;
+    if (!OpenProcessToken(proc, TOKEN_QUERY, &tok)) { if (GetLastError() == ERROR_ACCESS_DENIED) *denied = true; return -1; }
+    DWORD len = 0; GetTokenInformation(tok, TokenIntegrityLevel, NULL, 0, &len);
+    if (len) {
+      std::vector<BYTE> buf(len);
+      if (GetTokenInformation(tok, TokenIntegrityLevel, buf.data(), len, &len)) {
+        PSID sid = ((TOKEN_MANDATORY_LABEL*)buf.data())->Label.Sid;
+        rid = (long)*GetSidSubAuthority(sid, (DWORD)(*GetSidSubAuthorityCount(sid) - 1));
+      }
+    }
+    CloseHandle(tok);
+    return rid;
+  };
+  HWND w = GetForegroundWindow(); DWORD pid = 0;
+  if (w) GetWindowThreadProcessId(w, &pid);
+  if (pid) {
+    bool denied = false;
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) r = GetLastError() == ERROR_ACCESS_DENIED;   // cannot even open it: a higher integrity process
+    else {
+      long fg = integrity(h, &denied), mine = integrity(GetCurrentProcess(), &denied);
+      r = denied || (fg >= 0 && mine >= 0 && fg > mine);
+      CloseHandle(h);
+    }
+  }
+#endif
+  return Napi::Boolean::New(i.Env(), r);
 }
 
 static Napi::Object Init(Napi::Env env, Napi::Object exports) {
@@ -153,6 +204,7 @@ static Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("setFlags", Napi::Function::New(env, SetFlags));
   exports.Set("key", Napi::Function::New(env, Key));
   exports.Set("text", Napi::Function::New(env, Text));
+  exports.Set("foregroundElevated", Napi::Function::New(env, ForegroundElevated));
   return exports;
 }
 NODE_API_MODULE(rd_input, Init)

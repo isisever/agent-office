@@ -38,7 +38,7 @@ const requestKeyframe = () => { if (kfGate.request()) { kfReqs++; window.rd.send
 setInterval(() => { const s = pointer.takeStats(); if (s.moves || s.other || dropped || kfReqs || chunksIn > 4) rdLog('stats', { moves: s.moves, movesSent: s.sent, otherInput: s.other, decodeQueue: decoder?.decodeQueueSize ?? -1, decoded, dropped, chunksIn, keysIn, kbps: Math.round(bytesIn * 8 / 2000), kfReqs, secs: 2 }); decoded = 0; dropped = 0; chunksIn = 0; keysIn = 0; bytesIn = 0; kfReqs = 0; }, 2000);
 const heldButtons = new Set();   // released on blur so nothing stays stuck on the host
 const rawSend = (e) => window.rd.send('rd:view-input', e);
-const pointer = /** @type {any} */ (window).rdPointer.createPointerCoalescer(rawSend, (fn) => requestAnimationFrame(fn));
+const pointer = /** @type {any} */ (window).rdPointer.createPointerCoalescer(rawSend, (fn) => window.rdPointer.scheduleFrame(fn, requestAnimationFrame, setTimeout));
 const send = (e) => pointer.event(e);   // every non-move event flushes the pending move first
 const norm = (ev) => { const r = canvas.getBoundingClientRect(); return { x: ((ev.clientX - r.left) / r.width) * 65535, y: ((ev.clientY - r.top) / r.height) * 65535 }; };
 canvas.addEventListener('pointermove', (ev) => { const p = norm(ev); pointer.move(p.x, p.y); });   // latest position per animation frame
