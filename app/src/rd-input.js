@@ -93,10 +93,10 @@ function createInjector(opts) {
   function noteResult(r, what, isButtonDown) {
     const failed = typeof r === 'number' && r !== 0;
     if (!failed && !isButtonDown) return;
+    const now = Date.now();
+    if (now - lastFail < FAIL_LOG_MS) return;   // throttle first: no token probe per event during a failure burst
     const elevated = elevatedForeground();
     if (!failed && !elevated) return;
-    const now = Date.now();
-    if (now - lastFail < FAIL_LOG_MS) return;
     lastFail = now;
     if (failed) dbg('input-failed', { what, err: r, elevatedForeground: elevated });
     else dbg('input-maybe-blocked', { what, elevatedForeground: true });
