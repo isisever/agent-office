@@ -6,6 +6,17 @@
 
 Agent Office is a macOS and Linux app, new on Windows (and a Claude Code plugin that powers it). It wraps the real `claude` CLI: nothing is re-implemented, your settings, MCP servers and permissions work as usual.
 
+
+## Screenshots
+
+All images use fake demo data (rendered from the app's built-in dev mock, not from a real profile).
+
+![The office view with three demo projects](plugin/docs/app-office-view.png)
+
+![Chat view with tool lines and sub-agents](plugin/docs/app-chat-view.png)
+
+![The HQ kanban board](plugin/docs/app-hq-board.png)
+
 ## Features
 
 - **A terminal per project.** Add your project folders in the sidebar; each one gets its own `claude` session that keeps running in the background while you look at another.
@@ -13,7 +24,12 @@ Agent Office is a macOS and Linux app, new on Windows (and a Claude Code plugin 
 - **See what an agent is doing.** Click any worker to open a live panel: its task, the command or file it is on right now (`Bash: npm test`, `Edit: src/app.ts`), its last 20 tool calls and, once done, its result. Click the boss for a summary of every project.
 - **HQ: one manager above every project.** Type a request into HQ; it picks the project(s), hands the work to each project's boss (or to a team member), follows every task on a board and writes you one summary. Routines run requests on a schedule. See [HQ](#hq-a-manager-above-your-projects).
 - **A team of staff.** Optional: define members with a role, their own Claude account, projects and tools; each works at a desk (a tab with its own session) or in a personal workspace, and can read mail and draft replies that only you send. See [Team](#team-staff-desks-and-mail).
-- **Your other computers.** Pair your computers peer to peer: see and run their projects from the sidebar, read their sessions, send them tasks from HQ, or hand a project over. See [Paired computers](#paired-computers).
+- **Studio: a chat window for every project and account.** Besides the pixel-art office, a second experience, Studio, puts each project and each team member in a graphical chat (no terminal needed), with the office as a strip above it, sidebar groups with status roll-ups and a team page. Switch between the two any time. See [Studio](#studio).
+- **A phone remote.** The iPhone app pairs with your computer over the same encrypted peer-to-peer link: read and answer sessions, send HQ requests, attach photos and files, talk by voice, and get push notifications. See [iPhone remote](#iphone-remote).
+- **Remote desktop between your own computers.** See and control a paired computer's screen from another one Off by default, with a per-device switch. See [Remote desktop](#remote-desktop).
+- **VPN helper.** Connect the VPN a project needs (macOS built-in VPNs, FortiClient, GlobalProtect or OpenVPN) from the app, with agents asking you once instead of looping. See [VPN](#vpn).
+- **A login that renews itself.** When a chat's Claude login expires, Agent Office opens sign-in for that chat's own account right away and offers a button to resend your last message.
+- **Your other computers.** Pair your computers peer to peer (a linked office): see and run their projects from the sidebar, read their sessions, send them tasks from HQ, or hand a project over. See [Paired computers](#paired-computers).
 - **Several Claude accounts.** Add accounts in the sidebar, log in with one click, and pick which account each project uses. Each account has its own Claude Code config folder, so logins never mix. A project can move to a backup account when its own reaches the usage limit.
 - **Knows when Claude needs you.** A project waiting for your approval, or one that just finished (its background agents too) while you were looking elsewhere, raises a desktop notification, shows on the Dock badge (macOS; a dot on the taskbar button on Windows) and gets a mark on its row; the boss's sign says NEEDS YOU (and WAITING ON AGENTS while its turn is over but its agents still work). Click the notification to jump there.
 - **Plan usage per account.** Under each account, the 5-hour and weekly usage of its Claude plan (Pro/Max) and when each one resets, taken from that account's last Claude session, with a notification at 80% and 95%.
@@ -225,6 +241,26 @@ On import:
 - A session id that already exists on this computer is never overwritten: you can import it as a new session beside it.
 - If Claude Code cannot open the imported session (an older Claude Code, for instance), the app says so and keeps the files; it does not quietly start a fresh session.
 - Project folders whose path is longer than 200 characters get no memory (Claude Code names their folders with a hash Agent Office cannot reproduce); the conversation cannot be imported into such a folder.
+
+## Studio
+
+Studio is the graphical way to work: every project and every team member gets a chat with streamed answers and cards for approvals and questions, while the office stays visible as a strip above it. Switch between Studio and the office with the **Experience** setting in ⚙ Settings. The sidebar keeps your groups (with a waiting, done or working badge on a collapsed group), the project settings page shows the account and its backup account, and projects of paired computers can be chatted with and connected to from the same list. Long chat histories load in pages with a **Show more** button, and you can pin sessions to keep them at the top of the list. After an update, **Help → What's New** shows what changed.
+
+## Remote desktop
+
+On two of your own paired computers, switch **Remote desktop** on for the device (it is off by default and every device has its own switch) and press **Connect** next to the computer in the sidebar. The window shows the other screen and sends your mouse and keyboard to it. It works with Windows computers too (on Windows, Agent Office adds a firewall rule for it); when the other side cannot share its screen the window says why. The picture travels over the same encrypted peer-to-peer link as everything else.
+
+## iPhone remote
+
+The iPhone app (SwiftUI, source in [`ios/`](ios)) pairs with your computer from the **Devices** panel and then lists the sessions that are open on it. You can read and answer a session, send HQ requests, attach photos and files to a message, and see your team. Hold a spoken conversation with the agent: replies are spoken with the voices built into the phone, and links and code are left out of the speech. Push notifications use your own APNs key (Settings) or an optional self-hosted relay. Voice conversation is also available on the desktop and is off by default.
+
+## VPN
+
+When a project needs a VPN, agents can connect it for you instead of failing: macOS built-in VPN services, FortiClient (including profiles with non-ASCII names), GlobalProtect and OpenVPN (Tunnelblick, OpenVPN GUI or the `openvpn` command) are supported, with per-profile sign-in modes including a password plus an authenticator code. If no password is saved you are asked for it when connecting.
+
+## Away mode
+
+Away mode blacks out the screen while you control the computer from your phone. It never locks the Mac: covers block the keyboard and mouse while the machine stays awake. It needs an unlock PIN (set it first), unlocks with Touch ID or the PIN, and **Cmd+Opt+Ctrl+U** opens the unlock prompt.
 
 ## Antigravity projects
 

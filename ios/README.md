@@ -1,7 +1,17 @@
-# Agent Office Remote (iOS) - P0 spike
+# Agent Office Remote (iOS)
 
-Native SwiftUI app that runs the desktop's P2P link stack (hyperswarm/hyperdht) in an embedded Bare worklet
-(holepunchto/bare-kit-swift 2.4.3, Bare Kit 3.2.1).
+The iPhone remote for [Agent Office](https://github.com/isisever/agent-office). A native SwiftUI app that runs the
+desktop's P2P link stack (hyperswarm/hyperdht) in an embedded Bare worklet (holepunchto/bare-kit-swift 2.4.3,
+Bare Kit 3.2.1). It is distributed through TestFlight; this folder is its source.
+
+## What it does
+
+- Pairs with a desktop over the encrypted peer-to-peer link (pairing code, no server in between) and lists the
+  sessions that are open on it.
+- Chat with a session: read and answer, attach photos and files, send HQ requests, view the team.
+- Voice: dictation and a spoken conversation using the phone's built-in voices (links and code are not read aloud).
+- Push notifications through your own APNs key or an optional self-hosted relay.
+- Reconnects after network changes and delivers pending replies afterwards.
 
 ## Build
 
