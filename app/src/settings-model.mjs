@@ -48,7 +48,7 @@ export const SETTINGS = Object.freeze([
   { key: 'accountList', section: 'accounts', type: 'custom', studioOnly: true },
   { key: 'fallback', section: 'accounts', type: 'switch', office: 'fallback' },
   { key: 'usage', section: 'accounts', type: 'custom', studioOnly: true },
-  // Mail accounts (renderer/mail.js; shown only when this build has mail)
+  // Mail accounts (renderer/mail.js; the section always shows, with the studio.set.mailOff text when this build has no mail)
   { key: 'mailAccounts', section: 'mail', type: 'custom', studioOnly: true },
   // Projects
   { key: 'projectSettings', section: 'projects', type: 'custom', studioOnly: true },

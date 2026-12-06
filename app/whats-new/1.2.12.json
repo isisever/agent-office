@@ -1,0 +1,17 @@
+{
+  "version": "1.2.12",
+  "items": [
+    {
+      "id": "settings-mail-accounts",
+      "experience": "both",
+      "title": {
+        "en": "Settings now has a Mail accounts section",
+        "tr": "Ayarlar'da artık Mail hesapları bölümü var"
+      },
+      "body": {
+        "en": "Add, edit, test and remove mail accounts, and choose which ones agents may use in sessions, right from Settings. If a switch cannot be changed, the error is now shown.",
+        "tr": "Mail hesaplarını doğrudan Ayarlar'dan ekle, düzenle, dene ve kaldır; oturumlarda ajanların hangilerini kullanabileceğini seç. Bir anahtar değiştirilemezse hata artık gösterilir."
+      }
+    }
+  ]
+}

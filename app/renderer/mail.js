@@ -29,9 +29,17 @@ export function createMail(c) {
   /** v3.14x Studio's Settings page: live account sections (one per Settings visit), redrawn with the panel. */
   const sections = new Set();
   function drawSection(box) {
+    const errBox = h('div', { class: 'st-notice warn', role: 'alert', hidden: true });
     const rows = accounts.map((a) => {
       const sw = h('button', { class: 'st-switch', type: 'button', role: 'switch', 'aria-checked': String(a.sessions === true), 'aria-label': t('mail.sessions'),
-        onclick: async () => { sw.disabled = true; await api.setSessions(a.id, a.sessions !== true).catch(() => null); } }, h('span', { class: 'st-switch-knob' }));
+        onclick: async () => {
+          sw.disabled = true;
+          const r = await api.setSessions(a.id, a.sessions !== true).catch(() => ({ ok: false, error: 'failed' }));
+          if (r?.ok) return;   // the accounts event redraws the row
+          sw.disabled = false;
+          errBox.textContent = failureText(r);
+          errBox.hidden = false;
+        } }, h('span', { class: 'st-switch-knob' }));
       return h('div', { class: 'st-set-item st-mail-row' },
         h('span', { class: 'st-set-item-name', title: a.address }, `${a.label} · ${t(`mail.provider.${a.provider}`)} · ${a.address}`),
         h('label', { class: 'st-set-desc st-mail-sessions' }, sw, ' ', t('mail.sessions')),
@@ -41,6 +49,7 @@ export function createMail(c) {
     });
     box.replaceChildren(
       ...(encryption ? [] : [h('div', { class: 'st-notice warn', role: 'note' }, t('mail.noKeychain'))]),
+      errBox,
       ...(rows.length ? rows : [h('div', { class: 'st-set-desc' }, t('mail.empty'))]),
       h('div', { class: 'st-set-actions' }, h('button', { class: 'st-set-btn primary', type: 'button', onclick: () => accountForm(null) }, t('mail.add'))));
   }
@@ -233,7 +242,7 @@ export function createMail(c) {
     c.openModal(a ? t('mail.editTitle', { name: a.label }) : t('mail.addTitle'), [
       field(t('mail.providerLabel'), provider), help, field(t('mail.label'), label), addrField, serverField, userField, pwField, advanced, ...m365Fields, sessionsRow, codeBox,
       h('div', { class: 'sb-field-hint' }, t('mail.safety')), status, err, certBox,
-    ], [cancel, save], 'sb-modal-form');
+    ], [cancel, save], document.getElementById('studio-settings')?.hidden === false ? 'sb-modal-form st-sheet-modal' : 'sb-modal-form');
     sync();
   }
 

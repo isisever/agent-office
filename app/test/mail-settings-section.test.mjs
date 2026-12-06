@@ -32,3 +32,16 @@ test('section lists accounts and the switch flips sessions through the IPC', asy
   mail.setAccounts({ accounts: [], encryption: true })
   assert.equal(find(box, (n) => n.props?.class?.includes('st-mail-row')).length, 0)
 })
+
+test('a refused sessions change re-enables the switch and shows the failure', async () => {
+  const api = { setSessions: async () => ({ ok: false, error: 'failed' }) }
+  const mail = createMail({ h, t: (k) => k, api, openModal() {}, closeModal() {} })
+  mail.setAccounts({ accounts: [{ id: 'a1', label: 'Work', provider: 'exchange', address: 'me@example.com', sessions: false, hasSecret: true }], encryption: true })
+  const box = mail.section()
+  const sw = find(box, (n) => n.props?.role === 'switch')[0]
+  await sw.props.onclick()
+  assert.equal(sw.disabled, false)
+  const err = find(box, (n) => n.props?.role === 'alert')[0]
+  assert.equal(err.hidden, false)
+  assert.ok(err.textContent.includes('mail.error.failed'))
+})
