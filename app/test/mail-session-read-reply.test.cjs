@@ -133,6 +133,8 @@ test('a mail read on a read-only account cannot be answered from a reply account
 test('IMAP mailbox names: modified UTF-7 is accepted and decoded for display', () => {
   assert.ok(IMAP.safeMailbox('G&APY-nderilmi&AV8-'));
   assert.ok(IMAP.safeMailbox('A&AOQ-,b'));
+  assert.ok(IMAP.safeMailbox('&Tgtm+DBN-') && IMAP.safeMailbox('&BBIERQQ+BDQETwRJBDgENQ-'));   // '+' is a modified base64 character
+  assert.strictEqual(IMAP.decodeMailboxName('&BBIERQQ+BDQETwRJBDgENQ-'), 'Входящие');
   assert.ok(!IMAP.safeMailbox('a"b') && !IMAP.safeMailbox('a\r\nb'));
   assert.strictEqual(IMAP.decodeMailboxName('G&APY-nderilmi&AV8-'), 'Gönderilmiş');
   assert.strictEqual(IMAP.decodeMailboxName('Tom &- Jerry'), 'Tom & Jerry');

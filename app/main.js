@@ -5504,7 +5504,7 @@ async function mailList(a, q) {
 }
 /** All mail folders of an account, subfolders included: [{ id?, path, unread, total }] */
 async function mailFolders(a) {
-  if (a.provider === 'm365') return (await GRAPH.folders(fetch, await m365Token(a))).map((f) => ({ id: f.id, path: MG.cleanLine(f.path, 200), unread: f.unread, total: f.total }));
+  if (a.provider === 'm365') return (await GRAPH.folders(fetch, await m365Token(a))).map((f) => ({ id: f.id, path: MG.cleanLine(f.path, 200), name: MG.cleanLine(f.path, 200), unread: f.unread, total: f.total }));
   return (await withImap(a, (s) => s.folders())).map((f) => ({ id: f.path, path: f.path, name: MG.cleanLine(IMAP.decodeMailboxName(f.path), 200), unread: f.unread, total: f.total }));   // id / path: the raw name to pass back as `folder`; name: for display
 }
 /** One message parsed: { from, to, cc, subject, date, text, hiddenDropped, attachments, messageId, references } */

@@ -17,7 +17,7 @@ const quote = (s) => `"${String(s).replace(/[\\"]/g, (c) => `\\${c}`)}"`;
 /** dd-Mon-yyyy for SEARCH SINCE. */
 const imapDate = (d) => `${d.getDate()}-${MONTHS[d.getMonth()]}-${d.getFullYear()}`;
 /** A mailbox name we accept (no quoting games): letters, digits, space, / . _ - [ ] and & , (modified UTF-7, which quote() carries as is). */
-const safeMailbox = (s) => /^[\w ./[\]&,-]{1,100}$/u.test(String(s)) && !/[\r\n"\\]/.test(String(s));
+const safeMailbox = (s) => /^[\w ./[\]&,+-]{1,100}$/u.test(String(s)) && !/[\r\n"\\]/.test(String(s));
 /** A modified UTF-7 mailbox name (RFC 3501) as text: "G&APY-nderilmi&AV8-" -> "Gönderilmiş". Unreadable parts stay as they are. */
 function decodeMailboxName(name) {
   return String(name).replace(/&([A-Za-z0-9+,]*)-/g, (all, b64) => {
