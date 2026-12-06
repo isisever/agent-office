@@ -87,3 +87,7 @@ test('withMcpDeny accepts Windows paths and adds ~, $HOME and ${HOME} forms unde
   assert.ok(!out.permissions.deny.some((r) => r.includes('~') || r.includes('HOME')));
   assert.equal(G.withMcpDeny('{"a":1}', 'relative/mcp'), '{"a":1}');
 });
+test('main.js answers a refused inbox tool with read-not-allowed, not not-available', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'main.js'), 'utf8');
+  assert.ok(/!MACC\.toolAllowed\(d, tool\)\) return \{ error: 'read-not-allowed'/.test(src));
+});

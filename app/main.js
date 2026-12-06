@@ -5538,7 +5538,7 @@ async function mailCheck(a, secret) {
 async function mailTool(tab, tool, args) {
   const d = mailContext(tab);
   if (!d) return { error: 'not-available' };
-  if (!MACC.toolAllowed(d, tool)) return { error: 'not-available' };   // Full access: no inbox reading
+  if (!MACC.toolAllowed(d, tool)) return { error: 'read-not-allowed', hint: 'Reading the inbox is only available to a staff desk (a guarded member with this mail account). Ordinary sessions can list accounts and queue drafts only.' };   // Full access / non-desk: no inbox reading
   const ids = d.ids;
   const who = { staff: d.staff.name, project: d.project.name, tool };
   if (tool === 'mail_accounts') return { accounts: MST.publicAccounts(mailAccounts(), ids) };
