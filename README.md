@@ -6,6 +6,17 @@
 
 Agent Office is a macOS and Linux app, new on Windows (and a Claude Code plugin that powers it). It wraps the real `claude` CLI: nothing is re-implemented, your settings, MCP servers and permissions work as usual.
 
+
+## Screenshots
+
+All images use fake demo data (rendered from the app's built-in dev mock, not from a real profile).
+
+![The office view with three demo projects](plugin/docs/app-office-view.png)
+
+![Chat view with tool lines and sub-agents](plugin/docs/app-chat-view.png)
+
+![The HQ kanban board](plugin/docs/app-hq-board.png)
+
 ## Features
 
 - **A terminal per project.** Add your project folders in the sidebar; each one gets its own `claude` session that keeps running in the background while you look at another.
