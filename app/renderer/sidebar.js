@@ -1706,6 +1706,8 @@ export function mountSidebar(el, on) {
     editMember: (m, initialPreset = '') => editMember(m, initialPreset, 'st-sheet-modal'),
     /** v3.122 the Skills packs (fresh rows, the same calls as the popup's). */
     skillsSection: () => skillsSection(),
+    /** Studio's Settings → Mail accounts: live list, sessions switch, add, edit, test, remove (null when mail is off). */
+    mailSection: () => mail?.section() || null,
     /** v3.122 the accounts (id, label, sign-in state) and the Office's own sign-in call. */
     accountList: () => accounts.map((/** @type {any} */ a) => ({ id: a.id, label: labelOf(a), state: a.auth?.state || '', engine: a.engine || 'claude' })),
     login: (/** @type {string} */ id) => on.login(id),

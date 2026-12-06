@@ -259,6 +259,7 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
         const timer = setInterval(() => { if (!box.isConnected) { clearInterval(timer); return; } const left = 30 - (Math.floor(Date.now() / 1000) % 30); if (left === 30 || left === 60) refresh(); else for (const n of box.querySelectorAll('.st-auth-left')) { const p = Number(/** @type {HTMLElement} */ (n).dataset.period) || 30; if (n.textContent) n.textContent = `${p - (Math.floor(Date.now() / 1000) % p)}s`; } }, 1000);
         return box;
       }
+      case 'mailAccounts': return el('div', { class: 'st-set-block' }, head(null), sb()?.mailSection?.() || el('div', { class: 'st-set-desc' }, t('studio.set.mailOff')));
       case 'skills': return el('div', { class: 'st-set-block st-set-skills' }, sb()?.skillsSection?.() || null);
       case 'devices': return head(button(t('studio.set.open'), panel('#sb-devices')));
       case 'usage': return head(button(t('studio.set.open'), panel('#usage-panel')));   // the current project's usage

@@ -264,7 +264,8 @@
         "devices": "Devices & phone",
         "hq": "HQ & routines",
         "office": "Office",
-        "about": "About & updates"
+        "about": "About & updates",
+        "mail": "Mail accounts"
       },
       "vpnMfa": "One-time code",
       "vpnMfaNone": "No code",
@@ -276,7 +277,8 @@
       "vpnAuth_password": "Password",
       "vpnAuth_password-otp": "Password + code appended",
       "vpnAuth_otp": "Separate code",
-      "vpnForgetPw": "Forget saved password"
+      "vpnForgetPw": "Forget saved password",
+      "mailOff": "Mail is not available in this build."
     },
     "team": {
       "me": "Me",
@@ -2491,7 +2493,8 @@
       "voiceConv": "Conversation mode",
       "voiceConvVoice": "Spoken voice",
       "voiceConvRate": "Speaking speed",
-      "voiceConvAuto": "Listen again after replies"
+      "voiceConvAuto": "Listen again after replies",
+      "mailAccounts": "Mail accounts"
     },
     "desc": {
       "lang": "The language of the whole app.",
@@ -2538,7 +2541,8 @@
       "voiceConv": "Talk with the assistant out loud: an orb appears in the chat box.",
       "voiceConvVoice": "The voice that reads replies aloud.",
       "voiceConvRate": "How fast replies are spoken.",
-      "voiceConvAuto": "Keep the microphone open for your next sentence after each spoken reply."
+      "voiceConvAuto": "Keep the microphone open for your next sentence after each spoken reply.",
+      "mailAccounts": "Mail accounts agents can draft from: add, edit, test, remove, and choose which ones sessions may use."
     }
   },
   "board": {
