@@ -6978,7 +6978,7 @@ ipcMain.handle('studio:setSessionPin', (e, entry, pin) => {
   if (next === state) {
     // unchanged: already in the requested state is fine; an unknown or staff project is refused (the renderer shows pinFailed)
     const has = (state.sessionPins || []).some((p) => p.sessionId === e2.sessionId);
-    return { ok: Boolean(pin) ? has : !has };
+    return { ok: pin ? has : !has };
   }
   commit(next);
   broadcast();
