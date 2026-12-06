@@ -1174,6 +1174,10 @@
       "allLimited": "{from} sınırı. Tüm yedek hesaplar sınırda; sıfırlanma bekleniyor",
       "stuck": "{from} sınırı. Şu an hesap değiştirilemiyor"
     },
+    "reloginNotice": "Oturum süresi doldu — {account} hesabına giriş yapılıyor…",
+    "reloginButton": "Tekrar giriş yap",
+    "reloginDone": "{account} hesabına giriş yapıldı.",
+    "reloginResend": "Son mesajı tekrar gönder",
     "limitSuperseded": "Bu hesap sınıra ulaştı; oturum sonrasında devam etti",
     "placeholder": "Mesaj… (Enter gönderir, Shift+Enter: yeni satır)",
     "send": "Gönder",

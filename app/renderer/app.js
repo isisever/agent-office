@@ -1001,6 +1001,9 @@ async function addAccount(label, projectId) {
   if (a?.id) openLogin(a.id, a);
 }
 
+// A chat saw an expired login: open the same sign-in as the Accounts list (chat-relogin, renderer/chat.js).
+window.addEventListener('ao:relogin', (e) => { const id = /** @type {CustomEvent} */ (e).detail?.accountId; if (id) openLogin(id, /** @type {CustomEvent} */ (e).detail?.account); });
+
 function openLogin(id, fallback) {
   const a = accounts.find((x) => x.id === id) || fallback;
   if (a) login.open(a);

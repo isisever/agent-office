@@ -25,6 +25,11 @@ import { shouldShowFullAccessBanner, markShown, readShown, STORE_KEY as FA_KEY }
 import { parseBang, blockScript, needsConfirm, appendCapped } from '../src/chat-bash.mjs';
 import { contextUsage, shortTokens, defaultModelName, modelName } from '../src/studio-ux.mjs';
 import { syncSelect, setProp } from './select-sync.js';
+import { shouldStartRelogin, isAuthExpiredError } from '../src/auth-expired.mjs';
+
+// Auto sign-in after an expired login (shared by every chat in this window): accounts whose sign-in is open, errors handled.
+const reloginGuard = { active: new Set(/** @type {string[]} */ ([])), handled: new Set(/** @type {string[]} */ ([])) };
+window.addEventListener('ao:login-closed', (e) => { const id = /** @type {CustomEvent} */ (e).detail?.accountId; if (id) reloginGuard.active.delete(id); });
 
 const POLL_MS = 400;    // while shown (a read is a stat and the bytes added since)
 const KEEP = 400;       // items kept on screen (older ones are dropped from the top)
@@ -537,6 +542,32 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     if (it.kind === 'note') return h('div', { class: 'chat-note dim' }, t(`chat.note.${it.note}`));
     return null;
   }
+  let lastUserText = '';   // the person's last message in this chat, for "Resend last message" after a sign-in
+  /** An expired-login error: start the sign-in of this chat's own account, say so, and offer retry / resend. */
+  function reloginNotice(it) {
+    const row = h('div', { class: 'chat-note chat-relogin' });
+    const text = h('span', {});
+    const btn = h('button', { class: 'chat-send', type: 'button' }, t('chat.reloginButton'));
+    const resend = h('button', { class: 'chat-send', type: 'button', hidden: true }, t('chat.reloginResend'));
+    row.append(text, ' ', btn, ' ', resend);
+    let acct = null;
+    const open = () => { if (acct) { reloginGuard.active.add(acct.id); window.dispatchEvent(new CustomEvent('ao:relogin', { detail: { accountId: acct.id, account: acct } })); } };
+    btn.onclick = open;
+    resend.onclick = async () => { resend.hidden = true; try { await api.chat.send(ptyId, lastUserText, []); } catch (e) { console.error(e); } };
+    const onDone = (/** @type {Event} */ e) => {
+      if (!acct || /** @type {CustomEvent} */ (e).detail?.accountId !== acct.id) return;
+      text.textContent = t('chat.reloginDone', { account: acct.label });
+      resend.hidden = !lastUserText;
+    };
+    window.addEventListener('ao:login-done', onDone);
+    api.chat.account(ptyId).then((a) => {
+      if (!a) { row.remove(); return; }
+      acct = a;
+      text.textContent = t('chat.reloginNotice', { account: a.label });
+      if (shouldStartRelogin(it, reloginGuard, a.id)) open();
+    }).catch((e) => console.error(e));
+    return row;
+  }
   function append(items) {
     if (!items.length) return;
     const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
@@ -565,7 +596,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       }
       if (n && carry && it.kind === 'user') { const count = n.querySelector('.chat-images'); if (count) count.replaceWith(carry); else n.firstElementChild?.append(carry); }
       if (n && it.key !== undefined) n.dataset.key = String(it.key);
+      if (it.kind === 'user' && typeof it.text === 'string' && it.text.trim()) lastUserText = it.text;
       if (n) frag.append(n);
+      if (n && it.kind === 'error' && !source && api.chat.account && isAuthExpiredError(it.text)) frag.append(reloginNotice(it));
     }
     for (const row of /** @type {NodeListOf<HTMLElement>} */ (list.querySelectorAll('.chat-msg.error'))) if (gone.has(row.dataset.key)) markSuperseded(row);
     for (const row of /** @type {NodeListOf<HTMLElement>} */ (frag.querySelectorAll('.chat-msg.error'))) if (gone.has(row.dataset.key)) markSuperseded(row);
