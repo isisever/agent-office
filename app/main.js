@@ -5505,7 +5505,7 @@ async function mailList(a, q) {
 /** All mail folders of an account, subfolders included: [{ id?, path, unread, total }] */
 async function mailFolders(a) {
   if (a.provider === 'm365') return (await GRAPH.folders(fetch, await m365Token(a))).map((f) => ({ id: f.id, path: MG.cleanLine(f.path, 200), unread: f.unread, total: f.total }));
-  return (await withImap(a, (s) => s.folders())).map((f) => ({ path: MG.cleanLine(f.path, 200), unread: f.unread, total: f.total }));
+  return (await withImap(a, (s) => s.folders())).map((f) => ({ id: f.path, path: f.path, name: MG.cleanLine(IMAP.decodeMailboxName(f.path), 200), unread: f.unread, total: f.total }));   // id / path: the raw name to pass back as `folder`; name: for display
 }
 /** One message parsed: { from, to, cc, subject, date, text, hiddenDropped, attachments, messageId, references } */
 async function mailMessage(a, id) {
@@ -5574,14 +5574,14 @@ async function mailTool(tab, tool, args) {
       const w = MG.wrapForModel({ ...m, id, account: a.id });
       if (!mailRead.has(tab)) mailRead.set(tab, new Map());
       const seen = mailRead.get(tab);
-      seen.set(id, { id, from: m.from, to: String(m.to || '').split(',').map(MG.addressOf).filter(Boolean), cc: String(m.cc || '').split(',').map(MG.addressOf).filter(Boolean), subject: m.subject, messageId: m.messageId || '', references: m.references || '', flags: w.flags, account: a.id });
+      seen.set(MG.readKey(a.id, id), { id, from: m.from, to: String(m.to || '').split(',').map(MG.addressOf).filter(Boolean), cc: String(m.cc || '').split(',').map(MG.addressOf).filter(Boolean), subject: m.subject, messageId: m.messageId || '', references: m.references || '', flags: w.flags, account: a.id });
       if (seen.size > 200) seen.delete(seen.keys().next().value);
       mailAudit({ ...who, account: a.id, id, flags: w.flags });
       return { mail: w.text, flags: w.flags };
     }
     if (tool === 'mail_draft') {
       const replyId = typeof args.reply_to === 'string' && args.reply_to ? args.reply_to.slice(0, 400) : '';
-      const source = replyId ? mailRead.get(tab)?.get(replyId) : null;
+      const source = replyId ? mailRead.get(tab)?.get(MG.readKey(a.id, replyId)) : null;
       if (replyId && !source) return { error: 'read-first', hint: 'Read the mail with mail_read in this session before answering it.' };
       // body_file: the body is read from a local file by the app, so a long text is never re-typed into the tool call
       let form = args; let bodyMax;
@@ -5615,14 +5615,11 @@ async function mailTool(tab, tool, args) {
  */
 async function mailReply(tab, d, a, who, args) {
   const id = String(args.id || '').slice(0, 400);
-  const source = mailRead.get(tab)?.get(id);
+  const source = mailRead.get(tab)?.get(MG.readKey(a.id, id));   // read on this account, in this session
   if (!source) return { status: 'rejected', reason: 'read-first', hint: 'Read the mail with mail_read in this session before replying to it.' };
-  if (source.account && source.account !== a.id) return { status: 'rejected', reason: 'unknown-account' };
-  const own = MG.addressOf(a.address);
-  const sender = MG.addressOf(source.from);
-  if (!sender) return { status: 'rejected', reason: 'no-sender' };
-  const others = args.reply_all === true ? [...(source.to || []), ...(source.cc || [])] : [];
-  const to = [...new Set([sender, ...others])].filter((x) => x && x !== own);
+  const rec = MG.replyRecipients(source, a.address, args.reply_all === true);
+  if ('error' in rec) return { status: 'rejected', reason: rec.error };
+  const to = rec.to;
   const subject = /^re:/i.test(String(source.subject || '').trim()) ? String(source.subject).trim() : `Re: ${String(source.subject || '').trim() || '(no subject)'}`;
   const r = MST.addDraft(loadOutbox(), { account: a, form: { to, subject, body: args.body }, source, staff: d.staff, project: { id: d.project.id, name: d.project.name }, tab });
   if (r.error) { mailAudit({ ...who, account: a.id, id, refused: r.error }); return { status: 'rejected', reason: r.error }; }

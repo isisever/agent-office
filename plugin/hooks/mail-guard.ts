@@ -15,7 +15,7 @@ const FREE_TOOLS = new Set([
   'AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'Agent', 'Task', 'ToolSearch', 'Skill',
 ])
 // the mail server's tools: all read, or queue a draft for the person (none sends)
-const MAIL_TOOLS = new Set(['mail_accounts', 'mail_list', 'mail_read', 'mail_drafts', 'mail_draft'])
+const MAIL_TOOLS = new Set(['mail_accounts', 'mail_folders', 'mail_list', 'mail_read', 'mail_drafts', 'mail_draft'])
 // permission modes where an `ask` is answered without the person
 const NO_ASK_MODES = new Set(['bypassPermissions', 'dontAsk', 'auto'])
 

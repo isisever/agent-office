@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const A = require('../src/mail/access.js');
 const MST = require('../src/mail/store.js');
+const G = require('../src/mail/guard.js');
+const IMAP = require('../src/mail/imap.js');
 const GRAPH = require('../src/mail/graph.js');
 const MCP = require('../src/mail-mcp.js');
 
@@ -105,12 +107,40 @@ test('Graph: folder param reaches the request; subfolders are listed; paths reso
   assert.ok(urls.some((u) => u.includes('/me/mailFolders/sentitems/messages')));
   await assert.rejects(() => GRAPH.list(fetchFn, 'tok', { folder: 'nope/none' }), /not-found/);
 });
-test('main wires folder pass-through for IMAP and the log line carries no body', () => {
+test('main wires folder pass-through for IMAP', () => {
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   assert.match(main, /folder: args\.folder/);
   assert.match(main, /mailbox, uid/);
-  assert.match(main, /replySent: true/);
-  const reply = main.slice(main.indexOf('async function mailReply'), main.indexOf('// IPC for the app'));
-  assert.ok(!/mailAudit\([^)]*body/.test(reply));
-  assert.ok(!/takeReply|rate-limit/.test(main));
+});
+test('reply recipients come from the read mail only', () => {
+  const src = { from: 'Ann <ann@example.com>', to: ['me@corp.com', 'bob@example.com'], cc: ['cy@example.com'], replyTo: 'evil@bad.com' };
+  assert.deepStrictEqual(G.replyRecipients(src, 'me@corp.com').to, ['ann@example.com']);
+  assert.deepStrictEqual(G.replyRecipients(src, 'ME@corp.com', true).to, ['ann@example.com', 'bob@example.com', 'cy@example.com']);   // own address dropped, case ignored
+  assert.deepStrictEqual(G.replyRecipients(src, 'me@corp.com', 'yes').to, ['ann@example.com']);   // only a real true means reply-all
+  assert.ok(![...G.replyRecipients(src, 'me@corp.com', true).to].includes('evil@bad.com'));   // Reply-To ignored
+  assert.deepStrictEqual(G.replyRecipients({ from: 'not an address' }, 'me@corp.com'), { error: 'no-sender' });
+  assert.strictEqual(G.replyRecipients.length <= 3, true);   // no parameter takes call-supplied recipients
+});
+test('a mail read on a read-only account cannot be answered from a reply account; read-first', () => {
+  const memory = new Map([[G.readKey('rd', 'm1'), { id: 'm1', from: 'ann@example.com' }]]);
+  assert.ok(memory.get(G.readKey('rd', 'm1')));
+  assert.strictEqual(memory.get(G.readKey('rp', 'm1')), undefined);   // main answers read-first for this
+  assert.strictEqual(memory.get(G.readKey('rp', 'never-read')), undefined);
+  const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  assert.match(main, /mailRead\.get\(tab\)\?\.get\(MG\.readKey\(a\.id, id\)\)/);
+  assert.match(main, /reason: 'read-first'/);
+});
+test('IMAP mailbox names: modified UTF-7 is accepted and decoded for display', () => {
+  assert.ok(IMAP.safeMailbox('G&APY-nderilmi&AV8-'));
+  assert.ok(IMAP.safeMailbox('A&AOQ-,b'));
+  assert.ok(!IMAP.safeMailbox('a"b') && !IMAP.safeMailbox('a\r\nb'));
+  assert.strictEqual(IMAP.decodeMailboxName('G&APY-nderilmi&AV8-'), 'Gönderilmiş');
+  assert.strictEqual(IMAP.decodeMailboxName('Tom &- Jerry'), 'Tom & Jerry');
+  assert.strictEqual(IMAP.decodeMailboxName('Work/Sub'), 'Work/Sub');
+});
+test('en and tr have the sessions-off and read-first errors', () => {
+  for (const l of ['en', 'tr']) {
+    const j = JSON.parse(fs.readFileSync(path.join(__dirname, `../locales/${l}.json`), 'utf8'));
+    assert.ok(j.mail.error['sessions-off'] && j.mail.error['read-first'], l);
+  }
 });

@@ -16,8 +16,18 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const quote = (s) => `"${String(s).replace(/[\\"]/g, (c) => `\\${c}`)}"`;
 /** dd-Mon-yyyy for SEARCH SINCE. */
 const imapDate = (d) => `${d.getDate()}-${MONTHS[d.getMonth()]}-${d.getFullYear()}`;
-/** A mailbox name we accept (no quoting games): letters, digits, space, / . _ - [ ]. */
-const safeMailbox = (s) => /^[\w ./[\]-]{1,100}$/u.test(String(s)) && !/[\r\n"\\]/.test(String(s));
+/** A mailbox name we accept (no quoting games): letters, digits, space, / . _ - [ ] and & , (modified UTF-7, which quote() carries as is). */
+const safeMailbox = (s) => /^[\w ./[\]&,-]{1,100}$/u.test(String(s)) && !/[\r\n"\\]/.test(String(s));
+/** A modified UTF-7 mailbox name (RFC 3501) as text: "G&APY-nderilmi&AV8-" -> "Gönderilmiş". Unreadable parts stay as they are. */
+function decodeMailboxName(name) {
+  return String(name).replace(/&([A-Za-z0-9+,]*)-/g, (all, b64) => {
+    if (!b64) return '&';
+    try {
+      const buf = Buffer.from(b64.replace(/,/g, '/'), 'base64');
+      return buf.length % 2 === 0 && buf.length ? buf.swap16().toString('utf16le') : all;
+    } catch { return all; }
+  });
+}
 /** CAPABILITY words, upper case, from a greeting's [CAPABILITY …] or a * CAPABILITY line. */
 const capsOf = (text) => {
   const m = String(text).match(/\bCAPABILITY ([^\]\r\n]*)/i);
@@ -202,4 +212,4 @@ async function open(o) {
   return session;
 }
 
-module.exports = { open, responseReader, quote, imapDate, safeMailbox, capsOf, MAX_FETCH_BYTES };
+module.exports = { open, responseReader, quote, imapDate, safeMailbox, decodeMailboxName, capsOf, MAX_FETCH_BYTES };

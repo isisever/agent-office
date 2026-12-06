@@ -1,8 +1,9 @@
 // Mail (contract v3.85): the `agent-office-mail` MCP server of a desk whose member was given mail accounts. The same
 // stdio script and socket protocol as the office server (src/office-mcp.js: a per-tab token in the tab's 0600
-// --mcp-config file, every call answered by main), with its own socket and tools. There is no tool that sends,
-// deletes, moves or marks mail: reading is read only, and mail_draft only puts a draft in the person's outbox in
-// the app, where the person reads it and presses Send (or not). The mailbox's password or token never reaches it.
+// --mcp-config file, every call answered by main), with its own socket and tools. Nothing deletes, moves or marks mail:
+// reading is read only; mail_draft puts a draft in the person's outbox, where the person reads it and presses Send; and
+// mail_reply (an ordinary session, only on an account whose owner switched replying on) sends a reply to a mail it read,
+// when the person asked for it. The mailbox's password or token never reaches it.
 'use strict';
 const path = require('path');
 const OM = require('./office-mcp.js');
