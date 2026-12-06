@@ -31,18 +31,28 @@ export function createMail(c) {
   function drawSection(box) {
     const errBox = h('div', { class: 'st-notice warn', role: 'alert', hidden: true });
     const rows = accounts.map((a) => {
-      const sw = h('button', { class: 'st-switch', type: 'button', role: 'switch', 'aria-checked': String(a.sessions === true), 'aria-label': t('mail.sessions'),
-        onclick: async () => {
-          sw.disabled = true;
-          const r = await api.setSessions(a.id, a.sessions !== true).catch(() => ({ ok: false, error: 'failed' }));
-          if (r?.ok) return;   // the accounts event redraws the row
-          sw.disabled = false;
-          errBox.textContent = failureText(r);
-          errBox.hidden = false;
-        } }, h('span', { class: 'st-switch-knob' }));
+      const toggle = (label, on, call, disabled) => {
+        const sw = h('button', { class: 'st-switch', type: 'button', role: 'switch', 'aria-checked': String(on), 'aria-label': label, ...(disabled ? { disabled: true } : {}),
+          onclick: async () => {
+            sw.disabled = true;
+            const r = await call().catch(() => ({ ok: false, error: 'failed' }));
+            if (r?.ok) return;   // the accounts event redraws the row
+            sw.disabled = false;
+            errBox.textContent = failureText(r);
+            errBox.hidden = false;
+          } }, h('span', { class: 'st-switch-knob' }));
+        return h('label', { class: 'st-set-desc st-mail-sessions' }, sw, ' ', label);
+      };
+      const sessionsOn = a.sessions === true;
+      const readOn = sessionsOn && a.sessionsRead === true;
       return h('div', { class: 'st-set-item st-mail-row' },
         h('span', { class: 'st-set-item-name', title: a.address }, `${a.label} · ${t(`mail.provider.${a.provider}`)} · ${a.address}`),
-        h('label', { class: 'st-set-desc st-mail-sessions' }, sw, ' ', t('mail.sessions')),
+        toggle(t('mail.sessions'), sessionsOn, () => api.setSessions(a.id, !sessionsOn)),
+        ...(sessionsOn ? [
+          toggle(t('mail.sessionsRead'), readOn, () => api.setSessionsAccess(a.id, 'read', !readOn)),
+          toggle(t('mail.sessionsReply'), readOn && a.sessionsReply === true, () => api.setSessionsAccess(a.id, 'reply', a.sessionsReply !== true), !readOn),
+          h('span', { class: 'st-set-desc', role: 'note' }, t('mail.sessionsWarn')),
+        ] : []),
         h('button', { class: 'st-set-btn', type: 'button', onclick: (e) => test(a, e.currentTarget) }, t('mail.test')),
         h('button', { class: 'st-set-btn', type: 'button', onclick: () => accountForm(a) }, t('mail.edit')),
         h('button', { class: 'st-set-btn', type: 'button', onclick: () => remove(a) }, t('mail.remove')));

@@ -158,6 +158,32 @@ async function open(o) {
         header: r.literals[0] || Buffer.alloc(0),
       })).filter((x) => x.uid > 0).sort((a, b) => b.uid - a.uid);
     },
+    /**
+     * Every selectable mailbox with its counts (read only). → [{ path, unread, total }]; at most `max` (STATUS asks each one).
+     * @param {{ max?: number }} [q]
+     */
+    async folders({ max = 100 } = {}) {
+      const rows = await command('LIST "" "*"');
+      const names = [];
+      for (const r of rows) {
+        const m = /^\* LIST \(([^)]*)\) (?:"(?:[^"\\]|\\.)*"|NIL) (?:"((?:[^"\\]|\\.)*)"|(\S+))\s*$/i.exec(r.text);
+        if (!m || /\\Noselect|\\NonExistent/i.test(m[1])) continue;
+        const name = (m[2] !== undefined ? m[2].replace(/\\(.)/g, '$1') : m[3]).trim();
+        if (name && safeMailbox(name)) names.push(name);
+      }
+      const out = [];
+      for (const path of names.slice(0, Math.max(1, max))) {
+        let unread = 0; let total = 0;
+        try {
+          const st = await command(`STATUS ${quote(path)} (MESSAGES UNSEEN)`);
+          const line = st.map((x) => x.text).find((x) => /^\* STATUS\b/i.test(x)) || '';
+          total = Number((line.match(/\bMESSAGES (\d+)/i) || [])[1] || 0);
+          unread = Number((line.match(/\bUNSEEN (\d+)/i) || [])[1] || 0);
+        } catch { /* a mailbox that refuses STATUS is still listed */ }
+        out.push({ path, unread, total });
+      }
+      return out;
+    },
     /** One message's first bytes (read only). → Buffer, or null when there is no such uid. */
     async fetchRaw({ mailbox = 'INBOX', uid }) {
       if (!safeMailbox(mailbox) || !Number.isInteger(uid) || uid <= 0) throw N.mailError('not-found');
