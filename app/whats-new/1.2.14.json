@@ -1,0 +1,17 @@
+{
+  "version": "1.2.14",
+  "items": [
+    {
+      "id": "project-delete-menu",
+      "experience": "both",
+      "title": {
+        "en": "Right-click a project name to delete it",
+        "tr": "Bir projeyi silmek için adına sağ tıkla"
+      },
+      "body": {
+        "en": "Right-click a project name in the sidebar and choose Delete to remove it from Agent Office. You are asked to confirm first, and the project's folder on disk is never touched.",
+        "tr": "Kenar çubuğunda bir projenin adına sağ tıklayıp Sil'i seçerek projeyi Agent Office'ten kaldırabilirsin. Önce onay istenir ve projenin diskteki klasörüne dokunulmaz."
+      }
+    }
+  ]
+}
