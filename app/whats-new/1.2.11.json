@@ -1,0 +1,41 @@
+{
+  "version": "1.2.11",
+  "items": [
+    {
+      "id": "studio-sessions-show-more",
+      "experience": "both",
+      "title": {
+        "en": "Studio: show more of a project's recent sessions",
+        "tr": "Studio: bir projenin son oturumlarından daha fazlasını göster"
+      },
+      "body": {
+        "en": "Studio: show more of a project's recent sessions, 10 at a time.",
+        "tr": "Studio: bir projenin son oturumlarını 10'ar 10'ar daha fazla göster."
+      }
+    },
+    {
+      "id": "studio-session-pins",
+      "experience": "both",
+      "title": {
+        "en": "Studio: pin sessions",
+        "tr": "Studio: oturumları sabitle"
+      },
+      "body": {
+        "en": "Studio: pin sessions to the Pinned section.",
+        "tr": "Studio: oturumları Sabitlenenler bölümüne sabitle."
+      }
+    },
+    {
+      "id": "hq-needs-you-layout",
+      "experience": "both",
+      "title": {
+        "en": "HQ board: cleaner Needs-you layout",
+        "tr": "HQ panosu: daha düzenli Senden bekleyenler düzeni"
+      },
+      "body": {
+        "en": "HQ board: Needs-you items lay out cleanly with spaced Approve/Dismiss buttons.",
+        "tr": "HQ panosu: Senden bekleyenler öğeleri düzgün diziliyor, Onayla/Reddet düğmeleri aralıklı."
+      }
+    }
+  ]
+}
