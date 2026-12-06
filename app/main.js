@@ -6975,7 +6975,11 @@ ipcMain.handle('studio:setSessionPin', (e, entry, pin) => {
   if (typeof entry.sessionId !== 'string' || typeof entry.projectId !== 'string' || !STU.validSessionId(entry.sessionId)) return { ok: false };
   const e2 = { sessionId: entry.sessionId, projectId: entry.projectId, title: typeof entry.title === 'string' ? entry.title : '' };
   const next = P.setSessionPin(state, e2, Boolean(pin));
-  if (next === state) return { ok: false };   // unchanged (already so, unknown or staff project): the renderer shows pinFailed
+  if (next === state) {
+    // unchanged: already in the requested state is fine; an unknown or staff project is refused (the renderer shows pinFailed)
+    const has = (state.sessionPins || []).some((p) => p.sessionId === e2.sessionId);
+    return { ok: Boolean(pin) ? has : !has };
+  }
   commit(next);
   broadcast();
   return { ok: true };

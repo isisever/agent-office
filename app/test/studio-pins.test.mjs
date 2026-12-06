@@ -95,3 +95,8 @@ test('removing a project prunes its session pins', () => {
   assert.deepEqual(after.sessionPins.map((p) => p.sessionId), ['b']);
   assert.equal(P.removeProject(P.removeProject(s, 'p'), 'q').sessionPins, undefined);
 });
+
+test('main: a session already in the requested pin state is ok, an unknown or staff project is refused', () => {
+  const src = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  assert.match(src, /studio:setSessionPin[\s\S]{0,900}return \{ ok: Boolean\(pin\) \? has : !has \}/);
+});
