@@ -150,7 +150,8 @@ test('toolDetail: an AskUserQuestion call shows its questions', () => {
 
 test('main.js: chat:send types through typePrompt; chatView is written only once set', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  const send = src.slice(src.indexOf("ipcMain.handle('chat:send'"), src.indexOf("ipcMain.handle('chat:send'") + 2400);   // v3.109 images are checked first
+  assert.match(src, /ipcMain\.handle\('chat:send', \(_e, id, text, images, opts\) => chatSend\(id, text, images, opts\)\)/);
+  const send = src.slice(src.indexOf('function chatSend('), src.indexOf('function chatSend(') + 2400);   // v3.109 images are checked first
   assert.match(send, /CHAT\.sendRefused\(/);
   assert.match(send, /typePrompt\(id,/);
   assert.match(src, /\.\.\.\(typeof raw\.chatView === 'boolean' \? \{ chatView: raw\.chatView \} : \{\}\)/);
