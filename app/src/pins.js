@@ -1,4 +1,5 @@
 'use strict';
+const { validSessionId } = require('./studio.js');
 // Pinned projects (Studio sidebar): state.pinned is an array of project ids in pin order (newest last). CommonJS because
 // src/projects.js (main process) uses it; the renderer-side split of the list is `pinSections` in studio-order.mjs.
 
@@ -34,9 +35,9 @@ function cleanSessionPins(raw) {
   const out = [];
   const seen = new Set();
   for (const p of Array.isArray(raw) ? raw : []) {
-    const sessionId = typeof p?.sessionId === 'string' ? p.sessionId.trim() : '';
+    const sessionId = typeof p?.sessionId === 'string' ? validSessionId(p.sessionId.trim()) : '';
     const projectId = typeof p?.projectId === 'string' ? p.projectId.trim() : '';
-    if (!sessionId || !projectId || seen.has(sessionId)) continue;
+    if (!sessionId || !projectId || projectId.length > 100 || seen.has(sessionId)) continue;
     seen.add(sessionId);
     out.push({ sessionId, projectId, title: typeof p.title === 'string' ? p.title.slice(0, 200) : '' });
   }
@@ -54,7 +55,8 @@ function pruneSessionPins(state) {
 
 /** Pins (pin = true; the newest goes on top of the session pins) or unpins one session. Same state when nothing changes. */
 function setSessionPin(state, entry, pin) {
-  const sessionId = typeof entry?.sessionId === 'string' ? entry.sessionId.trim() : '';
+  if (typeof entry?.sessionId !== 'string' || (pin && typeof entry?.projectId !== 'string')) return state;
+  const sessionId = validSessionId(entry.sessionId.trim());
   if (!sessionId) return state;
   const cur = cleanSessionPins(state.sessionPins);
   const has = cur.some((p) => p.sessionId === sessionId);

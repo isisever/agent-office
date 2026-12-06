@@ -377,7 +377,7 @@ function removeProject(state, id) {
   const projects = state.projects.filter((p) => p.id !== id);
   let activeId = state.activeId;
   if (activeId === id) activeId = (projects[i] || projects[i - 1])?.id ?? null;
-  return PIN.prunePinned(PG.pruneGroupColors({ ...state, projects, activeId }));
+  return PIN.pruneSessionPins(PIN.prunePinned(PG.pruneGroupColors({ ...state, projects, activeId })));
 }
 
 function setActive(state, id) {

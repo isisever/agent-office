@@ -6972,9 +6972,11 @@ ipcMain.handle('projects:setPinned', (_e, id, pin) => {
 });
 ipcMain.handle('studio:setSessionPin', (e, entry, pin) => {
   if (!fromWin(e) || !entry || typeof entry !== 'object') return { ok: false };
-  const e2 = { sessionId: String(entry.sessionId || ''), projectId: String(entry.projectId || ''), title: String(entry.title || '') };
-  if (!e2.sessionId || (pin && !P.findProject(state, e2.projectId))) return { ok: false };
-  commit(P.setSessionPin(state, e2, Boolean(pin)));
+  if (typeof entry.sessionId !== 'string' || typeof entry.projectId !== 'string' || !STU.validSessionId(entry.sessionId)) return { ok: false };
+  const e2 = { sessionId: entry.sessionId, projectId: entry.projectId, title: typeof entry.title === 'string' ? entry.title : '' };
+  const next = P.setSessionPin(state, e2, Boolean(pin));
+  if (next === state) return { ok: false };   // unchanged (already so, unknown or staff project): the renderer shows pinFailed
+  commit(next);
   broadcast();
   return { ok: true };
 });

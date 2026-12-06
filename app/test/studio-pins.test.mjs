@@ -78,3 +78,20 @@ test('studio.js: session pins share the Pinned section, use the sessionRow guard
   assert.equal((src.match(/studio\.pinned'/g) || []).length, 1, 'one Pinned header');
   assert.doesNotMatch(src, /localStorage[^\n]*pinned/);
 });
+
+test('invalid entries are rejected: non-string ids, bad session ids, long project ids', () => {
+  const s = mk();
+  for (const bad of [{ sessionId: 5, projectId: 'p' }, { sessionId: 'a', projectId: 7 }, { sessionId: 'a b/../', projectId: 'p' }, { sessionId: '-x', projectId: 'p' }]) {
+    assert.equal(PIN.setSessionPin(s, bad, true), s);
+  }
+  assert.deepEqual(PIN.cleanSessionPins([{ sessionId: 'a b', projectId: 'p' }, { sessionId: 'a', projectId: 'x'.repeat(101) }, { sessionId: 'a', projectId: 'x'.repeat(100) }]).length, 1);
+});
+
+test('removing a project prunes its session pins', () => {
+  let s = PIN.setSessionPin(mk(), { sessionId: 'a', projectId: 'p', title: 'A' }, true);
+  s = PIN.setSessionPin(s, { sessionId: 'b', projectId: 'q', title: 'B' }, true);
+  s = { ...s, activeId: 'p' };
+  const after = P.removeProject(s, 'p');
+  assert.deepEqual(after.sessionPins.map((p) => p.sessionId), ['b']);
+  assert.equal(P.removeProject(P.removeProject(s, 'p'), 'q').sessionPins, undefined);
+});
