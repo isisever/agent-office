@@ -10,6 +10,10 @@ const PATTERNS = [
   /oauth token (?:has )?expired/i,
   /token (?:has )?expired/i,
   /authentication_error/i,
+  /please run \/login/i,
+  /invalid api key/i,
+  /oauth token.{0,40}revoked/i,
+  /token (?:has been )?revoked/i,
   /invalid authentication credentials/i,
   /\b401\b.*(?:unauthorized|authenticat|oauth|token)/i,
   /(?:unauthorized|authenticat|oauth|token).*\b401\b/i,
@@ -36,4 +40,14 @@ export function shouldStartRelogin(item, guard, accountId) {
   if (guard.active.has(accountId)) return false;
   guard.active.add(accountId);
   return true;
+}
+
+/**
+ * Should this chat item start a sign-in? Only a live (arrived after the chat's first poll) error that matches, that the
+ * session has not moved past, and whose account is not already signed in. History never triggers.
+ * @param {{ kind?: string, text?: string }} item
+ * @param {{ live: boolean, superseded?: boolean, authState?: string }} ctx
+ */
+export function shouldTriggerRelogin(item, { live, superseded = false, authState = '' }) {
+  return Boolean(live) && !superseded && authState !== 'in' && item?.kind === 'error' && isAuthExpiredError(item.text);
 }

@@ -25,7 +25,7 @@ import { shouldShowFullAccessBanner, markShown, readShown, STORE_KEY as FA_KEY }
 import { parseBang, blockScript, needsConfirm, appendCapped } from '../src/chat-bash.mjs';
 import { contextUsage, shortTokens, defaultModelName, modelName } from '../src/studio-ux.mjs';
 import { syncSelect, setProp } from './select-sync.js';
-import { shouldStartRelogin, isAuthExpiredError } from '../src/auth-expired.mjs';
+import { shouldStartRelogin, shouldTriggerRelogin } from '../src/auth-expired.mjs';
 
 // Auto sign-in after an expired login (shared by every chat in this window): accounts whose sign-in is open, errors handled.
 const reloginGuard = { active: new Set(/** @type {string[]} */ ([])), handled: new Set(/** @type {string[]} */ ([])) };
@@ -544,7 +544,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   }
   let lastUserText = '';   // the person's last message in this chat, for "Resend last message" after a sign-in
   /** An expired-login error: start the sign-in of this chat's own account, say so, and offer retry / resend. */
-  function reloginNotice(it) {
+  function reloginNotice(it, sentText) {
     const row = h('div', { class: 'chat-note chat-relogin' });
     const text = h('span', {});
     const btn = h('button', { class: 'chat-send', type: 'button' }, t('chat.reloginButton'));
@@ -553,22 +553,33 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     let acct = null;
     const open = () => { if (acct) { reloginGuard.active.add(acct.id); window.dispatchEvent(new CustomEvent('ao:relogin', { detail: { accountId: acct.id, account: acct } })); } };
     btn.onclick = open;
-    resend.onclick = async () => { resend.hidden = true; try { await api.chat.send(ptyId, lastUserText, []); } catch (e) { console.error(e); } };
+    resend.onclick = async () => {
+      resend.hidden = true;
+      let r = 'error';
+      try { r = await api.chat.send(ptyId, sentText, []); } catch (e) { console.error(e); }
+      if (r !== 'ok') { text.textContent = t('chat.reloginResendFailed', { reason: String(r) }); resend.hidden = false; } else row.remove();
+    };
     const onDone = (/** @type {Event} */ e) => {
+      if (!row.isConnected) { window.removeEventListener('ao:login-done', onDone); return; }   // the row was trimmed or cleared
       if (!acct || /** @type {CustomEvent} */ (e).detail?.accountId !== acct.id) return;
+      window.removeEventListener('ao:login-done', onDone);
       text.textContent = t('chat.reloginDone', { account: acct.label });
-      resend.hidden = !lastUserText;
+      resend.hidden = !sentText;
     };
     window.addEventListener('ao:login-done', onDone);
-    api.chat.account(ptyId).then((a) => {
-      if (!a) { row.remove(); return; }
+    api.chat.account(ptyId).then(async (a) => {
+      if (!a) { row.remove(); window.removeEventListener('ao:login-done', onDone); return; }
       acct = a;
+      let authState = '';
+      try { authState = (await api.accounts.list()).find((/** @type {any} */ x) => x.id === a.id)?.auth?.state || ''; } catch { /* unknown: treated as not signed in */ }
+      if (authState === 'in') { row.remove(); window.removeEventListener('ao:login-done', onDone); return; }   // already signed in again
       text.textContent = t('chat.reloginNotice', { account: a.label });
       if (shouldStartRelogin(it, reloginGuard, a.id)) open();
     }).catch((e) => console.error(e));
     return row;
   }
-  function append(items) {
+  /** @param {boolean} [live] the batch arrived after the first poll (never history, a reset re-read or older pages) @param {boolean} [older] a loadOlder page */
+  function append(items, live = false, older = false) {
     if (!items.length) return;
     const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
     const frag = document.createDocumentFragment();
@@ -596,9 +607,10 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       }
       if (n && carry && it.kind === 'user') { const count = n.querySelector('.chat-images'); if (count) count.replaceWith(carry); else n.firstElementChild?.append(carry); }
       if (n && it.key !== undefined) n.dataset.key = String(it.key);
-      if (it.kind === 'user' && typeof it.text === 'string' && it.text.trim()) lastUserText = it.text;
+      if (!older && it.kind === 'user' && typeof it.text === 'string' && it.text.trim()) lastUserText = it.text;
       if (n) frag.append(n);
-      if (n && it.kind === 'error' && !source && api.chat.account && isAuthExpiredError(it.text)) frag.append(reloginNotice(it));
+      const movedOn = gone.has(String(it.key)) || items.slice(items.indexOf(it) + 1).some((x) => x.kind === 'assistant');
+      if (n && !source && api.chat.account && shouldTriggerRelogin(it, { live, superseded: movedOn })) frag.append(reloginNotice(it, lastUserText));
     }
     for (const row of /** @type {NodeListOf<HTMLElement>} */ (list.querySelectorAll('.chat-msg.error'))) if (gone.has(row.dataset.key)) markSuperseded(row);
     for (const row of /** @type {NodeListOf<HTMLElement>} */ (frag.querySelectorAll('.chat-msg.error'))) if (gone.has(row.dataset.key)) markSuperseded(row);
@@ -841,6 +853,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     if (live.textContent !== txt) live.textContent = txt;
   }
 
+  let firstPollDone = false;   // items read after the first poll are live; the first read, resets and older pages are history
   async function poll() {
     if (!shown || reading) return;
     reading = true;
@@ -851,11 +864,12 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
         if (r.reset || r.sid !== sid) { clear(); pagedBack = false; head = source ? 0 : Number(r.head) || 0; syncOlder(); }
         sid = r.sid;
         cursor = r.cursor;
-        append(r.items || []);
+        append(r.items || [], firstPollDone && !r.reset);
         setGui(r.gui || null);
         if (!r.more || !shown) break;
       }
       empty.hidden = list.childElementCount > 0;
+      firstPollDone = true;
     } catch (e) { console.error(e); } finally { reading = false; }
     // v3.115 the sub-agents every AGENTS_MS (a folder listing), the open one's conversation with every read
     if (Date.now() - agentsAt >= AGENTS_MS) readAgents();
@@ -873,7 +887,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       const items = (r.items || []).filter((it) => !(it.kind === 'user' && it.key !== undefined && seenUserKeys.has(String(it.key))));
       const prevH = list.scrollHeight, prevTop = list.scrollTop;
       const before = new Set(list.children);
-      append(items);   // appended at the end (or before pending), moved to the top below
+      append(items, false, true);   // appended at the end (or before pending), moved to the top below
       const added = [...list.children].filter((n) => !before.has(n) && n !== streamEl);
       const frag = document.createDocumentFragment();
       for (const n of added) frag.append(n);

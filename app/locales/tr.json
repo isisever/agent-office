@@ -1178,6 +1178,7 @@
     "reloginButton": "Tekrar giriş yap",
     "reloginDone": "{account} hesabına giriş yapıldı.",
     "reloginResend": "Son mesajı tekrar gönder",
+    "reloginResendFailed": "Tekrar gönderilemedi ({reason}). Tekrar dene.",
     "limitSuperseded": "Bu hesap sınıra ulaştı; oturum sonrasında devam etti",
     "placeholder": "Mesaj… (Enter gönderir, Shift+Enter: yeni satır)",
     "send": "Gönder",
