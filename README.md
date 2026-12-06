@@ -244,7 +244,7 @@ On import:
 
 ## Studio
 
-Studio is the graphical way to work: every project and every team member gets a chat with streamed answers and cards for approvals and questions, while the office stays visible as a strip above it. Switch between Studio and the office with the **Experience** setting in ⚙ Settings. The sidebar keeps your groups (with a waiting, done or working badge on a collapsed group), the project settings page shows the account and its backup account, and projects of paired computers can be chatted with and connected to from the same list. After an update, **Help → What's New** shows what changed.
+Studio is the graphical way to work: every project and every team member gets a chat with streamed answers and cards for approvals and questions, while the office stays visible as a strip above it. Switch between Studio and the office with the **Experience** setting in ⚙ Settings. The sidebar keeps your groups (with a waiting, done or working badge on a collapsed group), the project settings page shows the account and its backup account, and projects of paired computers can be chatted with and connected to from the same list. Long chat histories load in pages with a **Show more** button, and you can pin sessions to keep them at the top of the list. After an update, **Help → What's New** shows what changed.
 
 ## Remote desktop
 
