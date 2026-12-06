@@ -1292,6 +1292,12 @@ label.sb-langrow { cursor: pointer; }
 .hq-link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; text-align: left; }
 .hq-board { flex: 1; overflow: auto; padding: 10px; font-size: 12px; }
 .hq-board-head { font-weight: 600; margin-bottom: 8px; }
+.hq-autodev { margin: 0 0 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.hq-autodev h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.hq-autodev-item { display: flex; align-items: baseline; gap: 12px; padding: 3px 0; min-width: 0; }
+.hq-autodev-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hq-autodev-item .hq-link { flex: 0 0 auto; }
+.hq-autodev-item .hq-link:disabled { opacity: .5; cursor: default; }
 .hq-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 .hq-col h3 { font-size: 11px; text-transform: uppercase; opacity: .7; margin: 0 0 4px; }
 .hq-task { padding: 6px; border-radius: 6px; background: var(--hover-soft); margin-bottom: 6px; cursor: pointer; }
