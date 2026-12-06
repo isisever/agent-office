@@ -7,8 +7,8 @@ import { studioKey } from '../src/studio-keys.mjs'
 
 const sidebarSrc = readFileSync(new URL('../renderer/sidebar.js', import.meta.url), 'utf8')
 
-test('sections: the twelve Studio sections, unique, each with an icon and at least one setting', () => {
-  assert.deepEqual(SECTIONS.map((s) => s.id), ['general', 'sessions', 'accounts', 'projects', 'team', 'voice', 'mcp', 'network', 'devices', 'hq', 'office', 'about'])
+test('sections: the thirteen Studio sections, unique, each with an icon and at least one setting', () => {
+  assert.deepEqual(SECTIONS.map((s) => s.id), ['general', 'sessions', 'accounts', 'mail', 'projects', 'team', 'voice', 'mcp', 'network', 'devices', 'hq', 'office', 'about'])
   for (const s of SECTIONS) {
     assert.ok(s.icon, s.id)
     assert.ok(settingsOf(s.id).length > 0, `${s.id} has no settings`)
@@ -91,4 +91,15 @@ test('every Studio nav id has a pane: settings, a label, and a renderer case for
   // the bridge is window.agentOffice (preload); window.api does not exist and made the Network pane throw
   assert.ok(!/\)\.api\.|window\.api\b/.test(studioSrc), 'studio-settings.js uses window.api')
   for (const m of studioSrc.matchAll(/agentOffice\.(\w+)\.(\w+)\(/g)) assert.ok(new RegExp(`\\b${m[1]}: \\{[\\s\\S]*?\\b${m[2]}:`).test(preloadSrc), `preload lacks ${m[1]}.${m[2]}`)
+})
+
+test('mail section: wired from the model through the sidebar to the mail panel, texts in en and tr', () => {
+  const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
+  assert.ok(read('../renderer/sidebar.js').includes('mailSection: () => mail?.section()'))
+  assert.ok(read('../renderer/studio-settings.js').includes("sb()?.mailSection?.()"))
+  assert.ok(read('../renderer/mail.js').includes('api.setSessions(a.id'))
+  for (const lang of ['en', 'tr']) {
+    const d = JSON.parse(read(`../locales/${lang}.json`))
+    for (const v of [d.studio.set.section.mail, d.studio.set.mailOff, d.settings.label.mailAccounts, d.settings.desc.mailAccounts]) assert.ok(v, `${lang}: missing mail settings text`)
+  }
 })

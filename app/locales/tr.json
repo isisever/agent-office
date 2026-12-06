@@ -264,7 +264,8 @@
         "devices": "Cihazlar ve telefon",
         "hq": "Merkez ve rutinler",
         "office": "Ofis",
-        "about": "Hakkında ve güncellemeler"
+        "about": "Hakkında ve güncellemeler",
+        "mail": "Mail hesapları"
       },
       "vpnMfa": "Tek kullanımlık kod",
       "vpnMfaNone": "Kod yok",
@@ -276,7 +277,8 @@
       "vpnAuth_password": "Parola",
       "vpnAuth_password-otp": "Parola + kod eklenir",
       "vpnAuth_otp": "Ayrı kod",
-      "vpnForgetPw": "Kayıtlı parolayı unut"
+      "vpnForgetPw": "Kayıtlı parolayı unut",
+      "mailOff": "Bu sürümde mail yok."
     },
     "team": {
       "me": "Ben",
@@ -2463,7 +2465,8 @@
       "voiceConv": "Sohbet modu",
       "voiceConvVoice": "Konuşan ses",
       "voiceConvRate": "Konuşma hızı",
-      "voiceConvAuto": "Yanıttan sonra tekrar dinle"
+      "voiceConvAuto": "Yanıttan sonra tekrar dinle",
+      "mailAccounts": "Mail hesapları"
     },
     "desc": {
       "lang": "Tüm uygulamanın dili.",
@@ -2510,7 +2513,8 @@
       "voiceConv": "Asistanla sesli konuş: sohbet kutusunda bir küre belirir.",
       "voiceConvVoice": "Yanıtları sesli okuyan ses.",
       "voiceConvRate": "Yanıtların okunma hızı.",
-      "voiceConvAuto": "Her sesli yanıttan sonra bir sonraki cümlen için mikrofonu açık tut."
+      "voiceConvAuto": "Her sesli yanıttan sonra bir sonraki cümlen için mikrofonu açık tut.",
+      "mailAccounts": "Ajanların taslak hazırlayabileceği mail hesapları: ekle, düzenle, dene, kaldır ve oturumların hangilerini kullanabileceğini seç."
     }
   },
   "board": {

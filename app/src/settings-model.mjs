@@ -9,6 +9,7 @@ export const SECTIONS = Object.freeze([
   { id: 'general', icon: 'gear' },
   { id: 'sessions', icon: 'chat' },
   { id: 'accounts', icon: 'user' },
+  { id: 'mail', icon: 'mail' },
   { id: 'projects', icon: 'folder' },
   { id: 'team', icon: 'team' },
   { id: 'voice', icon: 'mic' },
@@ -47,6 +48,8 @@ export const SETTINGS = Object.freeze([
   { key: 'accountList', section: 'accounts', type: 'custom', studioOnly: true },
   { key: 'fallback', section: 'accounts', type: 'switch', office: 'fallback' },
   { key: 'usage', section: 'accounts', type: 'custom', studioOnly: true },
+  // Mail accounts (renderer/mail.js; shown only when this build has mail)
+  { key: 'mailAccounts', section: 'mail', type: 'custom', studioOnly: true },
   // Projects
   { key: 'projectSettings', section: 'projects', type: 'custom', studioOnly: true },
   { key: 'fullAccessDefault', section: 'projects', type: 'switch', office: 'fullAccessDefault' },
