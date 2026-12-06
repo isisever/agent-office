@@ -6,7 +6,7 @@
 // Every text from main (project, session, device and account names) is put in with textContent.
 
 import { studioGroups, currentProjectId, filterPalette, expandProject, sessionNames, canCloseSession, parseGroupKeys, groupKey, toggleKey } from '../src/studio-view.mjs';
-import { showAccountTags, projectRowView, projectHeadState, sessionRowState, newlyNeedingYou, escClearsFilter, projectClickTarget } from '../src/studio-projects.mjs';
+import { showAccountTags, projectRowView, projectHeadState, sessionRowState, newlyNeedingYou, escClearsFilter, projectClickTarget, recentPage, RECENT_PAGE } from '../src/studio-projects.mjs';
 import { trackNeedsFade } from '../src/project-groups.mjs';
 import { GROUP_COLORS, groupCss } from '../src/project-groups.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
@@ -469,6 +469,8 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   // the Recent group is open by default; the projects whose Recent group the person collapsed are remembered per project
   const RECENT_KEY = 'ao.studio.recentCollapsed';
   const recentCollapsed = parseGroupKeys(localStorage.getItem(RECENT_KEY));
+  /** @type {Map<string, number>} */
+  const recentShown = new Map();
   function recentBlock(/** @type {any} */ g) {
     const k = groupKey(g.id, 'recent');
     const shut = recentCollapsed.has(k);
@@ -476,7 +478,17 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       onclick: () => { toggleKey(recentCollapsed, k); try { localStorage.setItem(RECENT_KEY, JSON.stringify([...recentCollapsed])); } catch { /* storage off */ } refresh(); },
       onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); /** @type {HTMLElement} */ (e.currentTarget).click(); } } },
     el('span', { class: 'st-head-chev', 'aria-hidden': 'true' }, icon('chevron', 12)), `${t('studio.recent')} (${g.recent.length})`);
-    return [head, ...(shut ? [] : g.recent.map((/** @type {any} */ r) => recentRow(g, r)))];
+    if (shut) return [head];
+    // paged: RECENT_PAGE rows first, "Show more" reveals the next page (kept for this window only); a filter lists every match
+    const page = recentPage(g.recent, recentShown.get(g.id), query);
+    const shown = page.rows.length;
+    const setShown = (/** @type {number} */ n) => { if (n > RECENT_PAGE) recentShown.set(g.id, n); else recentShown.delete(g.id); refresh(); };
+    const pager = (/** @type {string} */ text, /** @type {() => void} */ go) => el('div', { class: 'st-sub st-closed-head st-more', role: 'button', tabindex: '0', onclick: go,
+      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } },
+    el('span', { class: 'st-head-chev', 'aria-hidden': 'true' }, icon('chevron', 12)), text);
+    return [head, ...page.rows.map((/** @type {any} */ r) => recentRow(g, r)),
+      ...(page.rest ? [pager(t('studio.showMore', { n: String(page.rest) }), () => setShown(shown + RECENT_PAGE))] : []),
+      ...(page.canLess ? [pager(t('studio.showLess'), () => setShown(RECENT_PAGE))] : [])];
   }
   const closedAll = new Set();   // projects whose closed list the person expanded with "+K more"
   const closedSessions = (/** @type {any} */ g) => (Array.isArray(g.closed) ? g.closed : []);

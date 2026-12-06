@@ -49,6 +49,8 @@
     "project": "Project",
     "running": "Running",
     "recent": "Recent",
+    "showMore": "Show more ({n})",
+    "showLess": "Show less",
     "closedSessions": "Closed sessions",
     "closedMore": "+{n} more",
     "workerParent": "Showing parent session — worker transcript not found",

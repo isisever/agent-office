@@ -205,6 +205,8 @@ body.studio #studio-sidebar .st-closed-head { display: flex; align-items: center
 body.studio #studio-sidebar .st-head-chev { display: inline-grid; place-items: center; width: 22px; height: 16px; flex: none; color: var(--st-muted); }
 body.studio #studio-sidebar .st-head-chev .st-icon { transition: transform .15s ease; }
 body.studio #studio-sidebar .st-closed-head[aria-expanded="true"] .st-head-chev .st-icon { transform: rotate(90deg); }
+/* "Show more / Show less" under a project's recent sessions (renderer/studio.js recentBlock) */
+body.studio #studio-sidebar .st-more { padding-bottom: 6px; }
 /* footer: the account row */
 body.studio #studio-sidebar .st-account { gap: 8px; margin-top: 6px; padding: 8px 4px 0; border-top: 1px solid var(--st-border); }
 body.studio #studio-sidebar .st-avatar {

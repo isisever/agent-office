@@ -49,6 +49,8 @@
     "project": "Proje",
     "running": "Çalışan",
     "recent": "Son",
+    "showMore": "Daha fazla göster ({n})",
+    "showLess": "Daha az göster",
     "closedSessions": "Kapanan oturumlar",
     "closedMore": "+{n} daha",
     "workerParent": "Üst oturum gösteriliyor — çalışanın dökümü bulunamadı",
