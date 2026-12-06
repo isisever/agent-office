@@ -334,6 +334,7 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
     for (const it of adItems) {
       const text = el('span', { class: 'hq-autodev-text' });
       text.textContent = String(it.text || '');
+      text.title = text.textContent;
       const pending = adBusy.has(it.id);
       const act = (fn) => async () => { if (adBusy.has(it.id)) return; adBusy.add(it.id); renderAutodev(); try { await fn(it.id); } catch { /* the list is reloaded below */ } adBusy.delete(it.id); adRefresh(); };
       const approve = el('button', { class: 'hq-link', title: t('hq.autodev.approveTip'), onclick: act((id) => api.autodev.approve(id)) }, t('hq.autodev.approve'));
