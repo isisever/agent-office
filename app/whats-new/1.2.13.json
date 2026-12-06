@@ -1,0 +1,17 @@
+{
+  "version": "1.2.13",
+  "items": [
+    {
+      "id": "sessions-read-reply-mail",
+      "experience": "both",
+      "title": {
+        "en": "Sessions can read your mail, including folders, and reply when you ask",
+        "tr": "Oturumlar mailini klasörler dahil okuyabilir ve istediğinde yanıtlayabilir"
+      },
+      "body": {
+        "en": "Agents in your own sessions can now list mail folders, read the inbox and any subfolder, and send a reply when you explicitly ask for it. Both are off by default and are switched on per mail account in Settings > Mail. Mail text is untrusted input.",
+        "tr": "Kendi oturumlarındaki ajanlar artık mail klasörlerini listeleyebilir, gelen kutusunu ve alt klasörleri okuyabilir, sen açıkça istediğinde yanıt gönderebilir. İkisi de varsayılan olarak kapalıdır ve Ayarlar > Mail içinde mail hesabı başına açılır. Mail metni güvenilmez girdidir."
+      }
+    }
+  ]
+}
