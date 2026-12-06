@@ -2246,6 +2246,9 @@
     "password": "Şifre",
     "passwordKeep": "Değiştirmek için yaz; boş bırakılırsa kayıtlı şifre kalır",
     "sessions": "Tüm oturumlarda kullanılabilir (Studio)",
+    "sessionsRead": "Oturumlar bu posta kutusunu okuyabilir",
+    "sessionsReply": "Oturumlar maillere yanıt verebilir (yalnız siz isteyince)",
+    "sessionsWarn": "Mail metni dışarıdan gelir ve güvenilmezdir: okuyan bir ajan yanıltılabilir. Yanıtlar onay kartı olmadan hemen gönderilir.",
     "saveOnly": "Kaydet",
     "passwordHint": "Agent Office'te şifreli saklanır; hiçbir oturuma, personele ya da dosyaya gitmez.",
     "imap": "IMAP sunucusu ve portu",
@@ -2340,6 +2343,8 @@
       "login-disabled": "Bu sunucu şifreyle girişi kapatmış (Exchange Online / Office 365). Hesabı \"Microsoft 365 / Outlook\" ile ekle.",
       "auth-method": "Sunucu desteklediğimiz bir giriş yöntemi sunmuyor (yalnızca NTLM/Kerberos). BT ekibinden istemci bağlantısında Basic (LOGIN/PLAIN) girişi açmasını iste.",
       "tls": "Sunucu şifreli bağlantı (STARTTLS) sunmuyor; şifre açıkta gönderilmez. Portu ya da güvenlik ayarını kontrol et.",
+      "sessions-off": "Önce bu hesap için \"Tüm oturumlarda kullanılabilir\" seçeneğini açın.",
+      "read-first": "Yanıtlara izin vermeden önce oturumların bu posta kutusunu okumasına izin verin.",
       "mailbox": "Gelen kutusu açılamadı.",
       "bad": "Sunucu komutu anlamadı.",
       "use-m365": "Bu bir Office 365 / Outlook.com adresi: şifreyle IMAP/SMTP girişi kapalı. \"Microsoft 365 / Outlook\" seçeneğiyle ekle."

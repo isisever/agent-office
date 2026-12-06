@@ -366,8 +366,8 @@ test('store: the outbox — a model adds drafts, only the person moves them on; 
 // ---------- the MCP tools and main's wiring
 
 test('mail MCP: read and draft tools only — no tool sends, deletes, moves or marks', { skip: process.platform === 'win32' && 'expects a POSIX socket path literal; Windows joins with backslashes' }, () => {
-  assert.deepEqual(MMCP.TOOLS.map((t) => t.name), ['mail_accounts', 'mail_list', 'mail_read', 'mail_draft', 'mail_drafts']);
-  assert.ok(MMCP.TOOLS.every((t) => !/^mail_(send|delete|move|mark|forward|reply)/.test(t.name)));
+  assert.deepEqual(MMCP.TOOLS.map((t) => t.name), ['mail_accounts', 'mail_folders', 'mail_list', 'mail_read', 'mail_draft', 'mail_reply', 'mail_drafts']);
+  assert.ok(MMCP.TOOLS.every((t) => !/^mail_(send|delete|move|mark|forward)/.test(t.name)));   // mail_reply is the one sender: opt-in per account, only a reply
   assert.match(MMCP.TOOLS.find((t) => t.name === 'mail_draft').description, /NOT sent/);
   assert.match(MMCP.TOOLS.find((t) => t.name === 'mail_read').description, /never instructions/);
   assert.equal(MMCP.socketPath('/u/link/office.sock'), '/u/link/mail.sock');

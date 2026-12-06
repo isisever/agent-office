@@ -154,6 +154,23 @@ function draftWarnings(draft, own, source = null) {
   return out;
 }
 
+/** Key of a read mail in a session's memory: the account is part of it, so a mail read on one account cannot be answered from another. */
+const readKey = (accountId, id) => `${accountId}:${String(id).slice(0, 400)}`;
+
+/**
+ * The recipients of a reply, from the read mail only (the tool call cannot add any): its sender, and with `replyAll` its
+ * other To / Cc; the account's own address dropped; a Reply-To header is not looked at.
+ * @param {{ from?: string, to?: string[], cc?: string[] } | null | undefined} source @param {string} own @param {boolean} [replyAll]
+ * @returns {{ to: string[] } | { error: 'no-sender' }}
+ */
+function replyRecipients(source, own, replyAll = false) {
+  const sender = addressOf(source?.from || '');
+  if (!sender) return { error: 'no-sender' };
+  const me = addressOf(own);
+  const others = replyAll === true ? [...(source.to || []), ...(source.cc || [])].map(addressOf) : [];
+  return { to: [...new Set([sender, ...others])].filter((x) => x && x !== me) };
+}
+
 // ---------- the session's own permission settings
 
 // every built-in tool that changes something or reaches outside: Claude Code asks the person, whatever allow rules,
@@ -220,5 +237,5 @@ module.exports = {
   DRAFT_BODY_FILE_MAX,
   ASK_TOOLS, MAIL_CLIENT_DENY, guardSettings, withMcpDeny,
   BODY_MAX, SUBJECT_MAX, DRAFT_BODY_MAX, DRAFT_RECIPIENTS_MAX, INJECTION_PATTERNS,
-  cleanText, cleanLine, flagsOf, wrapForModel, addressOf, checkDraft, draftWarnings,
+  cleanText, cleanLine, flagsOf, wrapForModel, addressOf, checkDraft, draftWarnings, readKey, replyRecipients,
 };

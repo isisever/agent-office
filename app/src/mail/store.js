@@ -53,10 +53,25 @@ function normalizeAccountBase(raw) {
 /** An account; `sessions: true` = agents in the person's own sessions (not desks) may draft from it. */
 function normalizeAccount(raw) {
   const a = normalizeAccountBase(raw);
-  return a && raw.sessions === true ? { ...a, sessions: true } : a;
+  if (!a || raw.sessions !== true) return a;
+  const read = raw.sessionsRead === true;
+  return { ...a, sessions: true, ...(read ? { sessionsRead: true } : {}), ...(read && raw.sessionsReply === true ? { sessionsReply: true } : {}) };
 }
 /** The account with the sessions switch on or off (a copy). */
-const setSessions = (a, on) => { const { sessions, ...rest } = a; return on === true ? { ...rest, sessions: true } : rest; };
+const setSessions = (a, on) => {
+  const { sessions, ...rest } = a;
+  return on === true ? { ...rest, sessions: true } : (({ sessionsRead, sessionsReply, ...r }) => r)(rest);   // sessions off: the read / reply opt-ins go with it
+};
+/** One session opt-in ('read' | 'reply') on or off (a copy). Reply needs read; read off clears reply; both need the sessions switch. */
+function setSessionsAccess(a, key, on) {
+  const { sessionsRead, sessionsReply, ...rest } = a;
+  let read = sessionsRead === true; let reply = sessionsReply === true;
+  if (key === 'read') { read = on === true; if (!read) reply = false; }
+  else if (key === 'reply') reply = on === true && read;
+  else return a;
+  if (a.sessions !== true) { read = false; reply = false; }
+  return { ...rest, ...(read ? { sessionsRead: true } : {}), ...(reply ? { sessionsReply: true } : {}) };
+}
 const normalizeAccounts = (list) => {
   const out = [];
   for (const raw of Array.isArray(list) ? list : []) { const a = normalizeAccount(raw); if (a && !out.some((x) => x.id === a.id) && out.length < ACCOUNTS_MAX) out.push(a); }
@@ -79,7 +94,8 @@ function accountFromForm(list, f, newId = () => `m-${crypto.randomBytes(5).toStr
   if (!address) return { error: 'address' };
   if (accounts.some((a) => a.id !== f.id && a.address === address)) return { error: 'address-used' };
   if ((f.provider === 'exchange' || f.provider === 'imap') && ([f.server, f.imap?.host, f.smtp?.host].some((h) => MICROSOFT_HOST.test(String(h || '').trim())) || MICROSOFT_DOMAIN.test(address))) return { error: 'use-m365' };
-  const account = normalizeAccount({ ...f, id: exists ? f.id : newId(), address });
+  const prev = exists ? accounts.find((a) => a.id === f.id) : null;   // the read / reply opt-ins are not in the form: they stay as they were
+  const account = normalizeAccount({ ...f, id: exists ? f.id : newId(), address, sessionsRead: prev?.sessionsRead, sessionsReply: prev?.sessionsReply });
   if (!account) return { error: f.provider === 'm365' ? 'client' : 'host' };
   return { account };
 }
@@ -157,6 +173,6 @@ function withPin(account, which, fingerprint) {
 
 module.exports = {
   PIN_RE, withPin,
-  PROVIDERS, ACCOUNTS_MAX, PENDING_MAX, GMAIL, normalizeAccount, setSessions, normalizeAccounts, accountFile, accountFromForm, publicAccounts, accountFor,
+  PROVIDERS, ACCOUNTS_MAX, PENDING_MAX, GMAIL, normalizeAccount, setSessions, setSessionsAccess, normalizeAccounts, accountFile, accountFromForm, publicAccounts, accountFor,
   emptyOutbox, normalizeOutbox, pendingOf, addDraft, editDraft, setStatus, draftsFor,
 };

@@ -87,12 +87,40 @@ async function me(fetchFn, token) {
   return String(d.mail || d.userPrincipalName || '');
 }
 
-/** The newest inbox messages (read only). → [{ id, from, subject, date, seen, hasAttachments, size }] */
-async function list(fetchFn, token, { sinceDays = 3, limit = 15, unseenOnly = false, now = new Date() } = {}) {
+const WELL_KNOWN = ['inbox', 'sentitems', 'drafts', 'deleteditems', 'archive', 'junkemail', 'outbox'];
+/** Every mail folder, subfolders included. → [{ id, path, unread, total }] (depth <= 4, at most `max`). */
+async function folders(fetchFn, token, { max = 200 } = {}) {
+  const out = [];
+  const walk = async (url, prefix, depth) => {
+    const d = await api(fetchFn, token, 'GET', url);
+    for (const f of Array.isArray(d.value) ? d.value : []) {
+      if (out.length >= max) return;
+      const path = prefix ? `${prefix}/${String(f.displayName || '')}` : String(f.displayName || '');
+      out.push({ id: String(f.id), path, unread: Number(f.unreadItemCount) || 0, total: Number(f.totalItemCount) || 0 });
+      if (Number(f.childFolderCount) > 0 && depth < 4 && ID_RE.test(String(f.id))) await walk(`/me/mailFolders/${encodeURIComponent(f.id)}/childFolders?$top=100&$select=id,displayName,childFolderCount,unreadItemCount,totalItemCount`, path, depth + 1);
+    }
+  };
+  await walk('/me/mailFolders?$top=100&$select=id,displayName,childFolderCount,unreadItemCount,totalItemCount', '', 0);
+  return out;
+}
+/** A folder id, a well-known name (inbox, sentitems, ...) or a path as `folders` shows it (case ignored) -> the id or well-known name to ask Graph for. */
+async function resolveFolder(fetchFn, token, folder) {
+  const k = String(folder || 'inbox').trim();
+  if (!k || k.toLowerCase() === 'inbox') return 'inbox';
+  if (WELL_KNOWN.includes(k.toLowerCase())) return k.toLowerCase();
+  const all = await folders(fetchFn, token);
+  const hit = all.find((f) => f.id === k) || all.find((f) => f.path.toLowerCase() === k.toLowerCase());
+  if (!hit) throw new Error('not-found');
+  return hit.id;
+}
+
+/** The newest messages of a folder (the inbox by default) (read only). → [{ id, from, subject, date, seen, hasAttachments, size }] */
+async function list(fetchFn, token, { sinceDays = 3, limit = 15, unseenOnly = false, now = new Date(), folder = 'inbox' } = {}) {
+  const where = await resolveFolder(fetchFn, token, folder);
   const since = new Date(now.getTime() - Math.max(1, Math.min(30, sinceDays)) * 86400000).toISOString();
   const filter = encodeURIComponent(`receivedDateTime ge ${since}${unseenOnly ? ' and isRead eq false' : ''}`);
   const top = Math.max(1, Math.min(50, limit));
-  const d = await api(fetchFn, token, 'GET', `/me/mailFolders/inbox/messages?$top=${top}&$filter=${filter}&$orderby=receivedDateTime%20desc&$select=id,subject,from,receivedDateTime,isRead,hasAttachments`);
+  const d = await api(fetchFn, token, 'GET', `/me/mailFolders/${encodeURIComponent(where)}/messages?$top=${top}&$filter=${filter}&$orderby=receivedDateTime%20desc&$select=id,subject,from,receivedDateTime,isRead,hasAttachments`);
   return (Array.isArray(d.value) ? d.value : []).map((m) => ({ id: String(m.id), from: addr(m.from), subject: String(m.subject || ''), date: String(m.receivedDateTime || ''), seen: m.isRead === true, hasAttachments: m.hasAttachments === true }));
 }
 
@@ -163,4 +191,4 @@ async function sendDraft(fetchFn, token, d) {
  *  sign-in page is opened in the browser; a look-alike host ("evilmicrosoft.com") is not. */
 const isMicrosoftUrl = (url) => typeof url === 'string' && /^https:\/\/([\w-]+\.)*microsoft(online)?\.com\//i.test(url);
 
-module.exports = { SCOPES, validClient, validTenant, startDeviceCode, pollDeviceCode, refresh, me, list, read, sendDraft, ID_RE, isMicrosoftUrl };
+module.exports = { SCOPES, validClient, validTenant, startDeviceCode, pollDeviceCode, refresh, me, list, folders, resolveFolder, read, sendDraft, ID_RE, isMicrosoftUrl };

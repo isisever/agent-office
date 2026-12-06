@@ -2274,6 +2274,9 @@
     "password": "Password",
     "passwordKeep": "Type to change it; blank keeps the saved one",
     "sessions": "Usable from all sessions (Studio)",
+    "sessionsRead": "Sessions may read this mailbox",
+    "sessionsReply": "Sessions may reply to mails (only when you ask)",
+    "sessionsWarn": "Mail text is written by outsiders and is untrusted: an agent that reads it could be misled by it. Replies are sent right away, with no approval card.",
     "saveOnly": "Save",
     "passwordHint": "Kept encrypted in Agent Office; it never goes to a session, a member or a file.",
     "imap": "IMAP server and port",
@@ -2368,6 +2371,8 @@
       "login-disabled": "This server has turned password sign-in off (Exchange Online / Office 365). Add the account with \"Microsoft 365 / Outlook\".",
       "auth-method": "The server offers no sign-in method we support (NTLM/Kerberos only). Ask your IT team to allow Basic (LOGIN/PLAIN) sign-in on the client connector.",
       "tls": "The server offers no encrypted connection (STARTTLS); a password is never sent in clear. Check the port or the security setting.",
+      "sessions-off": "Turn on \"Usable from all sessions\" for this account first.",
+      "read-first": "Allow sessions to read this mailbox before allowing replies.",
       "mailbox": "The inbox could not be opened.",
       "bad": "The server did not understand the command.",
       "use-m365": "This is an Office 365 / Outlook.com address: password sign-in over IMAP/SMTP is off there. Add it with \"Microsoft 365 / Outlook\"."
