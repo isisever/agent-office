@@ -93,3 +93,11 @@ test('scheduleFrame falls back to the timer when no animation frame comes (windo
   timer(); assert.strictEqual(n, 1);
   frame(); assert.strictEqual(n, 1);
 });
+
+test('scheduleFrame: a frame that comes first wins, the timer is armed with fallbackMs and then does nothing', () => {
+  let n = 0, timer = null, frame = null, ms = null;
+  scheduleFrame(() => n++, (f) => { frame = f; }, (f, d) => { timer = f; ms = d; }, 40);
+  assert.strictEqual(ms, 40);
+  frame(); assert.strictEqual(n, 1);
+  timer(); assert.strictEqual(n, 1);
+});

@@ -4,6 +4,7 @@
 const { InputLimiter, COORD_MAX } = require('./rd-core');
 const { createFrameTracker, findFrameHit } = require('./rd-own-frame');
 
+const FAIL_LOG_MS = 5000;   // at most one input-failed line per this long
 const MOD = { SHIFT: 1, CTRL: 2, ALT: 4, META: 8 };
 
 // KeyboardEvent.code -> macOS kVK (ANSI/ISO). Text that has no code is typed through `text` events instead.
@@ -84,13 +85,26 @@ function createInjector(opts) {
     return true;
   }
 
+  // Windows SendInput failures (the addon returns 0 on success, a Win32 error otherwise; older builds return undefined).
+  // One log line per few seconds, with whether an elevated foreground app is the reason (UIPI).
+  let lastFail = 0;
+  function noteResult(r, what) {
+    if (typeof r !== 'number' || r === 0) return;
+    const now = Date.now();
+    if (now - lastFail < FAIL_LOG_MS) return;
+    lastFail = now;
+    let elevatedForeground = false;
+    try { elevatedForeground = !!(native.foregroundElevated && native.foregroundElevated()); } catch { /* best effort */ }
+    dbg('input-failed', { what, err: r, elevatedForeground });
+  }
+
   function handle(e) {
     if (!native || !e || !limiter.take()) return false;
     const display = opts.getDisplay();
     if (!display || !(display.w > 0) || !(display.h > 0)) return false;
     try {
       switch (e.k) {
-        case 'move': pos = toGlobal(e.x, e.y, display); native.move(pos.x, pos.y, dragButton()); return true;
+        case 'move': pos = toGlobal(e.x, e.y, display); noteResult(native.move(pos.x, pos.y, dragButton()), 'move'); return true;
         case 'button': {
           if (!(e.b >= 0 && e.b <= 4)) return false;
           if (ownFrame && e.b === 0) {
@@ -107,10 +121,10 @@ function createInjector(opts) {
             clicks = { t: now, b: e.b, n: clicks.b === e.b && near && now - clicks.t < 500 ? clicks.n + 1 : 1, x: pos.x, y: pos.y };
             held.add(e.b);
           } else held.delete(e.b);
-          native.button(e.b, !!e.down, pos.x, pos.y, clicks.n);
+          noteResult(native.button(e.b, !!e.down, pos.x, pos.y, clicks.n), 'button');
           return true;
         }
-        case 'wheel': native.wheel(Math.sign(e.dx) * Math.min(Math.ceil(Math.abs(e.dx) / 40), 20), -Math.sign(e.dy) * Math.min(Math.ceil(Math.abs(e.dy) / 40), 20)); return true;
+        case 'wheel': noteResult(native.wheel(Math.sign(e.dx) * Math.min(Math.ceil(Math.abs(e.dx) / 40), 20), -Math.sign(e.dy) * Math.min(Math.ceil(Math.abs(e.dy) / 40), 20)), 'wheel'); return true;
         case 'key': {
           const k = mapKey(platform, e.code);
           if (!k) return false;
@@ -118,10 +132,10 @@ function createInjector(opts) {
           // macOS needs the modifier flags set on the key events themselves; Windows sends modifiers as real key events.
           setMods(bit ? (e.down ? mods | bit : mods & ~bit) : (e.mods & 0x0f) | 0);
           if (e.down) heldKeys.set(e.code, k); else heldKeys.delete(e.code);
-          native.key(k.vk, !!e.down, k.ext);
+          noteResult(native.key(k.vk, !!e.down, k.ext), 'key');
           return true;
         }
-        case 'text': native.text(String(e.text)); return true;
+        case 'text': noteResult(native.text(String(e.text)), 'text'); return true;
         default: return false;
       }
     } catch { return false; }
