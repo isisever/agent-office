@@ -122,3 +122,8 @@ export function recentPage(list, shown = RECENT_PAGE, query = '') {
   const n = Math.max(RECENT_PAGE, Math.floor(Number(shown)) || 0);
   return { rows: all.slice(0, n), rest: Math.max(0, all.length - n), canLess: n > RECENT_PAGE && all.length > RECENT_PAGE };
 }
+
+/** Whether a Studio project row offers Delete: never HQ, a staff member's personal workspace or a remote row. */
+export function canRemoveRow(g) {
+  return Boolean(g) && !g.hq && !g.staffOwner && !g.remote && !g.key;
+}

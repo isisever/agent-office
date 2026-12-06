@@ -46,3 +46,21 @@ test('main prunes pins and never deletes the project folder on projects:remove',
   assert.match(h, /P\.removeProject\(state, id\)/);
   assert.doesNotMatch(h, /rmSync\(p\.dir|rmSync\(.*\.dir/);
 });
+
+test('canRemoveRow and the backend guard refuse HQ, personal staff workspaces and remote rows', async () => {
+  const { canRemoveRow } = await import('../src/studio-projects.mjs');
+  const P = (await import('node:module')).createRequire(import.meta.url)('../src/projects.js');
+  for (const [row, ok] of [[{ id: 'a' }, true], [{ id: 'h', hq: true }, false], [{ id: 's', staffOwner: 'm1' }, false], [{ key: 'mac:p' }, false], [null, false]]) {
+    assert.equal(canRemoveRow(row), ok, JSON.stringify(row));
+    assert.equal(P.isRemovable(row), ok, JSON.stringify(row));
+  }
+  const main = rd('../main.js');
+  const h = main.slice(main.indexOf("ipcMain.handle('projects:remove'"), main.indexOf("ipcMain.handle('projects:setActive'"));
+  assert.ok(h.indexOf('if (!P.isRemovable(p)) return;') > -1 && h.indexOf('isRemovable') < h.indexOf('P.removeProject('));
+  assert.match(main, /tabs: P\.tabsOf\(p\), \.\.\.\(p\.staffOwner \? \{ staffOwner: p\.staffOwner \} : \{\}\) \}\)\);\n\s+return \{\n\s+pinned/);
+});
+
+test('Studio refreshes and refocuses the project row after the confirm closes', () => {
+  const src = rd('../renderer/studio.js');
+  assert.match(src, /canRemoveRow\(g\)[^\n]*\.finally\(\(\) => \{ void refresh\(\); focusProjectHead\(g\.id\); \}\)/);
+});

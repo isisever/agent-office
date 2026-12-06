@@ -6,7 +6,7 @@
 // Every text from main (project, session, device and account names) is put in with textContent.
 
 import { studioGroups, currentProjectId, filterPalette, expandProject, sessionNames, canCloseSession, parseGroupKeys, groupKey, toggleKey } from '../src/studio-view.mjs';
-import { showAccountTags, projectRowView, projectHeadState, sessionRowState, newlyNeedingYou, escClearsFilter, projectClickTarget, recentPage, RECENT_PAGE } from '../src/studio-projects.mjs';
+import { showAccountTags, projectRowView, projectHeadState, sessionRowState, newlyNeedingYou, escClearsFilter, projectClickTarget, recentPage, RECENT_PAGE, canRemoveRow } from '../src/studio-projects.mjs';
 import { trackNeedsFade } from '../src/project-groups.mjs';
 import { GROUP_COLORS, groupCss } from '../src/project-groups.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
@@ -846,7 +846,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         { label: t('studio.moveToGroup'), submenu: groupItems },
         ...(accountItems.length ? [{ label: t('studio.changeAccount'), submenu: accountItems }] : []),
         ...(canSleep ? [{ label: main?.isAsleep ? t('studio.wakeNow') : t('studio.sleepNow'), onSelect: () => sleepNow(g.id, main?.isAsleep ? 'wake' : 'sleep') }] : []),
-        ...(hooks.removeProject ? [{ label: t('studio.removeProject'), onSelect: () => { void hooks.removeProject?.(g.id); } }] : []),
+        ...(hooks.removeProject && canRemoveRow(g) ? [{ label: t('studio.removeProject'), onSelect: () => { Promise.resolve(hooks.removeProject?.(g.id)).finally(() => { void refresh(); focusProjectHead(g.id); }); } }] : []),
       ],
     });
   }

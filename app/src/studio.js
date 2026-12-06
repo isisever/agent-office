@@ -246,7 +246,7 @@ function listSessions({ projects, status, recent, activeId = null, staff = [], a
     const closedHere = mineRec.filter((r) => r.closed === true).slice(0, RECENT_PER_PROJECT).map(shape);
     const label = accountOf(p);
     const account = typeof label === 'string' ? label.trim().slice(0, 80) : '';
-    return { id: p.id, name: p.name, group: typeof p.group === 'string' ? p.group : '', dir: p.dir, engine: p.engine || 'claude', account, home: ((l) => (typeof l === 'string' ? l.trim().slice(0, 80) : ''))(homeOf(p)), active: p.id === activeId, attention: st.attention || null, running, recent: recentHere, closed: closedHere };
+    return { id: p.id, name: p.name, group: typeof p.group === 'string' ? p.group : '', dir: p.dir, engine: p.engine || 'claude', ...(p.staffOwner ? { staffOwner: p.staffOwner } : {}), account, home: ((l) => (typeof l === 'string' ? l.trim().slice(0, 80) : ''))(homeOf(p)), active: p.id === activeId, attention: st.attention || null, running, recent: recentHere, closed: closedHere };
   });
 }
 
