@@ -1,0 +1,17 @@
+{
+  "version": "1.2.9",
+  "items": [
+    {
+      "id": "auto-relogin",
+      "experience": "both",
+      "title": {
+        "en": "Sign-in opens right away when a login expires",
+        "tr": "Oturum süresi dolunca giriş hemen açılıyor"
+      },
+      "body": {
+        "en": "When a chat's Claude login expires, Agent Office now opens sign-in for that chat's own account right away, with a button to resend your last message.",
+        "tr": "Bir sohbetin Claude oturumunun süresi dolduğunda Agent Office artık o sohbetin kendi hesabı için girişi hemen açıyor ve son mesajınızı yeniden göndermeniz için bir düğme sunuyor."
+      }
+    }
+  ]
+}
