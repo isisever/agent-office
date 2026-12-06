@@ -56,6 +56,7 @@ function el(tag, props = {}, ...kids) {
  *   api: any, t: (key: string, vars?: Record<string, any>) => string, modLabel: string,
  *   hooks: {
  *     addProject?: () => void,
+ *     removeProject?: (projectId: string) => Promise<void>,
  *     selectSession: (projectId: string, n: number) => void, newSession: (projectId: string) => void,
  *     closeSession: (projectId: string, n: number) => void,
  *     selectProject: (projectId: string) => void, selectHq: () => void, teamChats?: any, openBoard: (tab?: string) => void,
@@ -845,6 +846,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         { label: t('studio.moveToGroup'), submenu: groupItems },
         ...(accountItems.length ? [{ label: t('studio.changeAccount'), submenu: accountItems }] : []),
         ...(canSleep ? [{ label: main?.isAsleep ? t('studio.wakeNow') : t('studio.sleepNow'), onSelect: () => sleepNow(g.id, main?.isAsleep ? 'wake' : 'sleep') }] : []),
+        ...(hooks.removeProject ? [{ label: t('studio.removeProject'), onSelect: () => { void hooks.removeProject?.(g.id); } }] : []),
       ],
     });
   }

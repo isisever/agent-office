@@ -7059,6 +7059,8 @@ ipcMain.handle('projects:menu', (_e, id) => {
     { type: 'separator' },
     showFolderItem(p),
     { type: 'separator' },
+    { label: T('main.deleteProject'), click: () => send('projects:removeStart', p.id) },   // the renderer confirms, then calls projects:remove
+    { type: 'separator' },
     { label: T('main.moveSession'), enabled: P.engineOf(p) === 'claude', click: () => exportSession(p.id) },
     ...handoffMenu(p),
     { type: 'separator' },
