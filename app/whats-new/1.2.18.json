@@ -1,0 +1,17 @@
+{
+  "version": "1.2.18",
+  "items": [
+    {
+      "id": "start-paste-images",
+      "experience": "both",
+      "title": {
+        "en": "Screenshots can be pasted into a new Studio session before the first message",
+        "tr": "Yeni Studio oturumunda ilk mesajdan önce ekran görüntüsü yapıştırılabiliyor"
+      },
+      "body": {
+        "en": "Paste a screenshot into the start box of a new Studio session and it goes out with your first message.",
+        "tr": "Yeni bir Studio oturumunun başlangıç kutusuna ekran görüntüsü yapıştırın; ilk mesajınızla birlikte gönderilir."
+      }
+    }
+  ]
+}
