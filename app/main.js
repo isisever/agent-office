@@ -113,6 +113,7 @@ const LW = require('./src/link-wire.js');
 const CTLO = require('./src/ctl-ops.js');
 const { createCtlQueue, serializeQueue, loadQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
+const MSR = require('./src/mcp-self-reload.js');
 const VPN = require('./src/vpn.js');
 const VMFA = require('./src/vpn-mfa.js');
 const VSEAL = require('./src/vpn-seal.js');
@@ -630,6 +631,7 @@ function checkTurns() {
   if (busyChanged) broadcast();
   syncKeepAwake(KA.countBusy({ working, routines: routineRunsBusy(), links: (() => { try { return linkHost?.link()?.conns?.size || 0; } catch { return 0; } })() }));
   checkMcp();
+  checkSelfReload();
   guiSwitchIdle();   // v3.108 a tab left in the other mode by a chat view change moves once it is idle
   checkModelLeak();
   checkLimits();
@@ -679,6 +681,22 @@ function checkMcp() {
     if (!sid) continue;
     send('pty:reloaded', id);
     startPty(id, { sessionId: sid });
+  }
+}
+
+/** Every 1.5 s next to checkMcp: a tab that asked for office_reload_tools restarts once idle (--resume, same session), then
+ *  gets a continuation prompt. A GUI chat keeps one claude process for all its turns, so it needs this restart too. */
+function checkSelfReload() {
+  for (const id of selfReload.tabs()) {
+    const r = P.resolvePty(state, id);
+    const t = terms.get(id);
+    if (!r || !t) { selfReload.cancel(id); continue; }
+    const { configDir } = A.accountOf(state, r.project);
+    const sid = t.gui ? idleSession(id) : liveSession(id, configDir)?.sessionId;
+    const blocker = t.gui ? (t.asks().length > 0 || t.live().busy ? 'busy' : '') : tabBlocker(id, configDir);
+    if (selfReload.tick(id, { running: true, blocker, sessionId: sid || '' }) !== 'reload') continue;
+    send('pty:reloaded', id);
+    startPty(id, { sessionId: sid, resume: true, prompt: MSR.CONTINUE_PROMPT, forcePrompt: true });
   }
 }
 
@@ -2657,11 +2675,19 @@ async function teamTool(staffId, tool, args) {
   const r = await hqDispatch({ project: p.id, task: args.task, title: typeof args.title === 'string' ? args.title.slice(0, 80) : '', staff: member.name });
   return r && typeof r === 'object' ? { project: p.name, member: member.name, ...r } : r;
 }
+// office_reload_tools: the tab is marked "reload pending"; checkSelfReload restarts it with --resume once it is idle
+const selfReload = MSR.createSelfReload();
+function officeReloadTools(tab) {
+  const r = P.resolvePty(state, tab);
+  const res = selfReload.request(tab, Boolean(r && terms.has(tab) && P.engineOf(r.project) === 'claude'));
+  return res.ok ? { ok: true, status: 'pending', message: res.text } : { ok: false, reason: res.reason };
+}
 function officeTool(tab, tool, args) {
   args = OM.modelArgs(tool, args);   // a model's call never carries the app's own `desk` / `staffName` (v3.83 fix)
   if (tab.startsWith('team:')) return teamTool(TC.staffIdOf(tab), tool, args);   // Phase 3b: a member line gets team tools only (the socket also refuses the rest)
   if (tool === 'office_machines') return officeMachines();
   if (tool === 'office_project') return officeProject(tab, args);
+  if (tool === 'office_reload_tools') return officeReloadTools(tab);
   if (tool === 'office_dispatch') return tab === HQ.HQ_ID ? (args.targets !== undefined ? hqFanOut(args) : hqDispatchRouted(args)) : officeDispatch(tab, args);
   if (tool === 'office_board' || tool === 'office_summary' || tool === 'office_task') {   // v3.46 HQ only (the socket refuses them from other tabs too)
     if (tab !== HQ.HQ_ID) return { error: 'unknown-tool' };
