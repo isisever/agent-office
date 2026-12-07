@@ -121,3 +121,29 @@ test('office-mcp: the socket folder must be private and ours; the salt is random
   assert.throws(() => OM.secureDir(fresh, { uid: 999999 }), /another user/);
   assert.throws(() => OM.createOfficeSocket({ socketFile: path.join(ud, 'link2', 'o.sock'), handle: () => null }), /plain folder/);
 });
+
+test('reload-only token: only office_reload_tools passes the socket; its stdio server lists exactly one tool', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-om-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const calls = [];
+  const sock = OM.createOfficeSocket({ socketFile: OM.socketPath(dir), handle: (tab, tool) => { calls.push([tab, tool]); return { ok: true }; }, ownDir: dir });
+  t.after(() => sock.close());
+  assert.equal(await sock.ready, true);
+  const token = sock.add('desk1', { reloadOnly: true });
+  const c = client({ AGENT_OFFICE_SOCKET: sock.socketFile, AGENT_OFFICE_TOKEN: token, AGENT_OFFICE_RELOAD_ONLY: '1' });
+  t.after(() => c.close());
+  await c.call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+  const list = await c.call('tools/list', {});
+  assert.deepEqual(list.result.tools.map((x) => x.name), ['office_reload_tools']);
+  const c2 = client({ AGENT_OFFICE_SOCKET: sock.socketFile, AGENT_OFFICE_TOKEN: token });   // full stdio script, reload-only token
+  t.after(() => c2.close());
+  await c2.call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+  for (const name of ['office_project', 'office_dispatch']) {
+    const r = await c2.call('tools/call', { name, arguments: { project: 'x', op: 'start', task: 't' } });
+    assert.equal(r.result.isError, true);
+    assert.match(r.result.content[0].text, /unknown-tool/);
+  }
+  const ok = await c2.call('tools/call', { name: 'office_reload_tools', arguments: {} });
+  assert.equal(ok.result.isError, undefined);
+  assert.deepEqual(calls, [['desk1', 'office_reload_tools']]);
+});

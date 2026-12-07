@@ -303,6 +303,7 @@ const serverScript = ({ name = SERVER_NAME, tools = TOOLS, hqTools = HQ_TOOLS, c
   `const TOOLS = ${JSON.stringify(tools)};`,
   `const HQ_TOOLS = ${JSON.stringify(hqTools)};`,
   `const TEAM_TOOLS = ${JSON.stringify(TEAM_TOOLS)};`,
+  `const RELOAD_TOOL = ${JSON.stringify(RELOAD_TOOL)};`,
   callApp.toString(),
   runStdio.toString(),
   'runStdio().then(() => setTimeout(() => process.exit(0), 200));',

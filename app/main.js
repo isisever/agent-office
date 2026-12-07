@@ -696,7 +696,7 @@ function checkSelfReload() {
     const blocker = t.gui ? (t.asks().length > 0 || t.live().busy ? 'busy' : '') : tabBlocker(id, configDir);
     if (selfReload.tick(id, { running: true, blocker, sessionId: sid || '' }) !== 'reload') continue;
     send('pty:reloaded', id);
-    startPty(id, { sessionId: sid, resume: true, prompt: MSR.CONTINUE_PROMPT, forcePrompt: true });
+    startPty(id, { sessionId: sid, resume: true, prompt: MSR.CONTINUE_PROMPT, forcePrompt: true, keepGui: Boolean(t.gui) });   // a chat stays a chat
   }
 }
 
@@ -1686,7 +1686,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // the plugin's PermissionRequest hook reads this variable once at session start, so a GUI chat never gets it
   // (turning Auto-approve off must make a running chat stricter at once)
   if (gui) delete env.AGENT_OFFICE_AUTO_APPROVE;
-  if (officeMcp) env.AGENT_OFFICE_RELOAD = '1';   // the plugin adds the reload paragraph for a session that has the tool
+  if (officeMcp && !TC.isTeamLineId(id)) env.AGENT_OFFICE_RELOAD = '1';   // the plugin adds the reload paragraph for a session that has the tool
   if (officeMcp && !officeMcp[OM.SERVER_NAME].env.AGENT_OFFICE_RELOAD_ONLY && LC.offices(linkHost?.link()?.devices || []).length > 0) env.AGENT_OFFICE_REMOTE = '1';   // derived at pty start
   if (sl?.userCommand) env.AGENT_OFFICE_STATUSLINE = sl.userCommand;
   delete env[D.DELEGATE_ENV];
@@ -2559,7 +2559,6 @@ function officeServerFor(id, project) {
   const full = hq || (id === project.id && P.managerOf(state, project));
   // any other claude tab (extra tab, desk, staff, project without manager) gets a restricted server with office_reload_tools only
   const reloadOnly = !full;
-  if (reloadOnly && TC.isTeamLineId(id)) return null;
   const token = officeSock.add(id, { reloadOnly });   // a new token per tab start; removed (revoked) with the tab's MCP file at exit
   return { [OM.SERVER_NAME]: OM.serverConfig({ socket: officeSock.socketFile, token, script: officeScript, hq, team: TC.isTeamLineId(id), reloadOnly }) };
 }
