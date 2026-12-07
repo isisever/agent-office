@@ -2989,7 +2989,7 @@ function hqRequestsDone(all) {
   const sid = bossSid(HQ.HQ_ID);
   for (const r of done) {
     if (sid) inboxRow(sid, HQ.HQ_ID, { kind: 'request-done', request: r.id, n: r.n });
-    ownNotices.set(HQ.HQ_ID, Date.now());
+    if (typeof ownNotices !== 'undefined') ownNotices.set(HQ.HQ_ID, Date.now());   // (typeof: the chain tests eval this function alone)
     if (!win?.isFocused() && !hqOrderOpen(r.id)) notify(T('main.hqRequestDone', { n: r.n }), '', null);   // v3.130 an open order says so once, at its end   // one notice per request, not per task
   }
 }

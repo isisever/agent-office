@@ -70,7 +70,7 @@ function mergeAliases(office, aliases) {
       shells: (old.shells || 0) + (p.shells || 0),
       delivered: (old.delivered || 0) + (p.delivered || 0),
       isBossBusy: Boolean(old.isBossBusy || p.isBossBusy),
-      turnFailed: Boolean(old.turnFailed || p.turnFailed),
+      ...(old.turnFailed || p.turnFailed ? { turnFailed: true } : {}),
       waiting: waits[0] || null,
     });
   }
