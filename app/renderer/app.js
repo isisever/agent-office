@@ -555,9 +555,9 @@ async function addTab(projectId, mode) {
  * the prompt is sent, so a prompt never runs with a mode or model other than the one chosen. plan.reuseN: the tab an
  * earlier failed start of the same project created (used again instead of a second tab while it is still open).
  * → { ok, n, failed?: { step: 'tab' | 'model' | 'mode' | 'prompt', why, detail } }
- * @param {string} projectId @param {{ tabMode: 'same' | 'worktree', settings: [string, string][], fullAccess?: boolean, reuseN?: number }} plan @param {string} text
+ * @param {string} projectId @param {{ tabMode: 'same' | 'worktree', settings: [string, string][], fullAccess?: boolean, reuseN?: number }} plan @param {string} text @param {{ type: string, data: string }[]} [images]
  */
-async function startStudioSession(projectId, plan, text) {
+async function startStudioSession(projectId, plan, text, images) {
   leaveBoard();
   selectProject(projectId);
   const p = projects.find((x) => x.id === projectId);
@@ -588,7 +588,7 @@ async function startStudioSession(projectId, plan, text) {
     const failed = await until(key === 'model' ? 'model' : 'mode', () => api.chat.setting(pty, key, value));
     if (failed) return { ok: false, n, failed };
   }
-  const failed = await until('prompt', () => api.chat.send(pty, text));
+  const failed = await until('prompt', () => api.chat.send(pty, text, images?.length ? images : undefined));
   return failed ? { ok: false, n, failed } : { ok: true, n };
 }
 async function closeTab(projectId, n) {
@@ -1664,10 +1664,10 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   openDesk: (projectId, staffId) => { leaveBoard(); return openDesk(projectId, staffId); },
   // v3.122 the start screen's Who?: the Office's desk-start path, then the prompt in exactly that desk's session
   // (never the active one): a bounded retry while its chat starts, 'ok' required, any other answer is a failure
-  startDesk: async (projectId, staffId, text) => {
+  startDesk: async (projectId, staffId, text, images) => {
     leaveBoard();
     const pty = deskTarget(await openDesk(projectId, staffId), projectId);
-    return deskSend({ pty, text, send: (id, x) => api.chat.send(id, x), wait: () => new Promise((r) => setTimeout(r, 400)) });
+    return deskSend({ pty, text, send: (id, x) => api.chat.send(id, x, images?.length ? images : undefined), wait: () => new Promise((r) => setTimeout(r, 400)) });
   },
   installUpdate: () => { if (confirm(t('app.updateConfirm'))) api.update?.install(); },
   toggle: () => setExperience(otherExperience(experience)),
@@ -1680,7 +1680,7 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   removeMember: (id) => api.staff.remove(id).then(async (r) => { await loadStaff(); return r; }).catch(() => ({ ok: false, error: 'failed' })),
   reloadTeam: () => loadStaff(),
   teamTools: () => (api.mcp?.apps ? api.mcp.apps().then((r) => r?.servers || []).catch(() => []) : Promise.resolve([])),
-  startSession: (projectId, plan, text) => startStudioSession(projectId, plan, text),
+  startSession: (projectId, plan, text, images) => startStudioSession(projectId, plan, text, images),
   projectSettings: (projectId) => studioCommands(projectId).find((c) => c.id === 'projectSettings')?.run(),
   showAccounts: () => studioCommands(studio?.currentProject() || '').find((c) => c.id === 'accounts')?.run(),
   isMac,
