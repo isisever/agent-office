@@ -42,7 +42,7 @@ function nextAttention(prev, projects, office, seenId, aliases = null, { now = D
     let done = prev.done.has(proj.id) && !busy && !isSeen;
     // the first read (no previous state) produces no notifications
     if (wait && prevWait !== undefined && wait !== prevWait && !isSeen) events.push({ kind: 'permission', id: proj.id, tool: p.waiting.tool });
-    if (wasBusy && !busy && !wait && !isSeen) {
+    if (wasBusy && !busy && !wait && !isSeen && !p?.turnFailed) {
       done = true;
       events.push({ kind: 'done', id: proj.id });
     }
@@ -70,6 +70,7 @@ function mergeAliases(office, aliases) {
       shells: (old.shells || 0) + (p.shells || 0),
       delivered: (old.delivered || 0) + (p.delivered || 0),
       isBossBusy: Boolean(old.isBossBusy || p.isBossBusy),
+      turnFailed: Boolean(old.turnFailed || p.turnFailed),
       waiting: waits[0] || null,
     });
   }
@@ -79,12 +80,16 @@ function mergeAliases(office, aliases) {
 /**
  * A GUI chat tab's live turn is work of its project, as the plugin's `isBossBusy` is for a terminal tab: without it a
  * project that only runs Studio chat turns never goes busy -> quiet, so it never earns a 'done' marker.
+ * A project whose last GUI turn failed (error result, Stop, process exit) is flagged `turnFailed`: it is not 'done'.
  * @param {any[] | null} office @param {Set<string>} busyNames project names with a running GUI turn
+ * @param {Set<string>} [failedNames] project names whose last GUI turn did not end normally
  */
-function withBusy(office, busyNames) {
-  if (!busyNames || !busyNames.size) return office;
-  const out = (office || []).map((p) => (busyNames.has(p.name) ? { ...p, isBossBusy: true } : p));
-  for (const name of busyNames) if (!out.some((p) => p.name === name)) out.push({ name, isBossBusy: true });
+function withBusy(office, busyNames, failedNames) {
+  const failed = failedNames && failedNames.size ? failedNames : null;
+  if ((!busyNames || !busyNames.size) && !failed) return office;
+  const mark = (p) => ({ ...p, ...(busyNames?.has(p.name) ? { isBossBusy: true } : {}), ...(failed?.has(p.name) && !busyNames?.has(p.name) ? { turnFailed: true } : {}) });
+  const out = (office || []).map(mark);
+  for (const name of [...(busyNames || []), ...(failed || [])]) if (!out.some((p) => p.name === name)) out.push(mark({ name }));
   return out;
 }
 
