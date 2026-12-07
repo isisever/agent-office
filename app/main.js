@@ -268,7 +268,7 @@ let attnSettle = null;
 function updateAttention() {
   pushCtlAsks();   // v3.178 phones see an ask appear or go
   if (!lastOffice) return;
-  const r = N.nextAttention(attnState, state.projects, N.withWaits(lastOffice, guiWaits()), seenId(), sessionAliases(), { settleMs: N.SETTLE_MS });
+  const r = N.nextAttention(attnState, state.projects, N.withBusy(N.withWaits(lastOffice, guiWaits()), guiBusyNames()), seenId(), sessionAliases(), { settleMs: N.SETTLE_MS });
   attnState = r.state;
   // a project that just went quiet is held busy for a moment (attention.js SETTLE_MS): look again once it is over
   clearTimeout(attnSettle);
@@ -1450,6 +1450,16 @@ function guiAsk(id, ask, input, { autoApprove, mailGuard }) {
   if (a) a.at = Date.now();
   setImmediate(() => { pushCtlAsks(); if (lastOffice) updateAttention(); });   // the project waits for the person (badge, notification)
   return false;
+}
+/** Names of the projects with a running GUI chat turn (a live turn is work, see attention.withBusy). */
+function guiBusyNames() {
+  const out = new Set();
+  for (const [id, t] of terms) {
+    if (!t.gui || !t.live().busy) continue;
+    const p = P.resolvePty(state, id)?.project;
+    if (p) out.add(p.name);
+  }
+  return out;
 }
 /** v3.108 the open requests of every GUI tab, as the plugin's `waiting` of the project they belong to (attention). */
 function guiWaits() {

@@ -897,7 +897,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const label = t(`studio.rollup_${r.state}`, { n: String(r.count) });
     const lines = r.projects.map((p) => `${p.name} \u2014 ${t(`studio.rollupState_${p.state}`)}`);
     return el('span', { class: `st-rollup st-rollup-${r.state}`, role: 'img', 'aria-label': `${label}: ${r.projects.map((p) => p.name).join(', ')}`, title: `${label}\n${lines.join('\n')}` },
-      r.state === 'working' ? el('span', { class: 'st-spin', 'aria-hidden': 'true' }) : null, el('span', { class: 'st-rollup-n' }, String(r.count)));
+      r.state === 'working' ? el('span', { class: 'st-spin', 'aria-hidden': 'true' }) : r.state === 'done' ? icon('check', 10) : null, el('span', { class: 'st-rollup-n' }, String(r.count)));
   }
   /** A group heading: collapse, rename (double click), color + ungroup (right click); a project dropped on it goes to the end of the group. */
   function sectionHead(/** @type {{ name: string, items: any[], color: string, total?: number }} */ sec) {

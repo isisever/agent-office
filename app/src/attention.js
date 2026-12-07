@@ -76,6 +76,18 @@ function mergeAliases(office, aliases) {
   return byName;
 }
 
+/**
+ * A GUI chat tab's live turn is work of its project, as the plugin's `isBossBusy` is for a terminal tab: without it a
+ * project that only runs Studio chat turns never goes busy -> quiet, so it never earns a 'done' marker.
+ * @param {any[] | null} office @param {Set<string>} busyNames project names with a running GUI turn
+ */
+function withBusy(office, busyNames) {
+  if (!busyNames || !busyNames.size) return office;
+  const out = (office || []).map((p) => (busyNames.has(p.name) ? { ...p, isBossBusy: true } : p));
+  for (const name of busyNames) if (!out.some((p) => p.name === name)) out.push({ name, isBossBusy: true });
+  return out;
+}
+
 const emptyAttention = () => ({ busy: new Map(), waits: new Map(), done: new Set(), idle: new Map(), pending: false });
 
 /** How long a project that went quiet stays busy before it counts as done (the boss's next turn follows a task notification). */
@@ -122,4 +134,4 @@ function withWaits(office, waits) {
   return out;
 }
 
-module.exports = { nextAttention, mergeAliases, withWaits, emptyAttention, usageAlerts, LEVELS, SETTLE_MS };
+module.exports = { nextAttention, mergeAliases, withWaits, withBusy, emptyAttention, usageAlerts, LEVELS, SETTLE_MS };

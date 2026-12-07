@@ -57,3 +57,11 @@ test('main sends studio:reveal-project from the notification click and preload e
   assert.match(main, /send\('studio:reveal-project', projectId\)/);
   assert.match(pre, /onReveal: listen\('studio:reveal-project'\)/);
 });
+
+test('a collapsed group with one finished project among working ones shows done (not working)', () => {
+  const items = [P('a', { running: [{ busy: true }] }), P('b', { attention: 'done' }), P('c', {})];
+  const r = groupRollup(items);
+  assert.equal(r.state, 'done');
+  assert.equal(r.count, 1);
+  assert.deepEqual(r.projects.map((p) => p.id), ['b', 'a']);
+});
