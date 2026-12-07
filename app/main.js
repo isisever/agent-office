@@ -113,6 +113,7 @@ const LW = require('./src/link-wire.js');
 const CTLO = require('./src/ctl-ops.js');
 const { createCtlQueue, serializeQueue, loadQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
+const MSR = require('./src/mcp-self-reload.js');
 const VPN = require('./src/vpn.js');
 const VMFA = require('./src/vpn-mfa.js');
 const VSEAL = require('./src/vpn-seal.js');
@@ -630,6 +631,7 @@ function checkTurns() {
   if (busyChanged) broadcast();
   syncKeepAwake(KA.countBusy({ working, routines: routineRunsBusy(), links: (() => { try { return linkHost?.link()?.conns?.size || 0; } catch { return 0; } })() }));
   checkMcp();
+  checkSelfReload();
   guiSwitchIdle();   // v3.108 a tab left in the other mode by a chat view change moves once it is idle
   checkModelLeak();
   checkLimits();
@@ -679,6 +681,22 @@ function checkMcp() {
     if (!sid) continue;
     send('pty:reloaded', id);
     startPty(id, { sessionId: sid });
+  }
+}
+
+/** Every 1.5 s next to checkMcp: a tab that asked for office_reload_tools restarts once idle (--resume, same session), then
+ *  gets a continuation prompt. A GUI chat keeps one claude process for all its turns, so it needs this restart too. */
+function checkSelfReload() {
+  for (const id of selfReload.tabs()) {
+    const r = P.resolvePty(state, id);
+    const t = terms.get(id);
+    if (!r || !t) { selfReload.cancel(id); continue; }
+    const { configDir } = A.accountOf(state, r.project);
+    const sid = t.gui ? idleSession(id) : liveSession(id, configDir)?.sessionId;
+    const blocker = t.gui ? (t.asks().length > 0 || t.live().busy ? 'busy' : '') : tabBlocker(id, configDir);
+    if (selfReload.tick(id, { running: true, blocker, sessionId: sid || '' }) !== 'reload') continue;
+    send('pty:reloaded', id);
+    startPty(id, { sessionId: sid, resume: true, prompt: MSR.CONTINUE_PROMPT, forcePrompt: true, keepGui: Boolean(t.gui) });   // a chat stays a chat
   }
 }
 
@@ -1493,6 +1511,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   trustDeskWorktree(id);
   const freshStart = freshDesks.delete(id) && Boolean(prompt);   // the flag is consumed by any start; only a start that carries HQ's order begins a new conversation   // v3.94 the same for a desk's worktree the app made
   diedBusyTabs.delete(id);   // v3.205 a start of any kind settles the died-mid-turn note
+  selfReload.cancel(id);   // any restart settles a pending reload request
   trustDeskProjectFolder(id);   // and the project's own folder, for a desk on its member's own account
   stoppedHere.delete(id);   // v3.99 started again: the person's earlier stop no longer holds
   guiEnded.delete(id);      // v3.108 a new start: the last end's note goes
@@ -1638,6 +1657,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   delete env.AGENT_OFFICE_STATUSLINE;
   delete env.AGENT_OFFICE_DIRECTORY;
   delete env.AGENT_OFFICE_REMOTE;
+  delete env.AGENT_OFFICE_RELOAD;
   delete env.AGENT_OFFICE_TOKEN;
   delete env.AGENT_OFFICE_SOCKET;
   if (directory) env.AGENT_OFFICE_DIRECTORY = directory;
@@ -1666,7 +1686,8 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // the plugin's PermissionRequest hook reads this variable once at session start, so a GUI chat never gets it
   // (turning Auto-approve off must make a running chat stricter at once)
   if (gui) delete env.AGENT_OFFICE_AUTO_APPROVE;
-  if (officeMcp && LC.offices(linkHost?.link()?.devices || []).length > 0) env.AGENT_OFFICE_REMOTE = '1';   // derived at pty start
+  if (officeMcp && !TC.isTeamLineId(id)) env.AGENT_OFFICE_RELOAD = '1';   // the plugin adds the reload paragraph for a session that has the tool
+  if (officeMcp && !officeMcp[OM.SERVER_NAME].env.AGENT_OFFICE_RELOAD_ONLY && LC.offices(linkHost?.link()?.devices || []).length > 0) env.AGENT_OFFICE_REMOTE = '1';   // derived at pty start
   if (sl?.userCommand) env.AGENT_OFFICE_STATUSLINE = sl.userCommand;
   delete env[D.DELEGATE_ENV];
   delete env.AGENT_OFFICE_DELEGATE_BIN;
@@ -2534,9 +2555,12 @@ function memberChatPromptOf(staffId) {
 }
 function officeServerFor(id, project) {
   const hq = Boolean(project.hq) && id === HQ.HQ_ID;   // v3.46 HQ always gets it (with its own tools)
-  if ((!hq && (id !== project.id || !P.managerOf(state, project))) || !officeSock || !officeScript) return null;   // not listening: no server
-  const token = officeSock.add(id);   // a new token per tab start; removed (revoked) with the tab's MCP file at exit
-  return { [OM.SERVER_NAME]: OM.serverConfig({ socket: officeSock.socketFile, token, script: officeScript, hq, team: TC.isTeamLineId(id) }) };
+  if (!officeSock || !officeScript) return null;   // not listening: no server
+  const full = hq || (id === project.id && P.managerOf(state, project));
+  // any other claude tab (extra tab, desk, staff, project without manager) gets a restricted server with office_reload_tools only
+  const reloadOnly = !full;
+  const token = officeSock.add(id, { reloadOnly });   // a new token per tab start; removed (revoked) with the tab's MCP file at exit
+  return { [OM.SERVER_NAME]: OM.serverConfig({ socket: officeSock.socketFile, token, script: officeScript, hq, team: TC.isTeamLineId(id), reloadOnly }) };
 }
 const byName = (list, key) => { const k = String(key || '').trim().toLowerCase(); return list.find((x) => x.id === key) || list.find((x) => String(x.name).toLowerCase() === k); };
 function officeMachines() {
@@ -2657,11 +2681,19 @@ async function teamTool(staffId, tool, args) {
   const r = await hqDispatch({ project: p.id, task: args.task, title: typeof args.title === 'string' ? args.title.slice(0, 80) : '', staff: member.name });
   return r && typeof r === 'object' ? { project: p.name, member: member.name, ...r } : r;
 }
+// office_reload_tools: the tab is marked "reload pending"; checkSelfReload restarts it with --resume once it is idle
+const selfReload = MSR.createSelfReload();
+function officeReloadTools(tab) {
+  const r = P.resolvePty(state, tab);
+  const res = selfReload.request(tab, Boolean(r && terms.has(tab) && P.engineOf(r.project) === 'claude'));
+  return res.ok ? { ok: true, status: 'pending', message: res.text } : { ok: false, reason: res.reason };
+}
 function officeTool(tab, tool, args) {
   args = OM.modelArgs(tool, args);   // a model's call never carries the app's own `desk` / `staffName` (v3.83 fix)
   if (tab.startsWith('team:')) return teamTool(TC.staffIdOf(tab), tool, args);   // Phase 3b: a member line gets team tools only (the socket also refuses the rest)
   if (tool === 'office_machines') return officeMachines();
   if (tool === 'office_project') return officeProject(tab, args);
+  if (tool === 'office_reload_tools') return officeReloadTools(tab);
   if (tool === 'office_dispatch') return tab === HQ.HQ_ID ? (args.targets !== undefined ? hqFanOut(args) : hqDispatchRouted(args)) : officeDispatch(tab, args);
   if (tool === 'office_board' || tool === 'office_summary' || tool === 'office_task') {   // v3.46 HQ only (the socket refuses them from other tabs too)
     if (tab !== HQ.HQ_ID) return { error: 'unknown-tool' };

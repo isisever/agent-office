@@ -23,6 +23,8 @@ const NO_ASK_MODES = new Set(['bypassPermissions', 'dontAsk', 'auto'])
 export function isFreeTool(tool: string): boolean {
   if (FREE_TOOLS.has(tool)) return true
   const m = tool.match(/^mcp__(.+?)__(.+)$/)
+  // office_reload_tools only restarts the caller's own tab (same session, --resume): free for a mail session too
+  if (m && m[1] === 'agent-office' && m[2] === 'office_reload_tools') return true
   return Boolean(m && m[1] === MAIL_SERVER && MAIL_TOOLS.has(m[2] ?? ''))
 }
 

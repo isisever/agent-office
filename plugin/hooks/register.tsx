@@ -265,6 +265,11 @@ const HOST_END = ' Never quit or restart Agent Office yourself.'
 const hostText = (isWin: boolean) => `${HOST_TEXT}${isWin ? '' : HOST_MAC}${HOST_END}`
 // one boss (app contract v3.35): with AGENT_OFFICE_REMOTE=1 (the app links this office to other machines; decided at
 // the tab's start) the boss loop learns its agent-office MCP tools. A fixed text: the prompt cache keeps it.
+// reload tools (all sessions that have the agent-office MCP server, AGENT_OFFICE_RELOAD=1 set by the app at the tab's start). Fixed text.
+const RELOAD_SECTION_ID = 'agent-office:reload'
+const RELOAD_TEXT = `# MCP tools (Agent Office)
+
+If an MCP tool you expect is missing or a server says new tools were deployed, first try ToolSearch; if still missing, call office_reload_tools and end your turn. Never ask the person to close or restart the session.`
 const MACHINES_SECTION_ID = 'agent-office:machines'
 const MACHINES_TEXT = `# Other machines (Agent Office)
 
@@ -1601,6 +1606,8 @@ export const register: Register = on => {
       const text = directoryText(await $.fs.read(directoryFile).catch(() => ''), journal)
       if (text) sections.push({ id: PROJECTS_SECTION_ID, text, scope: 'session' as const })
     }
+    if (isApp && (await $.env.get('AGENT_OFFICE_RELOAD')) === '1' && !sections.some(section => section.id === RELOAD_SECTION_ID))
+      sections.push({ id: RELOAD_SECTION_ID, text: RELOAD_TEXT, scope: 'session' as const })
     if (isLoopManager && (await $.env.get('AGENT_OFFICE_REMOTE')) === '1' && !sections.some(section => section.id === MACHINES_SECTION_ID))
       sections.push({ id: MACHINES_SECTION_ID, text: MACHINES_TEXT, scope: 'session' as const })
     // the facts file's path, one line, for a loop that briefs agents (the path never changes: prompt cache)
