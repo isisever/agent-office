@@ -1,0 +1,29 @@
+{
+  "version": "1.2.16",
+  "items": [
+    {
+      "id": "mcp-self-reload",
+      "experience": "both",
+      "title": {
+        "en": "Agents reload their own tools when an MCP server changes",
+        "tr": "MCP sunucusu değişince ajanlar araçlarını kendileri yeniler"
+      },
+      "body": {
+        "en": "Agents no longer ask you to restart when an MCP server gets new tools. The agent requests a reload, the session restarts itself once it is idle and resumes the same conversation, so the tool lists are fresh.",
+        "tr": "Bir MCP sunucusuna yeni araçlar geldiğinde ajanlar artık senden yeniden başlatma istemiyor. Ajan yenileme ister, oturum boşta kalınca kendini yeniden başlatır ve aynı konuşmaya devam eder; araç listeleri güncel olur."
+      }
+    },
+    {
+      "id": "context-cap-auto",
+      "experience": "both",
+      "title": {
+        "en": "Auto context no longer caps at 200k",
+        "tr": "Otomatik bağlam artık 200k ile sınırlanmıyor"
+      },
+      "body": {
+        "en": "When the context cap is set to Auto, there is no cap any more. Before, Auto meant a 200k auto-compact window, which could trap long sessions in endless compaction loops.",
+        "tr": "Bağlam sınırı Otomatik olduğunda artık sınır uygulanmıyor. Önceden Otomatik, 200k'lık bir otomatik sıkıştırma penceresi demekti ve uzun oturumları sonsuz sıkıştırma döngülerine sokabiliyordu."
+      }
+    }
+  ]
+}
