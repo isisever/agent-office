@@ -1,8 +1,8 @@
 // Studio's start composer keeps images pasted before the session exists and sends them with the first message.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { pastedImageFiles, imageVerdict, canStart, MAX_IMAGES } from '../src/start-images.mjs';
+import { pastedImageFiles, imageVerdict, canStart, createImageKeeper, MAX_IMAGES } from '../src/start-images.mjs';
+import { deskSend } from '../src/studio-team.mjs';
 
 test('pastedImageFiles keeps only image files', () => {
   const files = [{ type: 'image/png' }, { type: 'text/plain' }, { type: 'image/jpeg' }];
@@ -22,10 +22,48 @@ test('canStart: text, images or both', () => {
   assert.equal(canStart('', 1), true);
 });
 
-test('the start composer wires paste and passes the images to the first send', () => {
-  const studio = readFileSync(new URL('../renderer/studio.js', import.meta.url), 'utf8');
-  const app = readFileSync(new URL('../renderer/app.js', import.meta.url), 'utf8');
-  assert.match(studio, /startText\.addEventListener\('paste'/);
-  assert.match(studio, /hooks\.startSession\(id, \{ \.\.\.plan, reuseN \}, text, images\)/);
-  assert.match(app, /api\.chat\.send\(pty, text, images\?\.length \? images : undefined\)/);
+const png = { type: 'image/png' };
+const prep = async (f) => ({ type: f.type, data: 'AAAA' });
+
+test('deskSend with images only sends them (no text) and forwards them to send', async () => {
+  const images = [{ type: 'image/png', data: 'AAAA' }];
+  const calls = [];
+  const r = await deskSend({ pty: 'p1', text: '', images, send: async (...a) => { calls.push(a); return 'ok'; }, wait: async () => {} });
+  assert.deepEqual(r, { ok: true });
+  assert.deepEqual(calls, [['p1', '', images]]);
+});
+
+test('deskSend with neither text nor images is a no-op', async () => {
+  const r = await deskSend({ pty: 'p1', text: '', send: async () => { throw new Error('must not send'); }, wait: async () => {} });
+  assert.deepEqual(r, { ok: true });
+});
+
+test('session path: images pasted before the start are kept, awaited and handed over once', async () => {
+  const keeper = createImageKeeper({ prepare: prep, isBusy: () => false });
+  keeper.add([png, { type: 'text/plain' }]);
+  await keeper.ready();
+  assert.equal(keeper.items.length, 1);
+  assert.equal(canStart('', keeper.items.length), true);
+  keeper.clear();
+  assert.equal(keeper.items.length, 0);
+});
+
+test('paste during a busy start is refused, so clearing after success drops nothing unsent', async () => {
+  let busy = false;
+  const notes = [];
+  const keeper = createImageKeeper({ prepare: prep, isBusy: () => busy, onNote: (w) => notes.push(w) });
+  keeper.add([png]);
+  await keeper.ready();
+  busy = true;
+  keeper.add([png]);
+  await keeper.ready();
+  assert.equal(keeper.items.length, 1);
+  assert.deepEqual(notes, ['busy']);
+});
+
+test('the keeper caps at 5 images', async () => {
+  const keeper = createImageKeeper({ prepare: prep, isBusy: () => false });
+  keeper.add(Array.from({ length: 7 }, () => png));
+  await keeper.ready();
+  assert.equal(keeper.items.length, 5);
 });

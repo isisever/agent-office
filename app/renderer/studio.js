@@ -23,7 +23,7 @@ import { mountTeamPage } from './studio-team.js';
 import { fillAvatar } from './avatar-view.js';
 import { teamGroups, projectTeam, whoOptions, whoLabel, whoPlan } from '../src/studio-team.mjs';
 import { hasText } from './i18n.js';
-import { pastedImageFiles, imageVerdict, canStart, B64_MAX, EDGE_MAX } from '../src/start-images.mjs';
+import { pastedImageFiles, createImageKeeper, canStart, B64_MAX, EDGE_MAX } from '../src/start-images.mjs';
 import { anchorAbove } from '../src/menu-anchor.mjs';
 import { accountChoices, accountToSet, pickerUseful } from '../src/studio-account-picker.mjs';
 import { displayTitle } from '../src/session-title.mjs';
@@ -126,10 +126,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const startWhoAv = el('span', { class: 'st-who-avatar', hidden: true, 'aria-hidden': 'true' });   // the picked member's avatar
   const startNote = el('div', { class: 'st-start-note', role: 'status' });
   // images pasted before the session exists: kept here and sent with the first message (ready ones, and reads in flight)
-  /** @type {{ type: string, data: string }[]} */
-  const startImages = [];
-  /** @type {Promise<void>[]} */
-  const startReads = [];
+  let startBusy = false;
   const startImgBar = el('div', { class: 'chat-images-bar st-start-images', hidden: true });
   const startForm = el('form', { class: 'st-start-box', onsubmit: (/** @type {Event} */ e) => { e.preventDefault(); sendStart(); } },
     startImgBar,
@@ -157,27 +154,21 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   function drawStartImages() {
     startImgBar.replaceChildren(...startImages.map((im, i) => el('span', { class: 'chat-image-chip' },
       el('img', { src: `data:${im.type};base64,${im.data}`, alt: t('chat.imageAlt') }),
-      el('button', { class: 'chat-image-x', type: 'button', title: t('chat.imageRemove'), onclick: () => { startImages.splice(i, 1); drawStartImages(); startText.focus(); } }, '✕'))));
+      el('button', { class: 'chat-image-x', type: 'button', title: t('chat.imageRemove'), onclick: () => { startKeeper.remove(i); startText.focus(); } }, '✕'))));
     startImgBar.hidden = !startImages.length;
   }
-  function addStartImages(/** @type {File[]} */ files) {
-    for (const f of files) {
-      const verdict = imageVerdict(f, startImages.length + startReads.length);
-      if (verdict === 'too-many') { startNote.textContent = t('chat.why.too-many-images'); break; }
-      if (verdict === 'type') { startNote.textContent = t('chat.why.image-type'); continue; }
-      const job = prepareImage(f).then((im) => {
-        if (!im) startNote.textContent = t('chat.why.image-size');
-        else if (startImages.length < 5) { startImages.push(im); drawStartImages(); }
-      }).catch((err) => { console.error(err); startNote.textContent = t('chat.why.image-type'); })
-        .finally(() => { startReads.splice(startReads.indexOf(job), 1); });
-      startReads.push(job);
-    }
-  }
+  const startKeeper = createImageKeeper({
+    prepare: prepareImage,
+    isBusy: () => startBusy,
+    onChange: () => drawStartImages(),
+    onNote: (why) => { startNote.textContent = why === 'busy' ? t('studio.start.starting') : t(`chat.why.${why}`); },
+  });
+  const startImages = startKeeper.items;
   startText.addEventListener('paste', (e) => {
     const files = pastedImageFiles(e.clipboardData?.files);
     if (!files.length) return;   // text: the textarea's own paste
     if (!(e.clipboardData?.getData('text/plain') || '').trim()) e.preventDefault();
-    addStartImages(files);
+    startKeeper.add(files);
   });
   const startModeUi = modePicker(startMode);
   let fullAccessDefault = false;   // prefs.fullAccessDefault: the start screen preselects Full access
@@ -189,7 +180,6 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     else if (e.key === 'Escape' && hooks.hasSession()) { e.preventDefault(); starting = false; draw(); }
   });
   let starting = false;   // ⌘N / + New session: the start screen over the current session until sent or left
-  let startBusy = false;
   // v3.120 Studio UX header: in the title bar, the session's name (renamed in place with /rename), chips for the
   // project, branch and account, and the session's state; the Office's own title bar items are only hidden (studio.css)
   const headTitle = el('span', { class: 'st-head-title', tabindex: '0', role: 'button' });
@@ -307,7 +297,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   let startTab = null;
   async function sendStart() {
     const id = startProject.value || currentId();
-    if (startReads.length) await Promise.all(startReads.slice());   // an image pasted a moment ago goes with this message
+    await startKeeper.ready();   // an image pasted a moment ago goes with this message
     const text = startText.value.trim();
     if (!id || !canStart(text, startImages.length) || startBusy) return;
     const images = startImages.slice();
@@ -330,7 +320,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       try { r = await hooks.startDesk(who.projectId, who.staffId, text, images); } catch (e) { console.error(e); }
       startBusy = false;
       startSend.disabled = false;
-      if (r.ok) { startImages.length = 0; drawStartImages(); startText.value = ''; startNote.textContent = ''; starting = false; startModeTouched = false; startMode.value = ''; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
+      if (r.ok) { startKeeper.clear(); startText.value = ''; startNote.textContent = ''; starting = false; startModeTouched = false; startMode.value = ''; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
       // the prompt was not sent: it stays in the box, and the note names why
       if (!startText.value.trim()) startText.value = text;
       const f = r.failed;
@@ -346,7 +336,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     try { r = await hooks.startSession(id, { ...plan, reuseN }, text, images); } catch (e) { console.error(e); }
     startBusy = false;
     startSend.disabled = false;
-    if (r.ok) { startTab = null; startImages.length = 0; drawStartImages(); startText.value = ''; startNote.textContent = ''; starting = false; startModeTouched = false; startMode.value = ''; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
+    if (r.ok) { startTab = null; startKeeper.clear(); startText.value = ''; startNote.textContent = ''; starting = false; startModeTouched = false; startMode.value = ''; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
     startTab = r.n ? { projectId: id, tabMode: plan.tabMode, n: r.n } : null;
     // the prompt was not sent: it stays in the box, and the note names the step that failed and why
     if (!startText.value.trim()) startText.value = text;

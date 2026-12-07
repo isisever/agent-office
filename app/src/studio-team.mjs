@@ -137,16 +137,17 @@ export function deskSendStep(result, elapsed, limit = START_WAIT_MS) {
 
 /**
  * Sends the start prompt to exactly one desk session (bounded retry while its chat starts).
- * @param {{ pty: string | null, text: string, send: (pty: string, text: string) => Promise<unknown>,
+ * @param {{ pty: string | null, text: string, send: (pty: string, text: string, images?: { type: string, data: string }[]) => Promise<unknown>,
+ *   images?: { type: string, data: string }[],
  *   wait: () => Promise<void>, now?: () => number, limit?: number }} o (wait: the pause between tries)
  * @returns {Promise<{ ok: true } | { ok: false, failed: { step: 'desk' | 'prompt', why: string, detail: string } }>}
  */
-export async function deskSend({ pty, text, send, wait, now = Date.now, limit = START_WAIT_MS }) {
+export async function deskSend({ pty, text, images, send, wait, now = Date.now, limit = START_WAIT_MS }) {
   if (!pty) return { ok: false, failed: { step: 'desk', why: 'other', detail: '' } };
-  if (!text) return { ok: true };
+  if (!text && !images?.length) return { ok: true };
   const t0 = now();
   for (;;) {
-    const r = await send(pty, text).catch(() => 'error');
+    const r = await send(pty, text, images).catch(() => 'error');
     const next = deskSendStep(r, now() - t0, limit);
     if (next === 'ok') return { ok: true };
     if (next === 'fail') return { ok: false, failed: { step: 'prompt', ...startFailure(r) } };

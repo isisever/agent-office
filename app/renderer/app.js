@@ -1667,7 +1667,7 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   startDesk: async (projectId, staffId, text, images) => {
     leaveBoard();
     const pty = deskTarget(await openDesk(projectId, staffId), projectId);
-    return deskSend({ pty, text, send: (id, x) => api.chat.send(id, x, images?.length ? images : undefined), wait: () => new Promise((r) => setTimeout(r, 400)) });
+    return deskSend({ pty, text, images, send: (id, x, im) => api.chat.send(id, x, im?.length ? im : undefined), wait: () => new Promise((r) => setTimeout(r, 400)) });
   },
   installUpdate: () => { if (confirm(t('app.updateConfirm'))) api.update?.install(); },
   toggle: () => setExperience(otherExperience(experience)),
