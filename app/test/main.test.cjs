@@ -367,29 +367,30 @@ test('proje başına bağlam sınırı: normalizeState, setProjectContextCap, co
   assert.deepEqual(again.projects.map((p) => p.contextCap), [200000, undefined, undefined, undefined, 400000]);
 });
 
-test('sessionEnv: the context cap is CLAUDE_CODE_AUTO_COMPACT_WINDOW, 200000 on Auto (v3.15, v3.127)', () => {
+test('sessionEnv: an explicit context cap sets CLAUDE_CODE_AUTO_COMPACT_WINDOW, Auto sets none', () => {
   const capped = A.sessionEnv({ PATH: '/bin' }, { contextCap: 400000 });
   assert.equal(capped.CLAUDE_CODE_AUTO_COMPACT_WINDOW, '400000'); // plain tokens
   assert.equal(capped.AGENT_OFFICE_CONTEXT_CAP, '400000'); // the launch line re-exports it after the rc files
-  const auto = A.sessionEnv({ PATH: '/bin', AGENT_OFFICE_CONTEXT_CAP: '400000', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '500000' }, { contextCap: null });
-  assert.equal(auto.AGENT_OFFICE_CONTEXT_CAP, '200000');
-  assert.equal(auto.CLAUDE_CODE_AUTO_COMPACT_WINDOW, '200000');
-  assert.equal(A.sessionEnv({ PATH: '/bin' }).CLAUDE_CODE_AUTO_COMPACT_WINDOW, String(A.CONTEXT_CAP_DEFAULT));
+  for (const opts of [{ contextCap: null }, undefined]) {
+    const auto = A.sessionEnv({ PATH: '/bin', AGENT_OFFICE_CONTEXT_CAP: '400000', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '500000' }, opts);
+    assert.ok(!('AGENT_OFFICE_CONTEXT_CAP' in auto));
+    assert.ok(!('CLAUDE_CODE_AUTO_COMPACT_WINDOW' in auto)); // Auto = no cap, even over an inherited value
+  }
+  assert.ok(!('CLAUDE_CODE_AUTO_COMPACT_WINDOW' in A.sessionEnv({ PATH: '/bin' })));
   assert.equal(A.sessionEnv({ PATH: '/bin' }, { contextCap: 1000000 }).CLAUDE_CODE_AUTO_COMPACT_WINDOW, '1000000'); // Full
   const both = A.sessionEnv({ PATH: '/bin' }, { agentModel: 'sonnet', contextCap: 100000 });
   assert.equal(both.CLAUDE_CODE_SUBAGENT_MODEL, 'sonnet');
   assert.equal(both.CLAUDE_CODE_AUTO_COMPACT_WINDOW, '100000');
 });
 
-test('effectiveContextCap: an explicit cap is kept, unset or unknown is the 200k default (v3.127)', () => {
+test('effectiveContextCap: an explicit cap is kept, unset or unknown is 0 (Auto: no cap)', () => {
   assert.deepEqual(P.CONTEXT_CAPS, [100000, 150000, 200000, 400000, 1000000]);
-  assert.equal(P.CONTEXT_CAP_DEFAULT, 200000);
   for (const cap of P.CONTEXT_CAPS) assert.equal(P.effectiveContextCap({ id: 'a', dir: '/a', contextCap: cap }), cap);
-  for (const cap of [undefined, null, 'auto', 300000, '200000', 0]) assert.equal(P.effectiveContextCap({ id: 'a', dir: '/a', contextCap: cap }), 200000, String(cap));
-  assert.equal(P.effectiveContextCap(null), 200000);
+  for (const cap of [undefined, null, 'auto', 300000, '200000', 0]) assert.equal(P.effectiveContextCap({ id: 'a', dir: '/a', contextCap: cap }), 0, String(cap));
+  assert.equal(P.effectiveContextCap(null), 0);
   const s = P.normalizeState({ projects: [{ id: 'a', dir: '/a', contextCap: 150000 }, { id: 'b', dir: '/b', contextCap: 1000000 }, { id: 'c', dir: '/c' }] }, { id });
   assert.deepEqual(s.projects.map((p) => p.contextCap), [150000, 1000000, undefined]); // Auto is never written
-  assert.deepEqual(s.projects.map((p) => P.effectiveContextCap(p)), [150000, 1000000, 200000]);
+  assert.deepEqual(s.projects.map((p) => P.effectiveContextCap(p)), [150000, 1000000, 0]);
 });
 
 

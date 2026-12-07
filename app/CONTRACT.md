@@ -584,7 +584,7 @@ agentOffice.projects.setContextCap(id: string, value: 200000 | 400000 | null): P
 ```
 
 - **Env** (Claude Code 2.1.300, read from the binary and tried live). `CLAUDE_CODE_AUTO_COMPACT_WINDOW=<tokens>`: a plain integer (no `k`/`m` suffix), clamped to 100000–1000000 (`30000` acts as `100000`); it takes precedence over the `/autocompact` setting and an agent definition's `autoCompactWindow`. The window is `min(value, model's context window)`; auto-compact fires at window − min(max output, 20k) − 13k (100000 → ~67k, 200000 → ~167k, 400000 → ~367k), earlier when `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` is set. Without it the window is Claude Code's default for the model: the whole 1M on a 1M model (compaction near ~967k), or, for a model Claude Code has no default for, none on a threshold at all (it waits for the API's prompt-too-long). Subagents run in the same process, read the same variable and compact on their own (tried: a Haiku subagent under 100000 compacted at 64–77k three times; without the variable the same work reached 144k with no compaction). The others are not for this: `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (1–100) only lowers the threshold as a percentage of the window, `DISABLE_AUTO_COMPACT` turns auto-compact off (`DISABLE_COMPACT` also `/compact`), `CLAUDE_CODE_MAX_CONTEXT_TOKENS` declares the context window of an unrecognized (gateway or custom) model id, or of any model under `DISABLE_COMPACT`.
-- **Launch.** Capped: `sessionEnv(…, { contextCap })` sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=<n>` and `AGENT_OFFICE_CONTEXT_CAP=<n>`; the macOS/Linux launch line exports the first again from the second after the shell's rc files. Auto: `AGENT_OFFICE_CONTEXT_CAP` removed, the user's own `CLAUDE_CODE_AUTO_COMPACT_WINDOW` left alone.
+- **Launch.** Capped: `sessionEnv(…, { contextCap })` sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=<n>` and `AGENT_OFFICE_CONTEXT_CAP=<n>`; the macOS/Linux launch line exports the first again from the second after the shell's rc files. Auto (no cap, since the autocompact-thrash fix): both `AGENT_OFFICE_CONTEXT_CAP` and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` are removed from the env, an inherited value included; the launch line's `[ -n ... ]` guard then exports nothing.
 - **Sidebar.** In each project row, after **Agent model**: **Context cap** [**Auto** | **200K** | **400K**] / **Bağlam sınırı** [**Otomatik** | **200K** | **400K**], the same look (`.sb-acct .sb-mode`); the tooltip says a lower cap summarizes earlier, so each step re-reads less and costs less, at the price of earlier details kept only as a summary. `projects:setContextCap` writes the field (removed for Auto) and restarts the project's idle tabs like `projects:setAgentModel` (`restartIdle`); busy, drafting, sleeping and stopped tabs take it at their next start.
 
 ## A project keeps its conversations when its account changes (v3.16)
@@ -3443,14 +3443,14 @@ Most tokens were Opus re-reading very long boss contexts (Auto let Claude Code c
 Opus subagents (a forced per-project pin). The defaults now favour short contexts and Sonnet agents; saved choices stay.
 
 - **Context cap.** `Project.contextCap` takes `100000 | 150000 | 200000 | 400000 | 1000000` (Full); anything else
-  loads as Auto and Auto is never written. `projects.js effectiveContextCap(p)` = the explicit cap, else
-  `CONTEXT_CAP_DEFAULT` (200000, `accounts.js`). `sessionEnv` always exports `AGENT_OFFICE_CONTEXT_CAP` and
-  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (Auto = 200000), so every Claude Code boss, HQ and desk session compacts near
-  200k unless its project says otherwise. Claude Code (checked in 2.1.332) accepts 100k and up and compacts near
-  min(cap, model window), so 200k is valid on `[1m]` models; Full (1M) is the old Auto on a 1M model. Command Code
+  loads as Auto and Auto is never written. `projects.js effectiveContextCap(p)` = the explicit cap, else 0.
+  Autocompact-thrash fix: Auto means NO cap. `sessionEnv` sets `AGENT_OFFICE_CONTEXT_CAP` and
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` only for an explicit cap and deletes both otherwise (the old Auto = 200000 made
+  sessions with ~82k of re-injected tool/MCP listings compact again and again). Claude Code accepts 100k and up and
+  compacts near min(cap, model window); Full (1M) pins the whole window. Command Code
   keeps using an explicit cap only (`compactMode=fast`).
 - **UI.** The project settings popup and Studio Settings → Projects share `sidebar.js contextCapSelect`:
-  "Auto (200K)", 100K, 150K, 200K, 400K, "Full (1M)" (`sidebar.contextCapAuto` takes `{cap}`, `sidebar.contextCapFull`).
+  "Auto", 100K, 150K, 200K, 400K, "Full (1M)" (`sidebar.contextCapFull`).
   The GUI chat's context meter uses the effective cap (`gui:state.contextCap`).
 - **Subagent model.** `effectiveAgentModel(p)` = the pin, else `AGENT_MODEL_DEFAULT` ('sonnet'). `sessionEnv` always
   exports `CLAUDE_CODE_SUBAGENT_MODEL` (and `AGENT_OFFICE_AGENT_MODEL`) and removes `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`;
