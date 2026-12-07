@@ -23,6 +23,7 @@ import { mountTeamPage } from './studio-team.js';
 import { fillAvatar } from './avatar-view.js';
 import { teamGroups, projectTeam, whoOptions, whoLabel, whoPlan } from '../src/studio-team.mjs';
 import { hasText } from './i18n.js';
+import { pastedImageFiles, createImageKeeper, canStart, B64_MAX, EDGE_MAX } from '../src/start-images.mjs';
 import { anchorAbove } from '../src/menu-anchor.mjs';
 import { accountChoices, accountToSet, pickerUseful } from '../src/studio-account-picker.mjs';
 import { displayTitle } from '../src/session-title.mjs';
@@ -66,8 +67,8 @@ function el(tag, props = {}, ...kids) {
  *     openSetup?: () => void,
  *     openFloat?: (selector: string) => boolean, closeFloat?: (selector: string) => void,
  *     setSceneTeam?: (team: { members: any[], onOpen: (id: string) => void, onMore: (x: number, y: number) => void } | null) => void,
- *     openDesk: (projectId: string, staffId: string) => Promise<string | null>, startDesk: (projectId: string, staffId: string, text: string) => Promise<{ ok: boolean, failed?: { step: string, why: string, detail: string } }>, activePty: () => string | null, hasSession: () => boolean,
- *     startSession: (projectId: string, plan: { tabMode: 'same' | 'worktree', settings: [string, string][], reuseN?: number }, text: string) => Promise<{ ok: boolean, n: number, failed?: { step: string, why: string, detail: string } }>,
+ *     openDesk: (projectId: string, staffId: string) => Promise<string | null>, startDesk: (projectId: string, staffId: string, text: string, images?: { type: string, data: string }[]) => Promise<{ ok: boolean, failed?: { step: string, why: string, detail: string } }>, activePty: () => string | null, hasSession: () => boolean,
+ *     startSession: (projectId: string, plan: { tabMode: 'same' | 'worktree', settings: [string, string][], reuseN?: number }, text: string, images?: { type: string, data: string }[]) => Promise<{ ok: boolean, n: number, failed?: { step: string, why: string, detail: string } }>,
  *     projectSettings: (projectId: string) => void, showAccounts: () => void, isMac: boolean,
  *     commands: (projectId: string) => StudioCommand[],
  *     saveMember: (form: any) => Promise<any>, removeMember: (id: string) => Promise<any>, reloadTeam: () => Promise<any>,
@@ -124,11 +125,51 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const startSend = /** @type {HTMLButtonElement} */ (el('button', { class: 'st-start-send', type: 'submit' }, icon('send', 16)));
   const startWhoAv = el('span', { class: 'st-who-avatar', hidden: true, 'aria-hidden': 'true' });   // the picked member's avatar
   const startNote = el('div', { class: 'st-start-note', role: 'status' });
+  // images pasted before the session exists: kept here and sent with the first message (ready ones, and reads in flight)
+  let startBusy = false;
+  const startImgBar = el('div', { class: 'chat-images-bar st-start-images', hidden: true });
   const startForm = el('form', { class: 'st-start-box', onsubmit: (/** @type {Event} */ e) => { e.preventDefault(); sendStart(); } },
+    startImgBar,
     startText,
     el('div', { class: 'st-start-row' },
       startProject, startWhoAv, startWho, startAccount, el('label', { class: 'st-start-wt' }, startWorktree, startWtLabel),
       el('span', { class: 'st-start-gap' }), startModel, startMode, startSend));
+  const b64Of = (/** @type {string} */ url) => url.slice(url.indexOf(',') + 1);
+  const readUrl = (/** @type {Blob} */ blob) => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result || '')); r.onerror = () => bad(r.error); r.readAsDataURL(blob); });
+  /** An image as it goes out: as it is within the API's limits, else scaled down (long side 2000 px, JPEG). */
+  async function prepareImage(/** @type {File} */ f) {
+    const url = /** @type {string} */ (await readUrl(f));
+    const bmp = await window.createImageBitmap(f).catch(() => null);
+    if (!bmp) return null;
+    const big = Math.max(bmp.width, bmp.height);
+    if (b64Of(url).length <= B64_MAX && big <= EDGE_MAX) { bmp.close?.(); return { type: f.type, data: b64Of(url) }; }
+    const k = Math.min(1, 2000 / big);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d')?.drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close?.();
+    const data = b64Of(c.toDataURL('image/jpeg', 0.85));
+    return data.length <= B64_MAX ? { type: 'image/jpeg', data } : null;
+  }
+  function drawStartImages() {
+    startImgBar.replaceChildren(...startImages.map((im, i) => el('span', { class: 'chat-image-chip' },
+      el('img', { src: `data:${im.type};base64,${im.data}`, alt: t('chat.imageAlt') }),
+      el('button', { class: 'chat-image-x', type: 'button', title: t('chat.imageRemove'), onclick: () => { startKeeper.remove(i); startText.focus(); } }, '✕'))));
+    startImgBar.hidden = !startImages.length;
+  }
+  const startKeeper = createImageKeeper({
+    prepare: prepareImage,
+    isBusy: () => startBusy,
+    onChange: () => drawStartImages(),
+    onNote: (why) => { startNote.textContent = why === 'busy' ? t('studio.start.starting') : t(`chat.why.${why}`); },
+  });
+  const startImages = startKeeper.items;
+  startText.addEventListener('paste', (e) => {
+    const files = pastedImageFiles(e.clipboardData?.files);
+    if (!files.length) return;   // text: the textarea's own paste
+    if (!(e.clipboardData?.getData('text/plain') || '').trim()) e.preventDefault();
+    startKeeper.add(files);
+  });
   const startModeUi = modePicker(startMode);
   let fullAccessDefault = false;   // prefs.fullAccessDefault: the start screen preselects Full access
   let startModeTouched = false;    // the person picked a mode themselves: the default no longer applies
@@ -139,7 +180,6 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     else if (e.key === 'Escape' && hooks.hasSession()) { e.preventDefault(); starting = false; draw(); }
   });
   let starting = false;   // ⌘N / + New session: the start screen over the current session until sent or left
-  let startBusy = false;
   // v3.120 Studio UX header: in the title bar, the session's name (renamed in place with /rename), chips for the
   // project, branch and account, and the session's state; the Office's own title bar items are only hidden (studio.css)
   const headTitle = el('span', { class: 'st-head-title', tabindex: '0', role: 'button' });
@@ -257,8 +297,10 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   let startTab = null;
   async function sendStart() {
     const id = startProject.value || currentId();
+    await startKeeper.ready();   // an image pasted a moment ago goes with this message
     const text = startText.value.trim();
-    if (!id || !text || startBusy) return;
+    if (!id || !canStart(text, startImages.length) || startBusy) return;
+    const images = startImages.slice();
     startBusy = true;
     startSend.disabled = true;
     startNote.textContent = t('studio.start.starting');
@@ -275,10 +317,10 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     if (who.kind === 'desk') {
       /** @type {{ ok: boolean, failed?: { step: string, why: string, detail: string } }} */
       let r = { ok: false };
-      try { r = await hooks.startDesk(who.projectId, who.staffId, text); } catch (e) { console.error(e); }
+      try { r = await hooks.startDesk(who.projectId, who.staffId, text, images); } catch (e) { console.error(e); }
       startBusy = false;
       startSend.disabled = false;
-      if (r.ok) { startText.value = ''; startNote.textContent = ''; starting = false; startModeTouched = false; startMode.value = ''; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
+      if (r.ok) { startKeeper.clear(); startText.value = ''; startNote.textContent = ''; starting = false; startModeTouched = false; startMode.value = ''; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
       // the prompt was not sent: it stays in the box, and the note names why
       if (!startText.value.trim()) startText.value = text;
       const f = r.failed;
@@ -291,10 +333,10 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const reuseN = startTab && startTab.projectId === id && startTab.tabMode === plan.tabMode ? startTab.n : 0;
     /** @type {{ ok: boolean, n: number, failed?: { step: string, why: string, detail: string } }} */
     let r = { ok: false, n: 0 };
-    try { r = await hooks.startSession(id, { ...plan, reuseN }, text); } catch (e) { console.error(e); }
+    try { r = await hooks.startSession(id, { ...plan, reuseN }, text, images); } catch (e) { console.error(e); }
     startBusy = false;
     startSend.disabled = false;
-    if (r.ok) { startTab = null; startText.value = ''; startNote.textContent = ''; starting = false; startModeTouched = false; startMode.value = ''; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
+    if (r.ok) { startTab = null; startKeeper.clear(); startText.value = ''; startNote.textContent = ''; starting = false; startModeTouched = false; startMode.value = ''; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
     startTab = r.n ? { projectId: id, tabMode: plan.tabMode, n: r.n } : null;
     // the prompt was not sent: it stays in the box, and the note names the step that failed and why
     if (!startText.value.trim()) startText.value = text;
