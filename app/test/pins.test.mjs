@@ -48,25 +48,33 @@ test('pins persist through the state cleaner and are pruned of stale ids', () =>
   assert.deepEqual(PIN.prunePinned(raw).pinned, ['b', 'a']);
 });
 
-test('a pinned project is shown once, in a leading section, out of its group', () => {
+test('a pinned project is in the Pinned section AND stays in its group', () => {
   const items = mk().projects.slice(0, 3);
   const sec = pinSections(items, ['c', 'a']);
   assert.equal(sec[0].pinned, true);
-  assert.deepEqual(sec[0].items.map((x) => x.id), ['c', 'a']);
-  const all = sec.flatMap((x) => x.items.map((i) => i.id));
-  assert.deepEqual([...all].sort(), ['a', 'b', 'c']);
-  assert.deepEqual(sec.slice(1).map((x) => [x.name, x.items.map((i) => i.id)]), [['MY', ['b']], ['TAVUK', []]]);
-  assert.deepEqual(pinSections(items, []).map((x) => x.name), ['MY', 'TAVUK']);
+  assert.deepEqual(sec[0].items.map((x) => x.id), ['c', 'a']);   // pin order, not list order
+  assert.deepEqual(sec.slice(1).map((x) => [x.name, x.items.map((i) => i.id)]), [['MY', ['a', 'b']], ['TAVUK', ['c']]]);
+  assert.deepEqual(pinSections(items, []).map((x) => x.name), ['MY', 'TAVUK']);   // nothing pinned: no Pinned section
+  assert.deepEqual(pinSections(items, ['gone']).map((x) => x.name), ['MY', 'TAVUK']);   // a stale id does not make an empty section
 });
 
-test('a fully pinned group keeps its heading, empty body, full count', () => {
+test('unpinning removes only the Pinned entry', () => {
   const items = mk().projects.slice(0, 3);
-  const sec = pinSections(items, ['c']);   // TAVUK has only c
-  const g = sec.find((x) => x.name === 'TAVUK');
-  assert.deepEqual([g.items.length, g.total], [0, 1]);
-  const my = sec.find((x) => x.name === 'MY');
-  assert.deepEqual([my.items.length, my.total], [2, 2]);
-  assert.equal(pinSections(items, ['a', 'b']).find((x) => x.name === 'MY').total, 2);
+  const groupsOf = (/** @type {string[]} */ pins) => pinSections(items, pins).filter((x) => !x.pinned).map((x) => [x.name, x.items.map((i) => i.id)]);
+  const before = pinSections(items, ['a', 'c']);
+  const after = pinSections(items, PIN.setPinned({ ...mk(), pinned: ['a', 'c'] }, 'a', false).pinned);
+  assert.deepEqual(before[0].items.map((x) => x.id), ['a', 'c']);
+  assert.deepEqual(after[0].items.map((x) => x.id), ['c']);
+  assert.deepEqual(groupsOf(['a', 'c']), groupsOf(['c']));
+  assert.deepEqual(groupsOf(['c']), groupsOf([]));
+});
+
+test('group badge counts are not doubled by the pinned copy', () => {
+  const items = mk().projects.slice(0, 3);
+  const sec = pinSections(items, ['a', 'b', 'c']);
+  const named = sec.filter((x) => !x.pinned);
+  assert.deepEqual(named.map((x) => [x.name, x.items.length, x.total]), [['MY', 2, 2], ['TAVUK', 1, 1]]);
+  assert.equal(named.reduce((n, x) => n + x.items.length, 0), items.length);
 });
 
 test('stateFile: last unpin removes pinned from the saved file and it does not return on reload', () => {
