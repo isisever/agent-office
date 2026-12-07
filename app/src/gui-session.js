@@ -205,6 +205,11 @@ function answerLine(ask, input, answer) {
   return allowLine(ask.id, { ...input, answers });
 }
 
+/** A `result` message of a turn that did not finish normally (an error result, e.g. usage limit or max turns). */
+function turnFailed(msg) {
+  return Boolean(msg && msg.type === 'result' && (msg.is_error === true || (typeof msg.subtype === 'string' && msg.subtype !== 'success')));
+}
+
 /**
  * What the chat shows live, updated by each message: busy from a sent message until the turn's `result`; the answer
  * being written (from `stream_event` text deltas, dropped when its whole message arrives); the tool running.
@@ -265,4 +270,4 @@ function renameCommand(name) {
   return n ? `/rename ${n}` : '';
 }
 
-module.exports = { keepsGui, PROBE_FLAGS, renameCommand, settingLine, SET_MODELS, SET_MODES, isCommand, switchWhy, typesInput, endNote, errorText, GUI_FLAGS, ASKS_MAX, SUPERSEDED_NOTE, guiEligible, cleanTermTabs, switchPlan, guiArgs, userLine, interruptLine, allowLine, denyLine, createLines, askOf, autoAllows, QUESTION_TOOLS, answerLine, nextLive, questionsOf };
+module.exports = { keepsGui, PROBE_FLAGS, renameCommand, settingLine, SET_MODELS, SET_MODES, isCommand, switchWhy, typesInput, endNote, errorText, GUI_FLAGS, ASKS_MAX, SUPERSEDED_NOTE, guiEligible, cleanTermTabs, switchPlan, guiArgs, userLine, interruptLine, allowLine, denyLine, createLines, askOf, autoAllows, QUESTION_TOOLS, answerLine, nextLive, questionsOf, turnFailed };

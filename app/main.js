@@ -265,10 +265,14 @@ function notify(title, body, projectId) {
   n.show();
 }
 let attnSettle = null;
+const ownNotices = new Map();   // projectId → when a routine run / HQ request notified for it
+const OWN_NOTICE_MS = 120000;
+function ownDoneNotice(projectId) { return Date.now() - (ownNotices.get(projectId) || 0) < OWN_NOTICE_MS; }
 function updateAttention() {
   pushCtlAsks();   // v3.178 phones see an ask appear or go
   if (!lastOffice) return;
-  const r = N.nextAttention(attnState, state.projects, N.withWaits(lastOffice, guiWaits()), seenId(), sessionAliases(), { settleMs: N.SETTLE_MS });
+  const gt = guiTurnNames();
+  const r = N.nextAttention(attnState, state.projects, N.withBusy(N.withWaits(lastOffice, guiWaits()), gt.busy, gt.failed), seenId(), sessionAliases(), { settleMs: N.SETTLE_MS });
   attnState = r.state;
   // a project that just went quiet is held busy for a moment (attention.js SETTLE_MS): look again once it is over
   clearTimeout(attnSettle);
@@ -276,6 +280,7 @@ function updateAttention() {
   for (const ev of r.events) {
     const p = P.findProject(state, ev.id);
     if (!p) continue;
+    if (ev.kind === 'done' && ownDoneNotice(p.id)) continue;   // a routine run or an HQ request already told the person
     try { phonePush.notifyWait({ id: p.id, name: p.name }); } catch { /* push is best effort */ }   // phones that are not connected-and-foreground
     notify(p.name, ev.kind === 'permission' ? (ev.tool ? T('main.notifyPermissionTool', { tool: ev.tool }) : T('main.notifyPermission')) : T('main.notifyDone'), p.id);
     // Windows: the taskbar button flashes until the window is focused
@@ -1450,6 +1455,23 @@ function guiAsk(id, ask, input, { autoApprove, mailGuard }) {
   if (a) a.at = Date.now();
   setImmediate(() => { pushCtlAsks(); if (lastOffice) updateAttention(); });   // the project waits for the person (badge, notification)
   return false;
+}
+/** Names of projects with a running GUI chat turn (busy) and of those whose last GUI turn did not end normally (failed);
+ * staff workspaces are left out. `failed` is sticky until the project runs a new turn (the tab may be gone by then). */
+const guiFailedProjects = new Set();
+function guiTurnNames() {
+  const busy = new Set();
+  const failed = new Set();
+  for (const [id, t] of terms) {
+    if (!t.gui) continue;
+    const p = P.resolvePty(state, id)?.project;
+    if (!p || p.staffOwner) continue;
+    if (t.live().busy) busy.add(p.name);
+    else if (t.failedTurn?.()) failed.add(p.name);
+  }
+  for (const n of busy) guiFailedProjects.delete(n);
+  for (const n of failed) guiFailedProjects.add(n);
+  return { busy, failed: new Set(guiFailedProjects) };
 }
 /** v3.108 the open requests of every GUI tab, as the plugin's `waiting` of the project they belong to (attention). */
 function guiWaits() {
@@ -2967,6 +2989,7 @@ function hqRequestsDone(all) {
   const sid = bossSid(HQ.HQ_ID);
   for (const r of done) {
     if (sid) inboxRow(sid, HQ.HQ_ID, { kind: 'request-done', request: r.id, n: r.n });
+    if (typeof ownNotices !== 'undefined') ownNotices.set(HQ.HQ_ID, Date.now());   // (typeof: the chain tests eval this function alone)
     if (!win?.isFocused() && !hqOrderOpen(r.id)) notify(T('main.hqRequestDone', { n: r.n }), '', null);   // v3.130 an open order says so once, at its end   // one notice per request, not per task
   }
 }
@@ -3788,6 +3811,8 @@ function finishRun(run, status, reason = '', outcome = '') {
   Object.assign(run, { status, finishedAt: Date.now(), read: false, ...(reason ? { reason } : {}), ...(outcome ? { outcome: LC.cleanLine(outcome, 160) } : {}) });
   if (run.request) hqMinter.endRun(run.request);
   const unfocused = !win?.isFocused();
+  const runProject = P.findProject(state, routineById(run.routine)?.target?.projectId || '');
+  if (runProject) ownNotices.set(runProject.id, Date.now());
   if (status === 'failed') {
     const k = `${run.routine}:${ROUT.dayKey(Date.now())}`;
     if (!rtFailNoticed.has(k)) { rtFailNoticed.add(k); notify(T('main.routineFailed', { name: run.name, reason }), '', null); }

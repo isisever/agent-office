@@ -36,6 +36,8 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
   /** @type {Set<(msg: any) => void>} */
   const msgFns = new Set();
   let live = { busy: false, text: '', tool: '' };
+  let stopped = false;   // Stop pressed during the current turn
+  let failed = false;   // the last turn ended in an error, a Stop or the process exiting: no 'done' for it
   let sid = '';
   let ended = false;
   let seq = 0;
@@ -109,7 +111,7 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
         else p.done(`error:${String(msg.response.error || 'claude refused the change').slice(0, 300)}`);
         continue;
       }
-      if (msg.type === 'result') asks.clear();   // a finished turn leaves nothing to answer
+      if (msg.type === 'result') { asks.clear(); failed = GS.turnFailed(msg); }   // a finished turn leaves nothing to answer
       live = GS.nextLive(live, msg);
       for (const f of msgFns) { try { f(msg); } catch (e) { console.error('gui msg:', e.message); } }
     }
@@ -127,6 +129,7 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
     for (const p of pending.values()) { clearTimeout(p.timer); p.done('gone'); }
     pending.clear();
     live = { busy: false, text: '', tool: '' };
+    failed = true;
     const e = { exitCode: typeof code === 'number' ? code : signal ? 1 : 0, ...(signal ? { signal } : {}) };
     for (const f of exitFns) f(e);
   };
@@ -141,6 +144,8 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
   return {
     gui: true,
     pid: child.pid,
+    /** The last turn ended in an error, a Stop or an exit (cleared by the next message). */
+    failedTurn: () => failed || stopped,
     onData: (f) => listen(dataFns, f),
     onExit: (f) => listen(exitFns, f),
     /** every message claude writes (for main's own watchers) */
@@ -164,13 +169,14 @@ function spawnGui(spawn, file, args, { cwd, env, spawnExtra = {} }, { onAsk, onM
         }
       }
       const ok = put(GS.userLine(text, images));
-      if (ok) { live = { ...live, busy: true }; sent++; }
+      if (ok) { live = { ...live, busy: true }; failed = false; stopped = false; sent++; }
       return ok;
     },
     /** Stop: asks claude to interrupt; v3.147 if no `result` ends the turn within INTERRUPT_WAIT (a turn lost to a restart or
      * an interrupt claude ignored) the busy state is cleared here, so Stop and the composer always recover. */
     interrupt: () => {
       const ok = put(GS.interruptLine(`interrupt-${++seq}`));
+      if (ok) stopped = true;
       if (ok && live.busy) {
         const at = sent;   // a message sent after this Stop starts a new turn: its busy state is not cleared here
         const t = setTimeout(() => { if (!ended && live.busy && sent === at) live = { busy: false, text: '', tool: '' }; }, INTERRUPT_WAIT);

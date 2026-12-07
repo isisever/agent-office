@@ -520,6 +520,8 @@ body.studio #studio-sidebar .st-needs:hover, body.studio #studio-sidebar .st-nee
 body.studio #studio-sidebar .st-needs-child { box-shadow: inset 3px 0 0 var(--st-attn-line); }
 body.studio #studio-sidebar .st-done .st-project { font-weight: 600; }
 body.studio #studio-sidebar .st-check { flex: none; display: inline-flex; margin-top: 7px; color: var(--st-ok); }
+body.studio #studio-sidebar .st-done > .st-check { align-items: center; justify-content: center; width: 18px; height: 18px; margin-top: 5px; border-radius: 50%; background: color-mix(in srgb, var(--st-ok) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--st-ok) 55%, transparent); }
+body.studio #studio-sidebar .st-done:not(.active) { background: color-mix(in srgb, var(--st-ok) 7%, transparent); }
 body.studio #studio-sidebar .st-moon { flex: none; display: inline-flex; color: var(--st-muted); }
 body.studio #studio-sidebar .st-asleep .st-title { color: var(--st-muted); }
 body.studio .st-sr-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -1214,7 +1216,7 @@ body.studio #studio-sidebar .st-needs-badge {
 /* collapsed group roll-up: a small badge for the hidden projects (waiting > done > working); its count is not the project count */
 body.studio #studio-sidebar .st-rollup { flex: none; display: inline-flex; align-items: center; gap: 4px; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; box-sizing: border-box; font-size: 10px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums; }
 body.studio #studio-sidebar .st-rollup-waiting { border: 1px solid var(--st-attn-line); color: var(--st-attn-ink); background: var(--st-attn-tint); }
-body.studio #studio-sidebar .st-rollup-done { border: 1px solid var(--st-border-strong); color: var(--st-label); font-weight: 700; }
+body.studio #studio-sidebar .st-rollup-done { border: 1px solid color-mix(in srgb, var(--st-ok) 55%, transparent); color: var(--st-ok); background: color-mix(in srgb, var(--st-ok) 14%, transparent); font-weight: 700; }
 body.studio #studio-sidebar .st-rollup-working { color: var(--st-faint); }
 body.studio #studio-sidebar .st-rollup .st-spin { width: 8px; height: 8px; margin: 0; }
 body.studio .chat-vpn-input { font-size: 20px; letter-spacing: 6px; text-align: center; padding: 6px 10px; width: 10em; }
@@ -2000,7 +2002,7 @@ body.studio #studio-sidebar .st-needs-badge {
 /* collapsed group roll-up: a small badge for the hidden projects (waiting > done > working); its count is not the project count */
 body.studio #studio-sidebar .st-rollup { flex: none; display: inline-flex; align-items: center; gap: 4px; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; box-sizing: border-box; font-size: 10px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums; }
 body.studio #studio-sidebar .st-rollup-waiting { border: 1px solid var(--st-attn-line); color: var(--st-attn-ink); background: var(--st-attn-tint); }
-body.studio #studio-sidebar .st-rollup-done { border: 1px solid var(--st-border-strong); color: var(--st-label); font-weight: 700; }
+body.studio #studio-sidebar .st-rollup-done { border: 1px solid color-mix(in srgb, var(--st-ok) 55%, transparent); color: var(--st-ok); background: color-mix(in srgb, var(--st-ok) 14%, transparent); font-weight: 700; }
 body.studio #studio-sidebar .st-rollup-working { color: var(--st-faint); }
 body.studio #studio-sidebar .st-rollup .st-spin { width: 8px; height: 8px; margin: 0; }
 body.studio .chat-vpn-input { font-size: 20px; letter-spacing: 6px; text-align: center; padding: 6px 10px; width: 10em; }
