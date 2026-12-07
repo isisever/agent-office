@@ -1,0 +1,17 @@
+{
+  "version": "1.2.15",
+  "items": [
+    {
+      "id": "studio-done-marker",
+      "experience": "both",
+      "title": {
+        "en": "Finished projects are marked green in the sidebar",
+        "tr": "Biten projeler kenar çubuğunda yeşil işaretlenir"
+      },
+      "body": {
+        "en": "When a project finishes while you are elsewhere, its row in the Studio sidebar now shows a green check, and a collapsed group shows a green check badge for the finished projects inside it. Projects you only work with in chat are now marked too. The mark clears when you open the project; failed or stopped turns are not marked.",
+        "tr": "Bir proje sen başka yerdeyken bittiğinde Studio kenar çubuğundaki satırında yeşil bir onay işareti görünür; kapalı bir grup da içindeki biten projeler için yeşil onay rozeti gösterir. Yalnızca sohbetten çalıştığın projeler de artık işaretleniyor. Proje açılınca işaret kalkar; hata veren ya da durdurulan turlar işaretlenmez."
+      }
+    }
+  ]
+}
