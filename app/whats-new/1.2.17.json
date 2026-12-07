@@ -1,0 +1,17 @@
+{
+  "version": "1.2.17",
+  "items": [
+    {
+      "id": "pin-favorites",
+      "experience": "both",
+      "title": {
+        "en": "Pinned projects stay in their own group",
+        "tr": "Sabitlenen projeler kendi grubunda da kalıyor"
+      },
+      "body": {
+        "en": "A pinned project now appears in the Pinned section and also stays in its own group, like a favorite. Unpinning no longer makes it jump back.",
+        "tr": "Sabitlenen bir proje artık Sabitlenenler bölümünde görünür ve favoriler gibi kendi grubunda da yerinde kalır. Sabitlemeyi kaldırınca yerine geri atlamaz."
+      }
+    }
+  ]
+}
