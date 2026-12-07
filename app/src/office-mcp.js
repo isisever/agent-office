@@ -97,6 +97,7 @@ const HQ_TOOLS = [
     inputSchema: { type: 'object', properties: { request: { type: 'string' }, text: { type: 'string' } }, required: ['request', 'text'], additionalProperties: false },
   },
 ];
+const RELOAD_TOOL = 'office_reload_tools';   // the only tool of a restricted (reload-only) server
 const TEAM_TOOLS = require('./team-tools.js').TEAM_TOOLS;   // Phase 3b: served only to a `team:<staffId>` member line
 const TEAM_TOOL_NAMES = new Set(TEAM_TOOLS.map((t) => t.name));
 const TOOL_NAMES = new Set([...TOOLS, ...HQ_TOOLS, ...TEAM_TOOLS].map((t) => t.name));
@@ -141,9 +142,9 @@ function secureDir(dir, { fix = false, uid = process.getuid?.(), platform = proc
 }
 
 /** The tab's --mcp-config entry. execPath: Electron (ELECTRON_RUN_AS_NODE) or node; script: the written server script. */
-const serverConfig = ({ socket, token, execPath = process.execPath, script = __filename, hq = false, team = false }) => ({
+const serverConfig = ({ socket, token, execPath = process.execPath, script = __filename, hq = false, team = false, reloadOnly = false }) => ({
   type: 'stdio', command: execPath, args: [script],
-  env: { ELECTRON_RUN_AS_NODE: '1', AGENT_OFFICE_SOCKET: socket, AGENT_OFFICE_TOKEN: token, ...(hq ? { AGENT_OFFICE_HQ: '1' } : {}), ...(team ? { AGENT_OFFICE_TEAM: '1' } : {}) },
+  env: { ELECTRON_RUN_AS_NODE: '1', AGENT_OFFICE_SOCKET: socket, AGENT_OFFICE_TOKEN: token, ...(hq ? { AGENT_OFFICE_HQ: '1' } : {}), ...(team ? { AGENT_OFFICE_TEAM: '1' } : {}), ...(reloadOnly ? { AGENT_OFFICE_RELOAD_ONLY: '1' } : {}) },
 });
 
 // ---- the app side
@@ -157,6 +158,7 @@ const serverConfig = ({ socket, token, execPath = process.execPath, script = __f
  */
 function createOfficeSocket({ socketFile, handle, ownDir = '', names = TOOL_NAMES, hqNames = HQ_TOOL_NAMES }) {
   const tokens = new Map();   // sha256(token) → tab
+  const reloadOnly = new Set();   // tabs whose token may call office_reload_tools only
   const isPipe = socketFile.startsWith('\\\\.\\pipe\\');
   if (!isPipe) {
     const dir = path.dirname(socketFile);
@@ -183,6 +185,7 @@ function createOfficeSocket({ socketFile, handle, ownDir = '', names = TOOL_NAME
     const tab = typeof m?.token === 'string' ? tokens.get(fullHash(m.token)) : undefined;
     if (!tab) return { ok: false, error: 'unauthorized' };
     if (!names.has(m.tool)) return { ok: false, error: 'unknown-tool' };
+    if (reloadOnly.has(tab) && m.tool !== RELOAD_TOOL) return { ok: false, error: 'unknown-tool' };
     if (hqNames.has(m.tool) && tab !== 'hq') return { ok: false, error: 'unknown-tool' };   // v3.46 HQ only
     // Phase 3b: a member line sees only team tools, and no other tab sees them (checked here, not only in the stdio script)
     if (String(tab).startsWith('team:') !== TEAM_TOOL_NAMES.has(m.tool)) return { ok: false, error: 'unknown-tool' };
@@ -198,13 +201,14 @@ function createOfficeSocket({ socketFile, handle, ownDir = '', names = TOOL_NAME
   return {
     socketFile, ready,
     /** A new token for the tab (any older one of that tab stops working). */
-    add(tab) {
+    add(tab, { reloadOnly: only = false } = {}) {
       this.remove(tab);
+      if (only) reloadOnly.add(tab);
       const token = crypto.randomBytes(24).toString('hex');
       tokens.set(fullHash(token), tab);
       return token;
     },
-    remove(tab) { for (const [k, v] of tokens) if (v === tab) tokens.delete(k); },
+    remove(tab) { reloadOnly.delete(tab); for (const [k, v] of tokens) if (v === tab) tokens.delete(k); },
     close() { tokens.clear(); server.close(); if (!isPipe) fs.rmSync(socketFile, { force: true }); },
   };
 }
@@ -244,7 +248,7 @@ function modelArgs(tool, args) {
 function runStdio({ input = process.stdin, output = process.stdout, env = process.env } = {}) {
   const socketFile = env.AGENT_OFFICE_SOCKET || '';
   const token = env.AGENT_OFFICE_TOKEN || '';
-  const tools = env.AGENT_OFFICE_TEAM === '1' ? TEAM_TOOLS : env.AGENT_OFFICE_HQ === '1' ? [...TOOLS, ...HQ_TOOLS] : TOOLS;
+  const tools = env.AGENT_OFFICE_RELOAD_ONLY === '1' ? TOOLS.filter((t) => t.name === RELOAD_TOOL) : env.AGENT_OFFICE_TEAM === '1' ? TEAM_TOOLS : env.AGENT_OFFICE_HQ === '1' ? [...TOOLS, ...HQ_TOOLS] : TOOLS;
   const names = new Set(tools.map((t) => t.name));
   const send = (m) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
   async function onMessage(m) {

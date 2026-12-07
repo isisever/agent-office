@@ -47,5 +47,29 @@ test('a tab that ended or a request that expired is dropped', () => {
 });
 
 test('continuation prompt text', () => {
-  assert.equal(MSR.CONTINUE_PROMPT, 'MCP servers reconnected; continue the previous task.');
+  assert.ok(MSR.CONTINUE_PROMPT.startsWith('MCP servers reconnected; continue the previous task.'));
+});
+
+test('cooldown: a second request within the cooldown after a restart is refused', () => {
+  let t = 0;
+  const s = MSR.createSelfReload({ now: () => t, cooldownMs: 1000 });
+  s.request('a', true);
+  assert.equal(s.tick('a', { running: true, sessionId: 'x' }), 'reload');
+  assert.deepEqual(s.request('a', true), { ok: false, reason: 'reloaded-recently' });
+  assert.equal(s.isPending('a'), false);
+  t = 1500;
+  assert.equal(s.request('a', true).ok, true);
+  assert.match(MSR.CONTINUE_PROMPT, /Do not call office_reload_tools again/);
+});
+
+test('cancel clears a pending request (any restart)', () => {
+  const s = MSR.createSelfReload();
+  s.request('a', true);
+  s.cancel('a');
+  assert.equal(s.tick('a', { running: true, sessionId: 'x' }), 'none');
+});
+
+test('reload-only server config lists one tool', () => {
+  assert.equal(OM.serverConfig({ socket: 's', token: 't', reloadOnly: true }).env.AGENT_OFFICE_RELOAD_ONLY, '1');
+  assert.equal(OM.serverConfig({ socket: 's', token: 't' }).env.AGENT_OFFICE_RELOAD_ONLY, undefined);
 });

@@ -1511,6 +1511,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   trustDeskWorktree(id);
   const freshStart = freshDesks.delete(id) && Boolean(prompt);   // the flag is consumed by any start; only a start that carries HQ's order begins a new conversation   // v3.94 the same for a desk's worktree the app made
   diedBusyTabs.delete(id);   // v3.205 a start of any kind settles the died-mid-turn note
+  selfReload.cancel(id);   // any restart settles a pending reload request
   trustDeskProjectFolder(id);   // and the project's own folder, for a desk on its member's own account
   stoppedHere.delete(id);   // v3.99 started again: the person's earlier stop no longer holds
   guiEnded.delete(id);      // v3.108 a new start: the last end's note goes
@@ -1656,6 +1657,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   delete env.AGENT_OFFICE_STATUSLINE;
   delete env.AGENT_OFFICE_DIRECTORY;
   delete env.AGENT_OFFICE_REMOTE;
+  delete env.AGENT_OFFICE_RELOAD;
   delete env.AGENT_OFFICE_TOKEN;
   delete env.AGENT_OFFICE_SOCKET;
   if (directory) env.AGENT_OFFICE_DIRECTORY = directory;
@@ -1684,7 +1686,8 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // the plugin's PermissionRequest hook reads this variable once at session start, so a GUI chat never gets it
   // (turning Auto-approve off must make a running chat stricter at once)
   if (gui) delete env.AGENT_OFFICE_AUTO_APPROVE;
-  if (officeMcp && LC.offices(linkHost?.link()?.devices || []).length > 0) env.AGENT_OFFICE_REMOTE = '1';   // derived at pty start
+  if (officeMcp) env.AGENT_OFFICE_RELOAD = '1';   // the plugin adds the reload paragraph for a session that has the tool
+  if (officeMcp && !officeMcp[OM.SERVER_NAME].env.AGENT_OFFICE_RELOAD_ONLY && LC.offices(linkHost?.link()?.devices || []).length > 0) env.AGENT_OFFICE_REMOTE = '1';   // derived at pty start
   if (sl?.userCommand) env.AGENT_OFFICE_STATUSLINE = sl.userCommand;
   delete env[D.DELEGATE_ENV];
   delete env.AGENT_OFFICE_DELEGATE_BIN;
@@ -2552,9 +2555,13 @@ function memberChatPromptOf(staffId) {
 }
 function officeServerFor(id, project) {
   const hq = Boolean(project.hq) && id === HQ.HQ_ID;   // v3.46 HQ always gets it (with its own tools)
-  if ((!hq && (id !== project.id || !P.managerOf(state, project))) || !officeSock || !officeScript) return null;   // not listening: no server
-  const token = officeSock.add(id);   // a new token per tab start; removed (revoked) with the tab's MCP file at exit
-  return { [OM.SERVER_NAME]: OM.serverConfig({ socket: officeSock.socketFile, token, script: officeScript, hq, team: TC.isTeamLineId(id) }) };
+  if (!officeSock || !officeScript) return null;   // not listening: no server
+  const full = hq || (id === project.id && P.managerOf(state, project));
+  // any other claude tab (extra tab, desk, staff, project without manager) gets a restricted server with office_reload_tools only
+  const reloadOnly = !full;
+  if (reloadOnly && TC.isTeamLineId(id)) return null;
+  const token = officeSock.add(id, { reloadOnly });   // a new token per tab start; removed (revoked) with the tab's MCP file at exit
+  return { [OM.SERVER_NAME]: OM.serverConfig({ socket: officeSock.socketFile, token, script: officeScript, hq, team: TC.isTeamLineId(id), reloadOnly }) };
 }
 const byName = (list, key) => { const k = String(key || '').trim().toLowerCase(); return list.find((x) => x.id === key) || list.find((x) => String(x.name).toLowerCase() === k); };
 function officeMachines() {

@@ -6,18 +6,21 @@
 'use strict';
 
 const PENDING_TTL_MS = 30 * 60 * 1000;   // a request that never finds the tab idle is dropped
-const CONTINUE_PROMPT = 'MCP servers reconnected; continue the previous task.';
+const COOLDOWN_MS = 10 * 60 * 1000;   // no second reload of a tab within this time (stops a reload loop)
+const CONTINUE_PROMPT = 'MCP servers reconnected; continue the previous task. Do not call office_reload_tools again; if a tool is still missing, tell the person which server lacks it.';
 const RESULT_TEXT = 'Reload scheduled. End your turn now: do not call more tools. Agent Office will reopen this session with the same conversation and fresh MCP tools once your turn ends, then continue automatically. Do not ask the person to close or restart anything.';
 
 /**
- * @param {{ now?: () => number, ttlMs?: number }} [o]
+ * @param {{ now?: () => number, ttlMs?: number, cooldownMs?: number }} [o]
  */
-function createSelfReload({ now = Date.now, ttlMs = PENDING_TTL_MS } = {}) {
+function createSelfReload({ now = Date.now, ttlMs = PENDING_TTL_MS, cooldownMs = COOLDOWN_MS } = {}) {
+  const reloadedAt = new Map();   // tab id → time of its last restart
   const pending = new Map();   // tab id → time the reload was requested
   return {
     /** known: whether the tab is a live session of this office. → { ok: true, text } | { ok: false, reason } */
     request(tab, known) {
       if (!tab || known !== true) return { ok: false, reason: 'unknown-session' };
+      if (now() - (reloadedAt.get(tab) ?? -Infinity) < cooldownMs) return { ok: false, reason: 'reloaded-recently' };
       pending.set(tab, now());
       return { ok: true, text: RESULT_TEXT };
     },
@@ -34,10 +37,11 @@ function createSelfReload({ now = Date.now, ttlMs = PENDING_TTL_MS } = {}) {
       if (!running || now() - at > ttlMs) { pending.delete(tab); return 'none'; }
       if (blocker || !sessionId) return 'wait';
       pending.delete(tab);
+      reloadedAt.set(tab, now());
       return 'reload';
     },
     tabs: () => [...pending.keys()],
   };
 }
 
-module.exports = { createSelfReload, CONTINUE_PROMPT, RESULT_TEXT, PENDING_TTL_MS };
+module.exports = { createSelfReload, COOLDOWN_MS, CONTINUE_PROMPT, RESULT_TEXT, PENDING_TTL_MS };
