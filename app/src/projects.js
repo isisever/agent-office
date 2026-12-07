@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const ECO = require('./economy.js');
 const MG = require('./mcp-guard.js');
 const BG = require('./budget.js');
-const { DEFAULT_ID, normalizeAccounts, SAVINGS_LEVELS, SAVINGS_DEFAULT, AGENT_MODEL_DEFAULT, CONTEXT_CAP_DEFAULT } = require('./accounts.js');
+const { DEFAULT_ID, normalizeAccounts, SAVINGS_LEVELS, SAVINGS_DEFAULT, AGENT_MODEL_DEFAULT } = require('./accounts.js');
 const { withSkillPacks, withSubagentPacks } = require('./skill-packs.js');
 const { withDelegates, delegatesValue } = require('./delegate.js');
 const HQ = require('./hq.js');
@@ -539,8 +539,8 @@ const effectiveAgentModel = (project) => agentModelOf(project) ?? AGENT_MODEL_DE
 
 // --- per-project context cap (contract v3.15, v3.127)
 // Project.contextCap: 100000 | 150000 | 200000 | 400000 | 1000000 (Full) tokens makes Claude Code auto-compact at that
-// size (CLAUDE_CODE_AUTO_COMPACT_WINDOW, accounts.js sessionEnv). Absent = Auto, never written: since v3.127 Auto runs
-// at CONTEXT_CAP_DEFAULT (200k), not Claude Code's own window; Full (1M) is the old Auto on a 1M model.
+// size (CLAUDE_CODE_AUTO_COMPACT_WINDOW, accounts.js sessionEnv). Absent = Auto, never written: Auto means no cap
+// (Claude Code's own window, like a plain terminal); the 1M option pins the whole window explicitly.
 const CONTEXT_CAPS = [100000, 150000, 200000, 400000, 1000000];
 const contextCapValue = (v) => (CONTEXT_CAPS.includes(v) ? v : null);
 const withContextCap = (v) => (contextCapValue(v) ? { contextCap: v } : {});
@@ -559,8 +559,8 @@ function setProjectContextCap(state, id, value) {
 
 /** The project's auto-compact window in tokens, or null (Auto). */
 const contextCapOf = (project) => contextCapValue(project?.contextCap);
-/** v3.127: the cap a Claude Code session of the project runs with: its own, else the 200k default (Auto). */
-const effectiveContextCap = (project) => contextCapOf(project) ?? CONTEXT_CAP_DEFAULT;
+/** The cap a Claude Code session of the project runs with: its own, else 0 (Auto: no cap, the model's own window). */
+const effectiveContextCap = (project) => contextCapOf(project) ?? 0;
 
 // --- per-project savings (contract v3.20)
 // Project.savings: 'off' | 'strict'; absent = 'normal', the default (accounts.js SAVINGS holds what each level sets).
@@ -902,7 +902,7 @@ module.exports = {
   addProject, removeProject, isRemovable, setActive, setProjectAccount, setProjectManager, managerOf, setProjectChrome, chromeOf, chromeArgs,
   BOSS_MODELS, BOSS_MODELS_BY_ENGINE, bossModelValue, setProjectBossModel, bossModelOf, bossModelArgs,
   AGENT_MODELS, setProjectAgentModel, agentModelOf, MODEL_ORDER, limitModelOf, fallbackModelOf, setProjectLimitModel, CUSTOM_MODEL_RE, customModelValue,
-  CONTEXT_CAPS, CONTEXT_CAP_DEFAULT, setProjectContextCap, contextCapOf, effectiveContextCap, AGENT_MODEL_DEFAULT, effectiveAgentModel,
+  CONTEXT_CAPS, setProjectContextCap, contextCapOf, effectiveContextCap, AGENT_MODEL_DEFAULT, effectiveAgentModel,
   setProjectSavings, savingsOf,
   ENGINES, setProjectEngine, engineOf,
   setProjectFiles, projectFilesOf,

@@ -142,8 +142,9 @@ const SAVINGS_ENV = ['AGENT_OFFICE_STEP_BUDGET', 'AGENT_OFFICE_STEP_CAP', 'AGENT
 // only the default for an agent started without one, so the boss's "haiku" for a search is honoured. FORCE (up to
 // v3.126) dropped that parameter and ran every subagent on the pin.
 //
-// contextCap (contract v3.15, v3.127): the project's auto-compact window in tokens, or null for Auto, which is 200000
-// (CONTEXT_CAP_DEFAULT). AGENT_OFFICE_CONTEXT_CAP carries it to the launch line, which exports
+// contextCap (contract v3.15): the project's auto-compact window in tokens, or null for Auto, which means no cap: both
+// variables are removed (even an inherited value) and Claude Code uses its own window, like a plain terminal. Only an
+// explicit cap sets them. AGENT_OFFICE_CONTEXT_CAP carries it to the launch line, which exports
 // CLAUDE_CODE_AUTO_COMPACT_WINDOW=<n> after the rc files. Claude Code compacts when the context nears min(n, model
 // window), in the main session and in every subagent (same process); it accepts 100k and up, on 1M models too.
 //
@@ -159,7 +160,6 @@ const SAVINGS_ENV = ['AGENT_OFFICE_STEP_BUDGET', 'AGENT_OFFICE_STEP_CAP', 'AGENT
 // asks). Off, the variable is left out, even when the app itself was started with it.
 // v3.127: the defaults for a project left on Auto (projects.js re-exports both)
 const AGENT_MODEL_DEFAULT = 'sonnet';
-const CONTEXT_CAP_DEFAULT = 200000;
 function sessionEnv(env, { manager = true, agentModel = null, contextCap = null, savings = SAVINGS_DEFAULT, autoApprove = false, fullAccess = false } = {}) {
   const out = { ...env, AGENT_OFFICE_APP: '1' };
   // the CLI reports a turn going idle (session_state_changed) only when asked: voice-say.js flushes a held reply on it. A user's own value wins.
@@ -182,8 +182,8 @@ function sessionEnv(env, { manager = true, agentModel = null, contextCap = null,
   delete out.CLAUDE_CODE_SUBAGENT_MODEL_FORCE; // v3.127: never forced, an explicit per-agent model wins
   const model = agentModel || AGENT_MODEL_DEFAULT;
   out.AGENT_OFFICE_AGENT_MODEL = out.CLAUDE_CODE_SUBAGENT_MODEL = model;
-  const cap = String(contextCap || CONTEXT_CAP_DEFAULT);
-  out.AGENT_OFFICE_CONTEXT_CAP = out.CLAUDE_CODE_AUTO_COMPACT_WINDOW = cap;
+  delete out.CLAUDE_CODE_AUTO_COMPACT_WINDOW; // Auto = no cap, even over an inherited value
+  if (contextCap) out.AGENT_OFFICE_CONTEXT_CAP = out.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(contextCap);
   if (manager) {
     out.AGENT_OFFICE_MANAGER = '1';
     delete out.AGENT_OFFICE_FINISH;
@@ -288,6 +288,6 @@ const loginAccountId = (ptyId) =>
 
 module.exports = {
   shellEnv, DEFAULT_ID, DEFAULT_ACCOUNT, normalizeAccounts, addAccount, renameAccount, setAccountShare, removeAccount, accountOf, ptyEnv, sessionEnv,
-  SAVINGS, SAVINGS_LEVELS, SAVINGS_DEFAULT, AGENT_MODEL_DEFAULT, CONTEXT_CAP_DEFAULT,
+  SAVINGS, SAVINGS_LEVELS, SAVINGS_DEFAULT, AGENT_MODEL_DEFAULT,
   lastJsonObject, authFromStatus, authFromRun, localizeAuth, claudeCommand, withAuth, loginPtyId, loginAccountId,
 };

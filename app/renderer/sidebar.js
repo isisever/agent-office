@@ -732,7 +732,7 @@ export function mountSidebar(el, on) {
 
   // When the project's Claude summarizes its conversation (contract v3.15): Auto (Claude Code's own window) or a cap
   // in tokens. Applies like the agent model: next start, idle tabs right away.
-  // v3.127: Auto runs at 200K (CONTEXT_CAP_DEFAULT, accounts.js) and says so; Full is the model's whole window (1M)
+  // Auto means no cap (Claude Code's own window); Full pins the model's whole window (1M)
   const CONTEXT_CAP_CHOICES = [[100000, '100K'], [150000, '150K'], [200000, '200K'], [400000, '400K']];
   const CONTEXT_CAP_FULL = 1000000;
   function contextCapSelect(p) {
@@ -745,7 +745,7 @@ export function mountSidebar(el, on) {
       onclick: (e) => e.stopPropagation(),
       onchange: (e) => queue('contextCap', () => on.setContextCap?.(p.id, e.target.value === 'auto' ? null : Number(e.target.value))),
     },
-    opt('auto', economyEffects(p, { globalOn: economyGlobal }).contextCap ? t('sidebar.economyValue', { value: '150K' }) : t('sidebar.contextCapAuto', { cap: '200K' })),   // v3.133
+    opt('auto', economyEffects(p, { globalOn: economyGlobal }).contextCap ? t('sidebar.economyValue', { value: '150K' }) : t('sidebar.contextCapAuto')),   // v3.133
     ...CONTEXT_CAP_CHOICES.map(([v, label]) => opt(String(v), label)),
     opt(String(CONTEXT_CAP_FULL), t('sidebar.contextCapFull')));
     return control(p, 'contextCap', t('sidebar.contextCap'), sel);

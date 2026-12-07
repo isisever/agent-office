@@ -6172,7 +6172,7 @@ ipcMain.handle('projects:setManager', (_e, id, value) => {
   if (P.projectFilesOf(p)) syncProjectFilesNotice(p); // v3.38: the manager brief and Stop gate follow manager mode
   return { restarted: restartIdle(p) };
 });
-// Per-project boss model (contract v3.27): 'sonnet' | 'opus' | 'haiku' (`--model` on the launch line), null = Auto.
+// Per-project boss model (contract v3.27): 'sonnet' | 'opus' | 'haiku' (`--model` on the launch line), null = Auto (no cap).
 // Applies like the agent model: next start, idle tabs at once. Returns the restarted pty ids.
 ipcMain.handle('projects:setBossModel', (_e, id, value) => {
   const next = P.setProjectBossModel(state, id, value);
