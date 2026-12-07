@@ -42,7 +42,7 @@ export function createImageKeeper({ prepare, isBusy, onChange = () => {}, onNote
         const job = prepare(f).then((im) => {
           if (!im) onNote('image-size');
           else if (items.length < MAX_IMAGES) { items.push(im); onChange(); }
-        }).catch((err) => { console.error(err); onNote('image-type'); })
+        }).catch(() => { onNote('image-type'); })
           .finally(() => { reads.splice(reads.indexOf(job), 1); });
         reads.push(job);
       }
