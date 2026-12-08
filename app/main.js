@@ -8821,6 +8821,45 @@ ipcMain.handle('voice:downloadModel', async (e, id) => {
 
 ipcMain.handle('prefs:get', () => prefs());
 
+// --- iCloud backup (src/cloud-backup.js): projects, settings and optional session transcripts in iCloud Drive.
+const CLOUD_BACKUP = require('./src/cloud-backup.js');
+const cloudBackupCfgPath = () => path.join(app.getPath('userData'), 'icloud-backup.json');
+function cloudBackupCfg() {
+  try { const c = JSON.parse(fs.readFileSync(cloudBackupCfgPath(), 'utf8')); return { auto: c.auto === true, last: Number.isFinite(c.last) ? c.last : 0 }; } catch { return { auto: false, last: 0 }; }
+}
+const cloudBackupSave = (patch) => { const next = { ...cloudBackupCfg(), ...patch }; SF.writeAtomic(cloudBackupCfgPath(), JSON.stringify(next)); return next; };
+const cloudErr = (e) => ({ ok: false, code: e && e.code ? e.code : 'failed', error: String((e && e.message) || e) });
+async function cloudBackupRun() {
+  const r = await CLOUD_BACKUP.backupNow({ home: app.getPath('home'), state });
+  cloudBackupSave({ last: r.at });
+  return { ok: true, at: r.at, projects: r.projects };
+}
+ipcMain.handle('icloud:status', (e) => (fromWin(e) ? { ok: true, ...cloudBackupCfg() } : { ok: false }));
+ipcMain.handle('icloud:set', (e, patch) => {
+  if (!fromWin(e) || !patch || typeof patch !== 'object') return { ok: false };
+  return { ok: true, ...cloudBackupSave({ ...(typeof patch.auto === 'boolean' ? { auto: patch.auto } : {}), }) };
+});
+ipcMain.handle('icloud:backup', async (e) => { if (!fromWin(e)) return { ok: false }; try { return await cloudBackupRun(); } catch (err) { return cloudErr(err); } });
+ipcMain.handle('icloud:list', (e) => { if (!fromWin(e)) return { ok: false }; try { return { ok: true, backups: CLOUD_BACKUP.listBackups({ home: app.getPath('home') }) }; } catch (err) { return cloudErr(err); } });
+ipcMain.handle('icloud:restore', async (e, machine, ids) => {
+  if (!fromWin(e) || typeof machine !== 'string' || !Array.isArray(ids)) return { ok: false };
+  try {
+    const pick = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: app.getPath('home') });
+    if (pick.canceled || !pick.filePaths[0]) return { ok: false, code: 'cancelled' };
+    const r = await CLOUD_BACKUP.restore({ home: app.getPath('home'), machine: path.basename(machine), ids: ids.filter((x) => typeof x === 'string'), baseDir: pick.filePaths[0], existingDirs: state.projects.map((p) => p.dir) });
+    if (r.projects.length) {
+      const have = new Set(state.accounts.map((a) => a.id));   // accounts come back as label + config only: they sign in again
+      const accounts = P.normalizeState({ accounts: [...state.accounts, ...r.accounts.filter((a) => !have.has(a.id)).map(({ id, label, configDir }) => ({ id, label, configDir }))] }).accounts;
+      state = { ...state, accounts, projects: [...state.projects, ...P.normalizeState({ accounts: state.accounts, projects: r.projects }).projects] };
+      saveState();
+      broadcast();
+    }
+    return { ok: true, results: r.results };
+  } catch (err) { return cloudErr(err); }
+});
+setInterval(() => { try { const c = cloudBackupCfg(); if (state && c.auto && Date.now() - c.last > 24 * 3600 * 1000) cloudBackupRun().catch((e) => console.error('icloud backup:', e.message)); } catch {} }, 30 * 60 * 1000).unref?.();
+
+
 // --- v3.120 Studio experience (src/studio.js): its sidebar's session list, opening a session, the 24 h rule.
 // Every studio:* call is accepted only from the app's own window, like voice:*.
 const studioSince = new Map();   // pty id → when it was first seen asleep (the 24 h rule; starts again after a restart)

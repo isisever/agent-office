@@ -2748,5 +2748,27 @@
     "manage": "Manage",
     "noChat": "No messages yet",
     "you": "You"
+  },
+  "icloud": {
+    "title": "iCloud backup",
+    "backupNow": "Back up now",
+    "restore": "Restore from iCloud…",
+    "last": "Last backup: {time}",
+    "never": "never",
+    "working": "Backing up…",
+    "auto": "Back up automatically every day",
+    "off": "iCloud Drive is off. Turn on iCloud Drive in System Settings.",
+    "failed": "The backup failed.",
+    "noBackups": "No backups found in iCloud.",
+    "restoreTitle": "Restore from iCloud",
+    "restoreSelected": "Restore selected…",
+    "dirty": "(had uncommitted changes)",
+    "manual": "(manual copy needed)",
+    "s_cloned": "restored",
+    "s_exists": "folder already exists, skipped",
+    "s_manual": "manual copy needed (no git remote)",
+    "s_failed": "failed",
+    "signIn": "Backups include project files (.env too), sessions and memory. Logins are never stored: sign in again on the new Mac.",
+    "s_copied": "restored (files copied)"
   }
 }
