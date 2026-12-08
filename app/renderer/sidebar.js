@@ -9,6 +9,7 @@ import { applyDraft } from '../src/draft-apply.mjs';
 import { accountChoices, accountToSet } from '../src/studio-account-picker.mjs';
 import { guardNameInput } from '../src/inline-name.mjs';
 import { awayRow } from './away-ui.js';
+import { icloudSection } from './icloud-backup.js';
 import { OFFICE_ORDER } from '../src/settings-model.mjs';
 import { economyEffects, meterView, amountText } from '../src/economy-view.mjs';
 import { isBossHere, projectStatus } from '../src/project-status.mjs';
@@ -1274,7 +1275,7 @@ export function mountSidebar(el, on) {
   const officeControls = { resume: [resumeLabel, resumeBox], resumeWork: [resumeWorkLabel, resumeWorkBox], manager: [managerLabel, managerBox], chrome: [chromeLabel, chromeBox], team: [teamLabel, teamBox], shareMcp: [shareMcpLabel, shareMcpBox], fullAccessDefault: [fullAccessDefaultLabel, fullAccessDefaultBox], reloadMcp: [reloadMcpLabel, reloadMcpBox], fallback: [fallbackLabel, fallbackBox], sleep: [sleepLabel, sleepSelect], economy: [economyLabel, economyBox], keepAwake: [keepAwakeLabel, keepAwakeSelect], lang: [langLabel, langSelect], look: [lookLabel, lookSelect], mode: [modeLabel, modeSelect], office3d: [office3dLabel, office3dBox], experience: [experienceLabel, experienceSelect], chatView: [chatViewLabel, chatViewBox], theme: [themeLabel, themeSelect], bot: [botLabel, botInput] };
   function openSettings() {
     openModal(t('sidebar.settings'),
-      [...OFFICE_ORDER.flatMap((k) => (k === 'voice' ? voiceSettingsRows() : k === 'skills' ? [skillsSection()] : [officeRows[k]])), awayRow({ el: h, t, variant: 'office' }), aboutRow],   // v3.123 About last
+      [...OFFICE_ORDER.flatMap((k) => (k === 'voice' ? voiceSettingsRows() : k === 'skills' ? [skillsSection()] : [officeRows[k]])), awayRow({ el: h, t, variant: 'office' }), icloudSection({ h, t, api: window.agentOffice.icloud, modal: { open: openModal, close: closeModal } }), aboutRow],   // v3.123 About last
       [h('button', { class: 'sb-btn primary', onclick: () => closeModal() }, t('sidebar.close'))], 'sb-modal-global');
     aboutLabel.textContent = t('sidebar.about', { version: on.appVersion?.() || '' });
   }
@@ -1389,6 +1390,10 @@ export function mountSidebar(el, on) {
     if (!auth?.state) return null;
     const btn = (cls, text, title, fn) => h('button', { class: 'sb-btn ' + cls, title, onclick: (e) => { e.stopPropagation(); fn(); } }, text);
     const loginBtn = () => btn('primary', t('sidebar.login'), t('sidebar.loginTitle', { label: labelOf(a) }), () => on.login(a.id));
+    const signAgain = () => h('div', { class: 'sb-auth' },
+      h('span', { class: 'sb-auth-text', title: t('sidebar.signInAgainTitle') }, t('sidebar.signInAgainHint')),
+      btn('primary', t('sidebar.signInAgain'), t('sidebar.loginTitle', { label: labelOf(a) }), () => on.login(a.id)));
+    if (a.needsSignIn && auth.state !== 'in' && auth.state !== 'checking') return signAgain();   // restored from an iCloud backup
     switch (auth.state) {
       case 'in':
         return h('div', { class: 'sb-auth' },

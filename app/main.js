@@ -845,6 +845,7 @@ function checkAuth(id, { showChecking = false } = {}) {
       const { err, stdout, stderr } = await runClaude(acc, 'auth status --json', 20000);
       if (!accountById(id)) break;
       auths.set(id, A.authFromRun(err, stdout, stderr));
+      { const next = A.clearSignedIn(state.accounts, id, auths.get(id).state); if (next !== state.accounts) commit({ ...state, accounts: next }); }   // signed in again after an iCloud restore
       if (err && auths.get(id).state === 'error') console.error(`auth status (${id}):`, err.message);
       sendAccounts();
     } while (again.has(id));
@@ -8824,6 +8825,48 @@ ipcMain.handle('voice:downloadModel', async (e, id) => {
 });
 
 ipcMain.handle('prefs:get', () => prefs());
+
+// --- iCloud backup (src/cloud-backup.js): projects, settings and optional session transcripts in iCloud Drive.
+const CLOUD_BACKUP = require('./src/cloud-backup.js');
+const cloudBackupCfgPath = () => path.join(app.getPath('userData'), 'icloud-backup.json');
+function cloudBackupCfg() {
+  try { const c = JSON.parse(fs.readFileSync(cloudBackupCfgPath(), 'utf8')); return { auto: c.auto === true, last: Number.isFinite(c.last) ? c.last : 0, pendingSessions: Array.isArray(c.pendingSessions) ? c.pendingSessions.filter((x) => x && typeof x.dir === 'string' && typeof x.backupId === 'string') : [] }; } catch { return { auto: false, last: 0, pendingSessions: [] }; }
+}
+const cloudBackupSave = (patch) => { const next = { ...cloudBackupCfg(), ...patch }; SF.writeAtomic(cloudBackupCfgPath(), JSON.stringify(next)); return next; };
+const cloudErr = (e) => ({ ok: false, code: e && e.code ? e.code : 'failed', error: String((e && e.message) || e) });
+async function cloudBackupRun() {
+  const r = await CLOUD_BACKUP.backupNow({ home: app.getPath('home'), state, onProgress: (ev) => send('icloud:progress', ev) });
+  cloudBackupSave({ last: r.at });
+  return { ok: true, at: r.at, projects: r.projects, problems: r.problems };
+}
+ipcMain.handle('icloud:status', (e) => (fromWin(e) ? { ok: true, ...cloudBackupCfg() } : { ok: false }));
+ipcMain.handle('icloud:set', (e, patch) => {
+  if (!fromWin(e) || !patch || typeof patch !== 'object') return { ok: false };
+  return { ok: true, ...cloudBackupSave({ ...(typeof patch.auto === 'boolean' ? { auto: patch.auto } : {}), }) };
+});
+ipcMain.handle('icloud:backup', async (e) => { if (!fromWin(e)) return { ok: false }; try { return await cloudBackupRun(); } catch (err) { return cloudErr(err); } });
+ipcMain.handle('icloud:list', async (e) => { if (!fromWin(e)) return { ok: false }; try { return { ok: true, backups: await CLOUD_BACKUP.listBackups({ home: app.getPath('home'), onProgress: (ev) => send('icloud:progress', ev) }) }; } catch (err) { return cloudErr(err); } });
+ipcMain.handle('icloud:restore', async (e, machine, ids) => {
+  if (!fromWin(e) || typeof machine !== 'string' || !Array.isArray(ids)) return { ok: false };
+  try {
+    const pick = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: app.getPath('home') });
+    if (pick.canceled || !pick.filePaths[0]) return { ok: false, code: 'cancelled' };
+    const r = await CLOUD_BACKUP.restore({ home: app.getPath('home'), machine: path.basename(machine), ids: ids.filter((x) => typeof x === 'string'), baseDir: pick.filePaths[0], existingDirs: state.projects.map((p) => p.dir), existingAccounts: state.accounts, pendingSessions: cloudBackupCfg().pendingSessions, accountsDir: accountsRoot(), onProgress: (ev) => send('icloud:progress', ev) });
+    if (r.projects.length || r.accounts.length) {
+      // accounts come back as label + config dir only (no logins): they show as signed out and sign in again
+      const accounts = P.normalizeState({ accounts: [...state.accounts, ...r.accounts] }).accounts;
+      commit({ ...state, accounts, projects: [...state.projects, ...P.normalizeState({ accounts, projects: r.projects }).projects] }, { accounts: true });
+      for (const a of r.accounts) checkAuth(a.id, { showChecking: true });   // the "Sign in again" badge shows right away
+    }
+    // projects restored without sessions are remembered; a retry that placed them links the project to its account
+    const settled = CLOUD_BACKUP.settleSessions(state.projects, r.results, cloudBackupCfg().pendingSessions);
+    cloudBackupSave({ pendingSessions: settled.pending });
+    if (settled.projects.some((p, i) => p !== state.projects[i])) commit({ ...state, projects: settled.projects });
+    return { ok: true, results: r.results, accounts: r.accounts.map((a) => a.label) };
+  } catch (err) { return cloudErr(err); }
+});
+setInterval(() => { try { const c = cloudBackupCfg(); if (state && c.auto && Date.now() - c.last > 24 * 3600 * 1000) cloudBackupRun().catch((e) => console.error('icloud backup:', e.message)); } catch {} }, 30 * 60 * 1000).unref?.();
+
 
 // --- v3.120 Studio experience (src/studio.js): its sidebar's session list, opening a session, the 24 h rule.
 // Every studio:* call is accepted only from the app's own window, like voice:*.

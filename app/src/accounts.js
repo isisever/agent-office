@@ -18,7 +18,7 @@ const DEFAULT_ID = 'default';
 const DEFAULT_ACCOUNT = Object.freeze({ id: DEFAULT_ID, label: 'Varsayılan', configDir: null });
 
 // The default account is always first and its configDir is null. A leftover account from a removed feature (e.g. an
-// old `provider:'fixcloud'` row) keeps only {id,label,configDir}: unknown fields are dropped, so it degrades to a
+// old `provider:'fixcloud'` row) keeps only {id,label,configDir} (plus shareDefault and needsSignIn, set by an iCloud restore until the user signs in again): unknown fields are dropped, so it degrades to a
 // plain login-less account and never throws on load.
 function normalizeAccounts(list) {
   const out = [{ ...DEFAULT_ACCOUNT }];
@@ -27,7 +27,7 @@ function normalizeAccounts(list) {
     if (!a || typeof a.id !== 'string' || !a.id || seen.has(a.id)) continue;
     if (typeof a.configDir !== 'string' || !a.configDir) continue;
     seen.add(a.id);
-    out.push({ id: a.id, label: cleanLabel(a.label, a.id), configDir: a.configDir, ...(a.shareDefault === false ? { shareDefault: false } : {}) });
+    out.push({ id: a.id, label: cleanLabel(a.label, a.id), configDir: a.configDir, ...(a.shareDefault === false ? { shareDefault: false } : {}), ...(a.needsSignIn === true ? { needsSignIn: true } : {}) });
   }
   return out;
 }
@@ -275,6 +275,12 @@ const claudeCommand = (args) =>
   '[ -n "$AGENT_OFFICE_CONFIG_DIR" ] && export CLAUDE_CONFIG_DIR="$AGENT_OFFICE_CONFIG_DIR"; exec claude ' + args;
 
 // Accounts sent to the renderer: auth is kept in memory, not written to state.json; no field if the quota is unknown.
+// Drops `needsSignIn` (set by an iCloud restore) once the account's login state is signed-in; same array when nothing changes.
+const clearSignedIn = (accounts, id, authState) => {
+  if (authState !== 'in' || !accounts.some((a) => a.id === id && a.needsSignIn)) return accounts;
+  return accounts.map((a) => { if (a.id !== id) return a; const { needsSignIn: _n, ...rest } = a; return rest; });
+};
+
 const withAuth = (accounts, authOf, usageOf = (_id) => undefined) =>
   accounts.map((a) => {
     const usage = usageOf(a.id);
@@ -289,5 +295,5 @@ const loginAccountId = (ptyId) =>
 module.exports = {
   shellEnv, DEFAULT_ID, DEFAULT_ACCOUNT, normalizeAccounts, addAccount, renameAccount, setAccountShare, removeAccount, accountOf, ptyEnv, sessionEnv,
   SAVINGS, SAVINGS_LEVELS, SAVINGS_DEFAULT, AGENT_MODEL_DEFAULT,
-  lastJsonObject, authFromStatus, authFromRun, localizeAuth, claudeCommand, withAuth, loginPtyId, loginAccountId,
+  lastJsonObject, authFromStatus, authFromRun, localizeAuth, claudeCommand, withAuth, clearSignedIn, loginPtyId, loginAccountId,
 };

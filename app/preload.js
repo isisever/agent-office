@@ -282,6 +282,14 @@ contextBridge.exposeInMainWorld('agentOffice', {
     setPin: (pin) => ipcRenderer.invoke('away:setPin', pin),   // a PIN string (4-64 chars), or null/'' to remove it
     onState: listen('away:state'),   // { on }
   },
+  icloud: {   // iCloud backup (src/cloud-backup.js)
+    status: () => ipcRenderer.invoke('icloud:status'),             // { ok, auto, last }
+    set: (patch) => ipcRenderer.invoke('icloud:set', patch),       // patch: { auto?: boolean }
+    backup: () => ipcRenderer.invoke('icloud:backup'),             // { ok, at, projects, sessions } | { ok: false, code, error }
+    list: () => ipcRenderer.invoke('icloud:list'),                 // { ok, backups: [{ machine, at, projects: [...] }] } | { ok: false, code: 'icloud-off', error }
+    onProgress: (cb) => { ipcRenderer.on('icloud:progress', (_e, ev) => cb(ev)); },   // { phase: 'downloading' } | { phase: 'project', i, n, name }
+    restore: (machine, ids) => ipcRenderer.invoke('icloud:restore', machine, ids),   // asks for a base folder; { ok, results }
+  },
   prefs: {
     get: () => ipcRenderer.invoke('prefs:get'),         // { resume: boolean, resumeWork: boolean, theme: 'auto' | name, look: 'pixel' | 'claude', mode: 'system' | 'light' | 'dark', manager: boolean, shareMcp: boolean, reloadMcp: boolean, fallback: boolean, sleepMinutes: 0 | 15 | 30 | 60, keepAwake: 'off' | 'working' | 'always', showAgyAccount: boolean | null, showCmdAccount: boolean | null, showOcAccount: boolean | null, office3d: boolean, teamMode: boolean } (theme: v3.1, manager: v3.2, sleepMinutes: v3.3, resumeWork: v3.7, shareMcp: v3.9, reloadMcp: v3.11, fallback: v3.17, showAgyAccount/showCmdAccount: v3.30, showOcAccount: v3.40, look/mode: v3.74, chatView: v3.80, office3d: v3.81, teamMode: v3.83, keepAwake: v3.78)
     set: (p) => ipcRenderer.invoke('prefs:set', p),
