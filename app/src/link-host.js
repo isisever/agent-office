@@ -225,6 +225,7 @@ function setupLink(d) {
       if (d.ctlOp) link.on('ctl-op', ({ device, op, project, text, fresh, member, sid, attachments, task, askId, answer, late, delivered, reply, voice, voiceSay, vturn }) => { const va = op === 'send' ? ctlOpVoiceArgs({ voice, voiceSay, vturn, project, sid, text }, d.voiceLog || null) : {}; Promise.resolve().then(() => d.ctlOp(op, project, { text, fresh, member, sid, attachments, device: device?.pub, askId, answer, late, delivered, task, ...va })).then((r) => reply(r), () => reply('failed')); });
       if (d.ctlVpnCode) link.on('ctl-vpn-code', ({ req, code, reply }) => { Promise.resolve().then(() => d.ctlVpnCode(req, code)).then((r) => reply(r), () => reply('failed')); });
       if (d.ctlVpn) d.ctlVpn((list) => link.setVpnAsks(list));   // the app calls this with its open VPN code requests whenever they change
+      if (d.ctlAccounts) d.ctlAccounts((rows) => link.setAccounts(rows));   // the app calls this with its accounts' quota rows whenever they change
       if (d.ctlVpnCancel) link.on('ctl-vpn-cancel', ({ req, reply }) => { Promise.resolve().then(() => d.ctlVpnCancel(req)).then((r) => reply(r), () => reply('failed')); });
       if (d.ctlAway) link.on('ctl-away', ({ authed, on, reply }) => { Promise.resolve().then(() => d.ctlAway({ authed, on })).then((r) => reply(r), () => reply('failed')); });
       if (d.awayState) d.awayState((on) => link.setAway(on));   // the app calls this whenever Away mode changes
