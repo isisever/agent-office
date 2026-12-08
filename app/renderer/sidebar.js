@@ -1390,6 +1390,10 @@ export function mountSidebar(el, on) {
     if (!auth?.state) return null;
     const btn = (cls, text, title, fn) => h('button', { class: 'sb-btn ' + cls, title, onclick: (e) => { e.stopPropagation(); fn(); } }, text);
     const loginBtn = () => btn('primary', t('sidebar.login'), t('sidebar.loginTitle', { label: labelOf(a) }), () => on.login(a.id));
+    const signAgain = () => h('div', { class: 'sb-auth' },
+      h('span', { class: 'sb-auth-text', title: t('sidebar.signInAgainTitle') }, t('sidebar.signInAgainHint')),
+      btn('primary', t('sidebar.signInAgain'), t('sidebar.loginTitle', { label: labelOf(a) }), () => on.login(a.id)));
+    if (a.needsSignIn && auth.state !== 'in' && auth.state !== 'checking') return signAgain();   // restored from an iCloud backup
     switch (auth.state) {
       case 'in':
         return h('div', { class: 'sb-auth' },

@@ -842,6 +842,7 @@ function checkAuth(id, { showChecking = false } = {}) {
       const { err, stdout, stderr } = await runClaude(acc, 'auth status --json', 20000);
       if (!accountById(id)) break;
       auths.set(id, A.authFromRun(err, stdout, stderr));
+      { const next = A.clearSignedIn(state.accounts, id, auths.get(id).state); if (next !== state.accounts) commit({ ...state, accounts: next }); }   // signed in again after an iCloud restore
       if (err && auths.get(id).state === 'error') console.error(`auth status (${id}):`, err.message);
       sendAccounts();
     } while (again.has(id));
