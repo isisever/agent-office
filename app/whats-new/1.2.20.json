@@ -1,0 +1,17 @@
+{
+  "version": "1.2.20",
+  "items": [
+    {
+      "id": "icloud-backup",
+      "experience": "both",
+      "title": {
+        "en": "iCloud backup and restore",
+        "tr": "iCloud yedekleme ve geri yükleme"
+      },
+      "body": {
+        "en": "Back up each project to iCloud as one archive with its full git history, .env files and uncommitted work, plus AI sessions, memory and facts. node_modules, venv and build folders are skipped, and unchanged projects are not backed up again. After restoring on another Mac, accounts show \"Sign in again\".",
+        "tr": "Her projeyi tek arşiv olarak iCloud'a yedekle: tüm git geçmişi, .env dosyaları ve commit edilmemiş işler, ayrıca yapay zekâ oturumları, hafıza ve facts dahil. node_modules, venv ve build klasörleri atlanır, değişmeyen projeler tekrar yedeklenmez. Başka bir Mac'e geri yükledikten sonra hesaplarda \"Tekrar giriş yap\" görünür."
+      }
+    }
+  ]
+}
