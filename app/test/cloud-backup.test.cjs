@@ -16,6 +16,13 @@ const noBrctl = async (c, a, o) => (c === 'brctl' ? { stdout: '' } : require('ch
 const exec = (c, a, o) => new Promise((res, rej) => (c === 'brctl' ? res({ stdout: '' }) : require('child_process').execFile(c, a, { ...o, maxBuffer: 1 << 24 }, (e, so, se) => (e ? rej(new Error(se || e.message)) : res({ stdout: String(so) })))));
 void noBrctl;
 
+/** Extracts one stored archive of a backup into a fresh temp dir and returns that dir. */
+function unpack(home, kind, id) {
+  const out = tmp();
+  execFileSync('/usr/bin/tar', ['-xzf', path.join(dest(home), kind, `${id}.tar.gz`), '-C', out]);
+  return out;
+}
+
 function setup() {
   const home = tmp(); cloud(home);
   const proj = path.join(tmp(), 'Alpha');
@@ -43,7 +50,8 @@ test('backup copies full project incl. .git, .env, unpacked build ref; excludes 
   const r = await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1', onProgress: (e) => prog.push(e) });
   assert.equal(r.projects, 1); assert.deepEqual(r.problems, []);
   assert.deepEqual(prog.map((e) => [e.i, e.n, e.name]), [[1, 1, 'Alpha']]);
-  const f = path.join(dest(s.home), 'files', 'p1');
+  assert.ok(fs.statSync(path.join(dest(s.home), 'files', 'p1.tar.gz')).isFile() && !fs.existsSync(path.join(dest(s.home), 'files', 'p1')), 'one archive, no per-file mirror');
+  const f = unpack(s.home, 'files', 'p1');
   assert.ok(fs.existsSync(path.join(f, '.env')) && fs.existsSync(path.join(f, 'wip.txt')));
   assert.ok(fs.existsSync(path.join(f, '.git', 'objects')));
   assert.ok(fs.existsSync(path.join(f, '.git', 'refs', 'heads', 'build')), 'branch named build survives');
@@ -57,10 +65,12 @@ test('transcripts and memory come from the account config dir; token files are n
   const s = setup();
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
   const d = dest(s.home);
-  assert.ok(fs.existsSync(path.join(d, 'sessions', 'p1', 's1.jsonl')) && fs.existsSync(path.join(d, 'sessions', 'p1', 'memory', 'm.md')));
-  assert.ok(fs.existsSync(path.join(d, 'accounts', 'acc2', 'settings.json')));
-  assert.ok(!fs.existsSync(path.join(d, 'accounts', 'acc2', '.credentials.json')) && !fs.existsSync(path.join(d, 'accounts', 'acc2', 'my-token.txt')));
-  assert.ok(!fs.existsSync(path.join(d, 'accounts', 'acc2', 'projects')));
+  const sess = unpack(s.home, 'sessions', 'p1'), acc = unpack(s.home, 'accounts', 'acc2');
+  assert.ok(fs.existsSync(path.join(sess, 's1.jsonl')) && fs.existsSync(path.join(sess, 'memory', 'm.md')));
+  assert.ok(fs.existsSync(path.join(acc, 'settings.json')));
+  assert.ok(!fs.existsSync(path.join(acc, '.credentials.json')) && !fs.existsSync(path.join(acc, 'my-token.txt')));
+  assert.ok(!fs.existsSync(path.join(acc, 'projects')));
+  void d;
 });
 
 test('restore: identical git repo, account kept without logins, sessions re-encoded with cwd rewritten', async () => {
@@ -134,7 +144,7 @@ test('account backup never stores .claude.json* (incl. rotating backups) or the 
   w(path.join(s.cfg, '.claude.json'), 'T1'); w(path.join(s.cfg, 'backups', '.claude.json.backup.1700000000'), 'T2');
   w(path.join(s.cfg, '.claude.json.backup.5'), 'T3'); w(path.join(s.cfg, 'keep.txt'), 'k');
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
-  const a = path.join(dest(s.home), 'accounts', 'acc2');
+  const a = unpack(s.home, 'accounts', 'acc2');
   assert.ok(fs.existsSync(path.join(a, 'keep.txt')));
   assert.ok(!fs.existsSync(path.join(a, '.claude.json')) && !fs.existsSync(path.join(a, '.claude.json.backup.5')) && !fs.existsSync(path.join(a, 'backups')));
 });
@@ -144,7 +154,7 @@ test('nested repo .git dirs keep build-named folders while build dirs outside .g
   w(path.join(s.proj, 'vendor', 'inner', '.git', 'refs', 'heads', 'build', 'feat'), 'h');
   w(path.join(s.proj, 'vendor', 'inner', 'build', 'o.js'), 'o');
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
-  const f = path.join(dest(s.home), 'files', 'p1', 'vendor', 'inner');
+  const f = path.join(unpack(s.home, 'files', 'p1'), 'vendor', 'inner');
   assert.ok(fs.existsSync(path.join(f, '.git', 'refs', 'heads', 'build', 'feat')));
   assert.ok(!fs.existsSync(path.join(f, 'build')));
 });
@@ -159,14 +169,15 @@ test('an interrupted run keeps unreached projects from the previous backup.json'
   const proj2 = path.join(tmp(), 'Beta'); w(path.join(proj2, 'b.txt'), 'b');
   s.state.projects.push({ id: 'p2', dir: proj2, name: 'Beta' });
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
-  // second run dies while syncing the first project
-  const dying = (c, a, o) => (c === 'rsync' ? Promise.reject(new Error('killed')) : exec(c, a, o));
+  // second run dies while archiving the first project
+  w(path.join(s.proj, 'changed.txt'), 'c');
+  const dying = (c, a, o) => (c === '/usr/bin/tar' ? Promise.reject(new Error('killed')) : exec(c, a, o));
   await CB.backupNow({ home: s.home, state: s.state, exec: dying, machine: 'm1' });
   const doc = readDoc(s.home);
   assert.deepEqual(doc.projects.map((p) => p.id).sort(), ['p1', 'p2']);
   // a run that throws before reaching p2 (hard stop) still leaves p2 listed
   let n = 0;
-  const stop = (c, a, o) => { if (c === 'rsync' && ++n === 2) throw new Error('hard stop'); return exec(c, a, o); };
+  const stop = (c, a, o) => { if (c === '/usr/bin/tar' && ++n === 2) throw new Error('hard stop'); return exec(c, a, o); };
   await CB.backupNow({ home: s.home, state: s.state, exec: stop, machine: 'm1' }).catch(() => {});
   assert.ok(readDoc(s.home).projects.some((p) => p.id === 'p2'));
 });
@@ -179,7 +190,7 @@ test('a missing source folder keeps the previous entry and flags', async () => {
   assert.equal(r.problems.length, 1);
   const p = readDoc(s.home).projects.find((x) => x.id === 'p1');
   assert.equal(p.complete, true); assert.equal(p.hasFiles, true);
-  assert.ok(fs.existsSync(path.join(dest(s.home), 'files', 'p1', '.env')));
+  assert.ok(fs.existsSync(path.join(unpack(s.home, 'files', 'p1'), '.env')));
 });
 
 test('restore of an incomplete project falls back to git clone', async () => {
@@ -198,24 +209,30 @@ test('restore of an incomplete project falls back to git clone', async () => {
 
 test('concurrent backupNow calls share one in-flight run', async () => {
   const s = setup();
-  let rsyncs = 0;
-  const counting = (c, a, o) => { if (c === 'rsync') rsyncs++; return exec(c, a, o); };
+  let tars = 0;
+  const counting = (c, a, o) => { if (c === '/usr/bin/tar') tars++; return exec(c, a, o); };
   const [a, b] = [CB.backupNow({ home: s.home, state: s.state, exec: counting, machine: 'm1' }), CB.backupNow({ home: s.home, state: s.state, exec: counting, machine: 'm1' })];
   assert.equal(a, b);
   await a;
-  const once = rsyncs;
-  await CB.backupNow({ home: s.home, state: s.state, exec: counting, machine: 'm1' });   // a later call starts a fresh run
-  assert.equal(rsyncs, once * 2);
+  const once = tars;
+  assert.equal(once, 3);   // project, sessions, account
+  const c = CB.backupNow({ home: s.home, state: s.state, exec: counting, machine: 'm1' });   // a later call starts a fresh run
+  assert.notEqual(c, a);
+  await c;
+  assert.equal(tars, once, 'nothing changed, so nothing is archived again');
 });
 
 test('remaining iCloud stubs throw not-downloaded; brctl gets a timeout; stub scan is async', async () => {
   const s = setup();
-  w(path.join(dest(s.home), 'files', 'p1', '.big.bin.icloud'), 'stub');
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const d = dest(s.home);
+  fs.renameSync(path.join(d, 'backup.json'), path.join(d, '.backup.json.icloud'));
   const opts = [];
   const spy = (c, a, o) => { if (c === 'brctl') opts.push(o); return exec(c, a, o); };
   await assert.rejects(() => CB.backupNow({ home: s.home, state: s.state, exec: spy, machine: 'm1', timeoutMs: 100 }), (e) => e.code === 'not-downloaded');
   assert.ok(opts.length === 1 && opts[0].timeout > 0);
-  w(path.join(dest(s.home), 'backup.json'), JSON.stringify({ format: 1, machine: 'm1', at: 1, accounts: [], projects: [{ id: 'p1', name: 'Alpha', folderName: 'Alpha', complete: true, hasFiles: true }] }));
+  fs.renameSync(path.join(d, '.backup.json.icloud'), path.join(d, 'backup.json'));
+  fs.renameSync(path.join(d, 'files', 'p1.tar.gz'), path.join(d, 'files', '.p1.tar.gz.icloud'));
   const rr = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec: spy, timeoutMs: 100 });
   assert.equal(rr.results[0].status, 'failed'); assert.match(rr.results[0].error, /not downloaded/i);
   const l = await CB.listBackups({ home: s.home, exec: spy, timeoutMs: 100 });   // listing tolerates stubs
@@ -227,7 +244,8 @@ test('an interrupted run keeps hasConfig for accounts on every save', async () =
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
   assert.equal(readDoc(s.home).accounts[0].hasConfig, true);
   const seen = [];
-  const dying = (c, a, o) => { if (c === 'rsync') { seen.push(readDoc(s.home).accounts[0].hasConfig); return Promise.reject(new Error('killed')); } return exec(c, a, o); };
+  const dying = (c, a, o) => { if (c === '/usr/bin/tar') { seen.push(readDoc(s.home).accounts[0].hasConfig); return Promise.reject(new Error('killed')); } return exec(c, a, o); };
+  w(path.join(s.proj, 'changed.txt'), 'c');
   await CB.backupNow({ home: s.home, state: s.state, exec: dying, machine: 'm1' });
   assert.ok(seen.length > 0 && seen.every((x) => x === true));
 });
@@ -244,20 +262,12 @@ test('restore always creates an account config dir so the account is kept', asyn
   assert.equal(require('../src/accounts.js').normalizeAccounts(r.accounts).length, 2);
 });
 
-test('rsync exit 24 (files vanished) still completes the project', async () => {
-  const s = setup();
-  const vanish = async (c, a, o) => { const r = await exec(c, a, o); if (c === 'rsync') throw Object.assign(new Error('vanished'), { code: 24 }); return r; };
-  const r = await CB.backupNow({ home: s.home, state: s.state, exec: vanish, machine: 'm1' });
-  assert.deepEqual(r.problems, []);
-  assert.equal(readDoc(s.home).projects[0].complete, true);
-});
-
 test('list waits only for backup.json; restore downloads only chosen items', async () => {
   const s = setup();
   const p2 = path.join(tmp(), 'Beta'); w(path.join(p2, 'b.txt'), 'b');
   s.state.projects.push({ id: 'p2', dir: p2, name: 'Beta' });
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
-  w(path.join(dest(s.home), 'files', 'p2', '.b.txt.icloud'), 'stub');   // belongs to the project we do not pick
+  fs.renameSync(path.join(dest(s.home), 'files', 'p2.tar.gz'), path.join(dest(s.home), 'files', '.p2.tar.gz.icloud'));   // belongs to the project we do not pick
   const l = await CB.listBackups({ home: s.home, exec, timeoutMs: 100 });
   assert.equal(l[0].projects.length, 2);
   const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec, timeoutMs: 100 });
@@ -291,7 +301,7 @@ test('restore: one project stuck on iCloud stubs fails alone and the others are 
   const p2 = path.join(tmp(), 'Beta'); w(path.join(p2, 'b.txt'), 'b');
   s.state.projects.push({ id: 'p2', dir: p2, name: 'Beta' });
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
-  w(path.join(dest(s.home), 'files', 'p2', '.b.txt.icloud'), 'stub');
+  fs.renameSync(path.join(dest(s.home), 'files', 'p2.tar.gz'), path.join(dest(s.home), 'files', '.p2.tar.gz.icloud'));
   const base = tmp();
   const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p2', 'p1'], baseDir: base, exec, timeoutMs: 100 });
   assert.deepEqual(r.results.map((x) => [x.id, x.status]), [['p1', 'copied'], ['p2', 'failed']]);
@@ -302,7 +312,7 @@ test('restore: one project stuck on iCloud stubs fails alone and the others are 
 test('restore: a failing account download leaves no empty config folder behind', async () => {
   const s = setup();
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
-  w(path.join(dest(s.home), 'accounts', 'acc2', '.x.icloud'), 'stub');
+  fs.renameSync(path.join(dest(s.home), 'accounts', 'acc2.tar.gz'), path.join(dest(s.home), 'accounts', '.acc2.tar.gz.icloud'));
   const accountsDir = path.join(tmp(), 'accts');
   await assert.rejects(() => CB.restore({ home: s.home, machine: 'm1', ids: [], baseDir: tmp(), exec, accountsDir, timeoutMs: 100 }), (e) => e.code === 'not-downloaded');
   assert.ok(!fs.existsSync(path.join(accountsDir, 'acc2')));
@@ -316,7 +326,91 @@ test('restore: a stale stub in an unused files dir does not block the git clone 
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
   const doc = readDoc(s.home); doc.projects[0].complete = false;
   fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
-  w(path.join(dest(s.home), 'files', 'p1', '.stale.icloud'), 'stub');
+  w(path.join(dest(s.home), 'files', 'p1', '.stale.icloud'), 'stub');   // an old mirror dir with a stub
   const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec, timeoutMs: 100 });
   assert.equal(r.results[0].status, 'cloned');
+});
+
+const tarCalls = (log) => (c, a, o) => { if (c === '/usr/bin/tar') log.push(a[0]); return exec(c, a, o); };
+
+test('unchanged projects are skipped; a changed file (even ignored by git) triggers a new archive', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const arch = path.join(dest(s.home), 'files', 'p1.tar.gz');
+  const ino = fs.statSync(arch).ino;
+  const log = [];
+  await CB.backupNow({ home: s.home, state: s.state, exec: tarCalls(log), machine: 'm1' });
+  assert.deepEqual(log, []); assert.equal(fs.statSync(arch).ino, ino);
+  assert.equal(readDoc(s.home).projects[0].complete, true);
+  w(path.join(s.proj, '.env'), 'SECRET=2');   // untracked change, same git HEAD and status
+  await new Promise((r) => setTimeout(r, 20));
+  fs.utimesSync(path.join(s.proj, '.env'), new Date(), new Date(Date.now() + 5000));
+  await CB.backupNow({ home: s.home, state: s.state, exec: tarCalls(log), machine: 'm1' });
+  assert.equal(log.length, 1);
+  assert.equal(fs.readFileSync(path.join(unpack(s.home, 'files', 'p1'), '.env'), 'utf8'), 'SECRET=2');
+});
+
+test('archives are written to a .tmp file and renamed: a failing tar leaves no final or partial archive', async () => {
+  const s = setup();
+  const seen = [];
+  const failing = (c, a, o) => {
+    if (c !== '/usr/bin/tar') return exec(c, a, o);
+    seen.push(a[1]); fs.writeFileSync(a[1], 'partial');   // the output tar was asked to write
+    return Promise.reject(new Error('disk full'));
+  };
+  const r = await CB.backupNow({ home: s.home, state: s.state, exec: failing, machine: 'm1' });
+  assert.ok(seen.every((x) => x.endsWith('.tar.gz.tmp')));
+  assert.equal(r.problems.length >= 1, true);
+  assert.ok(!fs.existsSync(path.join(dest(s.home), 'files', 'p1.tar.gz')) && !fs.existsSync(seen[0]));
+  assert.equal(readDoc(s.home).projects[0].complete, false);
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const good = fs.readFileSync(path.join(dest(s.home), 'files', 'p1.tar.gz'));
+  w(path.join(s.proj, 'more.txt'), 'm');
+  await CB.backupNow({ home: s.home, state: s.state, exec: failing, machine: 'm1' });
+  assert.ok(fs.readFileSync(path.join(dest(s.home), 'files', 'p1.tar.gz')).equals(good), 'the previous archive survives a failed rewrite');
+});
+
+test('a corrupt archive falls back to git clone; without a remote the project fails', async () => {
+  const s = setup();
+  const bare = path.join(tmp(), 'origin.git');
+  execFileSync('git', ['clone', '-q', '--bare', s.proj, bare]);
+  git(s.proj, 'remote', 'add', 'origin', bare);
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  fs.writeFileSync(path.join(dest(s.home), 'files', 'p1.tar.gz'), 'not a gzip archive');
+  const base = tmp();
+  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
+  assert.equal(r.results[0].status, 'cloned');
+  assert.ok(fs.existsSync(path.join(base, 'Alpha', 'a.txt')));
+  const doc = readDoc(s.home); doc.projects[0].git.remote = '';
+  fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
+  const r2 = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec });
+  assert.equal(r2.results[0].status, 'failed'); assert.match(r2.results[0].error, /corrupt/);
+});
+
+test('a missing archive falls back to git clone', async () => {
+  const s = setup();
+  const bare = path.join(tmp(), 'origin.git');
+  execFileSync('git', ['clone', '-q', '--bare', s.proj, bare]);
+  git(s.proj, 'remote', 'add', 'origin', bare);
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  fs.rmSync(path.join(dest(s.home), 'files', 'p1.tar.gz'));
+  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec });
+  assert.equal(r.results[0].status, 'cloned');
+});
+
+test('old per-file mirror backups are still restored and are replaced by an archive on the next backup', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const d = dest(s.home);
+  for (const [kind, id] of [['files', 'p1'], ['sessions', 'p1'], ['accounts', 'acc2']]) {
+    fs.cpSync(unpack(s.home, kind, id), path.join(d, kind, id), { recursive: true, verbatimSymlinks: true });
+    fs.rmSync(path.join(d, kind, `${id}.tar.gz`));
+  }
+  const base = tmp(), accountsDir = tmp();
+  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
+  assert.equal(r.results[0].status, 'copied'); assert.equal(r.results[0].sessions, 1);
+  assert.ok(fs.existsSync(path.join(base, 'Alpha', '.env')) && fs.existsSync(path.join(accountsDir, 'acc2', 'settings.json')));
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  assert.ok(fs.existsSync(path.join(d, 'files', 'p1.tar.gz')) && !fs.existsSync(path.join(d, 'files', 'p1')));
+  assert.ok(!fs.existsSync(path.join(d, 'sessions', 'p1')) && !fs.existsSync(path.join(d, 'accounts', 'acc2')));
 });

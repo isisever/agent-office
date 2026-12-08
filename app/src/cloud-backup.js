@@ -1,20 +1,22 @@
-// iCloud backup (v1): a full, incremental copy of each project folder (including .env, uncommitted work and the whole
-// .git), the project list and settings, Claude session transcripts and memory (per account config dir), account config
-// dirs without logins, and the Agent Office facts file, written to
+// iCloud backup (v2): one tar.gz archive per project (files incl. .env, uncommitted work and the whole .git), per project's
+// Claude session transcripts and memory, and per account config dir (without logins), plus backup.json (project list,
+// settings, per-item fingerprints that let unchanged items be skipped) and the facts files, written to
 // ~/Library/Mobile Documents/com~apple~CloudDocs/Agent Office/backups/<machine>/ through the file system. No Apple sign-in.
-// Copies run through async `rsync -a` (symlinks kept verbatim, only changes are sent). The home dir, exec and clock are
-// injected. Only logins are never stored (OAuth tokens, keychain entries): accounts sign in again on the new Mac.
+// iCloud is slow with many small files, hence archives (written to <name>.tmp, then renamed). Archives are made by async
+// `tar` child processes (symlinks kept). The old per-file mirror format (files/<id>/) is still read when restoring and is
+// deleted on the next backup of that item. The home dir, exec and clock are injected. Logins are never stored (OAuth
+// tokens, keychain entries): accounts sign in again on the new Mac.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFile } = require('child_process');
+const crypto = require('crypto');
+const { execFile, spawn } = require('child_process');
 
 const FORMAT = 1;
 // Regenerable dependency and build directories left out of a project copy (directories only, never inside .git).
 const EXCLUDE_DIRS = ['node_modules', '.venv', 'venv', '__pycache__', 'dist', 'build', 'out', '.next', 'target'];
 // Never copied from an account config dir: logins and token files, and the transcripts (stored per project instead).
-// `.claude.json*` also covers the rotating backups/.claude.json.backup.<ts> copies, and /backups/ is skipped entirely.
-const ACCOUNT_EXCLUDES = ['.credentials.json', '.claude.json*', '*token*', '/projects/', '/backups/'];
+// (`skipAccount`: `.claude.json*` also covers the rotating backups/.claude.json.backup.<ts> copies; /backups/ is skipped entirely.)
 // A settings key holding a real secret value (not a setting merely named env, mcp, auth or key).
 const SECRET_KEY = /(token|secret|password|passwd|api[_-]?key|credentials?)s?$/i;
 const MAX_SLUG = 200;
@@ -95,17 +97,106 @@ async function ensureDownloaded(dir, { exec = defaultExec, onProgress = null, ti
   if (await pending(dir)) throw new BackupError('not-downloaded', 'Some backup files are still in iCloud and not downloaded yet. Try again in a moment.');
 }
 
-/** rsync -a src/ → dest/ (incremental). `rules` are --include/--exclude arguments; `del` removes what vanished. Exit 24 (files vanished mid-copy) counts as success. */
+/** rsync -a src/ → dest/. Only used to read the old per-file mirror format (`files/<id>/`). Exit 24 (files vanished mid-copy) counts as success. */
 async function sync(exec, src, dest, rules = [], del = true) {
   fs.mkdirSync(dest, { recursive: true });
   try { await exec('rsync', ['-a', '--no-specials', '--no-devices', ...(del ? ['--delete'] : []), ...rules, `${src}/`, `${dest}/`], {}); } catch (e) { if (!(e && (e.code === 24 || e.code === '24'))) throw e; }
 }
-/** Project folder rules: the whole .git first (also nested repos' .git dirs), then the regenerable directories (directories only). */
-const projectRules = () => ['--include=/.git/***', '--include=**/.git/***', ...EXCLUDE_DIRS.map((d) => `--exclude=${d}/`)];
+
+const TAR = '/usr/bin/tar';
+const TAR_ENV = { ...process.env, COPYFILE_DISABLE: '1' };   // no AppleDouble ._ files in archives
+/** Skip rule for project folders: regenerable directories anywhere (never inside .git, which is archived whole). */
+const skipProject = (_rel, name, isDir) => isDir && EXCLUDE_DIRS.includes(name);
+/** Skip rule for account config dirs: logins, token files, rotating backups and the per-project transcripts. */
+const skipAccount = (rel, name) => name === '.credentials.json' || name.startsWith('.claude.json') || name.includes('token') || rel === 'projects' || rel === 'backups';
+
+/**
+ * Async walk of a folder (lstat, symlinks not followed). Returns the relative entries to archive (files, symlinks and
+ * directories, `.` first), the newest mtime and the entry count. `skip(rel, name, isDir)` drops entries (not inside .git).
+ * @param {string} root @param {(rel: string, name: string, isDir: boolean) => boolean} skip
+ * @returns {Promise<{ list: string[], newest: number, count: number }>}
+ */
+async function walkTree(root, skip) {
+  const list = ['.'];
+  let newest = 0;
+  try { newest = (await fs.promises.lstat(root)).mtimeMs; } catch {}
+  /** @param {string} rel @param {boolean} inGit */
+  const visit = async (rel, inGit) => {
+    let entries = [];
+    try { entries = await fs.promises.readdir(rel ? path.join(root, rel) : root, { withFileTypes: true }); } catch { return; }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of entries) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (!inGit && skip(r, e.name, e.isDirectory())) continue;
+      let st;
+      try { st = await fs.promises.lstat(path.join(root, r)); } catch { continue; }
+      if (!st.isFile() && !st.isSymbolicLink() && !st.isDirectory()) continue;   // sockets, fifos, devices
+      if (st.mtimeMs > newest) newest = st.mtimeMs;
+      list.push(r);
+      if (st.isDirectory()) await visit(r, inGit || e.name === '.git');
+    }
+  };
+  await visit('', false);
+  return { list, newest, count: list.length };
+}
+
+/**
+ * Writes `out` (tar.gz of the walked entries, symlinks kept) through `<out>.tmp` and an atomic rename, so an interrupted
+ * run never leaves a half archive under the final name.
+ * @param {Function} exec @param {string} src @param {string} out @param {string[]} list
+ */
+async function makeArchive(exec, src, out, list) {
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  const tmp = `${out}.tmp`;
+  const scratch = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ao-list-'));
+  try {
+    const listFile = path.join(scratch, 'list');
+    await fs.promises.writeFile(listFile, `${list.join('\0')}\0`);
+    await fs.promises.rm(tmp, { force: true });
+    await exec(TAR, ['-czf', tmp, '-C', src, '--no-recursion', '--null', '-T', listFile], { env: TAR_ENV });
+    await fs.promises.rename(tmp, out);
+  } catch (e) { await fs.promises.rm(tmp, { force: true }); throw e; } finally { await fs.promises.rm(scratch, { recursive: true, force: true }); }
+}
+
+/** True when `tar -tzf` can read the whole archive (async child, output discarded). */
+function verifyArchive(file) {
+  return new Promise((resolve) => {
+    const c = spawn(TAR, ['-tzf', file], { stdio: ['ignore', 'ignore', 'ignore'] });
+    c.on('error', () => resolve(false));
+    c.on('close', (code) => resolve(code === 0));
+  });
+}
+
+/** Extracts an archive into a fresh temp dir next to `target`, then renames it into place (never overwrites `target`). */
+async function extractTo(exec, archive, target, after) {
+  const tmp = `${target}.restoring.tmp`;
+  await fs.promises.rm(tmp, { recursive: true, force: true });
+  fs.mkdirSync(tmp, { recursive: true });
+  try {
+    await exec(TAR, ['-xzf', archive, '-C', tmp], { env: TAR_ENV });
+    if (after) await after(tmp);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.renameSync(tmp, target);
+  } catch (e) { await fs.promises.rm(tmp, { recursive: true, force: true }); throw e; }
+}
+
+/** Where a stored item lives in a backup: the archive, or the old per-file mirror dir; `stub` when iCloud has not downloaded it yet. */
+function locate(dir, kind, id) {
+  const archive = path.join(dir, kind, `${id}.tar.gz`);
+  const mirror = path.join(dir, kind, id);
+  const stub = fs.existsSync(path.join(dir, kind, `.${id}.tar.gz.icloud`));
+  if (fs.existsSync(archive) || stub) return { archive, mirror: null };
+  if (fs.existsSync(mirror) && fs.statSync(mirror).isDirectory()) return { archive: null, mirror };
+  return null;
+}
+/** Removes old mirror dirs (and a stale temp) once the archive for the same item is in place. */
+async function dropMirror(dir, kind, id) {
+  await fs.promises.rm(path.join(dir, kind, id), { recursive: true, force: true });
+}
 
 /** @param {Function} exec */
 async function git(exec, dir, args) {
-  try { return String((await exec('git', ['-C', dir, ...args], {})).stdout || '').trim(); } catch { return ''; }
+  try { return String((await exec('git', ['--no-optional-locks', '-C', dir, ...args], {})).stdout || '').trim(); } catch { return ''; }
 }
 
 async function describeProject(p, exec) {
@@ -151,12 +242,16 @@ async function runBackup({ home = os.homedir(), state, exec = defaultExec, machi
   requireCloud(home);
   const dir = path.join(backupsRoot(home), machine);
   fs.mkdirSync(dir, { recursive: true });
-  for (const f of await fs.promises.readdir(dir)) if (f.endsWith('.tmp')) await fs.promises.rm(path.join(dir, f), { recursive: true, force: true });   // stale temp files of an interrupted run
-  await ensureDownloaded(dir, { exec, onProgress, timeoutMs: timeoutMs ?? DOWNLOAD_TIMEOUT_MS });
+  for (const sub of ['', 'files', 'sessions', 'accounts']) {   // stale temp files of an interrupted run
+    let names = [];
+    try { names = await fs.promises.readdir(path.join(dir, sub)); } catch {}
+    for (const f of names) if (f.endsWith('.tmp')) await fs.promises.rm(path.join(dir, sub, f), { recursive: true, force: true });
+  }
+  await ensureDownloaded(path.join(dir, 'backup.json'), { exec, onProgress, timeoutMs: timeoutMs ?? DOWNLOAD_TIMEOUT_MS });   // only backup.json; archives are fetched only when restoring
   const list = (state.projects || []).filter((x) => x && x.dir && !x.hq && !x.remote && !x.staffOwner);
   const prev = readPrevious(path.join(dir, 'backup.json'));
-  const hadConfig = new Set((prev?.accounts || []).filter((a) => a && a.hasConfig).map((a) => a.id));   // kept on every save so an interrupted run never loses it
-  const accounts = (state.accounts || []).map((a) => ({ id: a.id, label: a.label || a.name || a.id, configDir: a.configDir || '', ...(hadConfig.has(a.id) ? { hasConfig: true } : {}) }));
+  const prevAccounts = new Map((prev?.accounts || []).filter((a) => a && a.hasConfig).map((a) => [a.id, a]));   // hasConfig and fingerprint kept on every save
+  const accounts = (state.accounts || []).map((a) => ({ id: a.id, label: a.label || a.name || a.id, configDir: a.configDir || '', ...(prevAccounts.has(a.id) ? { hasConfig: true, ...(prevAccounts.get(a.id).fp ? { fp: prevAccounts.get(a.id).fp } : {}) } : {}) }));
   const { projects: _p, accounts: _a, ...other } = state;
   const at = now();
   const file = path.join(dir, 'backup.json');
@@ -164,11 +259,13 @@ async function runBackup({ home = os.homedir(), state, exec = defaultExec, machi
   const entries = prev ? prev.projects : [];   // updated in place; projects not reached keep their previous entry
   const save = () => writeAtomic(file, JSON.stringify({ format: FORMAT, machine, at, settings: scrub(other), accounts, projects: entries }, null, 2));
   const problems = [];
+  const present = (kind, id) => fs.existsSync(path.join(dir, kind, `${id}.tar.gz`)) || fs.existsSync(path.join(dir, kind, `.${id}.tar.gz.icloud`));
   for (let i = 0; i < list.length; i++) {
     const p = list[i];
     if (onProgress) onProgress({ phase: 'project', i: i + 1, n: list.length, name: p.name || path.basename(p.dir) });
     const d = await describeProject(p, exec);
     const at0 = entries.findIndex((x) => x && x.id === d.id);
+    const old = at0 >= 0 ? entries[at0] : null;
     if (!fs.existsSync(p.dir)) {   // source folder gone: keep the previous entry and its flags untouched
       const msg = 'folder missing';
       problems.push({ id: d.id, name: d.name, error: msg });
@@ -178,11 +275,23 @@ async function runBackup({ home = os.homedir(), state, exec = defaultExec, machi
     d.hasFiles = false; d.complete = false;
     if (at0 >= 0) entries[at0] = d; else entries.push(d);
     try {
-      save();   // in progress: restore ignores the copy until the sync below finishes
-      await sync(exec, p.dir, path.join(dir, 'files', d.id), projectRules());
-      d.hasFiles = true;
+      save();   // in progress: restore ignores the copy until the archive below is in place
+      const tree = await walkTree(p.dir, skipProject);
+      const head = await git(exec, p.dir, ['rev-parse', 'HEAD']);
+      const status = await git(exec, p.dir, ['status', '--porcelain']);
+      const fp = crypto.createHash('sha1').update(`${head}\n${status}\n${tree.newest}\n${tree.count}`).digest('hex');
+      if (!(old && old.complete === true && old.fp === fp && present('files', d.id))) await makeArchive(exec, p.dir, path.join(dir, 'files', `${d.id}.tar.gz`), tree.list);   // unchanged projects are skipped
+      await dropMirror(dir, 'files', d.id);
+      d.fp = fp; d.hasFiles = true;
       const sess = path.join(configDirOf(state.accounts, p.accountId, home), 'projects', encodePath(p.dir));
-      if (fs.existsSync(sess)) { await sync(exec, sess, path.join(dir, 'sessions', d.id)); d.sessions = fs.readdirSync(sess).filter((f) => f.endsWith('.jsonl')).length; }
+      if (fs.existsSync(sess)) {
+        const st = await walkTree(sess, () => false);
+        const sfp = `${st.newest}:${st.count}`;
+        if (!(old && old.sfp === sfp && present('sessions', d.id))) await makeArchive(exec, sess, path.join(dir, 'sessions', `${d.id}.tar.gz`), st.list);
+        await dropMirror(dir, 'sessions', d.id);
+        d.sfp = sfp;
+        d.sessions = fs.readdirSync(sess).filter((f) => f.endsWith('.jsonl')).length;
+      }
       const facts = path.join(home, '.claude', 'agent-office', 'facts', `${d.folderName}.md`);
       if (fs.existsSync(facts)) { fs.mkdirSync(path.join(dir, 'facts'), { recursive: true }); fs.copyFileSync(facts, path.join(dir, 'facts', `${d.id}.md`)); }
       d.complete = true;
@@ -190,7 +299,13 @@ async function runBackup({ home = os.homedir(), state, exec = defaultExec, machi
   }
   for (const a of accounts) {   // account config without logins; the default ~/.claude is not portable
     if (!a.configDir || path.resolve(a.configDir) === path.join(home, '.claude') || !fs.existsSync(a.configDir)) continue;
-    try { await sync(exec, a.configDir, path.join(dir, 'accounts', a.id), ACCOUNT_EXCLUDES.map((x) => `--exclude=${x}`)); a.hasConfig = true; } catch (e) { problems.push({ id: a.id, name: a.label, error: String((e && e.message) || e).slice(0, 300) }); }
+    try {
+      const tree = await walkTree(a.configDir, skipAccount);
+      const fp = `${tree.newest}:${tree.count}`;
+      if (!(a.hasConfig && a.fp === fp && present('accounts', a.id))) await makeArchive(exec, a.configDir, path.join(dir, 'accounts', `${a.id}.tar.gz`), tree.list);
+      await dropMirror(dir, 'accounts', a.id);
+      a.hasConfig = true; a.fp = fp;
+    } catch (e) { problems.push({ id: a.id, name: a.label, error: String((e && e.message) || e).slice(0, 300) }); }
   }
   save();
   return { file, at, projects: entries.length, problems };
@@ -233,10 +348,12 @@ async function rewriteCwd(dir, oldDir, newDir) {
 }
 
 /**
- * Restores the chosen projects of one backup (a copy is used only when marked complete; an incomplete project falls back to git clone). Never overwrites an existing folder. The file
- * copy is used; git clone is only the fallback when the copy is missing. Account config dirs come back under
- * `accountsDir/<id>` without logins (needsSignIn). Sessions go to the target account's config dir with the folder path
- * re-encoded and `cwd` rewritten.
+ * Restores the chosen projects of one backup. Only the chosen archives are downloaded from iCloud (`brctl download`, then
+ * wait until the file is no longer a stub). An archive is verified with `tar -tzf`, extracted into a temp dir next to the
+ * target and renamed into place; a missing or corrupt archive (or an incomplete project) falls back to git clone. The old
+ * per-file mirror format (`files/<id>/`) is still read. Never overwrites an existing folder. Account config dirs come back
+ * under `accountsDir/<id>` without logins (needsSignIn). Sessions go to the target account's config dir with the folder
+ * path re-encoded and `cwd` rewritten.
  * @param {{ home?: string, machine: string, ids: string[], baseDir: string, exec?: any, existingDirs?: string[], existingAccounts?: any[], accountsDir?: string, newId?: () => string, onProgress?: any, timeoutMs?: number }} o
  * @returns {Promise<{ results: any[], projects: any[], accounts: any[] }>}
  */
@@ -244,21 +361,27 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
   requireCloud(home);
   const dir = path.join(backupsRoot(home), machine);
   const need = (p) => ensureDownloaded(p, { exec, onProgress, timeoutMs: timeoutMs ?? DOWNLOAD_TIMEOUT_MS });
+  /** Downloads the archive (or old mirror dir) of one item. */
+  const fetchItem = async (kind, id) => { const l = locate(dir, kind, id); if (l) await need(l.archive || l.mirror); };
   await need(path.join(dir, 'backup.json'));
   let doc;
   try { doc = JSON.parse(fs.readFileSync(path.join(dir, 'backup.json'), 'utf8')); } catch { throw new BackupError('no-backup', `No usable backup found for ${machine} (it may not be downloaded from iCloud yet).`); }
+  /** Copies one stored item (archive or old mirror) to `target` through a temp dir. @param {{archive: string|null, mirror: string|null}} l */
+  const place = async (l, target, after) => {
+    if (l.archive) return extractTo(exec, l.archive, target, after);
+    const tmp = `${target}.restoring.tmp`;
+    await fs.promises.rm(tmp, { recursive: true, force: true });
+    try { await sync(exec, /** @type {string} */ (l.mirror), tmp, [], false); if (after) await after(tmp); fs.renameSync(tmp, target); } catch (e) { await fs.promises.rm(tmp, { recursive: true, force: true }); throw e; }
+  };
   const accounts = [];
   for (const a of doc.accounts || []) {
     if (existingAccounts.some((x) => x.id === a.id)) continue;
-    const from = path.join(dir, 'accounts', a.id);
     const configDir = path.join(accountsDir, a.id);   // always a real folder, so the account is kept and shows "Sign in again"
     if (!fs.existsSync(configDir)) {   // download and copy first: a failure must not leave an empty folder that later retries skip
-      if (a.hasConfig) await need(from);
-      if (a.hasConfig && fs.existsSync(from)) {
-        const tmp = `${configDir}.restoring.tmp`;
-        await fs.promises.rm(tmp, { recursive: true, force: true });
-        try { await sync(exec, from, tmp, [], false); fs.renameSync(tmp, configDir); } catch (e) { await fs.promises.rm(tmp, { recursive: true, force: true }); throw e; }
-      } else fs.mkdirSync(configDir, { recursive: true });
+      if (a.hasConfig) await fetchItem('accounts', a.id);
+      const l = a.hasConfig ? locate(dir, 'accounts', a.id) : null;
+      if (l && (!l.archive || fs.existsSync(l.archive))) await place(l, configDir);
+      else fs.mkdirSync(configDir, { recursive: true });
     }
     accounts.push({ id: a.id, label: a.label, configDir, needsSignIn: true });
   }
@@ -271,10 +394,10 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
   for (const p of chosen) {
     const target = path.join(baseDir, p.folderName || p.name);
     if (known.has(target) || fs.existsSync(target)) continue;   // reported as exists: nothing to download
-    const usable = p.complete === true && p.hasFiles && fs.existsSync(path.join(dir, 'files', p.id));
     try {
-      if (usable) await need(path.join(dir, 'files', p.id));
-      for (const sub of [['sessions', p.id], ['facts', `${p.id}.md`]]) await need(path.join(dir, ...sub));
+      if (p.complete === true && p.hasFiles) await fetchItem('files', p.id);
+      await fetchItem('sessions', p.id);
+      await need(path.join(dir, 'facts', `${p.id}.md`));
     } catch (e) { downloadError.set(p.id, String((e && e.message) || e).slice(0, 300)); }
   }
   for (let i = 0; i < chosen.length; i++) {
@@ -283,19 +406,15 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
     const target = path.join(baseDir, p.folderName || p.name);
     const res = { id: p.id, name: p.name };
     const remote = p.git && p.git.remote;
-    const usable = p.complete === true && p.hasFiles && fs.existsSync(path.join(dir, 'files', p.id));   // an incomplete copy is never used, but git clone can still work
-    if (!usable && !remote) { results.push({ ...res, status: p.complete === true ? 'manual' : 'incomplete' }); continue; }
+    const stored = p.complete === true && p.hasFiles ? locate(dir, 'files', p.id) : null;   // an incomplete copy is never used, but git clone can still work
+    if (!stored && !remote) { results.push({ ...res, status: p.complete === true ? 'manual' : 'incomplete' }); continue; }
     if (known.has(target) || fs.existsSync(target)) { results.push({ ...res, status: 'exists', dir: target }); continue; }
     if (downloadError.has(p.id)) { results.push({ ...res, status: 'failed', error: downloadError.get(p.id) }); continue; }
-    const files = path.join(dir, 'files', p.id);
-    let status;
+    let status = '';
     try {
-      if (usable) {
-        const tmp = `${target}.restoring.tmp`;
-        await fs.promises.rm(tmp, { recursive: true, force: true });
-        try { await sync(exec, files, tmp, [], false); fs.renameSync(tmp, target); } catch (e) { await fs.promises.rm(tmp, { recursive: true, force: true }); throw e; }
-        status = 'copied';
-      } else {
+      if (stored && (!stored.archive || (fs.existsSync(stored.archive) && await verifyArchive(stored.archive)))) { await place(stored, target); status = 'copied'; }
+      else if (!remote) throw new Error('backup archive is missing or corrupt and the project has no git remote');
+      if (!status) {   // archive missing or corrupt: fall back to git clone
         fs.mkdirSync(baseDir, { recursive: true });
         const branch = p.git.branch && p.git.branch !== 'HEAD' ? String(p.git.branch) : '';
         if (String(p.git.remote).startsWith('-') || branch.startsWith('-')) throw new Error('unsafe git remote or branch in backup');   // backup.json is untrusted input
@@ -305,11 +424,10 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
     } catch (e) { results.push({ ...res, status: 'failed', error: String((e && e.message) || e).slice(0, 300) }); continue; }
     let copied = 0;
     try {
-      const from = path.join(dir, 'sessions', p.id);
+      const l = locate(dir, 'sessions', p.id);
       const to = path.join(configDirOf([...existingAccounts, ...accounts], p.accountId, home), 'projects', encodePath(target));
-      if (fs.existsSync(from) && !fs.existsSync(to)) {
-        await sync(exec, from, to, [], false);
-        await rewriteCwd(to, p.dir, target);
+      if (l && (!l.archive || fs.existsSync(l.archive)) && !fs.existsSync(to) && (!l.archive || await verifyArchive(l.archive))) {
+        await place(l, to, (tmp) => rewriteCwd(tmp, p.dir, target));
         copied = fs.readdirSync(to).filter((f) => f.endsWith('.jsonl')).length;
       }
       const factsFrom = path.join(dir, 'facts', `${p.id}.md`);
