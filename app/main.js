@@ -8830,9 +8830,9 @@ function cloudBackupCfg() {
 const cloudBackupSave = (patch) => { const next = { ...cloudBackupCfg(), ...patch }; SF.writeAtomic(cloudBackupCfgPath(), JSON.stringify(next)); return next; };
 const cloudErr = (e) => ({ ok: false, code: e && e.code ? e.code : 'failed', error: String((e && e.message) || e) });
 async function cloudBackupRun() {
-  const r = await CLOUD_BACKUP.backupNow({ home: app.getPath('home'), state });
+  const r = await CLOUD_BACKUP.backupNow({ home: app.getPath('home'), state, onProgress: (ev) => send('icloud:progress', ev) });
   cloudBackupSave({ last: r.at });
-  return { ok: true, at: r.at, projects: r.projects };
+  return { ok: true, at: r.at, projects: r.projects, problems: r.problems };
 }
 ipcMain.handle('icloud:status', (e) => (fromWin(e) ? { ok: true, ...cloudBackupCfg() } : { ok: false }));
 ipcMain.handle('icloud:set', (e, patch) => {
@@ -8840,21 +8840,21 @@ ipcMain.handle('icloud:set', (e, patch) => {
   return { ok: true, ...cloudBackupSave({ ...(typeof patch.auto === 'boolean' ? { auto: patch.auto } : {}), }) };
 });
 ipcMain.handle('icloud:backup', async (e) => { if (!fromWin(e)) return { ok: false }; try { return await cloudBackupRun(); } catch (err) { return cloudErr(err); } });
-ipcMain.handle('icloud:list', (e) => { if (!fromWin(e)) return { ok: false }; try { return { ok: true, backups: CLOUD_BACKUP.listBackups({ home: app.getPath('home') }) }; } catch (err) { return cloudErr(err); } });
+ipcMain.handle('icloud:list', async (e) => { if (!fromWin(e)) return { ok: false }; try { return { ok: true, backups: await CLOUD_BACKUP.listBackups({ home: app.getPath('home'), onProgress: (ev) => send('icloud:progress', ev) }) }; } catch (err) { return cloudErr(err); } });
 ipcMain.handle('icloud:restore', async (e, machine, ids) => {
   if (!fromWin(e) || typeof machine !== 'string' || !Array.isArray(ids)) return { ok: false };
   try {
     const pick = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: app.getPath('home') });
     if (pick.canceled || !pick.filePaths[0]) return { ok: false, code: 'cancelled' };
-    const r = await CLOUD_BACKUP.restore({ home: app.getPath('home'), machine: path.basename(machine), ids: ids.filter((x) => typeof x === 'string'), baseDir: pick.filePaths[0], existingDirs: state.projects.map((p) => p.dir) });
-    if (r.projects.length) {
-      const have = new Set(state.accounts.map((a) => a.id));   // accounts come back as label + config only: they sign in again
-      const accounts = P.normalizeState({ accounts: [...state.accounts, ...r.accounts.filter((a) => !have.has(a.id)).map(({ id, label, configDir }) => ({ id, label, configDir }))] }).accounts;
-      state = { ...state, accounts, projects: [...state.projects, ...P.normalizeState({ accounts: state.accounts, projects: r.projects }).projects] };
+    const r = await CLOUD_BACKUP.restore({ home: app.getPath('home'), machine: path.basename(machine), ids: ids.filter((x) => typeof x === 'string'), baseDir: pick.filePaths[0], existingDirs: state.projects.map((p) => p.dir), existingAccounts: state.accounts, accountsDir: accountsRoot(), onProgress: (ev) => send('icloud:progress', ev) });
+    if (r.projects.length || r.accounts.length) {
+      // accounts come back as label + config dir only (no logins): they show as signed out and sign in again
+      const accounts = P.normalizeState({ accounts: [...state.accounts, ...r.accounts] }).accounts;
+      state = { ...state, accounts, projects: [...state.projects, ...P.normalizeState({ accounts, projects: r.projects }).projects] };
       saveState();
       broadcast();
     }
-    return { ok: true, results: r.results };
+    return { ok: true, results: r.results, accounts: r.accounts.map((a) => a.label) };
   } catch (err) { return cloudErr(err); }
 });
 setInterval(() => { try { const c = cloudBackupCfg(); if (state && c.auto && Date.now() - c.last > 24 * 3600 * 1000) cloudBackupRun().catch((e) => console.error('icloud backup:', e.message)); } catch {} }, 30 * 60 * 1000).unref?.();

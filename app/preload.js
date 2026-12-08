@@ -287,6 +287,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     set: (patch) => ipcRenderer.invoke('icloud:set', patch),       // patch: { auto?: boolean }
     backup: () => ipcRenderer.invoke('icloud:backup'),             // { ok, at, projects, sessions } | { ok: false, code, error }
     list: () => ipcRenderer.invoke('icloud:list'),                 // { ok, backups: [{ machine, at, projects: [...] }] } | { ok: false, code: 'icloud-off', error }
+    onProgress: (cb) => { ipcRenderer.on('icloud:progress', (_e, ev) => cb(ev)); },   // { phase: 'downloading' } | { phase: 'project', i, n, name }
     restore: (machine, ids) => ipcRenderer.invoke('icloud:restore', machine, ids),   // asks for a base folder; { ok, results }
   },
   prefs: {

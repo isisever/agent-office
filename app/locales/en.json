@@ -2769,6 +2769,11 @@
     "s_manual": "manual copy needed (no git remote)",
     "s_failed": "failed",
     "signIn": "Backups include project files (.env too), sessions and memory. Logins are never stored: sign in again on the new Mac.",
-    "s_copied": "restored (files copied)"
+    "s_copied": "restored (files copied)",
+    "downloading": "Downloading from iCloud…",
+    "progress": "Project {i} of {n}: {name}",
+    "problems": "{n} with problems",
+    "notDownloaded": "Not downloaded yet",
+    "s_incomplete": "incomplete, skipped"
   }
 }

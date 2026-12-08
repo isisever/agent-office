@@ -1,19 +1,23 @@
-// iCloud backup (v1): a full copy of each project folder (including .env and uncommitted work), the project list and
-// settings, Claude session transcripts and project memory, and the Agent Office facts file, written to
+// iCloud backup (v1): a full, incremental copy of each project folder (including .env, uncommitted work and the whole
+// .git), the project list and settings, Claude session transcripts and memory (per account config dir), account config
+// dirs without logins, and the Agent Office facts file, written to
 // ~/Library/Mobile Documents/com~apple~CloudDocs/Agent Office/backups/<machine>/ through the file system. No Apple sign-in.
-// Pure functions: the home dir, exec and clock are injected. Only logins are never stored (OAuth tokens, keychain
-// entries): accounts are kept as label + config dir and sign in again on the new Mac.
+// Copies run through async `rsync -a` (symlinks kept verbatim, only changes are sent). The home dir, exec and clock are
+// injected. Only logins are never stored (OAuth tokens, keychain entries): accounts sign in again on the new Mac.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 
 const FORMAT = 1;
-// Regenerable dependency and build directories left out of a project copy (matched by folder name at any depth).
-// .git is always copied whole (objects, stashes, branches) so a restored project is identical.
+// Regenerable dependency and build directories left out of a project copy (directories only, never inside .git).
 const EXCLUDE_DIRS = ['node_modules', '.venv', 'venv', '__pycache__', 'dist', 'build', 'out', '.next', 'target'];
-// Dropped from the stored app settings: logins and secrets (the project's own .env files are part of the folder copy).
-const SECRET_KEY = /token|secret|password|passwd|apikey|api_key|credential|env|mcp|auth|key/i;
+// Never copied from an account config dir: logins and token files, and the transcripts (stored per project instead).
+const ACCOUNT_EXCLUDES = ['.credentials.json', '.claude.json', '*token*', '/projects/'];
+// A settings key holding a real secret value (not a setting merely named env, mcp, auth or key).
+const SECRET_KEY = /(token|secret|password|passwd|api[_-]?key|credentials?)s?$/i;
+const MAX_SLUG = 200;
+const DOWNLOAD_TIMEOUT_MS = 120000;
 
 class BackupError extends Error {
   /** @param {string} code @param {string} message */
@@ -22,8 +26,14 @@ class BackupError extends Error {
 
 const cloudRoot = (home) => path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs');
 const backupsRoot = (home) => path.join(cloudRoot(home), 'Agent Office', 'backups');
-/** Claude Code's folder name for a project path: every non-alphanumeric character becomes a dash. */
-const encodePath = (dir) => String(dir).replace(/[^a-zA-Z0-9]/g, '-');
+/** Claude Code's folder name for a project path: NFC, non-alphanumerics become dashes, over 200 chars gets a hash suffix. */
+function encodePath(dir) {
+  const slug = String(dir).normalize('NFC').replace(/[^a-zA-Z0-9]/g, '-');
+  if (slug.length <= MAX_SLUG) return slug;
+  let h = 0;
+  for (let i = 0; i < dir.length; i++) h = ((h << 5) - h + String(dir).normalize('NFC').charCodeAt(i)) | 0;
+  return `${slug.slice(0, MAX_SLUG)}-${Math.abs(h).toString(36)}`;
+}
 const machineName = (host = os.hostname()) => String(host).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'mac';
 
 function writeAtomic(file, data) {
@@ -31,6 +41,7 @@ function writeAtomic(file, data) {
   const tmp = `${file}.${process.pid}.tmp`;
   try { fs.writeFileSync(tmp, data); fs.renameSync(tmp, file); } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch {} throw e; }
 }
+
 /** The iCloud Drive folder must exist; otherwise iCloud Drive is off. */
 function requireCloud(home) {
   let ok = false;
@@ -38,7 +49,7 @@ function requireCloud(home) {
   if (!ok) throw new BackupError('icloud-off', 'iCloud Drive is not available. Turn on iCloud Drive in System Settings.');
 }
 
-/** A copy of a settings object without anything that looks like a secret (recursive). */
+/** A copy of a settings object without secret values (recursive). */
 function scrub(v) {
   if (Array.isArray(v)) return v.map(scrub);
   if (v && typeof v === 'object') {
@@ -49,26 +60,39 @@ function scrub(v) {
   return v;
 }
 
-/** Copies a folder to a temp sibling, then swaps it in (an existing `dest` is replaced only when `replace`). */
-/** @param {string} src @param {string} dest @param {{ filter?: (src: string) => boolean, replace?: boolean }} [opts] */
-function copyDirAtomic(src, dest, { filter, replace = false } = {}) {
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  const tmp = `${dest}.${process.pid}.tmp`;
-  try {
-    fs.rmSync(tmp, { recursive: true, force: true });
-    fs.cpSync(src, tmp, { recursive: true, filter });
-    if (replace) fs.rmSync(dest, { recursive: true, force: true });
-    fs.renameSync(tmp, dest);
-  } catch (e) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} throw e; }
+/** @type {(cmd: any, args: any, opts: any) => Promise<any>} */
+function defaultExec(cmd, args, opts) {
+  return new Promise((resolve, reject) => execFile(cmd, args, { ...opts, maxBuffer: 8 * 1024 * 1024 }, (e, stdout, stderr) => (e ? reject(new Error(String(stderr || e.message))) : resolve({ stdout: String(stdout) }))));
 }
 
-/** @param {Function} exec (cmd, args, opts) => Promise<{ stdout: string }> */
+/** Files iCloud has not downloaded yet appear as `.<name>.icloud` stubs. */
+function hasStubs(dir) {
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return false; }
+  return entries.some((e) => (e.name.startsWith('.') && e.name.endsWith('.icloud')) || (e.isDirectory() && hasStubs(path.join(dir, e.name))));
+}
+/** @param {string} dir @param {any} [o] */
+/** Asks iCloud to download `dir` (brctl) and waits until no stub files are left, or the timeout passes. */
+async function ensureDownloaded(dir, { exec = defaultExec, onProgress = null, timeoutMs = DOWNLOAD_TIMEOUT_MS } = /** @type {any} */ ({})) {
+  if (!hasStubs(dir)) return;
+  if (onProgress) onProgress({ phase: 'downloading' });
+  try { await exec('brctl', ['download', dir], {}); } catch {}
+  const end = Date.now() + timeoutMs;
+  while (hasStubs(dir) && Date.now() < end) await new Promise((r) => setTimeout(r, 500));
+}
+
+/** rsync -a src/ → dest/ (incremental). `rules` are --include/--exclude arguments; `del` removes what vanished. */
+async function sync(exec, src, dest, rules = [], del = true) {
+  fs.mkdirSync(dest, { recursive: true });
+  await exec('rsync', ['-a', '--no-specials', '--no-devices', ...(del ? ['--delete'] : []), ...rules, `${src}/`, `${dest}/`], {});
+}
+/** Project folder rules: the whole .git first, then the regenerable directories (directories only). */
+const projectRules = () => ['--include=/.git/***', ...EXCLUDE_DIRS.map((d) => `--exclude=${d}/`)];
+
+/** @param {Function} exec */
 async function git(exec, dir, args) {
   try { return String((await exec('git', ['-C', dir, ...args], {})).stdout || '').trim(); } catch { return ''; }
 }
-
-/** Filter for fs.cpSync: skips EXCLUDE_DIRS. */
-const projectFilter = (root) => (src) => src === root || !EXCLUDE_DIRS.includes(path.basename(src));
 
 async function describeProject(p, exec) {
   const git0 = { remote: '', branch: '', dirty: false };
@@ -81,78 +105,136 @@ async function describeProject(p, exec) {
   return { id, name: name || path.basename(p.dir || ''), dir, folderName: path.basename(p.dir || ''), accountId, settings: scrub(rest), git: git0 };
 }
 
+/** The account's Claude config dir (the default account uses ~/.claude). */
+const configDirOf = (accounts, accountId, home) => (accounts || []).find((a) => a.id === accountId)?.configDir || path.join(home, '.claude');
+
 /**
- * Writes backup.json plus files/<id>/ (the project folder), sessions/<id>/ (transcripts and memory) and facts/<id>.md.
- * `state` is the app state ({ projects, accounts, ... }).
- * @returns {Promise<{ file: string, at: number, projects: number }>}
+ * Backs up every project, writing backup.json last (atomically) with a `complete` flag per project. A project is marked
+ * in progress before it is synced; an error in one project is recorded and the run continues.
+ * `onProgress({ phase: 'project', i, n, name })` is sent before each project.
+ * @param {{ home?: string, state: any, exec?: any, machine?: string, now?: () => number, onProgress?: any }} o
+ * @returns {Promise<{ file: string, at: number, projects: number, problems: { id: string, name: string, error: string }[] }>}
  */
-/** @param {{ home?: string, state: any, exec?: Function, machine?: string, now?: () => number }} o */
-async function backupNow({ home = os.homedir(), state, exec = defaultExec, machine = machineName(), now = Date.now }) {
+async function backupNow({ home = os.homedir(), state, exec = defaultExec, machine = machineName(), now = Date.now, onProgress }) {
   requireCloud(home);
   const dir = path.join(backupsRoot(home), machine);
-  const projects = [];
-  for (const p of (state.projects || []).filter((x) => x && x.dir && !x.hq && !x.remote && !x.staffOwner)) {
-    const d = await describeProject(p, exec);
-    d.hasFiles = false;
-    if (fs.existsSync(p.dir)) {
-      copyDirAtomic(p.dir, path.join(dir, 'files', d.id), { replace: true, filter: projectFilter(p.dir) });
-      d.hasFiles = true;
-    }
-    const sess = path.join(home, '.claude', 'projects', encodePath(p.dir));
-    if (fs.existsSync(sess)) { copyDirAtomic(sess, path.join(dir, 'sessions', d.id), { replace: true }); d.sessions = fs.readdirSync(sess).filter((f) => f.endsWith('.jsonl')).length; }
-    const facts = path.join(home, '.claude', 'agent-office', 'facts', `${d.folderName}.md`);
-    if (fs.existsSync(facts)) { fs.mkdirSync(path.join(dir, 'facts'), { recursive: true }); fs.copyFileSync(facts, path.join(dir, 'facts', `${d.id}.md`)); }
-    projects.push(d);
-  }
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of fs.readdirSync(dir)) if (f.endsWith('.tmp')) fs.rmSync(path.join(dir, f), { recursive: true, force: true });   // stale temp files of an interrupted run
+  await ensureDownloaded(dir, { exec, onProgress });
+  const list = (state.projects || []).filter((x) => x && x.dir && !x.hq && !x.remote && !x.staffOwner);
   const accounts = (state.accounts || []).map((a) => ({ id: a.id, label: a.label || a.name || a.id, configDir: a.configDir || '' }));
   const { projects: _p, accounts: _a, ...other } = state;
   const at = now();
-  writeAtomic(path.join(dir, 'backup.json'), JSON.stringify({ format: FORMAT, machine, at, settings: scrub(other), accounts, projects }, null, 2));
-  return { file: path.join(dir, 'backup.json'), at, projects: projects.length };
+  const file = path.join(dir, 'backup.json');
+  const save = (projects) => writeAtomic(file, JSON.stringify({ format: FORMAT, machine, at, settings: scrub(other), accounts, projects }, null, 2));
+  /** @type {any[]} */
+  const done = [];
+  const problems = [];
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
+    if (onProgress) onProgress({ phase: 'project', i: i + 1, n: list.length, name: p.name || path.basename(p.dir) });
+    const d = await describeProject(p, exec);
+    d.hasFiles = false; d.complete = false;
+    try {
+      save([...done, d]);   // in progress: restore ignores it until the sync below finishes
+      if (!fs.existsSync(p.dir)) throw new Error('folder missing');
+      await sync(exec, p.dir, path.join(dir, 'files', d.id), projectRules());
+      d.hasFiles = true;
+      const sess = path.join(configDirOf(state.accounts, p.accountId, home), 'projects', encodePath(p.dir));
+      if (fs.existsSync(sess)) { await sync(exec, sess, path.join(dir, 'sessions', d.id)); d.sessions = fs.readdirSync(sess).filter((f) => f.endsWith('.jsonl')).length; }
+      const facts = path.join(home, '.claude', 'agent-office', 'facts', `${d.folderName}.md`);
+      if (fs.existsSync(facts)) { fs.mkdirSync(path.join(dir, 'facts'), { recursive: true }); fs.copyFileSync(facts, path.join(dir, 'facts', `${d.id}.md`)); }
+      d.complete = true;
+    } catch (e) { d.error = String((e && e.message) || e).slice(0, 300); problems.push({ id: d.id, name: d.name, error: d.error }); }
+    done.push(d);
+  }
+  for (const a of accounts) {   // account config without logins; the default ~/.claude is not portable
+    if (!a.configDir || path.resolve(a.configDir) === path.join(home, '.claude') || !fs.existsSync(a.configDir)) continue;
+    try { await sync(exec, a.configDir, path.join(dir, 'accounts', a.id), ACCOUNT_EXCLUDES.map((x) => `--exclude=${x}`)); a.hasConfig = true; } catch (e) { problems.push({ id: a.id, name: a.label, error: String((e && e.message) || e).slice(0, 300) }); }
+  }
+  save(done);
+  return { file, at, projects: done.length, problems };
 }
 
-/** @returns {{ machine: string, at: number, projects: { id: string, name: string, remote: string, branch: string, dirty: boolean, sessions: number, hasFiles: boolean }[] }[]} */
-function listBackups({ home = os.homedir() } = {}) {
+/**
+ * @param {{ home?: string, exec?: any, onProgress?: any, timeoutMs?: number }} [o]
+ * @returns {Promise<{ machine: string, at: number, notDownloaded?: boolean, projects: { id: string, name: string, remote: string, branch: string, dirty: boolean, sessions: number, hasFiles: boolean, complete: boolean }[] }[]>}
+ */
+async function listBackups({ home = os.homedir(), exec = defaultExec, onProgress, timeoutMs } = {}) {
   requireCloud(home);
   const root = backupsRoot(home);
+  await ensureDownloaded(root, { exec, onProgress, timeoutMs: timeoutMs ?? DOWNLOAD_TIMEOUT_MS });
   let names = [];
   try { names = fs.readdirSync(root); } catch {}
   const out = [];
   for (const machine of names) {
+    const file = path.join(root, machine, 'backup.json');
+    if (!fs.existsSync(file) && !fs.existsSync(path.join(root, machine, '.backup.json.icloud'))) continue;
     try {
-      const doc = JSON.parse(fs.readFileSync(path.join(root, machine, 'backup.json'), 'utf8'));
+      const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (doc.format !== FORMAT || !Array.isArray(doc.projects)) continue;
-      out.push({ machine, at: doc.at || 0, projects: doc.projects.map((p) => ({ id: p.id, name: p.name, remote: p.git?.remote || '', branch: p.git?.branch || '', dirty: Boolean(p.git?.dirty), sessions: p.sessions || 0, hasFiles: Boolean(p.hasFiles) })) });
-    } catch {}
+      out.push({ machine, at: doc.at || 0, projects: doc.projects.map((p) => ({ id: p.id, name: p.name, remote: p.git?.remote || '', branch: p.git?.branch || '', dirty: Boolean(p.git?.dirty), sessions: p.sessions || 0, hasFiles: Boolean(p.hasFiles), complete: p.complete === true })) });
+    } catch { out.push({ machine, at: 0, notDownloaded: true, projects: [] }); }
   }
   return out.sort((a, b) => b.at - a.at);
 }
 
+/** Rewrites `"cwd":"<old>…` to the new folder inside restored transcripts. */
+async function rewriteCwd(dir, oldDir, newDir) {
+  if (oldDir === newDir) return;
+  const esc = (s) => JSON.stringify(s).slice(1, -1);
+  const re = new RegExp(`("cwd":")${esc(oldDir).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=["/])`, 'g');
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl'))) {
+    const file = path.join(dir, f);
+    const text = await fs.promises.readFile(file, 'utf8');
+    const next = text.replace(re, (_m, a) => a + esc(newDir));
+    if (next !== text) writeAtomic(file, next);
+  }
+}
+
 /**
- * Restores the chosen projects of one backup. Never overwrites an existing folder. The folder copy is preferred; git clone
- * is only the fallback when the copy is missing. Returns the project entries to add to the app state (settings restored,
- * new id/dir), the backed-up accounts (they must sign in again) and a per-project result.
- * @returns {Promise<{ results: { id: string, name: string, status: string, dir?: string, error?: string, sessions?: number }[], projects: any[], accounts: any[] }>}
+ * Restores the chosen projects of one backup (only those marked complete). Never overwrites an existing folder. The file
+ * copy is used; git clone is only the fallback when the copy is missing. Account config dirs come back under
+ * `accountsDir/<id>` without logins (needsSignIn). Sessions go to the target account's config dir with the folder path
+ * re-encoded and `cwd` rewritten.
+ * @param {{ home?: string, machine: string, ids: string[], baseDir: string, exec?: any, existingDirs?: string[], existingAccounts?: any[], accountsDir?: string, newId?: () => string, onProgress?: any, timeoutMs?: number }} o
+ * @returns {Promise<{ results: any[], projects: any[], accounts: any[] }>}
  */
-/** @param {{ home?: string, machine: string, ids: string[], baseDir: string, exec?: Function, existingDirs?: string[], newId?: () => string }} o */
-async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defaultExec, existingDirs = [], newId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` }) {
+async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defaultExec, existingDirs = [], existingAccounts = [], accountsDir = path.join(home, '.agent-office-accounts'), newId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, onProgress, timeoutMs }) {
   requireCloud(home);
   const dir = path.join(backupsRoot(home), machine);
+  await ensureDownloaded(dir, { exec, onProgress, timeoutMs: timeoutMs ?? DOWNLOAD_TIMEOUT_MS });
   let doc;
-  try { doc = JSON.parse(fs.readFileSync(path.join(dir, 'backup.json'), 'utf8')); } catch { throw new BackupError('no-backup', `No backup found for ${machine}.`); }
-  /** @type {any[]} */
+  try { doc = JSON.parse(fs.readFileSync(path.join(dir, 'backup.json'), 'utf8')); } catch { throw new BackupError('no-backup', `No usable backup found for ${machine} (it may not be downloaded from iCloud yet).`); }
+  const accounts = [];
+  for (const a of doc.accounts || []) {
+    if (existingAccounts.some((x) => x.id === a.id)) continue;
+    let configDir = '';
+    const from = path.join(dir, 'accounts', a.id);
+    if (a.hasConfig && fs.existsSync(from)) {
+      configDir = path.join(accountsDir, a.id);
+      if (!fs.existsSync(configDir)) await sync(exec, from, configDir, [], false);
+    }
+    accounts.push({ id: a.id, label: a.label, configDir, needsSignIn: true });
+  }
   const results = [];
   const projects = [];
   const known = new Set(existingDirs);
-  for (const p of doc.projects.filter((x) => ids.includes(x.id))) {
+  const chosen = doc.projects.filter((x) => ids.includes(x.id));
+  for (let i = 0; i < chosen.length; i++) {
+    const p = chosen[i];
+    if (onProgress) onProgress({ phase: 'project', i: i + 1, n: chosen.length, name: p.name });
     const target = path.join(baseDir, p.folderName || p.name);
     const res = { id: p.id, name: p.name };
+    if (p.complete !== true) { results.push({ ...res, status: 'incomplete' }); continue; }
     if (known.has(target) || fs.existsSync(target)) { results.push({ ...res, status: 'exists', dir: target }); continue; }
     const files = path.join(dir, 'files', p.id);
     let status;
     try {
       if (p.hasFiles && fs.existsSync(files)) {
-        copyDirAtomic(files, target);
+        const tmp = `${target}.restoring.tmp`;
+        fs.rmSync(tmp, { recursive: true, force: true });
+        try { await sync(exec, files, tmp, [], false); fs.renameSync(tmp, target); } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
         status = 'copied';
       } else if (p.git && p.git.remote) {
         fs.mkdirSync(baseDir, { recursive: true });
@@ -161,21 +243,23 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
       } else { results.push({ ...res, status: 'manual' }); continue; }
     } catch (e) { results.push({ ...res, status: 'failed', error: String((e && e.message) || e).slice(0, 300) }); continue; }
     let copied = 0;
-    const from = path.join(dir, 'sessions', p.id);
-    const to = path.join(home, '.claude', 'projects', encodePath(target));
-    if (fs.existsSync(from) && !fs.existsSync(to)) { copyDirAtomic(from, to); copied = fs.readdirSync(to).filter((f) => f.endsWith('.jsonl')).length; }
-    const factsFrom = path.join(dir, 'facts', `${p.id}.md`);
-    const factsTo = path.join(home, '.claude', 'agent-office', 'facts', `${path.basename(target)}.md`);
-    if (fs.existsSync(factsFrom) && !fs.existsSync(factsTo)) { fs.mkdirSync(path.dirname(factsTo), { recursive: true }); fs.copyFileSync(factsFrom, factsTo); }
+    try {
+      const from = path.join(dir, 'sessions', p.id);
+      const to = path.join(configDirOf([...existingAccounts, ...accounts], p.accountId, home), 'projects', encodePath(target));
+      if (fs.existsSync(from) && !fs.existsSync(to)) {
+        await sync(exec, from, to, [], false);
+        await rewriteCwd(to, p.dir, target);
+        copied = fs.readdirSync(to).filter((f) => f.endsWith('.jsonl')).length;
+      }
+      const factsFrom = path.join(dir, 'facts', `${p.id}.md`);
+      const factsTo = path.join(home, '.claude', 'agent-office', 'facts', `${path.basename(target)}.md`);
+      if (fs.existsSync(factsFrom) && !fs.existsSync(factsTo)) { fs.mkdirSync(path.dirname(factsTo), { recursive: true }); fs.copyFileSync(factsFrom, factsTo); }
+    } catch (e) { res.error = String((e && e.message) || e).slice(0, 300); }
     known.add(target);
     projects.push({ ...(p.settings || {}), id: newId(), dir: target, name: p.name, accountId: p.accountId });
     results.push({ ...res, status, dir: target, sessions: copied });
   }
-  return { results, projects, accounts: (doc.accounts || []).map((a) => ({ ...a, needsSignIn: true })) };
-}
-
-function defaultExec(cmd, args, opts) {
-  return new Promise((resolve, reject) => execFile(cmd, args, { ...opts, maxBuffer: 8 * 1024 * 1024 }, (e, stdout, stderr) => (e ? reject(new Error(String(stderr || e.message))) : resolve({ stdout: String(stdout) }))));
+  return { results, projects, accounts };
 }
 
 module.exports = { backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };

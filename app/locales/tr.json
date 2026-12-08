@@ -2741,6 +2741,11 @@
     "s_manual": "elle kopyalama gerekli (git remote yok)",
     "s_failed": "başarısız",
     "signIn": "Yedek proje dosyalarını (.env dahil), oturumları ve belleği içerir. Girişler asla saklanmaz: yeni Mac'te yeniden giriş yapın.",
-    "s_copied": "geri yüklendi (dosyalar kopyalandı)"
+    "s_copied": "geri yüklendi (dosyalar kopyalandı)",
+    "downloading": "iCloud'dan indiriliyor…",
+    "progress": "Proje {i}/{n}: {name}",
+    "problems": "{n} sorunlu",
+    "notDownloaded": "Henüz indirilmedi",
+    "s_incomplete": "eksik, atlandı"
   }
 }

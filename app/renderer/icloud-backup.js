@@ -5,6 +5,7 @@ export function icloudSection({ h, t, api, modal }) {
   const auto = h('input', { type: 'checkbox', onchange: () => api.set({ auto: auto.checked }) });
   const errText = (r) => (r.code === 'icloud-off' ? t('icloud.off') : r.error || t('icloud.failed'));
   const when = (at) => (at ? new Date(at).toLocaleString() : t('icloud.never'));
+  api.onProgress?.((ev) => { status.textContent = ev.phase === 'downloading' ? t('icloud.downloading') : t('icloud.progress', { i: ev.i, n: ev.n, name: ev.name }); });
   const refresh = () => api.status().then((s) => {
     if (!s?.ok) return;
     auto.checked = s.auto;
@@ -12,7 +13,7 @@ export function icloudSection({ h, t, api, modal }) {
   }).catch(() => {});
   const backupBtn = h('button', { class: 'sb-btn', onclick: async () => {
     backupBtn.disabled = true; status.textContent = t('icloud.working');
-    try { const r = await api.backup(); if (r.ok) await refresh(); else status.textContent = errText(r); } finally { backupBtn.disabled = false; }
+    try { const r = await api.backup(); if (r.ok) { await refresh(); if (r.problems?.length) status.textContent += ` (${t('icloud.problems', { n: r.problems.length })})`; } else status.textContent = errText(r); } finally { backupBtn.disabled = false; }
   } }, t('icloud.backupNow'));
   const restoreBtn = h('button', { class: 'sb-btn', onclick: async () => {
     const r = await api.list();
@@ -26,10 +27,11 @@ export function icloudSection({ h, t, api, modal }) {
     const picks = [];
     const body = backups.map((b) => h('div', {},
       h('div', { class: 'sb-hint' }, `${b.machine} — ${when(b.at)}`),
+      b.notDownloaded ? h('div', { class: 'sb-hint' }, t('icloud.notDownloaded')) : null,
       ...b.projects.map((p) => {
-        const box = h('input', { type: 'checkbox' });
+        const box = h('input', { type: 'checkbox', disabled: !p.complete });
         picks.push({ machine: b.machine, id: p.id, box });
-        return h('label', { class: 'sb-check' }, box, ' ', p.name, ' ', h('span', { class: 'sb-hint' }, p.hasFiles || p.remote ? '' : t('icloud.manual')));
+        return h('label', { class: 'sb-check' }, box, ' ', p.name, ' ', h('span', { class: 'sb-hint' }, !p.complete ? t('icloud.s_incomplete') : p.hasFiles || p.remote ? '' : t('icloud.manual')));
       })));
     const go = h('button', { class: 'sb-btn primary', onclick: async () => {
       const chosen = picks.filter((x) => x.box.checked);
