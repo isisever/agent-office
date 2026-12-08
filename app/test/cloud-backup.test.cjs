@@ -216,7 +216,8 @@ test('remaining iCloud stubs throw not-downloaded; brctl gets a timeout; stub sc
   await assert.rejects(() => CB.backupNow({ home: s.home, state: s.state, exec: spy, machine: 'm1', timeoutMs: 100 }), (e) => e.code === 'not-downloaded');
   assert.ok(opts.length === 1 && opts[0].timeout > 0);
   w(path.join(dest(s.home), 'backup.json'), JSON.stringify({ format: 1, machine: 'm1', at: 1, accounts: [], projects: [{ id: 'p1', name: 'Alpha', folderName: 'Alpha', complete: true, hasFiles: true }] }));
-  await assert.rejects(() => CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec: spy, timeoutMs: 100 }), (e) => e.code === 'not-downloaded');
+  const rr = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec: spy, timeoutMs: 100 });
+  assert.equal(rr.results[0].status, 'failed'); assert.match(rr.results[0].error, /not downloaded/i);
   const l = await CB.listBackups({ home: s.home, exec: spy, timeoutMs: 100 });   // listing tolerates stubs
   assert.ok(Array.isArray(l));
 });
@@ -283,4 +284,39 @@ test('git clone rejects option-like remote or branch and passes -- before the re
   let argv = null;
   await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec: (c, a, o) => { if (c === 'git') { argv = a; return Promise.reject(new Error('no')); } return exec(c, a, o); } });
   assert.deepEqual(argv.slice(0, 4), ['clone', '--branch', 'main', '--']);
+});
+
+test('restore: one project stuck on iCloud stubs fails alone and the others are still committed', async () => {
+  const s = setup();
+  const p2 = path.join(tmp(), 'Beta'); w(path.join(p2, 'b.txt'), 'b');
+  s.state.projects.push({ id: 'p2', dir: p2, name: 'Beta' });
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  w(path.join(dest(s.home), 'files', 'p2', '.b.txt.icloud'), 'stub');
+  const base = tmp();
+  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p2', 'p1'], baseDir: base, exec, timeoutMs: 100 });
+  assert.deepEqual(r.results.map((x) => [x.id, x.status]), [['p1', 'copied'], ['p2', 'failed']]);
+  assert.equal(r.projects.length, 1);
+  assert.ok(!fs.existsSync(path.join(base, 'Beta')));   // nothing half-written, so a retry works
+});
+
+test('restore: a failing account download leaves no empty config folder behind', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  w(path.join(dest(s.home), 'accounts', 'acc2', '.x.icloud'), 'stub');
+  const accountsDir = path.join(tmp(), 'accts');
+  await assert.rejects(() => CB.restore({ home: s.home, machine: 'm1', ids: [], baseDir: tmp(), exec, accountsDir, timeoutMs: 100 }), (e) => e.code === 'not-downloaded');
+  assert.ok(!fs.existsSync(path.join(accountsDir, 'acc2')));
+});
+
+test('restore: a stale stub in an unused files dir does not block the git clone fallback', async () => {
+  const s = setup();
+  const bare = path.join(tmp(), 'origin.git');
+  execFileSync('git', ['clone', '-q', '--bare', s.proj, bare]);
+  git(s.proj, 'remote', 'add', 'origin', bare);
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const doc = readDoc(s.home); doc.projects[0].complete = false;
+  fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
+  w(path.join(dest(s.home), 'files', 'p1', '.stale.icloud'), 'stub');
+  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec, timeoutMs: 100 });
+  assert.equal(r.results[0].status, 'cloned');
 });

@@ -252,9 +252,13 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
     if (existingAccounts.some((x) => x.id === a.id)) continue;
     const from = path.join(dir, 'accounts', a.id);
     const configDir = path.join(accountsDir, a.id);   // always a real folder, so the account is kept and shows "Sign in again"
-    if (!fs.existsSync(configDir)) {
-      fs.mkdirSync(configDir, { recursive: true });
-      if (a.hasConfig) { await need(from); if (fs.existsSync(from)) await sync(exec, from, configDir, [], false); }
+    if (!fs.existsSync(configDir)) {   // download and copy first: a failure must not leave an empty folder that later retries skip
+      if (a.hasConfig) await need(from);
+      if (a.hasConfig && fs.existsSync(from)) {
+        const tmp = `${configDir}.restoring.tmp`;
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+        try { await sync(exec, from, tmp, [], false); fs.renameSync(tmp, configDir); } catch (e) { await fs.promises.rm(tmp, { recursive: true, force: true }); throw e; }
+      } else fs.mkdirSync(configDir, { recursive: true });
     }
     accounts.push({ id: a.id, label: a.label, configDir, needsSignIn: true });
   }
@@ -262,9 +266,19 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
   const projects = [];
   const known = new Set(existingDirs);
   const chosen = doc.projects.filter((x) => ids.includes(x.id));
+  // Phase 1, before anything is written: download only what will actually be used. A download problem fails that project only.
+  const downloadError = new Map();
+  for (const p of chosen) {
+    const target = path.join(baseDir, p.folderName || p.name);
+    if (known.has(target) || fs.existsSync(target)) continue;   // reported as exists: nothing to download
+    const usable = p.complete === true && p.hasFiles && fs.existsSync(path.join(dir, 'files', p.id));
+    try {
+      if (usable) await need(path.join(dir, 'files', p.id));
+      for (const sub of [['sessions', p.id], ['facts', `${p.id}.md`]]) await need(path.join(dir, ...sub));
+    } catch (e) { downloadError.set(p.id, String((e && e.message) || e).slice(0, 300)); }
+  }
   for (let i = 0; i < chosen.length; i++) {
     const p = chosen[i];
-    for (const sub of [['files', p.id], ['sessions', p.id], ['facts', `${p.id}.md`]]) await need(path.join(dir, ...sub));   // only this project's items
     if (onProgress) onProgress({ phase: 'project', i: i + 1, n: chosen.length, name: p.name });
     const target = path.join(baseDir, p.folderName || p.name);
     const res = { id: p.id, name: p.name };
@@ -272,6 +286,7 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
     const usable = p.complete === true && p.hasFiles && fs.existsSync(path.join(dir, 'files', p.id));   // an incomplete copy is never used, but git clone can still work
     if (!usable && !remote) { results.push({ ...res, status: p.complete === true ? 'manual' : 'incomplete' }); continue; }
     if (known.has(target) || fs.existsSync(target)) { results.push({ ...res, status: 'exists', dir: target }); continue; }
+    if (downloadError.has(p.id)) { results.push({ ...res, status: 'failed', error: downloadError.get(p.id) }); continue; }
     const files = path.join(dir, 'files', p.id);
     let status;
     try {
