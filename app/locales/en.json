@@ -2762,7 +2762,6 @@
     "noBackups": "No backups found in iCloud.",
     "restoreTitle": "Restore from iCloud",
     "restoreSelected": "Restore selected…",
-    "dirty": "(had uncommitted changes)",
     "manual": "(manual copy needed)",
     "s_cloned": "restored",
     "s_exists": "folder already exists, skipped",

@@ -2734,7 +2734,6 @@
     "noBackups": "iCloud'da yedek bulunamadı.",
     "restoreTitle": "iCloud'dan geri yükle",
     "restoreSelected": "Seçilenleri geri yükle…",
-    "dirty": "(kaydedilmemiş değişiklikler vardı)",
     "manual": "(elle kopyalama gerekli)",
     "s_cloned": "geri yüklendi",
     "s_exists": "klasör zaten var, atlandı",

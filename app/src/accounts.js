@@ -18,7 +18,7 @@ const DEFAULT_ID = 'default';
 const DEFAULT_ACCOUNT = Object.freeze({ id: DEFAULT_ID, label: 'Varsayılan', configDir: null });
 
 // The default account is always first and its configDir is null. A leftover account from a removed feature (e.g. an
-// old `provider:'fixcloud'` row) keeps only {id,label,configDir}: unknown fields are dropped, so it degrades to a
+// old `provider:'fixcloud'` row) keeps only {id,label,configDir} (plus shareDefault and needsSignIn, set by an iCloud restore until the user signs in again): unknown fields are dropped, so it degrades to a
 // plain login-less account and never throws on load.
 function normalizeAccounts(list) {
   const out = [{ ...DEFAULT_ACCOUNT }];
@@ -27,7 +27,7 @@ function normalizeAccounts(list) {
     if (!a || typeof a.id !== 'string' || !a.id || seen.has(a.id)) continue;
     if (typeof a.configDir !== 'string' || !a.configDir) continue;
     seen.add(a.id);
-    out.push({ id: a.id, label: cleanLabel(a.label, a.id), configDir: a.configDir, ...(a.shareDefault === false ? { shareDefault: false } : {}) });
+    out.push({ id: a.id, label: cleanLabel(a.label, a.id), configDir: a.configDir, ...(a.shareDefault === false ? { shareDefault: false } : {}), ...(a.needsSignIn === true ? { needsSignIn: true } : {}) });
   }
   return out;
 }

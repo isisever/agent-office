@@ -126,3 +126,96 @@ test('scrub removes real secrets only; env, mcp, auth and key settings survive',
 test('missing iCloud folder gives an icloud-off error', async () => {
   await assert.rejects(() => CB.listBackups({ home: tmp(), exec }), (e) => e.code === 'icloud-off');
 });
+
+const readDoc = (home) => JSON.parse(fs.readFileSync(path.join(dest(home), 'backup.json'), 'utf8'));
+
+test('account backup never stores .claude.json* (incl. rotating backups) or the backups dir', async () => {
+  const s = setup();
+  w(path.join(s.cfg, '.claude.json'), 'T1'); w(path.join(s.cfg, 'backups', '.claude.json.backup.1700000000'), 'T2');
+  w(path.join(s.cfg, '.claude.json.backup.5'), 'T3'); w(path.join(s.cfg, 'keep.txt'), 'k');
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const a = path.join(dest(s.home), 'accounts', 'acc2');
+  assert.ok(fs.existsSync(path.join(a, 'keep.txt')));
+  assert.ok(!fs.existsSync(path.join(a, '.claude.json')) && !fs.existsSync(path.join(a, '.claude.json.backup.5')) && !fs.existsSync(path.join(a, 'backups')));
+});
+
+test('nested repo .git dirs keep build-named folders while build dirs outside .git are skipped', async () => {
+  const s = setup();
+  w(path.join(s.proj, 'vendor', 'inner', '.git', 'refs', 'heads', 'build', 'feat'), 'h');
+  w(path.join(s.proj, 'vendor', 'inner', 'build', 'o.js'), 'o');
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const f = path.join(dest(s.home), 'files', 'p1', 'vendor', 'inner');
+  assert.ok(fs.existsSync(path.join(f, '.git', 'refs', 'heads', 'build', 'feat')));
+  assert.ok(!fs.existsSync(path.join(f, 'build')));
+});
+
+test('encodePath hashes the NFC string consistently (NFD and NFC input agree)', () => {
+  const nfc = '/' + 'é'.repeat(250), nfd = nfc.normalize('NFD');
+  assert.equal(CB.encodePath(nfd), CB.encodePath(nfc));
+});
+
+test('an interrupted run keeps unreached projects from the previous backup.json', async () => {
+  const s = setup();
+  const proj2 = path.join(tmp(), 'Beta'); w(path.join(proj2, 'b.txt'), 'b');
+  s.state.projects.push({ id: 'p2', dir: proj2, name: 'Beta' });
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  // second run dies while syncing the first project
+  const dying = (c, a, o) => (c === 'rsync' ? Promise.reject(new Error('killed')) : exec(c, a, o));
+  await CB.backupNow({ home: s.home, state: s.state, exec: dying, machine: 'm1' });
+  const doc = readDoc(s.home);
+  assert.deepEqual(doc.projects.map((p) => p.id).sort(), ['p1', 'p2']);
+  // a run that throws before reaching p2 (hard stop) still leaves p2 listed
+  let n = 0;
+  const stop = (c, a, o) => { if (c === 'rsync' && ++n === 2) throw new Error('hard stop'); return exec(c, a, o); };
+  await CB.backupNow({ home: s.home, state: s.state, exec: stop, machine: 'm1' }).catch(() => {});
+  assert.ok(readDoc(s.home).projects.some((p) => p.id === 'p2'));
+});
+
+test('a missing source folder keeps the previous entry and flags', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  fs.rmSync(s.proj, { recursive: true, force: true });
+  const r = await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  assert.equal(r.problems.length, 1);
+  const p = readDoc(s.home).projects.find((x) => x.id === 'p1');
+  assert.equal(p.complete, true); assert.equal(p.hasFiles, true);
+  assert.ok(fs.existsSync(path.join(dest(s.home), 'files', 'p1', '.env')));
+});
+
+test('restore of an incomplete project falls back to git clone', async () => {
+  const s = setup();
+  const bare = path.join(tmp(), 'origin.git');
+  execFileSync('git', ['clone', '-q', '--bare', s.proj, bare]);
+  git(s.proj, 'remote', 'add', 'origin', bare);
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const doc = readDoc(s.home); doc.projects[0].complete = false;
+  fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
+  const base = tmp();
+  const res = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
+  assert.equal(res.results[0].status, 'cloned');
+  assert.ok(fs.existsSync(path.join(base, 'Alpha', 'a.txt')));
+});
+
+test('concurrent backupNow calls share one in-flight run', async () => {
+  const s = setup();
+  let rsyncs = 0;
+  const counting = (c, a, o) => { if (c === 'rsync') rsyncs++; return exec(c, a, o); };
+  const [a, b] = [CB.backupNow({ home: s.home, state: s.state, exec: counting, machine: 'm1' }), CB.backupNow({ home: s.home, state: s.state, exec: counting, machine: 'm1' })];
+  assert.equal(a, b);
+  await a;
+  const once = rsyncs;
+  await CB.backupNow({ home: s.home, state: s.state, exec: counting, machine: 'm1' });   // a later call starts a fresh run
+  assert.equal(rsyncs, once * 2);
+});
+
+test('remaining iCloud stubs throw not-downloaded; brctl gets a timeout; stub scan is async', async () => {
+  const s = setup();
+  w(path.join(dest(s.home), 'files', 'p1', '.big.bin.icloud'), 'stub');
+  const opts = [];
+  const spy = (c, a, o) => { if (c === 'brctl') opts.push(o); return exec(c, a, o); };
+  await assert.rejects(() => CB.backupNow({ home: s.home, state: s.state, exec: spy, machine: 'm1', timeoutMs: 100 }), (e) => e.code === 'not-downloaded');
+  assert.ok(opts.length === 1 && opts[0].timeout > 0);
+  await assert.rejects(() => CB.restore({ home: s.home, machine: 'm1', ids: [], baseDir: tmp(), exec: spy, timeoutMs: 100 }), (e) => e.code === 'not-downloaded');
+  const l = await CB.listBackups({ home: s.home, exec: spy, timeoutMs: 100 });   // listing tolerates stubs
+  assert.ok(Array.isArray(l));
+});

@@ -29,9 +29,9 @@ export function icloudSection({ h, t, api, modal }) {
       h('div', { class: 'sb-hint' }, `${b.machine} — ${when(b.at)}`),
       b.notDownloaded ? h('div', { class: 'sb-hint' }, t('icloud.notDownloaded')) : null,
       ...b.projects.map((p) => {
-        const box = h('input', { type: 'checkbox', disabled: !p.complete });
+        const box = h('input', { type: 'checkbox', disabled: !p.complete && !p.remote });
         picks.push({ machine: b.machine, id: p.id, box });
-        return h('label', { class: 'sb-check' }, box, ' ', p.name, ' ', h('span', { class: 'sb-hint' }, !p.complete ? t('icloud.s_incomplete') : p.hasFiles || p.remote ? '' : t('icloud.manual')));
+        return h('label', { class: 'sb-check' }, box, ' ', p.name, ' ', h('span', { class: 'sb-hint' }, !p.complete && !p.remote ? t('icloud.s_incomplete') : p.hasFiles || p.remote ? '' : t('icloud.manual')));
       })));
     const go = h('button', { class: 'sb-btn primary', onclick: async () => {
       const chosen = picks.filter((x) => x.box.checked);
@@ -41,7 +41,7 @@ export function icloudSection({ h, t, api, modal }) {
       const r = await api.restore(machine, chosen.filter((x) => x.machine === machine).map((x) => x.id));
       go.disabled = false;
       if (!r.ok) { if (r.code !== 'cancelled') out.textContent = errText(r); return; }
-      out.textContent = r.results.map((x) => `${x.name}: ${t('icloud.s_' + x.status)}${x.error ? ` (${x.error})` : ''}`).join('\n');
+      out.textContent = r.results.map((x) => `${x.name}: ${t(`icloud.s_${x.status}`)}${x.error ? ` (${x.error})` : ''}`).join('\n');
       out.style.whiteSpace = 'pre-line';
     } }, t('icloud.restoreSelected'));
     modal.open(t('icloud.restoreTitle'), [...body, out], [go, h('button', { class: 'sb-btn', onclick: () => modal.close() }, t('sidebar.close'))]);
