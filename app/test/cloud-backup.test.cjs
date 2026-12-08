@@ -538,10 +538,31 @@ test('projects of an account that failed to restore get no sessions now and are 
   assert.ok(!fs.existsSync(path.join(accountsDir, accId)));
   // retry once the account archive is good again: the project exists, only the sessions are placed
   fs.writeFileSync(archive, goodAccount);
-  const r2 = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
+  const pendingSessions = [{ dir: res.dir, backupId: 'p1', accountId: accId }];
+  const r2 = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir, pendingSessions });
   const res2 = r2.results.find((x) => x.id === 'p1');
   assert.equal(res2.status, 'exists'); assert.ok(res2.sessions >= 1); assert.equal(res2.accountId, accId);
   assert.ok(fs.existsSync(path.join(accountsDir, accId, 'projects', CB.encodePath(path.join(base, 'Alpha')))));
+  // the main process saves the accountId and clears the pending record
+  const first = CB.settleSessions([{ dir: res.dir, accountId: 'default' }], r.results, []);
+  assert.deepEqual(first.pending, [{ dir: res.dir, backupId: 'p1', accountId: accId }]);
+  const second = CB.settleSessions(first.projects, r2.results, first.pending);
+  assert.equal(second.projects[0].accountId, accId); assert.deepEqual(second.pending, []);
+});
+
+test('the session retry only touches the project recorded as pending, never an unrelated folder with the same name', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const accId = readDoc(s.home).projects[0].accountId;
+  const base = tmp(), accountsDir = tmp();
+  w(path.join(base, 'Alpha', 'mine.txt'), 'unrelated');   // an existing, unrelated folder named like the backed-up project
+  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
+  const res = r.results.find((x) => x.id === 'p1');
+  assert.equal(res.status, 'exists'); assert.ok(!res.sessions);
+  assert.ok(!fs.existsSync(path.join(accountsDir, accId, 'projects', CB.encodePath(path.join(base, 'Alpha')))));
+  const other = [{ dir: path.join(base, 'Alpha'), backupId: 'someone-else', accountId: accId }];
+  const r2 = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir, pendingSessions: other });
+  assert.ok(!r2.results.find((x) => x.id === 'p1').sessions);
 });
 
 test('verifyArchive rejects links that point outside the root and keeps relative links that stay inside', async () => {
@@ -560,4 +581,19 @@ test('verifyArchive rejects links that point outside the root and keeps relative
   assert.equal(await CB.verifyArchive(upSym), false);
   assert.equal(await CB.verifyArchive(upSymTop), false);
   assert.equal(await CB.verifyArchive(absSym, { safe: false }), true);
+});
+
+test('verifyArchive parses symlink listings under a non-English locale', () => {
+  const src = tmp(); w(path.join(src, 'a.txt'), 'x'); fs.symlinkSync('a.txt', path.join(src, 'l'));
+  const out = path.join(tmp(), 'tr.tar.gz');
+  execFileSync('/usr/bin/tar', ['-czf', out, '-C', src, '.']);
+  const code = `require(${JSON.stringify(path.join(__dirname, '..', 'src', 'cloud-backup.js'))}).verifyArchive(${JSON.stringify(out)}).then((ok) => process.exit(ok ? 0 : 3))`;
+  execFileSync(process.execPath, ['-e', code], { env: { ...process.env, LANG: 'tr_TR.UTF-8', LC_ALL: 'tr_TR.UTF-8' } });   // throws on a non-zero exit
+});
+
+test('verifyArchive rejects a symlink whose target hides an escape behind a second arrow', async () => {
+  const src = tmp(); fs.symlinkSync('../x -> y', path.join(src, 'l'));
+  const out = path.join(tmp(), 'arrow.tar.gz');
+  execFileSync('/usr/bin/tar', ['-czf', out, '-C', src, '.']);
+  assert.equal(await CB.verifyArchive(out), false);
 });

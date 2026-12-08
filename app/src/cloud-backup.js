@@ -104,7 +104,7 @@ async function sync(exec, src, dest, rules = [], del = true) {
 }
 
 const TAR = '/usr/bin/tar';
-const TAR_ENV = { ...process.env, COPYFILE_DISABLE: '1' };   // no AppleDouble ._ files in archives
+const TAR_ENV = { ...process.env, COPYFILE_DISABLE: '1', LC_ALL: 'C' };   // no AppleDouble ._ files in archives; the C locale keeps `tar -tv` dates in one parseable form
 /** Skip rule for project folders: regenerable directories anywhere (never inside .git, which is archived whole). */
 const skipProject = (_rel, name, isDir) => isDir && EXCLUDE_DIRS.includes(name);
 /** Skip rule for account config dirs: logins, token files, rotating backups and the per-project transcripts. */
@@ -173,7 +173,7 @@ async function makeArchive(exec, src, out, list) {
 /** Runs `tar <args> file`, feeding each output line to `onLine`; resolves true when tar exits 0. */
 function tarLines(args, file, onLine) {
   return new Promise((resolve) => {
-    const c = spawn(TAR, [...args, file], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const c = spawn(TAR, [...args, file], { stdio: ['ignore', 'pipe', 'ignore'], env: TAR_ENV });
     let rest = '';
     c.stdout.on('data', (d) => { const parts = (rest + d).split('\n'); rest = parts.pop() || ''; parts.forEach(onLine); });
     c.on('error', () => resolve(false));
@@ -187,6 +187,7 @@ function unsafeLink(line) {
   const m = LINK_LINE.exec(line);
   if (!m) return true;
   const sep = m[1] === 'l' ? ' -> ' : ' link to ';
+  if (m[2].split(sep).length > 2) return true;   // a name or target containing the separator is ambiguous: refuse it
   const at = m[1] === 'l' ? m[2].lastIndexOf(sep) : m[2].indexOf(sep);
   if (at < 0) return true;
   const name = m[2].slice(0, at), target = m[2].slice(at + sep.length);
@@ -399,10 +400,10 @@ async function rewriteCwd(dir, oldDir, newDir) {
  * per-file mirror format (`files/<id>/`) is still read. Never overwrites an existing folder. Account config dirs come back
  * under `accountsDir/<id>` without logins (needsSignIn). Sessions go to the target account's config dir with the folder
  * path re-encoded and `cwd` rewritten.
- * @param {{ home?: string, machine: string, ids: string[], baseDir: string, exec?: any, existingDirs?: string[], existingAccounts?: any[], accountsDir?: string, newId?: () => string, onProgress?: any, timeoutMs?: number }} o
+ * @param {{ home?: string, machine: string, ids: string[], baseDir: string, exec?: any, existingDirs?: string[], existingAccounts?: any[], pendingSessions?: { dir: string, backupId: string, accountId?: string }[], accountsDir?: string, newId?: () => string, onProgress?: any, timeoutMs?: number }} o
  * @returns {Promise<{ results: any[], projects: any[], accounts: any[] }>}
  */
-async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defaultExec, existingDirs = [], existingAccounts = [], accountsDir = path.join(home, '.agent-office-accounts'), newId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, onProgress, timeoutMs }) {
+async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defaultExec, existingDirs = [], existingAccounts = [], pendingSessions = [], accountsDir = path.join(home, '.agent-office-accounts'), newId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, onProgress, timeoutMs }) {
   requireCloud(home);
   const dir = path.join(backupsRoot(home), machine);
   const need = (p) => ensureDownloaded(p, { exec, onProgress, timeoutMs: timeoutMs ?? DOWNLOAD_TIMEOUT_MS });
@@ -422,6 +423,8 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
   const results = [];
   const projects = [];
   const known = new Set(existingDirs);
+  /** Only a project that an earlier restore left without sessions (recorded dir + backup id) may get them now, never another folder with the same name. */
+  const retryable = (p, target) => pendingSessions.some((x) => x && x.dir === target && x.backupId === p.id);
   const chosen = doc.projects.filter((x) => ids.includes(x.id));
   const msg = (e) => String((e && e.message) || e).slice(0, 300);
   const folderOf = (p) => p.folderName || p.name;
@@ -448,7 +451,7 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
     if (!safeName(p.id) || !safeName(folderOf(p))) continue;   // reported as failed below
     const target = path.join(baseDir, folderOf(p));
     if (known.has(target) || fs.existsSync(target)) {   // reported as exists; only sessions that a failed account left behind may still need placing
-      if (p.accountId && !failedAccounts.has(p.accountId) && !fs.existsSync(sessionsDir(p, target))) { try { await fetchItem('sessions', p.id); } catch (e) { downloadError.set(p.id, msg(e)); } }
+      if (p.accountId && retryable(p, target) && !failedAccounts.has(p.accountId) && !fs.existsSync(sessionsDir(p, target))) { try { await fetchItem('sessions', p.id); } catch (e) { downloadError.set(p.id, msg(e)); } }
       continue;
     }
     try {
@@ -477,7 +480,7 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
     if (known.has(target) || fs.existsSync(target)) {
       let placed = 0;
       try {   // retry: the account now exists but the sessions were never placed
-        const l = p.accountId && !failedAccounts.has(p.accountId) && !downloadError.has(p.id) ? locate(dir, 'sessions', p.id) : null;
+        const l = p.accountId && retryable(p, target) && !failedAccounts.has(p.accountId) && !downloadError.has(p.id) ? locate(dir, 'sessions', p.id) : null;
         const to = l ? sessionsDir(p, target) : '';
         if (l && !fs.existsSync(to) && (!l.archive || (fs.existsSync(l.archive) && await verifyArchive(l.archive)))) {
           await place(l, to, (tmp) => rewriteCwd(tmp, p.dir, target));
@@ -520,4 +523,22 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
   return { results, projects, accounts };
 }
 
-module.exports = { verifyArchive, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };
+/**
+ * Keeps the retry bookkeeping of restore results: projects restored without sessions are recorded as pending; a retry that placed the
+ * sessions links the project to its account and clears the record. Pure: returns new `projects` and `pending` lists.
+ * @param {any[]} projects @param {any[]} results @param {{ dir: string, backupId: string, accountId?: string }[]} pending
+ */
+function settleSessions(projects, results, pending) {
+  let next = pending.slice();
+  let list = projects;
+  for (const r of results) {
+    if (r.sessionsPending && r.dir) next = [...next.filter((x) => x.dir !== r.dir), { dir: r.dir, backupId: r.id, accountId: r.accountId }];
+    else if (r.status === 'exists' && r.accountId && r.sessions > 0 && next.some((x) => x.dir === r.dir && x.backupId === r.id)) {
+      list = list.map((p) => (p.dir === r.dir ? { ...p, accountId: r.accountId } : p));
+      next = next.filter((x) => x.dir !== r.dir);
+    }
+  }
+  return { projects: list, pending: next };
+}
+
+module.exports = { settleSessions, verifyArchive, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };
