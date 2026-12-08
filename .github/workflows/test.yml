@@ -145,14 +145,14 @@ jobs:
           if-no-files-found: error
 
   # Remote desktop input addon (native/rd-input, N-API): built and verified on every target the app ships for. The mac
-  # x64 addon is cross-built on the arm64 runner (clang -arch), so its header is checked instead of loading it.
+  # x64 addon is cross-built inside the arm64 darwin job (clang -arch) after the arm64 tests have run (both builds write
+  # the same file), so its header is checked instead of loading it. No separate x64 runner is needed.
   rd-input:
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: macos-latest, platform: darwin, arch: arm64 }
-          - { os: macos-latest, platform: darwin, arch: x64 }
           - { os: windows-latest, platform: win32, arch: x64 }
     runs-on: ${{ matrix.os }}
     defaults:
@@ -175,6 +175,16 @@ jobs:
       - name: Remote desktop tests with the real addon
         working-directory: app
         run: node --test test/rd-*.test.cjs
+      - name: Cross-build rd_input.node for darwin x64
+        if: matrix.platform == 'darwin'
+        working-directory: app
+        run: node scripts/rd-input-build.cjs x64
+      - name: Verify the darwin x64 rd_input.node header
+        if: matrix.platform == 'darwin'
+        working-directory: app
+        run: |
+          node scripts/rd-input-verify.cjs darwin x64
+          lipo -archs native/rd-input/build/Release/rd_input.node
 
   # Windows installer (NSIS, x64; not code-signed). node-pty ships a win32-x64 prebuild (ConPTY), so nothing has to
   # compile. npm install, not npm ci: the lock file was made on macOS (see linux-build). Besides the build: the
