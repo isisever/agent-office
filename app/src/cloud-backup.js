@@ -67,7 +67,7 @@ function scrub(v) {
 
 /** @type {(cmd: any, args: any, opts: any) => Promise<any>} */
 function defaultExec(cmd, args, opts) {
-  return new Promise((resolve, reject) => execFile(cmd, args, { ...opts, maxBuffer: 8 * 1024 * 1024 }, (e, stdout, stderr) => (e ? reject(Object.assign(new Error(String(stderr || e.message)), { code: e.code })) : resolve({ stdout: String(stdout) }))));
+  return new Promise((resolve, reject) => execFile(cmd, args, { ...opts, maxBuffer: 8 * 1024 * 1024 }, (e, stdout, stderr) => (e ? reject(Object.assign(new Error(String(stderr || e.message)), { code: e.code, signal: e.signal })) : resolve({ stdout: String(stdout) }))));
 }
 
 /** Files iCloud has not downloaded yet appear as `.<name>.icloud` stubs. Async; returns at the first stub found. */
@@ -141,8 +141,9 @@ async function walkTree(root, skip) {
   return { list, newest, newestC, count: list.length };
 }
 
-/** True when tar failed only because some files disappeared while it ran (stderr has only "Cannot stat" / "No such file" lines). */
+/** True when tar exited with exactly code 1 (not killed) and only because some files disappeared (stderr has only "Cannot stat" / "No such file" lines). */
 function vanishedOnly(e) {
+  if (!e || e.code !== 1 || e.signal) return false;
   const lines = String((e && e.message) || '').split('\n').map((x) => x.trim()).filter(Boolean);
   return lines.length > 0 && lines.every((l) => /Cannot stat|No such file/.test(l) || /Error exit delayed from previous errors/.test(l)) && lines.some((l) => /Cannot stat|No such file/.test(l));
 }
@@ -163,21 +164,48 @@ async function makeArchive(exec, src, out, list) {
     await exec(TAR, ['-czf', tmp, '-C', src, '--no-recursion', '--null', '-T', listFile], { env: TAR_ENV });
     await fs.promises.rename(tmp, out);
   } catch (e) {
-    if (vanishedOnly(e) && fs.existsSync(tmp)) { await fs.promises.rename(tmp, out); return; }   // files that vanished mid-run (lock files, temp files) are routine
+    // files that vanished mid-run (lock files, temp files) are routine; but the archive must still be readable end to end before it replaces the last good one
+    if (vanishedOnly(e) && fs.existsSync(tmp) && await verifyArchive(tmp, { safe: false })) { await fs.promises.rename(tmp, out); return; }
     await fs.promises.rm(tmp, { force: true }); throw e;
   } finally { await fs.promises.rm(scratch, { recursive: true, force: true }); }
 }
 
-/** True when `tar -tzf` can read the whole archive and no entry is absolute or climbs out with `..` (async child, output streamed). */
-function verifyArchive(file) {
+/** Runs `tar <args> file`, feeding each output line to `onLine`; resolves true when tar exits 0. */
+function tarLines(args, file, onLine) {
   return new Promise((resolve) => {
-    const c = spawn(TAR, ['-tzf', file], { stdio: ['ignore', 'pipe', 'ignore'] });
-    let unsafe = false, rest = '';
-    const check = (name) => { if (name.startsWith('/') || name.split('/').includes('..')) unsafe = true; };
-    c.stdout.on('data', (d) => { const parts = (rest + d).split('\n'); rest = parts.pop() || ''; parts.forEach(check); });
+    const c = spawn(TAR, [...args, file], { stdio: ['ignore', 'pipe', 'ignore'] });
+    let rest = '';
+    c.stdout.on('data', (d) => { const parts = (rest + d).split('\n'); rest = parts.pop() || ''; parts.forEach(onLine); });
     c.on('error', () => resolve(false));
-    c.on('close', (code) => { check(rest); resolve(code === 0 && !unsafe); });
+    c.on('close', (code) => { onLine(rest); resolve(code === 0); });
   });
+}
+const LINK_LINE = /^([lh])\S*\s+\d+\s+\S+\s+\S+\s+\d+\s+\w{3}\s+\d+\s+(?:\d{2}:\d{2}|\d{4})\s+(.*)$/;
+/** True when a `tar -tv` link line is unsafe: an absolute target, or a target that climbs out of the extraction root. Unparseable link lines count as unsafe. */
+function unsafeLink(line) {
+  if (line[0] !== 'l' && line[0] !== 'h') return false;
+  const m = LINK_LINE.exec(line);
+  if (!m) return true;
+  const sep = m[1] === 'l' ? ' -> ' : ' link to ';
+  const at = m[1] === 'l' ? m[2].lastIndexOf(sep) : m[2].indexOf(sep);
+  if (at < 0) return true;
+  const name = m[2].slice(0, at), target = m[2].slice(at + sep.length);
+  if (target.startsWith('/')) return true;
+  const resolved = path.posix.normalize(m[1] === 'l' ? path.posix.join(path.posix.dirname(name), target) : target);
+  return resolved === '..' || resolved.startsWith('../');
+}
+
+/**
+ * True when `tar -tzf` can read the whole archive. Unless `safe` is false it also rejects absolute or `..` entry names and
+ * hardlink/symlink entries whose target is absolute or climbs out of the root (a relative link that stays inside is fine).
+ */
+async function verifyArchive(file, { safe = true } = {}) {
+  let unsafe = false;
+  const names = await tarLines(['-tzf'], file, (n) => { if (safe && (n.startsWith('/') || n.split('/').includes('..'))) unsafe = true; });
+  if (!names || unsafe) return false;
+  if (!safe) return true;
+  const ok = await tarLines(['-tvzf'], file, (l) => { if (unsafeLink(l)) unsafe = true; });
+  return ok && !unsafe;
 }
 /** A single safe path component taken from backup.json (untrusted): not empty, `.`, `..` or containing a separator. */
 const safeName = (v) => typeof v === 'string' && v !== '' && v !== '.' && v !== '..' && path.basename(v) === v;
@@ -413,11 +441,16 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
     }
     plans.push(plan);
   }
+  const failedAccounts = new Set(plans.filter((x) => x.error).map((x) => x.a.id));   // projects of these accounts get no sessions now; a retry places them
+  const sessionsDir = (p, target) => path.join(configDirOf([...existingAccounts, ...accounts, ...plans.filter((x) => !x.error).map((x) => ({ id: x.a.id, configDir: x.configDir }))], p.accountId, home), 'projects', encodePath(target));
   const downloadError = new Map();
   for (const p of chosen) {
     if (!safeName(p.id) || !safeName(folderOf(p))) continue;   // reported as failed below
     const target = path.join(baseDir, folderOf(p));
-    if (known.has(target) || fs.existsSync(target)) continue;   // reported as exists: nothing to download
+    if (known.has(target) || fs.existsSync(target)) {   // reported as exists; only sessions that a failed account left behind may still need placing
+      if (p.accountId && !failedAccounts.has(p.accountId) && !fs.existsSync(sessionsDir(p, target))) { try { await fetchItem('sessions', p.id); } catch (e) { downloadError.set(p.id, msg(e)); } }
+      continue;
+    }
     try {
       if (p.complete === true && p.hasFiles) await fetchItem('files', p.id);
       await fetchItem('sessions', p.id);
@@ -441,7 +474,19 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
     const remote = p.git && p.git.remote;
     const stored = p.complete === true && p.hasFiles ? locate(dir, 'files', p.id) : null;   // an incomplete copy is never used, but git clone can still work
     if (!stored && !remote) { results.push({ ...res, status: p.complete === true ? 'manual' : 'incomplete' }); continue; }
-    if (known.has(target) || fs.existsSync(target)) { results.push({ ...res, status: 'exists', dir: target }); continue; }
+    if (known.has(target) || fs.existsSync(target)) {
+      let placed = 0;
+      try {   // retry: the account now exists but the sessions were never placed
+        const l = p.accountId && !failedAccounts.has(p.accountId) && !downloadError.has(p.id) ? locate(dir, 'sessions', p.id) : null;
+        const to = l ? sessionsDir(p, target) : '';
+        if (l && !fs.existsSync(to) && (!l.archive || (fs.existsSync(l.archive) && await verifyArchive(l.archive)))) {
+          await place(l, to, (tmp) => rewriteCwd(tmp, p.dir, target));
+          placed = (await fs.promises.readdir(to)).filter((f) => f.endsWith('.jsonl')).length;
+        }
+      } catch (e) { res.error = msg(e).slice(0, 300); }
+      results.push({ ...res, status: 'exists', dir: target, ...(placed ? { sessions: placed, accountId: p.accountId } : {}) });
+      continue;
+    }
     if (downloadError.has(p.id)) { results.push({ ...res, status: 'failed', error: downloadError.get(p.id) }); continue; }
     let status = '';
     try {
@@ -456,8 +501,9 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
       }
     } catch (e) { results.push({ ...res, status: 'failed', error: String((e && e.message) || e).slice(0, 300) }); continue; }
     let copied = 0;
+    const pending = !!p.accountId && failedAccounts.has(p.accountId);   // the account could not be restored: leave sessions for a retry
     try {
-      const l = locate(dir, 'sessions', p.id);
+      const l = pending ? null : locate(dir, 'sessions', p.id);
       const to = path.join(configDirOf([...existingAccounts, ...accounts], p.accountId, home), 'projects', encodePath(target));
       if (l && (!l.archive || fs.existsSync(l.archive)) && !fs.existsSync(to) && (!l.archive || await verifyArchive(l.archive))) {
         await place(l, to, (tmp) => rewriteCwd(tmp, p.dir, target));
@@ -468,10 +514,10 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
       if (fs.existsSync(factsFrom) && !fs.existsSync(factsTo)) { await fs.promises.mkdir(path.dirname(factsTo), { recursive: true }); await fs.promises.copyFile(factsFrom, factsTo); }
     } catch (e) { res.error = String((e && e.message) || e).slice(0, 300); }
     known.add(target);
-    projects.push({ ...(p.settings || {}), id: newId(), dir: target, name: p.name, accountId: p.accountId });
-    results.push({ ...res, status, dir: target, sessions: copied });
+    projects.push({ ...(p.settings || {}), id: newId(), dir: target, name: p.name, ...(pending ? {} : { accountId: p.accountId }) });
+    results.push({ ...res, status, dir: target, sessions: copied, ...(pending ? { sessionsPending: true, accountId: p.accountId } : {}) });
   }
   return { results, projects, accounts };
 }
 
-module.exports = { backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };
+module.exports = { verifyArchive, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };

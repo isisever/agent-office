@@ -13,7 +13,7 @@ const w = (f, s) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.wri
 const git = (d, ...a) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8' }).trim();
 const noBrctl = async (c, a, o) => (c === 'brctl' ? { stdout: '' } : require('child_process').execFileSync(c, a, { ...o, encoding: 'utf8' }) && { stdout: '' });
 // Real exec for rsync/git; brctl is a no-op.
-const exec = (c, a, o) => new Promise((res, rej) => (c === 'brctl' ? res({ stdout: '' }) : require('child_process').execFile(c, a, { ...o, maxBuffer: 1 << 24 }, (e, so, se) => (e ? rej(new Error(se || e.message)) : res({ stdout: String(so) })))));
+const exec = (c, a, o) => new Promise((res, rej) => (c === 'brctl' ? res({ stdout: '' }) : require('child_process').execFile(c, a, { ...o, maxBuffer: 1 << 24 }, (e, so, se) => (e ? rej(Object.assign(new Error(se || e.message), { code: e.code, signal: e.signal })) : res({ stdout: String(so) })))));
 void noBrctl;
 
 /** Extracts one stored archive of a backup into a fresh temp dir and returns that dir. */
@@ -419,12 +419,12 @@ test('old per-file mirror backups are still restored and are replaced by an arch
 
 test('tar exiting only because files vanished (Cannot stat) keeps the archive; other errors do not', async () => {
   const s = setup();
-  const vanish = async (c, a, o) => { const r = await exec(c, a, o); if (c === '/usr/bin/tar') throw new Error('tar: ./.git/index.lock: Cannot stat: No such file or directory\ntar: Error exit delayed from previous errors.'); return r; };
+  const vanish = async (c, a, o) => { const r = await exec(c, a, o); if (c === '/usr/bin/tar') throw Object.assign(new Error('tar: ./.git/index.lock: Cannot stat: No such file or directory\ntar: Error exit delayed from previous errors.'), { code: 1 }); return r; };
   const r = await CB.backupNow({ home: s.home, state: s.state, exec: vanish, machine: 'm1' });
   assert.deepEqual(r.problems, []);
   assert.equal(readDoc(s.home).projects[0].complete, true);
   assert.ok(fs.existsSync(path.join(dest(s.home), 'files', 'p1.tar.gz')) && !fs.existsSync(path.join(dest(s.home), 'files', 'p1.tar.gz.tmp')));
-  const mixed = async (c, a, o) => { const r2 = await exec(c, a, o); if (c === '/usr/bin/tar') throw new Error('tar: x: Cannot stat: No such file or directory\ntar: y: Permission denied'); return r2; };
+  const mixed = async (c, a, o) => { const r2 = await exec(c, a, o); if (c === '/usr/bin/tar') throw Object.assign(new Error('tar: x: Cannot stat: No such file or directory\ntar: y: Permission denied'), { code: 1 }); return r2; };
   w(path.join(s.proj, 'changed.txt'), 'c');
   const r2 = await CB.backupNow({ home: s.home, state: s.state, exec: mixed, machine: 'm1' });
   assert.ok(r2.problems.length >= 1);
@@ -498,4 +498,66 @@ test('a hostile archive (../ and absolute entries) is never extracted outside th
   const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
   assert.equal(r.results[0].status, 'failed');
   assert.ok(!fs.existsSync(path.join(root, 'escaped.txt')) && !fs.existsSync(outside) && !fs.existsSync(path.join(base, 'Alpha')));
+});
+
+test('vanished-file tolerance needs exit code 1 and a readable archive; a killed or truncated tar never replaces the last good archive', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const good = path.join(dest(s.home), 'files', 'p1.tar.gz');
+  const goodBytes = fs.readFileSync(good);
+  const stderr = 'tar: x: Cannot stat: No such file or directory\ntar: Error exit delayed from previous errors.';
+  const variants = {
+    killed: async (c, a, o) => { await exec(c, a, o); throw Object.assign(new Error(stderr), { code: 1, signal: 'SIGKILL' }); },
+    codeTwo: async (c, a, o) => { await exec(c, a, o); throw Object.assign(new Error(stderr), { code: 2 }); },
+    truncated: async (c, a, o) => { await exec(c, a, o); const t = a[1]; fs.writeFileSync(t, fs.readFileSync(t).subarray(0, 40)); throw Object.assign(new Error(stderr), { code: 1 }); },
+  };
+  for (const [name, fake] of Object.entries(variants)) {
+    w(path.join(s.proj, `c-${name}.txt`), name);
+    const r = await CB.backupNow({ home: s.home, state: s.state, exec: (c, a, o) => (c === '/usr/bin/tar' ? fake(c, a, o) : exec(c, a, o)), machine: 'm1' });
+    assert.ok(r.problems.length >= 1, name);
+    assert.ok(fs.readFileSync(good).equals(goodBytes) && !fs.existsSync(`${good}.tmp`), name);
+  }
+});
+
+test('projects of an account that failed to restore get no sessions now and are marked for a retry that places them', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const doc = readDoc(s.home);
+  const accId = doc.projects[0].accountId;
+  assert.ok(accId, 'fixture project has an account');
+  const archive = path.join(dest(s.home), 'accounts', `${accId}.tar.gz`);
+  const goodAccount = fs.readFileSync(archive);
+  fs.writeFileSync(archive, 'garbage');
+  const base = tmp(), accountsDir = tmp();
+  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
+  assert.equal(r.accounts.length, 0);
+  assert.ok(r.results.some((x) => x.id === accId && x.status === 'failed'));
+  const res = r.results.find((x) => x.id === 'p1');
+  assert.equal(res.status, 'copied'); assert.equal(res.sessionsPending, true); assert.equal(res.sessions, 0);
+  assert.equal(r.projects[0].accountId, undefined);
+  assert.ok(!fs.existsSync(path.join(accountsDir, accId)));
+  // retry once the account archive is good again: the project exists, only the sessions are placed
+  fs.writeFileSync(archive, goodAccount);
+  const r2 = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
+  const res2 = r2.results.find((x) => x.id === 'p1');
+  assert.equal(res2.status, 'exists'); assert.ok(res2.sessions >= 1); assert.equal(res2.accountId, accId);
+  assert.ok(fs.existsSync(path.join(accountsDir, accId, 'projects', CB.encodePath(path.join(base, 'Alpha')))));
+});
+
+test('verifyArchive rejects links that point outside the root and keeps relative links that stay inside', async () => {
+  const mk = (name, setupFn) => {
+    const src = tmp(); setupFn(src);
+    const out = path.join(tmp(), `${name}.tar.gz`);
+    execFileSync('/usr/bin/tar', ['-czf', out, '-C', src, '.']);
+    return out;
+  };
+  const inside = mk('inside', (d) => { w(path.join(d, 'a.txt'), 'x'); fs.mkdirSync(path.join(d, 'sub')); fs.symlinkSync('a.txt', path.join(d, 'l1')); fs.symlinkSync('../a.txt', path.join(d, 'sub', 'l2')); fs.linkSync(path.join(d, 'a.txt'), path.join(d, 'hard.txt')); });
+  const absSym = mk('abs', (d) => fs.symlinkSync('/etc/passwd', path.join(d, 'l')));
+  const upSym = mk('up', (d) => { fs.mkdirSync(path.join(d, 'sub')); fs.symlinkSync('../../outside', path.join(d, 'sub', 'l')); });
+  const upSymTop = mk('uptop', (d) => fs.symlinkSync('../outside', path.join(d, 'l')));
+  assert.equal(await CB.verifyArchive(inside), true);
+  assert.equal(await CB.verifyArchive(absSym), false);
+  assert.equal(await CB.verifyArchive(upSym), false);
+  assert.equal(await CB.verifyArchive(upSymTop), false);
+  assert.equal(await CB.verifyArchive(absSym, { safe: false }), true);
 });
