@@ -215,7 +215,72 @@ test('remaining iCloud stubs throw not-downloaded; brctl gets a timeout; stub sc
   const spy = (c, a, o) => { if (c === 'brctl') opts.push(o); return exec(c, a, o); };
   await assert.rejects(() => CB.backupNow({ home: s.home, state: s.state, exec: spy, machine: 'm1', timeoutMs: 100 }), (e) => e.code === 'not-downloaded');
   assert.ok(opts.length === 1 && opts[0].timeout > 0);
-  await assert.rejects(() => CB.restore({ home: s.home, machine: 'm1', ids: [], baseDir: tmp(), exec: spy, timeoutMs: 100 }), (e) => e.code === 'not-downloaded');
+  w(path.join(dest(s.home), 'backup.json'), JSON.stringify({ format: 1, machine: 'm1', at: 1, accounts: [], projects: [{ id: 'p1', name: 'Alpha', folderName: 'Alpha', complete: true, hasFiles: true }] }));
+  await assert.rejects(() => CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec: spy, timeoutMs: 100 }), (e) => e.code === 'not-downloaded');
   const l = await CB.listBackups({ home: s.home, exec: spy, timeoutMs: 100 });   // listing tolerates stubs
   assert.ok(Array.isArray(l));
+});
+
+test('an interrupted run keeps hasConfig for accounts on every save', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  assert.equal(readDoc(s.home).accounts[0].hasConfig, true);
+  const seen = [];
+  const dying = (c, a, o) => { if (c === 'rsync') { seen.push(readDoc(s.home).accounts[0].hasConfig); return Promise.reject(new Error('killed')); } return exec(c, a, o); };
+  await CB.backupNow({ home: s.home, state: s.state, exec: dying, machine: 'm1' });
+  assert.ok(seen.length > 0 && seen.every((x) => x === true));
+});
+
+test('restore always creates an account config dir so the account is kept', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const doc = readDoc(s.home); doc.accounts[0].hasConfig = false;
+  fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
+  const accountsDir = path.join(tmp(), 'accts');
+  const r = await CB.restore({ home: s.home, machine: 'm1', ids: [], baseDir: tmp(), exec, accountsDir });
+  assert.equal(r.accounts[0].configDir, path.join(accountsDir, 'acc2'));
+  assert.ok(fs.statSync(r.accounts[0].configDir).isDirectory()); assert.equal(r.accounts[0].needsSignIn, true);
+  assert.equal(require('../src/accounts.js').normalizeAccounts(r.accounts).length, 2);
+});
+
+test('rsync exit 24 (files vanished) still completes the project', async () => {
+  const s = setup();
+  const vanish = async (c, a, o) => { const r = await exec(c, a, o); if (c === 'rsync') throw Object.assign(new Error('vanished'), { code: 24 }); return r; };
+  const r = await CB.backupNow({ home: s.home, state: s.state, exec: vanish, machine: 'm1' });
+  assert.deepEqual(r.problems, []);
+  assert.equal(readDoc(s.home).projects[0].complete, true);
+});
+
+test('list waits only for backup.json; restore downloads only chosen items', async () => {
+  const s = setup();
+  const p2 = path.join(tmp(), 'Beta'); w(path.join(p2, 'b.txt'), 'b');
+  s.state.projects.push({ id: 'p2', dir: p2, name: 'Beta' });
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  w(path.join(dest(s.home), 'files', 'p2', '.b.txt.icloud'), 'stub');   // belongs to the project we do not pick
+  const l = await CB.listBackups({ home: s.home, exec, timeoutMs: 100 });
+  assert.equal(l[0].projects.length, 2);
+  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec, timeoutMs: 100 });
+  assert.equal(r.results[0].status, 'copied');
+  // a stubbed backup.json is requested through brctl on its own
+  const asked = [];
+  fs.renameSync(path.join(dest(s.home), 'backup.json'), path.join(dest(s.home), '.backup.json.icloud'));
+  const brctl = (c, a, o) => { if (c === 'brctl') { asked.push(a[1]); fs.renameSync(path.join(dest(s.home), '.backup.json.icloud'), path.join(dest(s.home), 'backup.json')); return Promise.resolve({ stdout: '' }); } return exec(c, a, o); };
+  await CB.listBackups({ home: s.home, exec: brctl, timeoutMs: 2000 });
+  assert.deepEqual(asked, [path.join(dest(s.home), 'backup.json')]);
+});
+
+test('git clone rejects option-like remote or branch and passes -- before the remote', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  for (const [remote, branch] of [['--upload-pack=touch /tmp/x', 'main'], ['/ok/repo', '--evil']]) {
+    const doc = readDoc(s.home); doc.projects[0].complete = false; doc.projects[0].git = { remote, branch, dirty: false };
+    fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
+    const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec });
+    assert.equal(r.results[0].status, 'failed');
+  }
+  const doc = readDoc(s.home); doc.projects[0].complete = false; doc.projects[0].git = { remote: '/ok/repo', branch: 'main', dirty: false };
+  fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
+  let argv = null;
+  await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec: (c, a, o) => { if (c === 'git') { argv = a; return Promise.reject(new Error('no')); } return exec(c, a, o); } });
+  assert.deepEqual(argv.slice(0, 4), ['clone', '--branch', 'main', '--']);
 });

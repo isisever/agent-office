@@ -65,7 +65,7 @@ function scrub(v) {
 
 /** @type {(cmd: any, args: any, opts: any) => Promise<any>} */
 function defaultExec(cmd, args, opts) {
-  return new Promise((resolve, reject) => execFile(cmd, args, { ...opts, maxBuffer: 8 * 1024 * 1024 }, (e, stdout, stderr) => (e ? reject(new Error(String(stderr || e.message))) : resolve({ stdout: String(stdout) }))));
+  return new Promise((resolve, reject) => execFile(cmd, args, { ...opts, maxBuffer: 8 * 1024 * 1024 }, (e, stdout, stderr) => (e ? reject(Object.assign(new Error(String(stderr || e.message)), { code: e.code })) : resolve({ stdout: String(stdout) }))));
 }
 
 /** Files iCloud has not downloaded yet appear as `.<name>.icloud` stubs. Async; returns at the first stub found. */
@@ -76,24 +76,29 @@ async function hasStubs(dir) {
   for (const e of entries) if (e.isDirectory() && await hasStubs(path.join(dir, e.name))) return true;
   return false;
 }
+/** True while `p` (a file or a directory tree) still has iCloud stubs. */
+async function pending(p) {
+  if (fs.existsSync(path.join(path.dirname(p), `.${path.basename(p)}.icloud`))) return true;
+  return hasStubs(p);
+}
 /**
  * Asks iCloud to download `dir` (brctl, with a timeout) and waits until no stub files are left. Throws `not-downloaded`
  * when stubs remain after the wait, so placeholders are never copied or read as data.
  * @param {string} dir @param {any} [o]
  */
 async function ensureDownloaded(dir, { exec = defaultExec, onProgress = null, timeoutMs = DOWNLOAD_TIMEOUT_MS } = /** @type {any} */ ({})) {
-  if (!(await hasStubs(dir))) return;
+  if (!(await pending(dir))) return;
   if (onProgress) onProgress({ phase: 'downloading' });
   try { await exec('brctl', ['download', dir], { timeout: BRCTL_TIMEOUT_MS }); } catch {}
   const end = Date.now() + timeoutMs;
-  while (Date.now() < end && await hasStubs(dir)) await new Promise((r) => setTimeout(r, Math.min(500, Math.max(10, timeoutMs / 4))));
-  if (await hasStubs(dir)) throw new BackupError('not-downloaded', 'Some backup files are still in iCloud and not downloaded yet. Try again in a moment.');
+  while (Date.now() < end && await pending(dir)) await new Promise((r) => setTimeout(r, Math.min(500, Math.max(10, timeoutMs / 4))));
+  if (await pending(dir)) throw new BackupError('not-downloaded', 'Some backup files are still in iCloud and not downloaded yet. Try again in a moment.');
 }
 
-/** rsync -a src/ → dest/ (incremental). `rules` are --include/--exclude arguments; `del` removes what vanished. */
+/** rsync -a src/ → dest/ (incremental). `rules` are --include/--exclude arguments; `del` removes what vanished. Exit 24 (files vanished mid-copy) counts as success. */
 async function sync(exec, src, dest, rules = [], del = true) {
   fs.mkdirSync(dest, { recursive: true });
-  await exec('rsync', ['-a', '--no-specials', '--no-devices', ...(del ? ['--delete'] : []), ...rules, `${src}/`, `${dest}/`], {});
+  try { await exec('rsync', ['-a', '--no-specials', '--no-devices', ...(del ? ['--delete'] : []), ...rules, `${src}/`, `${dest}/`], {}); } catch (e) { if (!(e && (e.code === 24 || e.code === '24'))) throw e; }
 }
 /** Project folder rules: the whole .git first (also nested repos' .git dirs), then the regenerable directories (directories only). */
 const projectRules = () => ['--include=/.git/***', '--include=**/.git/***', ...EXCLUDE_DIRS.map((d) => `--exclude=${d}/`)];
@@ -119,7 +124,7 @@ const configDirOf = (accounts, accountId, home) => (accounts || []).find((a) => 
 
 /** The previous backup.json project entries (empty when there is none or it is unreadable). */
 function readPrevious(file) {
-  try { const d = JSON.parse(fs.readFileSync(file, 'utf8')); return d && d.format === FORMAT && Array.isArray(d.projects) ? d.projects : []; } catch { return []; }
+  try { const d = JSON.parse(fs.readFileSync(file, 'utf8')); return d && d.format === FORMAT && Array.isArray(d.projects) ? d : null; } catch { return null; }
 }
 
 /** Single in-flight backup: the daily timer and "Back up now" share one run. */
@@ -149,12 +154,14 @@ async function runBackup({ home = os.homedir(), state, exec = defaultExec, machi
   for (const f of await fs.promises.readdir(dir)) if (f.endsWith('.tmp')) await fs.promises.rm(path.join(dir, f), { recursive: true, force: true });   // stale temp files of an interrupted run
   await ensureDownloaded(dir, { exec, onProgress, timeoutMs: timeoutMs ?? DOWNLOAD_TIMEOUT_MS });
   const list = (state.projects || []).filter((x) => x && x.dir && !x.hq && !x.remote && !x.staffOwner);
-  const accounts = (state.accounts || []).map((a) => ({ id: a.id, label: a.label || a.name || a.id, configDir: a.configDir || '' }));
+  const prev = readPrevious(path.join(dir, 'backup.json'));
+  const hadConfig = new Set((prev?.accounts || []).filter((a) => a && a.hasConfig).map((a) => a.id));   // kept on every save so an interrupted run never loses it
+  const accounts = (state.accounts || []).map((a) => ({ id: a.id, label: a.label || a.name || a.id, configDir: a.configDir || '', ...(hadConfig.has(a.id) ? { hasConfig: true } : {}) }));
   const { projects: _p, accounts: _a, ...other } = state;
   const at = now();
   const file = path.join(dir, 'backup.json');
   /** @type {any[]} */
-  const entries = readPrevious(file);   // updated in place; projects not reached keep their previous entry
+  const entries = prev ? prev.projects : [];   // updated in place; projects not reached keep their previous entry
   const save = () => writeAtomic(file, JSON.stringify({ format: FORMAT, machine, at, settings: scrub(other), accounts, projects: entries }, null, 2));
   const problems = [];
   for (let i = 0; i < list.length; i++) {
@@ -196,7 +203,6 @@ async function runBackup({ home = os.homedir(), state, exec = defaultExec, machi
 async function listBackups({ home = os.homedir(), exec = defaultExec, onProgress, timeoutMs } = {}) {
   requireCloud(home);
   const root = backupsRoot(home);
-  try { await ensureDownloaded(root, { exec, onProgress, timeoutMs: timeoutMs ?? DOWNLOAD_TIMEOUT_MS }); } catch (e) { if (!(e && e.code === 'not-downloaded')) throw e; }   // undownloaded machines are listed as such below
   let names = [];
   try { names = fs.readdirSync(root); } catch {}
   const out = [];
@@ -204,6 +210,7 @@ async function listBackups({ home = os.homedir(), exec = defaultExec, onProgress
     const file = path.join(root, machine, 'backup.json');
     if (!fs.existsSync(file) && !fs.existsSync(path.join(root, machine, '.backup.json.icloud'))) continue;
     try {
+      await ensureDownloaded(file, { exec, onProgress, timeoutMs: timeoutMs ?? DOWNLOAD_TIMEOUT_MS });   // only backup.json, not the whole tree
       const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (doc.format !== FORMAT || !Array.isArray(doc.projects)) continue;
       out.push({ machine, at: doc.at || 0, projects: doc.projects.map((p) => ({ id: p.id, name: p.name, remote: p.git?.remote || '', branch: p.git?.branch || '', dirty: Boolean(p.git?.dirty), sessions: p.sessions || 0, hasFiles: Boolean(p.hasFiles), complete: p.complete === true })) });
@@ -236,17 +243,18 @@ async function rewriteCwd(dir, oldDir, newDir) {
 async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defaultExec, existingDirs = [], existingAccounts = [], accountsDir = path.join(home, '.agent-office-accounts'), newId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, onProgress, timeoutMs }) {
   requireCloud(home);
   const dir = path.join(backupsRoot(home), machine);
-  await ensureDownloaded(dir, { exec, onProgress, timeoutMs: timeoutMs ?? DOWNLOAD_TIMEOUT_MS });
+  const need = (p) => ensureDownloaded(p, { exec, onProgress, timeoutMs: timeoutMs ?? DOWNLOAD_TIMEOUT_MS });
+  await need(path.join(dir, 'backup.json'));
   let doc;
   try { doc = JSON.parse(fs.readFileSync(path.join(dir, 'backup.json'), 'utf8')); } catch { throw new BackupError('no-backup', `No usable backup found for ${machine} (it may not be downloaded from iCloud yet).`); }
   const accounts = [];
   for (const a of doc.accounts || []) {
     if (existingAccounts.some((x) => x.id === a.id)) continue;
-    let configDir = '';
     const from = path.join(dir, 'accounts', a.id);
-    if (a.hasConfig && fs.existsSync(from)) {
-      configDir = path.join(accountsDir, a.id);
-      if (!fs.existsSync(configDir)) await sync(exec, from, configDir, [], false);
+    const configDir = path.join(accountsDir, a.id);   // always a real folder, so the account is kept and shows "Sign in again"
+    if (!fs.existsSync(configDir)) {
+      fs.mkdirSync(configDir, { recursive: true });
+      if (a.hasConfig) { await need(from); if (fs.existsSync(from)) await sync(exec, from, configDir, [], false); }
     }
     accounts.push({ id: a.id, label: a.label, configDir, needsSignIn: true });
   }
@@ -256,6 +264,7 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
   const chosen = doc.projects.filter((x) => ids.includes(x.id));
   for (let i = 0; i < chosen.length; i++) {
     const p = chosen[i];
+    for (const sub of [['files', p.id], ['sessions', p.id], ['facts', `${p.id}.md`]]) await need(path.join(dir, ...sub));   // only this project's items
     if (onProgress) onProgress({ phase: 'project', i: i + 1, n: chosen.length, name: p.name });
     const target = path.join(baseDir, p.folderName || p.name);
     const res = { id: p.id, name: p.name };
@@ -273,7 +282,9 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
         status = 'copied';
       } else {
         fs.mkdirSync(baseDir, { recursive: true });
-        await exec('git', ['clone', ...(p.git.branch && p.git.branch !== 'HEAD' ? ['--branch', p.git.branch] : []), p.git.remote, target], {});
+        const branch = p.git.branch && p.git.branch !== 'HEAD' ? String(p.git.branch) : '';
+        if (String(p.git.remote).startsWith('-') || branch.startsWith('-')) throw new Error('unsafe git remote or branch in backup');   // backup.json is untrusted input
+        await exec('git', ['clone', ...(branch ? ['--branch', branch] : []), '--', p.git.remote, target], {});
         status = 'cloned';
       }
     } catch (e) { results.push({ ...res, status: 'failed', error: String((e && e.message) || e).slice(0, 300) }); continue; }

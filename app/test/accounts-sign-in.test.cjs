@@ -23,3 +23,8 @@ test('wiring: sidebar shows the badge for needsSignIn and main clears it after a
   assert.match(sb, /a\.needsSignIn && auth\.state !== 'in'/); assert.match(sb, /t\('sidebar\.signInAgain'\)/);
   assert.match(main, /A\.clearSignedIn\(state\.accounts, id, auths\.get\(id\)\.state\)/);
 });
+
+test('wiring: restore commits with accounts sent and re-checks login of restored accounts', () => {
+  const main = require('fs').readFileSync(require('path').join(__dirname, '../main.js'), 'utf8');
+  assert.match(main, /\{ accounts: true \}\);\n\s+for \(const a of r\.accounts\) checkAuth\(a\.id/);
+});

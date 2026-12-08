@@ -8851,9 +8851,8 @@ ipcMain.handle('icloud:restore', async (e, machine, ids) => {
     if (r.projects.length || r.accounts.length) {
       // accounts come back as label + config dir only (no logins): they show as signed out and sign in again
       const accounts = P.normalizeState({ accounts: [...state.accounts, ...r.accounts] }).accounts;
-      state = { ...state, accounts, projects: [...state.projects, ...P.normalizeState({ accounts, projects: r.projects }).projects] };
-      saveState();
-      broadcast();
+      commit({ ...state, accounts, projects: [...state.projects, ...P.normalizeState({ accounts, projects: r.projects }).projects] }, { accounts: true });
+      for (const a of r.accounts) checkAuth(a.id, { showChecking: true });   // the "Sign in again" badge shows right away
     }
     return { ok: true, results: r.results, accounts: r.accounts.map((a) => a.label) };
   } catch (err) { return cloudErr(err); }
