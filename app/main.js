@@ -14,6 +14,7 @@ const SF = require('./src/state-file.js');
 const SN = require('./src/session-names.js');
 const A = require('./src/accounts.js');
 const U = require('./src/usage.js');
+const PA = require('./src/phone-accounts.js');   // the accounts' quota rows a phone shows (names and numbers only)
 const EM = require('./src/effective-model.js');
 const N = require('./src/attention.js');
 const WG = require('./src/wait-gate.js');
@@ -314,7 +315,9 @@ function alertUsage(account, usage, seed = false) {
 // The default account's name and known login errors are sent in the current language.
 const accountList = () => A.withAuth(state.accounts, (id) => A.localizeAuth(auths.get(id), T), (id) => usages.get(id))
   .map((a) => (a.id === A.DEFAULT_ID ? { ...a, label: T('main.defaultAccount') } : a));
-const sendAccounts = () => send('accounts:changed', accountList());
+let ctlAccountsSink = null;
+const pushCtlAccounts = () => { try { ctlAccountsSink?.(PA.phoneAccounts(accountList())); } catch { /* best effort */ } };   // quota numbers for the paired phone
+const sendAccounts = () => { send('accounts:changed', accountList()); pushCtlAccounts(); };
 function commit(next, { accounts = false } = {}) {
   state = next;
   saveState();
@@ -4328,6 +4331,7 @@ function startLink() {
     voiceLog: VOICE_LOG,   // link-host logs a received voice send and guards its ctl-voice sender
     ctlOp,   // v3.178 ctl2: a phone sends, answers or stops
     ctlVpn: (sink) => { ctlVpnSink = sink; sink(VMFA.phoneVpnAsks(vpnBroker.open())); },
+    ctlAccounts: (sink) => { ctlAccountsSink = sink; pushCtlAccounts(); },
     ctlVpnCancel: (req) => VMFA.cancelFromPhone(vpnBroker, req),
     ctlVpnCode: (req, code) => VMFA.submitFromPhone(vpnBroker, req, code),   // a phone's code: same path as vpn:codeSubmit, never logged
     ctlAway: ({ authed, on }) => AM.handleAwayCommand(away, { authed, on }),   // a phone's away.set: only the paired controller channel passes authed

@@ -719,6 +719,11 @@ struct SettingsView: View {
           row("Name", link.paired?.name ?? "-")
           HStack { Text("Connection"); Spacer(); ConnectionBadge(state: link.state) }
         }
+        if !link.accounts.isEmpty {
+          Section {
+            ForEach(link.accounts) { AccountQuotaRow(account: $0) }
+          } header: { Text("Accounts") } footer: { Text("Remaining usage per account, as the Mac shows it.") }
+        }
         if !link.isDemo {
           Section {
             Button {
@@ -848,6 +853,45 @@ struct NeedsYouStrip: View {
       .padding(Space.m)
       .background(RoundedRectangle(cornerRadius: Radius.card).fill(Theme.card))
       .padding(.horizontal, Space.l).padding(.top, Space.s)
+    }
+  }
+}
+
+/// One account's remaining usage: the 5 hour and weekly windows with the time until each resets.
+struct AccountQuotaRow: View {
+  let account: AccountQuota
+
+  private func reset(_ at: Double?) -> String {
+    guard let at = at else { return "" }
+    let secs = Int(at / 1000 - Date().timeIntervalSince1970)
+    if secs <= 0 { return "" }
+    let h = secs / 3600, m = (secs % 3600) / 60
+    return h >= 24 ? " · resets in \(h / 24)d \(h % 24)h" : h > 0 ? " · resets in \(h)h \(m)m" : " · resets in \(max(1, m))m"
+  }
+
+  private func line(_ name: String, _ w: QuotaWindow?) -> some View {
+    Group {
+      if let w = w {
+        HStack {
+          Text(name).foregroundColor(.secondary)
+          Spacer()
+          Text("\(w.left)% left\(reset(w.resetsAt))").foregroundColor(w.left <= 5 ? .red : w.left <= 20 ? .orange : .primary)
+        }.font(.footnote)
+      }
+    }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack {
+        Text(account.label).fontWeight(.semibold)
+        Spacer()
+        if account.state == "out" { Text("Signed out").font(.footnote).foregroundColor(.secondary) }
+        else if let until = account.limitedUntil { Text("Limit reached\(reset(until))").font(.footnote).foregroundColor(.red) }
+      }
+      line("5 hours", account.fiveHour)
+      line("Week", account.week)
+      if account.fiveHour == nil && account.week == nil && account.state != "out" { Text("No reading yet").font(.footnote).foregroundColor(.secondary) }
     }
   }
 }

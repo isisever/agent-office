@@ -4462,3 +4462,7 @@ Input seam: `src/rd-input-stub.js` exports `onInputEvent(evt)` (`move|button|whe
 - The caller is the tab behind the per-tab token of its MCP config; no new env identifies it.
 - Reload-only server: boss and HQ tabs keep the full server. Every other Claude Code tab (extra tabs, desks, staff, projects without a manager, GUI chats) gets the same server with `AGENT_OFFICE_RELOAD_ONLY=1`: it lists only `office_reload_tools`, and the socket refuses any other tool for that tab's token (`unknown-tool`). Team member lines are unchanged. A staff `deny: mcp` keeps `agent-office`; mail-guard treats `mcp__agent-office__office_reload_tools` as a free tool.
 - Env `AGENT_OFFICE_RELOAD=1` is set at the tab's start when it has the server (not for team lines; deleted from the inherited env otherwise). The plugin then adds the fixed prompt section `agent-office:reload`: try ToolSearch, then office_reload_tools and end the turn; never ask the person to close or restart the session.
+
+## Phone account quota (`ctl-accounts-state`, cap `ctl2`, desktop to phone)
+
+`{ t, at, accounts: [{ id, label, state: in|out|checking|error, engine?, fiveHour?: { pct, left, resetsAt? }, week?: same, limitedUntil?, updatedAt? }] }`, at most 12 rows. Sent on hello and whenever the account list changes. Read-only; built by `src/phone-accounts.js` from an allow-list, so no token, e-mail, folder or header can cross.
