@@ -1154,7 +1154,7 @@ class Link extends EventEmitter {
       // v3.180: a repeat hello on the same connection is the phone's Office refresh: send the current view again (own 2 s pace, not queryLimiter)
       this.flushDevOut(d.pub);
       const cc = this.ctlConns.get(d.pub);
-      if (again && cc && (cc.refreshAt === undefined || this.now() - cc.refreshAt >= 2000)) { cc.refreshAt = this.now(); cc.sentJson = ''; this.flushCtl(); return; }
+      if (again && cc && (cc.refreshAt === undefined || this.now() - cc.refreshAt >= 2000)) { cc.refreshAt = this.now(); cc.sentJson = ''; this.flushCtl(); if (this.ctl2(d.pub)) this.write(conn, { t: 'ctl-accounts-state', at: this.now(), accounts: this.accountRows || [] }); return; }
       if (cc && this.ctl2(d.pub)) this.write(conn, { t: 'ctl-away-state', on: this.awayOn, at: this.now() });
       this.flushCtlAsks();   // a ctl2 phone that has just said hello gets the asks that are open now
       if (cc && this.ctl2(d.pub)) this.write(conn, { t: 'ctl-accounts-state', at: this.now(), accounts: this.accountRows || [] });   // quota numbers, no secrets

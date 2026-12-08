@@ -4465,4 +4465,4 @@ Input seam: `src/rd-input-stub.js` exports `onInputEvent(evt)` (`move|button|whe
 
 ## Phone account quota (`ctl-accounts-state`, cap `ctl2`, desktop to phone)
 
-`{ t, at, accounts: [{ id, label, state: in|out|checking|error, engine?, fiveHour?: { pct, left, resetsAt? }, week?: same, limitedUntil?, updatedAt? }] }`, at most 12 rows. Sent on hello and whenever the account list changes. Read-only; built by `src/phone-accounts.js` from an allow-list, so no token, e-mail, folder or header can cross.
+`{ t, at, accounts: [{ id, label, state: in|out|checking|error, engine?, fiveHour?: { pct, left, resetsAt? }, week?: same, limitedUntil?, updatedAt? }] }`, at most 12 rows. Sent on hello and whenever the account list changes. A window whose `resetsAt` has passed counts as 0 % used (the shaper does it on the desktop; the phone re-checks it on every redraw). A repeat hello (the phone's refresh) resends the message. Read-only; built by `src/phone-accounts.js` from an allow-list, so no token, e-mail, folder or header can cross.

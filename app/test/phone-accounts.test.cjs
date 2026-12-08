@@ -79,5 +79,9 @@ test('link sends the list on hello (ctl2 only) and on change only', () => {
   a.l.setAccounts(rows);
   assert.equal(n(a.sent), 2);
   assert.ok(!JSON.stringify(a.sent).includes(SECRET));
+  // a repeat hello (the phone's refresh, after the 2 s pace) resends the list
+  a.l.now = () => 5000;
+  a.l.handleCtl(a.l.ctlConns.get(pub).conn, a.l.devices[0], { t: 'hello', v: 2, caps: ['ctl', 'sess', 'ctl2'] });
+  assert.equal(n(a.sent), 3);
   assert.equal(n(mk(['ctl', 'sess']).sent), 0);
 });
