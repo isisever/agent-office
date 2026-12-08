@@ -114,12 +114,12 @@ const skipAccount = (rel, name) => name === '.credentials.json' || name.startsWi
  * Async walk of a folder (lstat, symlinks not followed). Returns the relative entries to archive (files, symlinks and
  * directories, `.` first), the newest mtime and the entry count. `skip(rel, name, isDir)` drops entries (not inside .git).
  * @param {string} root @param {(rel: string, name: string, isDir: boolean) => boolean} skip
- * @returns {Promise<{ list: string[], newest: number, count: number }>}
+ * @returns {Promise<{ list: string[], newest: number, newestC: number, count: number }>}
  */
 async function walkTree(root, skip) {
   const list = ['.'];
-  let newest = 0;
-  try { newest = (await fs.promises.lstat(root)).mtimeMs; } catch {}
+  let newest = 0, newestC = 0;
+  try { const r = await fs.promises.lstat(root); newest = r.mtimeMs; newestC = r.ctimeMs; } catch {}
   /** @param {string} rel @param {boolean} inGit */
   const visit = async (rel, inGit) => {
     let entries = [];
@@ -132,12 +132,19 @@ async function walkTree(root, skip) {
       try { st = await fs.promises.lstat(path.join(root, r)); } catch { continue; }
       if (!st.isFile() && !st.isSymbolicLink() && !st.isDirectory()) continue;   // sockets, fifos, devices
       if (st.mtimeMs > newest) newest = st.mtimeMs;
+      if (st.ctimeMs > newestC) newestC = st.ctimeMs;
       list.push(r);
       if (st.isDirectory()) await visit(r, inGit || e.name === '.git');
     }
   };
   await visit('', false);
-  return { list, newest, count: list.length };
+  return { list, newest, newestC, count: list.length };
+}
+
+/** True when tar failed only because some files disappeared while it ran (stderr has only "Cannot stat" / "No such file" lines). */
+function vanishedOnly(e) {
+  const lines = String((e && e.message) || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  return lines.length > 0 && lines.every((l) => /Cannot stat|No such file/.test(l) || /Error exit delayed from previous errors/.test(l)) && lines.some((l) => /Cannot stat|No such file/.test(l));
 }
 
 /**
@@ -155,17 +162,25 @@ async function makeArchive(exec, src, out, list) {
     await fs.promises.rm(tmp, { force: true });
     await exec(TAR, ['-czf', tmp, '-C', src, '--no-recursion', '--null', '-T', listFile], { env: TAR_ENV });
     await fs.promises.rename(tmp, out);
-  } catch (e) { await fs.promises.rm(tmp, { force: true }); throw e; } finally { await fs.promises.rm(scratch, { recursive: true, force: true }); }
+  } catch (e) {
+    if (vanishedOnly(e) && fs.existsSync(tmp)) { await fs.promises.rename(tmp, out); return; }   // files that vanished mid-run (lock files, temp files) are routine
+    await fs.promises.rm(tmp, { force: true }); throw e;
+  } finally { await fs.promises.rm(scratch, { recursive: true, force: true }); }
 }
 
-/** True when `tar -tzf` can read the whole archive (async child, output discarded). */
+/** True when `tar -tzf` can read the whole archive and no entry is absolute or climbs out with `..` (async child, output streamed). */
 function verifyArchive(file) {
   return new Promise((resolve) => {
-    const c = spawn(TAR, ['-tzf', file], { stdio: ['ignore', 'ignore', 'ignore'] });
+    const c = spawn(TAR, ['-tzf', file], { stdio: ['ignore', 'pipe', 'ignore'] });
+    let unsafe = false, rest = '';
+    const check = (name) => { if (name.startsWith('/') || name.split('/').includes('..')) unsafe = true; };
+    c.stdout.on('data', (d) => { const parts = (rest + d).split('\n'); rest = parts.pop() || ''; parts.forEach(check); });
     c.on('error', () => resolve(false));
-    c.on('close', (code) => resolve(code === 0));
+    c.on('close', (code) => { check(rest); resolve(code === 0 && !unsafe); });
   });
 }
+/** A single safe path component taken from backup.json (untrusted): not empty, `.`, `..` or containing a separator. */
+const safeName = (v) => typeof v === 'string' && v !== '' && v !== '.' && v !== '..' && path.basename(v) === v;
 
 /** Extracts an archive into a fresh temp dir next to `target`, then renames it into place (never overwrites `target`). */
 async function extractTo(exec, archive, target, after) {
@@ -272,36 +287,38 @@ async function runBackup({ home = os.homedir(), state, exec = defaultExec, machi
       if (at0 < 0) { entries.push({ ...d, hasFiles: false, complete: false, error: msg }); save(); }
       continue;
     }
-    d.hasFiles = false; d.complete = false;
+    // The previous flags stay until the new archive is renamed into place, so an interrupted or failed run leaves the last good archive restorable.
+    Object.assign(d, old ? { hasFiles: old.hasFiles === true, complete: old.complete === true, ...(old.fp ? { fp: old.fp } : {}), ...(old.sfp ? { sfp: old.sfp } : {}), ...(old.sessions ? { sessions: old.sessions } : {}) } : { hasFiles: false, complete: false });
     if (at0 >= 0) entries[at0] = d; else entries.push(d);
     try {
-      save();   // in progress: restore ignores the copy until the archive below is in place
       const tree = await walkTree(p.dir, skipProject);
       const head = await git(exec, p.dir, ['rev-parse', 'HEAD']);
       const status = await git(exec, p.dir, ['status', '--porcelain']);
-      const fp = crypto.createHash('sha1').update(`${head}\n${status}\n${tree.newest}\n${tree.count}`).digest('hex');
+      const fp = crypto.createHash('sha1').update(`${head}\n${status}\n${tree.newest}\n${tree.newestC}\n${tree.count}`).digest('hex');
       if (!(old && old.complete === true && old.fp === fp && present('files', d.id))) await makeArchive(exec, p.dir, path.join(dir, 'files', `${d.id}.tar.gz`), tree.list);   // unchanged projects are skipped
       await dropMirror(dir, 'files', d.id);
       d.fp = fp; d.hasFiles = true;
+      d.complete = false;   // sessions and facts below finish this project
       const sess = path.join(configDirOf(state.accounts, p.accountId, home), 'projects', encodePath(p.dir));
       if (fs.existsSync(sess)) {
         const st = await walkTree(sess, () => false);
-        const sfp = `${st.newest}:${st.count}`;
+        const sfp = `${st.newest}:${st.newestC}:${st.count}`;
         if (!(old && old.sfp === sfp && present('sessions', d.id))) await makeArchive(exec, sess, path.join(dir, 'sessions', `${d.id}.tar.gz`), st.list);
         await dropMirror(dir, 'sessions', d.id);
         d.sfp = sfp;
-        d.sessions = fs.readdirSync(sess).filter((f) => f.endsWith('.jsonl')).length;
+        d.sessions = (await fs.promises.readdir(sess)).filter((f) => f.endsWith('.jsonl')).length;
       }
       const facts = path.join(home, '.claude', 'agent-office', 'facts', `${d.folderName}.md`);
-      if (fs.existsSync(facts)) { fs.mkdirSync(path.join(dir, 'facts'), { recursive: true }); fs.copyFileSync(facts, path.join(dir, 'facts', `${d.id}.md`)); }
+      if (fs.existsSync(facts)) { await fs.promises.mkdir(path.join(dir, 'facts'), { recursive: true }); await fs.promises.copyFile(facts, path.join(dir, 'facts', `${d.id}.md`)); }
       d.complete = true;
-    } catch (e) { d.error = String((e && e.message) || e).slice(0, 300); problems.push({ id: d.id, name: d.name, error: d.error }); }
+    } catch (e) { d.error = String((e && e.message) || e).slice(0, 300); problems.push({ id: d.id, name: d.name, error: d.error }); if (old) { d.complete = old.complete === true; d.hasFiles = old.hasFiles === true; if (old.fp) d.fp = old.fp; if (old.sfp) d.sfp = old.sfp; } }
+    save();
   }
   for (const a of accounts) {   // account config without logins; the default ~/.claude is not portable
     if (!a.configDir || path.resolve(a.configDir) === path.join(home, '.claude') || !fs.existsSync(a.configDir)) continue;
     try {
       const tree = await walkTree(a.configDir, skipAccount);
-      const fp = `${tree.newest}:${tree.count}`;
+      const fp = `${tree.newest}:${tree.newestC}:${tree.count}`;
       if (!(a.hasConfig && a.fp === fp && present('accounts', a.id))) await makeArchive(exec, a.configDir, path.join(dir, 'accounts', `${a.id}.tar.gz`), tree.list);
       await dropMirror(dir, 'accounts', a.id);
       a.hasConfig = true; a.fp = fp;
@@ -339,7 +356,7 @@ async function rewriteCwd(dir, oldDir, newDir) {
   if (oldDir === newDir) return;
   const esc = (s) => JSON.stringify(s).slice(1, -1);
   const re = new RegExp(`("cwd":")${esc(oldDir).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=["/])`, 'g');
-  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl'))) {
+  for (const f of (await fs.promises.readdir(dir)).filter((x) => x.endsWith('.jsonl'))) {
     const file = path.join(dir, f);
     const text = await fs.promises.readFile(file, 'utf8');
     const next = text.replace(re, (_m, a) => a + esc(newDir));
@@ -374,37 +391,53 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
     try { await sync(exec, /** @type {string} */ (l.mirror), tmp, [], false); if (after) await after(tmp); fs.renameSync(tmp, target); } catch (e) { await fs.promises.rm(tmp, { recursive: true, force: true }); throw e; }
   };
   const accounts = [];
-  for (const a of doc.accounts || []) {
-    if (existingAccounts.some((x) => x.id === a.id)) continue;
-    const configDir = path.join(accountsDir, a.id);   // always a real folder, so the account is kept and shows "Sign in again"
-    if (!fs.existsSync(configDir)) {   // download and copy first: a failure must not leave an empty folder that later retries skip
-      if (a.hasConfig) await fetchItem('accounts', a.id);
-      const l = a.hasConfig ? locate(dir, 'accounts', a.id) : null;
-      if (l && (!l.archive || fs.existsSync(l.archive))) await place(l, configDir);
-      else fs.mkdirSync(configDir, { recursive: true });
-    }
-    accounts.push({ id: a.id, label: a.label, configDir, needsSignIn: true });
-  }
   const results = [];
   const projects = [];
   const known = new Set(existingDirs);
   const chosen = doc.projects.filter((x) => ids.includes(x.id));
-  // Phase 1, before anything is written: download only what will actually be used. A download problem fails that project only.
+  const msg = (e) => String((e && e.message) || e).slice(0, 300);
+  const folderOf = (p) => p.folderName || p.name;
+  // Phase 1, before anything is written: download and verify only what will actually be used. A problem fails that item only.
+  const plans = [];   // accounts to restore
+  for (const a of doc.accounts || []) {
+    if (existingAccounts.some((x) => x.id === a.id)) continue;
+    if (!safeName(a.id)) { results.push({ id: String(a.id), name: String(a.label || a.id), status: 'failed', error: 'unsafe account id in backup' }); continue; }
+    const configDir = path.join(accountsDir, a.id);   // always a real folder, so the account is kept and shows "Sign in again"
+    const plan = { a, configDir, l: null, error: '' };
+    if (!fs.existsSync(configDir) && a.hasConfig) {
+      try {
+        await fetchItem('accounts', a.id);
+        plan.l = locate(dir, 'accounts', a.id);
+        if (plan.l && plan.l.archive && (!fs.existsSync(plan.l.archive) || !(await verifyArchive(plan.l.archive)))) throw new Error('account archive is missing or corrupt');
+      } catch (e) { plan.error = msg(e); }
+    }
+    plans.push(plan);
+  }
   const downloadError = new Map();
   for (const p of chosen) {
-    const target = path.join(baseDir, p.folderName || p.name);
+    if (!safeName(p.id) || !safeName(folderOf(p))) continue;   // reported as failed below
+    const target = path.join(baseDir, folderOf(p));
     if (known.has(target) || fs.existsSync(target)) continue;   // reported as exists: nothing to download
     try {
       if (p.complete === true && p.hasFiles) await fetchItem('files', p.id);
       await fetchItem('sessions', p.id);
       await need(path.join(dir, 'facts', `${p.id}.md`));
-    } catch (e) { downloadError.set(p.id, String((e && e.message) || e).slice(0, 300)); }
+    } catch (e) { downloadError.set(p.id, msg(e)); }
+  }
+  // Writes start here.
+  for (const { a, configDir, l, error } of plans) {
+    if (error) { results.push({ id: a.id, name: String(a.label || a.id), status: 'failed', error }); continue; }
+    try {
+      if (!fs.existsSync(configDir)) { if (l) await place(l, configDir); else fs.mkdirSync(configDir, { recursive: true }); }   // a failure must not leave an empty folder that later retries skip
+    } catch (e) { results.push({ id: a.id, name: String(a.label || a.id), status: 'failed', error: msg(e) }); continue; }
+    accounts.push({ id: a.id, label: a.label, configDir, needsSignIn: true });
   }
   for (let i = 0; i < chosen.length; i++) {
     const p = chosen[i];
     if (onProgress) onProgress({ phase: 'project', i: i + 1, n: chosen.length, name: p.name });
-    const target = path.join(baseDir, p.folderName || p.name);
     const res = { id: p.id, name: p.name };
+    if (!safeName(p.id) || !safeName(folderOf(p))) { results.push({ ...res, status: 'failed', error: 'unsafe project id or folder name in backup' }); continue; }
+    const target = path.join(baseDir, folderOf(p));
     const remote = p.git && p.git.remote;
     const stored = p.complete === true && p.hasFiles ? locate(dir, 'files', p.id) : null;   // an incomplete copy is never used, but git clone can still work
     if (!stored && !remote) { results.push({ ...res, status: p.complete === true ? 'manual' : 'incomplete' }); continue; }
@@ -428,11 +461,11 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
       const to = path.join(configDirOf([...existingAccounts, ...accounts], p.accountId, home), 'projects', encodePath(target));
       if (l && (!l.archive || fs.existsSync(l.archive)) && !fs.existsSync(to) && (!l.archive || await verifyArchive(l.archive))) {
         await place(l, to, (tmp) => rewriteCwd(tmp, p.dir, target));
-        copied = fs.readdirSync(to).filter((f) => f.endsWith('.jsonl')).length;
+        copied = (await fs.promises.readdir(to)).filter((f) => f.endsWith('.jsonl')).length;
       }
       const factsFrom = path.join(dir, 'facts', `${p.id}.md`);
       const factsTo = path.join(home, '.claude', 'agent-office', 'facts', `${path.basename(target)}.md`);
-      if (fs.existsSync(factsFrom) && !fs.existsSync(factsTo)) { fs.mkdirSync(path.dirname(factsTo), { recursive: true }); fs.copyFileSync(factsFrom, factsTo); }
+      if (fs.existsSync(factsFrom) && !fs.existsSync(factsTo)) { await fs.promises.mkdir(path.dirname(factsTo), { recursive: true }); await fs.promises.copyFile(factsFrom, factsTo); }
     } catch (e) { res.error = String((e && e.message) || e).slice(0, 300); }
     known.add(target);
     projects.push({ ...(p.settings || {}), id: newId(), dir: target, name: p.name, accountId: p.accountId });

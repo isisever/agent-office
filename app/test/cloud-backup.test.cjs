@@ -314,7 +314,9 @@ test('restore: a failing account download leaves no empty config folder behind',
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
   fs.renameSync(path.join(dest(s.home), 'accounts', 'acc2.tar.gz'), path.join(dest(s.home), 'accounts', '.acc2.tar.gz.icloud'));
   const accountsDir = path.join(tmp(), 'accts');
-  await assert.rejects(() => CB.restore({ home: s.home, machine: 'm1', ids: [], baseDir: tmp(), exec, accountsDir, timeoutMs: 100 }), (e) => e.code === 'not-downloaded');
+  const r = await CB.restore({ home: s.home, machine: 'm1', ids: [], baseDir: tmp(), exec, accountsDir, timeoutMs: 100 });
+  assert.deepEqual(r.results.map((x) => [x.id, x.status]), [['acc2', 'failed']]); assert.match(r.results[0].error, /not downloaded/i);
+  assert.deepEqual(r.accounts, []);
   assert.ok(!fs.existsSync(path.join(accountsDir, 'acc2')));
 });
 
@@ -413,4 +415,87 @@ test('old per-file mirror backups are still restored and are replaced by an arch
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
   assert.ok(fs.existsSync(path.join(d, 'files', 'p1.tar.gz')) && !fs.existsSync(path.join(d, 'files', 'p1')));
   assert.ok(!fs.existsSync(path.join(d, 'sessions', 'p1')) && !fs.existsSync(path.join(d, 'accounts', 'acc2')));
+});
+
+test('tar exiting only because files vanished (Cannot stat) keeps the archive; other errors do not', async () => {
+  const s = setup();
+  const vanish = async (c, a, o) => { const r = await exec(c, a, o); if (c === '/usr/bin/tar') throw new Error('tar: ./.git/index.lock: Cannot stat: No such file or directory\ntar: Error exit delayed from previous errors.'); return r; };
+  const r = await CB.backupNow({ home: s.home, state: s.state, exec: vanish, machine: 'm1' });
+  assert.deepEqual(r.problems, []);
+  assert.equal(readDoc(s.home).projects[0].complete, true);
+  assert.ok(fs.existsSync(path.join(dest(s.home), 'files', 'p1.tar.gz')) && !fs.existsSync(path.join(dest(s.home), 'files', 'p1.tar.gz.tmp')));
+  const mixed = async (c, a, o) => { const r2 = await exec(c, a, o); if (c === '/usr/bin/tar') throw new Error('tar: x: Cannot stat: No such file or directory\ntar: y: Permission denied'); return r2; };
+  w(path.join(s.proj, 'changed.txt'), 'c');
+  const r2 = await CB.backupNow({ home: s.home, state: s.state, exec: mixed, machine: 'm1' });
+  assert.ok(r2.problems.length >= 1);
+});
+
+test('a failed or interrupted run keeps the previous good archive and its flags restorable', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const before = readDoc(s.home).projects[0];
+  w(path.join(s.proj, 'changed.txt'), 'c');
+  const seen = [];
+  const failing = (c, a, o) => {
+    if (c !== '/usr/bin/tar') return exec(c, a, o);
+    const d = readDoc(s.home).projects[0]; seen.push([d.complete, d.hasFiles, d.fp]);   // the doc on disk while archiving
+    return Promise.reject(new Error('disk full'));
+  };
+  await CB.backupNow({ home: s.home, state: s.state, exec: failing, machine: 'm1' });
+  assert.ok(seen.length > 0 && seen.every((x) => x[0] === true && x[1] === true && x[2] === before.fp));
+  const after = readDoc(s.home).projects[0];
+  assert.equal(after.complete, true); assert.equal(after.hasFiles, true); assert.equal(after.fp, before.fp); assert.ok(after.error);
+  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec });
+  assert.equal(r.results[0].status, 'copied');
+});
+
+test('restore: a bad account archive fails that account only; the other accounts and projects are committed', async () => {
+  const s = setup();
+  const cfg2 = path.join(tmp(), 'acct2'); w(path.join(cfg2, 'settings.json'), '{}');
+  s.state.accounts.push({ id: 'acc3', label: 'Home', configDir: cfg2 });
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  fs.writeFileSync(path.join(dest(s.home), 'accounts', 'acc3.tar.gz'), 'garbage');
+  const accountsDir = tmp(), base = tmp();
+  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
+  assert.deepEqual(r.accounts.map((x) => x.id), ['acc2']);
+  assert.deepEqual(r.results.map((x) => [x.id, x.status]), [['acc3', 'failed'], ['p1', 'copied']]);
+  assert.ok(!fs.existsSync(path.join(accountsDir, 'acc3')) && fs.existsSync(path.join(accountsDir, 'acc2', 'settings.json')));
+});
+
+test('a ctime-only change (chmod) is noticed by the fingerprint', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const log = [];
+  await CB.backupNow({ home: s.home, state: s.state, exec: tarCalls(log), machine: 'm1' });
+  assert.deepEqual(log, []);
+  await new Promise((r) => setTimeout(r, 30));
+  fs.chmodSync(path.join(s.proj, '.env'), 0o600);   // changes ctime, not mtime
+  await CB.backupNow({ home: s.home, state: s.state, exec: tarCalls(log), machine: 'm1' });
+  assert.equal(log.length, 1);
+});
+
+test('restore rejects account ids and folder names from backup.json that are not a single safe path component', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const base = path.join(tmp(), 'base'), accountsDir = path.join(tmp(), 'accts');
+  for (const bad of ['..', '.', '../evil', 'a/b']) {
+    const doc = readDoc(s.home);
+    doc.projects[0].folderName = bad; doc.accounts[0].id = bad;
+    fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
+    const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
+    assert.ok(r.results.every((x) => x.status === 'failed'), bad); assert.equal(r.projects.length, 0); assert.equal(r.accounts.length, 0);
+  }
+  assert.ok(!fs.existsSync(base) && !fs.existsSync(accountsDir) && !fs.existsSync(path.join(path.dirname(base), 'evil')));
+});
+
+test('a hostile archive (../ and absolute entries) is never extracted outside the temp dir', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const src = tmp(); w(path.join(src, 'a.txt'), 'x'); w(path.join(src, 'b.txt'), 'y');
+  const outside = path.join(tmp(), 'abs-evil.txt');
+  execFileSync('/usr/bin/tar', ['-czPf', path.join(dest(s.home), 'files', 'p1.tar.gz'), '-C', src, '-s', '|^a.txt$|../escaped.txt|', '-s', `|^b.txt$|${outside}|`, 'a.txt', 'b.txt']);
+  const root = tmp(), base = path.join(root, 'base'); fs.mkdirSync(base);
+  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
+  assert.equal(r.results[0].status, 'failed');
+  assert.ok(!fs.existsSync(path.join(root, 'escaped.txt')) && !fs.existsSync(outside) && !fs.existsSync(path.join(base, 'Alpha')));
 });
