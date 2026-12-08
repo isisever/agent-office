@@ -719,6 +719,11 @@ struct SettingsView: View {
           row("Name", link.paired?.name ?? "-")
           HStack { Text("Connection"); Spacer(); ConnectionBadge(state: link.state) }
         }
+        if !link.accounts.isEmpty {
+          Section {
+            ForEach(link.accounts) { AccountQuotaRow(account: $0) }
+          } header: { Text("Accounts") } footer: { Text("Remaining usage per account, as the Mac shows it.") }
+        }
         if !link.isDemo {
           Section {
             Button {
@@ -848,6 +853,55 @@ struct NeedsYouStrip: View {
       .padding(Space.m)
       .background(RoundedRectangle(cornerRadius: Radius.card).fill(Theme.card))
       .padding(.horizontal, Space.l).padding(.top, Space.s)
+    }
+  }
+}
+
+/// One account's remaining usage: the 5 hour and weekly windows with the time until each resets.
+/// A window whose reset time has passed reads 0 % used (like the Mac), and an elapsed limit is hidden; the view
+/// redraws every 60 s so both are re-checked without new data.
+struct AccountQuotaRow: View {
+  let account: AccountQuota
+
+  private func reset(_ at: Double?, _ now: Date) -> String {
+    guard let at = at else { return "" }
+    let secs = Int(at / 1000 - now.timeIntervalSince1970)
+    if secs <= 0 { return "" }
+    let h = secs / 3600, m = (secs % 3600) / 60
+    return h >= 24 ? " · resets in \(h / 24)d \(h % 24)h" : h > 0 ? " · resets in \(h)h \(m)m" : " · resets in \(max(1, m))m"
+  }
+
+  private func line(_ name: String, _ w: QuotaWindow?, _ now: Date) -> some View {
+    Group {
+      if let w = w {
+        let passed = w.resetsAt.map { $0 / 1000 <= now.timeIntervalSince1970 } ?? false
+        let left = passed ? 100 : w.left
+        HStack {
+          Text(name).foregroundColor(.secondary)
+          Spacer()
+          Text("\(left)% left\(passed ? "" : reset(w.resetsAt, now))").foregroundColor(left <= 5 ? .red : left <= 20 ? .orange : .primary)
+        }.font(.footnote)
+      }
+    }
+  }
+
+  var body: some View {
+    TimelineView(.periodic(from: .now, by: 60)) { ctx in
+      let now = ctx.date
+      let limited = account.limitedUntil.map { $0 / 1000 > now.timeIntervalSince1970 } ?? false
+      VStack(alignment: .leading, spacing: 4) {
+        HStack {
+          Text(account.label).fontWeight(.semibold)
+          Spacer()
+          if account.state == "out" { Text("Signed out").font(.footnote).foregroundColor(.secondary) }
+          else if account.state == "in", limited { Text("Limit reached\(reset(account.limitedUntil, now))").font(.footnote).foregroundColor(.red) }
+        }
+        if account.state == "in" {
+          line("5 hours", account.fiveHour, now)
+          line("Week", account.week, now)
+          if account.fiveHour == nil && account.week == nil { Text("No reading yet").font(.footnote).foregroundColor(.secondary) }
+        }
+      }
     }
   }
 }

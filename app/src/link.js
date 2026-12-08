@@ -1154,9 +1154,10 @@ class Link extends EventEmitter {
       // v3.180: a repeat hello on the same connection is the phone's Office refresh: send the current view again (own 2 s pace, not queryLimiter)
       this.flushDevOut(d.pub);
       const cc = this.ctlConns.get(d.pub);
-      if (again && cc && (cc.refreshAt === undefined || this.now() - cc.refreshAt >= 2000)) { cc.refreshAt = this.now(); cc.sentJson = ''; this.flushCtl(); return; }
+      if (again && cc && (cc.refreshAt === undefined || this.now() - cc.refreshAt >= 2000)) { cc.refreshAt = this.now(); cc.sentJson = ''; this.flushCtl(); if (this.ctl2(d.pub)) this.write(conn, { t: 'ctl-accounts-state', at: this.now(), accounts: this.accountRows || [] }); return; }
       if (cc && this.ctl2(d.pub)) this.write(conn, { t: 'ctl-away-state', on: this.awayOn, at: this.now() });
       this.flushCtlAsks();   // a ctl2 phone that has just said hello gets the asks that are open now
+      if (cc && this.ctl2(d.pub)) this.write(conn, { t: 'ctl-accounts-state', at: this.now(), accounts: this.accountRows || [] });   // quota numbers, no secrets
       if (cc && this.ctl2(d.pub)) this.write(conn, { t: 'ctl-vpn-state', at: this.now(), reqs: this.vpnAsks || [] });   // always, even empty: a reconnecting phone drops stale requests
       return;
     }
@@ -1339,6 +1340,14 @@ class Link extends EventEmitter {
     const line = W.validateCtl({ t: 'ctl-team-changed', at: this.now() });
     if (!line) return;
     for (const [pub, c] of this.ctlConns) if (this.team(pub) && !c.conn.destroyed) this.write(c.conn, line);
+  }
+  /** The host tells each account's quota (rows from src/phone-accounts.js); ctl2 phones get the whole list on every change. */
+  setAccounts(rows) {
+    const v = W.validateCtl({ t: 'ctl-accounts-state', at: 0, accounts: Array.isArray(rows) ? rows.filter((r) => W.validateCtl({ t: 'ctl-accounts-state', at: 0, accounts: [r] })).slice(0, 12) : [] });
+    const accounts = v ? v.accounts : [];
+    if (JSON.stringify(accounts) === JSON.stringify(this.accountRows || [])) return;
+    this.accountRows = accounts;
+    for (const [pub, c] of this.ctlConns) if (this.ctl2(pub)) this.write(c.conn, { t: 'ctl-accounts-state', at: this.now(), accounts });
   }
   /** The host tells the open VPN code requests ([{ id, profile, kind, expiresAt }], no secrets); ctl2 phones get the whole list on every change. */
   setVpnAsks(list) {

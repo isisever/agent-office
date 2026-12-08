@@ -294,6 +294,17 @@ function validatePush(m) {
 }
 
 /** Every ctl-* message, validated with size limits; null when malformed. Sent only to and from a peer with cap 'ctl'. */
+const ACCOUNT_STATES = ['in', 'out', 'checking', 'error'];
+const validWin = (w) => w === undefined || (w && isInt(w.pct, 100) && isInt(w.left, 100) && (w.resetsAt === undefined || isInt(w.resetsAt)));
+const validAccountRow = (r) => r && isId(r.id) && isStr(r.label, 64) && ACCOUNT_STATES.includes(r.state)
+  && (r.engine === undefined || isId(r.engine)) && validWin(r.fiveHour) && validWin(r.week)
+  && (r.limitedUntil === undefined || isInt(r.limitedUntil)) && (r.updatedAt === undefined || isInt(r.updatedAt));
+const cleanWin = (w) => ({ pct: w.pct, left: w.left, ...(w.resetsAt !== undefined ? { resetsAt: w.resetsAt } : {}) });
+/** Only the allow-listed fields of an account row survive (a token or e-mail added by mistake is dropped here too). */
+const cleanAccountRow = (r) => ({ id: r.id, label: r.label, state: r.state, ...(r.engine ? { engine: r.engine } : {}),
+  ...(r.fiveHour ? { fiveHour: cleanWin(r.fiveHour) } : {}), ...(r.week ? { week: cleanWin(r.week) } : {}),
+  ...(r.limitedUntil !== undefined ? { limitedUntil: r.limitedUntil } : {}), ...(r.updatedAt !== undefined ? { updatedAt: r.updatedAt } : {}) });
+
 function validateCtl(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
   switch (m.t) {
@@ -403,6 +414,9 @@ function validateCtl(m) {
       return isInt(m.at) && Array.isArray(m.reqs) && m.reqs.length <= 8
         && m.reqs.every((r) => r && isId(r.id) && isStr(r.profile, 64) && (r.kind === 'code' || r.kind === 'password') && isInt(r.expiresAt))
         ? { t: 'ctl-vpn-state', at: m.at, reqs: m.reqs.map((r) => ({ id: r.id, profile: r.profile, kind: r.kind, expiresAt: r.expiresAt })) } : null;
+    case 'ctl-accounts-state':   // desktop → phone (cap 'ctl2'): each account's quota, names and numbers only (src/phone-accounts.js)
+      return isInt(m.at) && Array.isArray(m.accounts) && m.accounts.length <= 12 && m.accounts.every(validAccountRow)
+        ? { t: 'ctl-accounts-state', at: m.at, accounts: m.accounts.map(cleanAccountRow) } : null;
     case 'ctl-voice':       // desktop → phone (cap 'voice', v3.214): the spoken reply of a ctl-send sent with voice: true
       return isId(m.project) && typeof m.say === 'string' && typeof m.text === 'string'
         ? { t: 'ctl-voice', project: m.project, say: m.say.slice(0, 1000), text: m.text.slice(0, 4000), ...(isId(m.turn) ? { turn: m.turn } : {}) } : null;

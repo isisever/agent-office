@@ -1,0 +1,17 @@
+{
+  "version": "1.2.19",
+  "items": [
+    {
+      "id": "phone-accounts",
+      "experience": "both",
+      "title": {
+        "en": "Account usage on the phone",
+        "tr": "Telefonda hesap kullanımı"
+      },
+      "body": {
+        "en": "The phone app shows each account's remaining usage and reset times",
+        "tr": "Telefon uygulaması her hesabın kalan kullanımını ve sıfırlanma zamanlarını gösteriyor"
+      }
+    }
+  ]
+}

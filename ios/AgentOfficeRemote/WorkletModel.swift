@@ -234,6 +234,23 @@ private struct PendingAck {
   var at = Date()
 }
 
+/// One quota window of an account (ctl-accounts-state): % used, % left and when it resets (ms since 1970 on the Mac).
+struct QuotaWindow: Equatable {
+  let pct: Int
+  let left: Int
+  let resetsAt: Double?
+}
+
+/// One account's quota as the Mac shows it. Names and numbers only: no token, e-mail or folder ever arrives.
+struct AccountQuota: Identifiable, Equatable {
+  let id: String
+  let label: String
+  let state: String          // in | out | checking | error
+  let fiveHour: QuotaWindow?
+  let week: QuotaWindow?
+  let limitedUntil: Double?
+}
+
 /// One VPN request waiting for a one-time code or password on the Mac (ctl-vpn-state). It never holds the secret.
 struct VpnRequest: Identifiable, Equatable {
   let id: String
@@ -257,6 +274,7 @@ final class WorkletModel: ObservableObject {
   @Published private(set) var hasView = false
   @Published private(set) var awayOn = false                           // Away mode on the Mac (ctl-away-state)
   @Published private(set) var vpnRequests: [VpnRequest] = []          // open VPN code requests on the Mac (ctl-vpn-state)
+  @Published private(set) var accounts: [AccountQuota] = []            // account quota on the Mac (ctl-accounts-state)
   @Published private(set) var vpnIssue: String?                        // localized reason the last code was refused
   @Published private(set) var awayIssue: String?                       // localized reason the last Away request was refused
   @Published private(set) var macOutdated = false                       // the Mac has no ctl2: project screens cannot work
@@ -1121,6 +1139,15 @@ final class WorkletModel: ObservableObject {
       }
       vpnRequests = list
       if list.isEmpty { vpnIssue = nil }
+    case "ctl-accounts-state":
+      func win(_ v: Any?) -> QuotaWindow? {
+        guard let w = v as? [String: Any], let p = w["pct"] as? Int, let l = w["left"] as? Int else { return nil }
+        return QuotaWindow(pct: p, left: l, resetsAt: w["resetsAt"] as? Double)
+      }
+      accounts = (msg["accounts"] as? [[String: Any]] ?? []).compactMap { r -> AccountQuota? in
+        guard let id = r["id"] as? String, let label = r["label"] as? String, let state = r["state"] as? String else { return nil }
+        return AccountQuota(id: id, label: label, state: state, fiveHour: win(r["fiveHour"]), week: win(r["week"]), limitedUntil: r["limitedUntil"] as? Double)
+      }
     case "ctl-away-state":
       awayOn = msg["on"] as? Bool ?? false
     case "ctl-voice":
@@ -1184,7 +1211,7 @@ final class WorkletModel: ObservableObject {
 
   private func resetData() {
     projects = []; groups = []; hasView = false; hqStatus = nil; delivered = 0; streams = [:]; details = [:]; asks = [:]; sendIssue = [:]; queuedSend = [:]; queuedById = [:]; waitingAcks = [:]; busy = []
-    vpnRequests = []; vpnIssue = nil
+    vpnRequests = []; vpnIssue = nil; accounts = []
     outbox = []; reports = []; reportsLoaded = false; openIds = [:]; olderBuf = [:]; agentSupported = false; olderSupported = false; closeSupported = false; stopSupported = false; newSessionSupported = false; newSessionIssue = [:]; membersSupported = false; members = [:]; wanted = [:]; watched = [:]; pendingAcks = [:]
     keepTask?.cancel(); keepTask = nil
   }
