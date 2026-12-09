@@ -1,9 +1,9 @@
 cask "agent-office" do
   arch arm: "arm64", intel: "x64"
 
-  version "1.2.23"
-  sha256 arm:   "ea3638d29aaf525ee738a98ff8071865b8d406915135f599f06bb9869e52ed5a",
-         intel: "dfb75154e7342a46ce8573b1b98b2b650f339faa41dc2b3d7e5642e4644c9fee"
+  version "1.2.24"
+  sha256 arm:   "d8755c3e39254539894a259a71d689b378366b299c9639309d04162edf43d212",
+         intel: "78dc9bfadc411eb0b422696c9e0c23a2cd76989c7b7d4289160c2362e44f4f40"
 
   url "https://github.com/isisever/agent-office/releases/download/v#{version}/AgentOffice-#{version}-#{arch}.dmg"
   name "Agent Office"
