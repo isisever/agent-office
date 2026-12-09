@@ -24,6 +24,18 @@
         "en": "Settings cards now have proper inner padding and the page no longer jumps back to the top while it refreshes. The iCloud section shows which project has a problem and what to do about it, and no longer sits on a stuck 0% while waiting for iCloud to upload.",
         "tr": "Ayar kartlarında düzgün iç boşluk var ve sayfa yenilenirken artık en başa atlamıyor. iCloud bölümü hangi projenin sorunlu olduğunu ve ne yapılacağını gösteriyor; iCloud yüklemesini beklerken takılı kalmış bir %0 görünmüyor."
       }
+    },
+    {
+      "id": "backup-local-done",
+      "experience": "both",
+      "title": {
+        "en": "Backups finish when written, and work without iCloud",
+        "tr": "Yedek yazılınca biter, iCloud olmadan da çalışır"
+      },
+      "body": {
+        "en": "A backup now counts as done as soon as it is written and checked on your Mac; iCloud's upload is shown separately as a file count and never blocks the next backup. Backups also work without iCloud: pick a folder in Settings, or the app falls back to Documents/Agent Office Backups. It warns before packing when the disk is too full.",
+        "tr": "Yedek artık Mac'inize yazılıp doğrulanır doğrulanmaz tamamlanmış sayılır; iCloud yüklemesi ayrıca dosya sayısı olarak gösterilir ve sonraki yedeği engellemez. Yedekleme iCloud olmadan da çalışır: Ayarlar'dan bir klasör seçin, yoksa uygulama Documents/Agent Office Backups'a düşer. Disk çok doluysa paketlemeden önce uyarır."
+      }
     }
   ]
 }

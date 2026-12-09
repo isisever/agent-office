@@ -286,6 +286,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
   icloud: {   // iCloud backup (src/cloud-backup.js)
     status: () => ipcRenderer.invoke('icloud:status'),             // { ok, auto, last }
     set: (patch) => ipcRenderer.invoke('icloud:set', patch),       // patch: { auto?: boolean }
+    chooseFolder: () => ipcRenderer.invoke('icloud:chooseFolder'),   // native folder picker; saves the choice; { ok, folder, location } | { ok: false, code: 'cancelled' }
     backup: () => ipcRenderer.invoke('icloud:backup'),             // { ok, at, projects, sessions } | { ok: false, code, error }
     list: () => ipcRenderer.invoke('icloud:list'),                 // { ok, backups: [{ machine, at, projects: [...] }] } | { ok: false, code: 'icloud-off', error }
     onProgress: (cb) => { ipcRenderer.on('icloud:progress', (_e, ev) => cb(ev)); },   // { phase: 'downloading' } | { phase: 'project', i, n, name }

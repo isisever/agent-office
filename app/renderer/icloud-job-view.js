@@ -13,7 +13,7 @@ export function fmtBytes(n) {
 
 /** Progress of one item as 0..100, or null when it is not known (never invented). @param {any} it */
 export function itemPct(it) {
-  if (it.status === 'uploaded' || it.status === 'restored' || it.status === 'skipped-unchanged') return 100;
+  if (it.status === 'uploaded' || it.status === 'backed-up' || it.status === 'restored' || it.status === 'skipped-unchanged') return 100;
   if (it.status === 'uploading') return typeof it.uploadedPct === 'number' && it.uploadedPct > 0 ? it.uploadedPct : null;   // 0 is never shown: iCloud gives no real progress before the first file lands
   if (it.status === 'downloading') return typeof it.downloadedPct === 'number' ? it.downloadedPct : null;
   if (it.status === 'extracting') return 100;
@@ -38,11 +38,23 @@ export function summaryText(job, t) {
   if (!job.running && job.kind === 'backup') {
     const parts = [t('icloud.sumBackup', { done: job.done })];
     if (job.failed) parts.push(t('icloud.sumFailed', { failed: job.failed }));
-    if (job.pendingUpload || job.phase === 'uploading') parts.push(t('icloud.sumWaitingUpload'));
+    const up = uploadText(job, t);
+    if (up) parts.push(up);
+    else if (job.pendingUpload || job.phase === 'uploading') parts.push(t('icloud.sumWaitingUpload'));
     return parts.join(', ');
   }
   const base = t('icloud.jobSummary', { done: job.done, total: job.total, bytesDone: fmtBytes(job.bytesDone), bytesTotal: fmtBytes(job.bytesTotal), left: fmtBytes(Math.max(0, job.bytesTotal - job.bytesDone)) });
   return job.failed ? `${base}, ${t('icloud.sumFailed', { failed: job.failed })}` : base;
+}
+
+/**
+ * iCloud's upload as file counts ("iCloud syncing: 12 of 58 files uploaded, safe to quit the app"), or '' when nothing is known or all files are up.
+ * @param {any} job @param {(k: string, v?: any) => string} t
+ */
+export function uploadText(job, t) {
+  const u = job && job.upload;
+  if (!u || !(u.total > 0) || u.uploaded >= u.total) return '';
+  return t('icloud.upSync', { done: u.uploaded, total: u.total });
 }
 
 /** Whether the top-bar chip shows: a job runs, or iCloud is still uploading the archives of a backup. @param {any} job */
@@ -51,6 +63,7 @@ export const chipVisible = (job) => !!job && (job.running || job.phase === 'uplo
 /** "iCloud ↑ 40%" for backups, "iCloud ↓ 3/10" for restores. @param {any} job @param {(k: string, v?: any) => string} t */
 export function chipText(job, t) {
   if (job.kind === 'restore') return t('icloud.chipDown', { done: job.done, total: job.total });
+  if (job.upload && job.upload.total > 0) return t('icloud.chipUpCount', { done: job.upload.uploaded, total: job.upload.total });
   const pct = job.bytesTotal > 0 ? Math.min(100, Math.floor((job.bytesDone * 100) / job.bytesTotal)) : 0;
   return t('icloud.chipUp', { pct });
 }
@@ -58,8 +71,11 @@ export function chipText(job, t) {
 /** How long an upload may show no change before the UI says so. */
 export const STALL_MS = 5 * 60 * 1000;
 
+/** True when no file changed upload state for a long time (file counts, not a percentage). @param {any} job */
+export const uploadStalled = (job) => !!(job && job.upload && job.upload.uploaded < job.upload.total && (job.upload.stalledMs || 0) >= STALL_MS);
+
 /** @param {any} it */
-export const isProblem = (it) => it.status === 'failed' || it.status === 'waiting-icloud' || (it.status === 'uploading' && (it.stalledMs || 0) >= STALL_MS);
+export const isProblem = (it) => it.status === 'failed' || it.status === 'waiting-icloud';   // a slow iCloud upload never makes an item a problem; the job-level stall hint covers it
 
 /** Sort rank: problems first, then active work, then finished and skipped items. @param {any} it */
 function rank(it) {
@@ -80,7 +96,6 @@ export function itemAdvice(it, t) {
     return t('icloud.adviceFailed', { error: e || '?' });
   }
   if (it.status === 'waiting-icloud') return t('icloud.adviceWaitingDownload');
-  if (it.status === 'uploading' && (it.stalledMs || 0) >= STALL_MS) return t('icloud.adviceStalled');
   return '';
 }
 
@@ -123,7 +138,7 @@ export function updateJobView(v, job, { h, t }) {
   v.sum.textContent = `${job.kind === 'restore' ? t('icloud.kindRestore') : t('icloud.kindBackup')}: ${summaryText(job, t)}`;
   v.bar.classList.toggle('ic-unknown', overall === null);
   v.fill.style.width = `${overall ?? 100}%`;
-  const ps = problemSummary(job, t);
+  const ps = [problemSummary(job, t), uploadStalled(job) ? t('icloud.adviceStalled') : ''].filter(Boolean).join(' ');
   v.problems.hidden = !ps;
   v.problems.textContent = ps;
   v.error.hidden = !job.error;

@@ -133,8 +133,63 @@ test('scrub removes real secrets only; env, mcp, auth and key settings survive',
   assert.deepEqual(o, { env: { A: 1 }, mcp: { x: 1 }, auth: 'sso', key: 'k', keybinding: 'x', nested: { ok: 1 } });
 });
 
-test('missing iCloud folder gives an icloud-off error', async () => {
-  await assert.rejects(() => CB.listBackups({ home: tmp(), exec }), (e) => e.code === 'icloud-off');
+test('resolveBackupRoot: chosen folder, then usable iCloud Drive, then ~/Documents/Agent Office Backups', () => {
+  const home = tmp();
+  const local = CB.resolveBackupRoot({ home });
+  assert.deepEqual([local.kind, local.icloud, local.root], ['local', false, path.join(home, 'Documents', 'Agent Office Backups')]);
+  assert.ok(fs.statSync(local.root).isDirectory());
+  cloud(home);
+  const ic = CB.resolveBackupRoot({ home });
+  assert.deepEqual([ic.kind, ic.icloud], ['icloud', true]);
+  const chosen = path.join(tmp(), 'mine');
+  const c = CB.resolveBackupRoot({ home, folder: chosen });
+  assert.deepEqual([c.kind, c.icloud, c.root], ['chosen', false, chosen]);   // wins over iCloud
+  const inside = CB.resolveBackupRoot({ home, folder: path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs', 'X') });
+  assert.equal(inside.icloud, true);
+});
+
+test('resolveBackupRoot: an unusable chosen folder is folder-unavailable, never a silent switch', () => {
+  const home = tmp(); cloud(home);
+  const file = path.join(tmp(), 'plain-file'); w(file, 'x');
+  assert.throws(() => CB.resolveBackupRoot({ home, folder: file }), (e) => e.code === 'folder-unavailable');
+  assert.throws(() => CB.resolveBackupRoot({ home, folder: path.join(file, 'sub') }), (e) => e.code === 'folder-unavailable');
+});
+
+test('without iCloud Drive, backups and listing use the local default folder', async () => {
+  const home = tmp();
+  assert.deepEqual(await CB.listBackups({ home, exec }), []);
+  const proj = path.join(tmp(), 'proj'); w(path.join(proj, 'a.txt'), 'hello');
+  const state = { projects: [{ id: 'p1', name: 'Proj', dir: proj }], accounts: [] };
+  await CB.backupNow({ home, state, exec, machine: 'm1' });
+  assert.ok(fs.existsSync(path.join(home, 'Documents', 'Agent Office Backups')));
+  const l = await CB.listBackups({ home, exec });
+  assert.equal(l.length, 1);
+  const job = CB.currentJob();
+  assert.equal(job.items[0].status, 'backed-up');   // done on the local write
+  assert.equal(job.running, false);
+  assert.equal(job.upload, undefined);              // nothing uploads outside iCloud
+  assert.notEqual(job.phase, 'uploading');
+});
+
+test('backup into an unusable chosen folder fails with folder-unavailable', async () => {
+  const file = path.join(tmp(), 'f'); w(file, 'x');
+  await assert.rejects(CB.backupNow({ home: tmp(), state: { projects: [], accounts: [] }, exec, machine: 'm1', folder: file }), (e) => e.code === 'folder-unavailable');
+  assert.equal(CB.currentJob().running, false);
+});
+
+test('checkDiskSpace: enough, short, and unreadable', () => {
+  const fake = (bavail, bsize) => () => ({ bavail, bsize });
+  assert.deepEqual(CB.checkDiskSpace('/x', 1000, fake(10, 1000)), { ok: true, free: 10000, need: 1000 });
+  assert.deepEqual(CB.checkDiskSpace('/x', 20000, fake(10, 1000)), { ok: false, free: 10000, need: 20000 });
+  assert.deepEqual(CB.checkDiskSpace('/x', 5, () => { throw new Error('nope'); }), { ok: true, free: -1, need: 5 });
+});
+
+test('a backup that does not fit fails the item with no-space and leaves no archive', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1', statfs: () => ({ bavail: 0, bsize: 1 }) });
+  const job = CB.currentJob();
+  assert.ok(job.items.length > 0 && job.items.every((i) => i.status === 'failed' && /disk space/i.test(i.error)));
+  assert.equal(job.done, 0);
 });
 
 const readDoc = (home) => JSON.parse(fs.readFileSync(path.join(dest(home), 'backup.json'), 'utf8'));

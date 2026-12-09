@@ -5,7 +5,7 @@ import fs from 'node:fs';
 
 // The renderer file is an ES module inside a CommonJS package, so it is loaded from a data URL.
 const src = fs.readFileSync(new URL('../renderer/icloud-job-view.js', import.meta.url), 'utf8');
-const { orderItems, problemSummary, itemPct, itemStatusText, itemAdvice, isProblem, STALL_MS, buildJobView, updateJobView } = await import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`);
+const { orderItems, problemSummary, itemPct, itemStatusText, itemAdvice, isProblem, STALL_MS, uploadStalled, uploadText, summaryText, buildJobView, updateJobView } = await import(`data:text/javascript;base64,${Buffer.from(src).toString('base64')}`);
 
 // Real English strings, so the assertions read like the UI text.
 const en = createRequire(import.meta.url)('../locales/en.json').icloud;
@@ -25,10 +25,23 @@ test('orderItems: problems first, then active, then done, stable inside a rank',
   assert.deepEqual(orderItems(items).map((i) => i.id), ['c', 'g', 'e', 'b', 'f', 'a', 'd']);
 });
 
-test('orderItems: an upload stalled for 5 minutes counts as a problem and moves up', () => {
-  const list = [{ id: 'x', name: 'X', status: 'uploaded' }, { id: 'y', name: 'Y', status: 'uploading', uploadedPct: 10, stalledMs: STALL_MS }];
-  assert.equal(isProblem(list[1]), true);
-  assert.deepEqual(orderItems(list).map((i) => i.id), ['y', 'x']);
+test('orderItems: a slow upload is never an item problem; the stall is job-level', () => {
+  const list = [{ id: 'x', name: 'X', status: 'uploaded' }, { id: 'y', name: 'Y', status: 'backed-up', stalledMs: STALL_MS }];
+  assert.equal(isProblem(list[1]), false);
+  assert.deepEqual(orderItems(list).map((i) => i.id), ['x', 'y']);
+  assert.equal(uploadStalled({ upload: { total: 5, uploaded: 2, stalledMs: STALL_MS } }), true);
+  assert.equal(uploadStalled({ upload: { total: 5, uploaded: 5, stalledMs: STALL_MS } }), false);
+  assert.equal(uploadStalled({ upload: { total: 5, uploaded: 2, stalledMs: 1000 } }), false);
+});
+
+test('uploadText and summaryText show iCloud file counts after a backup', () => {
+  const T = t;
+  const job = { running: false, kind: 'backup', done: 3, failed: 0, phase: 'uploading', upload: { total: 58, uploaded: 12, stalledMs: 0 } };
+  assert.equal(uploadText(job, T), 'iCloud syncing: 12 of 58 files uploaded (safe to quit the app)');
+  assert.equal(summaryText(job, T), '3 backed up, iCloud syncing: 12 of 58 files uploaded (safe to quit the app)');
+  assert.equal(uploadText({ ...job, upload: { total: 58, uploaded: 58, stalledMs: 0 } }, T), '');
+  assert.equal(uploadText({ ...job, upload: undefined }, T), '');
+  assert.equal(itemPct({ status: 'backed-up' }), 100);
 });
 
 test('problemSummary names the problem projects and counts them', () => {
@@ -45,7 +58,7 @@ test('problemSummary shortens long lists and is empty without problems', () => {
 test('itemAdvice gives a next step for problems only', () => {
   assert.equal(itemAdvice({ status: 'failed', error: 'folder missing' }, t), en.adviceMissing);
   assert.equal(itemAdvice({ status: 'failed', error: 'ENOSPC: no space' }, t), en.adviceSpace);
-  assert.equal(itemAdvice({ status: 'uploading', uploadedPct: 5, stalledMs: STALL_MS }, t), en.adviceStalled);
+  assert.equal(itemAdvice({ status: 'backed-up', stalledMs: STALL_MS }, t), '');
   assert.equal(itemAdvice({ status: 'uploaded' }, t), '');
 });
 

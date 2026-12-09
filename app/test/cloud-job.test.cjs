@@ -60,22 +60,44 @@ test('upload status parser reads sample osascript output', () => {
   assert.match(J.uploadScript(['/a b/c']), /"\/a b\/c"/);
 });
 
-test('upload watcher marks items uploading, then uploaded, and stops', async () => {
+test('upload watcher reports file counts on the job, marks items uploaded, and stops', async () => {
   const s = J.createJobStore();
   s.start('backup', [{ id: 'p', name: 'P', bytes: 300 }]);
-  s.update('p', { status: 'uploading' });
+  s.update('p', { status: 'backed-up' });
   s.finish({ uploading: true });
   const at = s.current().startedAt;
+  assert.equal(s.current().done, 1);   // done as soon as the archive is written locally
   const files = new Map([['p', [{ path: '/f1', size: 100 }, { path: '/f2', size: 200 }]]]);
   const rounds = [
     new Map([['/f1', { state: 'uploaded' }], ['/f2', { state: 'uploading' }]]),
     new Map([['/f1', { state: 'uploaded' }], ['/f2', { state: 'uploaded' }]]),
   ];
   const seen = [];
-  await new Promise((resolve) => J.watchUploads(s, at, files, { intervalMs: 5, read: async () => { const r = rounds.shift(); seen.push(s.current().items[0].uploadedPct); return r; }, onDone: resolve }));
+  await new Promise((resolve) => J.watchUploads(s, at, files, { intervalMs: 5, read: async () => { const r = rounds.shift(); seen.push(s.current().items[0].status); return r; }, onDone: resolve }));
+  assert.deepEqual(seen, ['backed-up', 'backed-up']);   // a partial upload never changes the item
   assert.equal(s.current().items[0].status, 'uploaded');
   assert.equal(s.current().phase, 'finished');
-  assert.equal(s.current().bytesDone, 300);
+  assert.equal(s.current().upload.total, 2);
+  assert.equal(s.current().upload.uploaded, 2);
+  assert.equal(s.current().upload.stalledMs, 0);
+});
+
+test('upload watcher: a partial upload is reported as counts and a stall is job-level only', async () => {
+  const s = J.createJobStore();
+  s.start('backup', [{ id: 'p', name: 'P', bytes: 300 }]);
+  s.update('p', { status: 'backed-up' });
+  s.finish({ uploading: true });
+  const at = s.current().startedAt;
+  const files = new Map([['p', [{ path: '/f1', size: 100 }, { path: '/f2', size: 200 }]]]);
+  const same = new Map([['/f1', { state: 'uploaded' }], ['/f2', { state: 'uploading' }]]);
+  let n = 0;
+  let stop = () => {};
+  await new Promise((resolve) => { stop = J.watchUploads(s, at, files, { intervalMs: 5, read: async () => { if (++n === 3) setTimeout(resolve, 0); return same; } }); });
+  stop();
+  const j = s.current();
+  assert.deepEqual([j.upload.total, j.upload.uploaded], [2, 1]);
+  assert.equal(j.items[0].status, 'backed-up');
+  assert.equal(j.items[0].stalledMs, undefined);
 });
 
 test('backup records real sizes, skips unchanged with previous size, and restore is single flight', async () => {
@@ -90,7 +112,9 @@ test('backup records real sizes, skips unchanged with previous size, and restore
   assert.equal(r1.projects, 1);
   let job = CB.currentJob();
   assert.equal(job.kind, 'backup');
-  assert.equal(job.items[0].status, 'uploading');
+  assert.equal(job.items[0].status, 'backed-up');   // finished locally; iCloud's upload is not part of the item
+  assert.equal(job.done, 1);
+  assert.equal(job.running, false);
   assert.ok(job.items[0].bytes > 0 && job.bytesTotal === job.items[0].bytes);
   const first = job.items[0].bytes;
   const doc = JSON.parse(fs.readFileSync(path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs', 'Agent Office', 'backups', 'm1', 'backup.json'), 'utf8'));
