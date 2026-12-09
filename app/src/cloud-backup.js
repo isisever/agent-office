@@ -564,6 +564,7 @@ async function runRestore({ home = os.homedir(), machine, ids, baseDir, exec = d
     const target = path.join(baseDir, folderOf(p));
     const remote = p.git && p.git.remote;
     const stored = p.complete === true && p.hasFiles ? locate(dir, 'files', p.id) : null;   // an incomplete copy is never used, but git clone can still work
+    if (!stored && p.complete === true && p.hasFiles) { results.push({ ...res, status: 'waiting-icloud' }); continue; }   // the expected archive vanished since the first pass: wait, never clone
     if (!stored && !remote) { results.push({ ...res, status: p.complete === true ? 'manual' : 'incomplete' }); continue; }
     if (known.has(target) || fs.existsSync(target)) {
       let placed = 0;
