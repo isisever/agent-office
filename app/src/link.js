@@ -557,7 +557,7 @@ class Link extends EventEmitter {
         h.done = true;
         clearTimeout(timer);
         if (!r.ok && !fromPeer) {
-          if (!conn.destroyed) this.write(conn, { t: 'ho-result', id, ok: false, reason: r.reason });
+          if (!conn.destroyed) this.write(conn, { t: 'ho-result', id, ok: false, reason: r.reason === 'cancelled-by-user' ? 'cancelled' : r.reason });   // the wire knows one cancel reason
           if (h.stage === 'applying') r = { ...r, unknown: true, id };
         }
         Object.assign(h, { stage: r.ok ? 'done' : r.unknown ? 'unknown' : 'failed', reason: r.reason, applied: r.applied });
@@ -600,7 +600,7 @@ class Link extends EventEmitter {
   /** Stops a transfer this device sends or receives (not one already being applied). False when nothing could be stopped. */
   cancelHandoff(id) {
     const h = this.handoffsOut.get(id);
-    if (h) { if (h.done || (h.stage !== 'asking' && h.stage !== 'sending')) return false; h.finish({ ok: false, reason: 'cancelled' }); return true; }
+    if (h) { if (h.done || (h.stage !== 'asking' && h.stage !== 'sending')) return false; h.finish({ ok: false, reason: 'cancelled-by-user' }); return true; }
     const hin = this.handoffsIn.get(id);
     if (!hin || hin.stage === 'applying') return false;
     if (hin.stage === 'asking') return this.answerHandoff(id, false, 'cancelled') !== false;

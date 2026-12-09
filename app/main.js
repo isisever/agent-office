@@ -4418,6 +4418,7 @@ function handoffDeps() {
         if (sid && !sessionIds.includes(sid)) sessionIds.push(sid);
       }
       return {
+        locked: handoffLocks.has(p.id),
         name: p.name, dir: p.dir, engine: P.engineOf(p), root: PD.claudeRoot(configDir, home), sessionIds,
         busy: ids.some((id) => {
           const t = terms.get(id);
@@ -4475,25 +4476,27 @@ ipcMain.handle('link:handOff', (_e, projectId, deviceId) => {
   if (dv && dv.online) handOffProject(String(projectId), dv).catch((e) => console.error('handoff:', e.message));
   return Boolean(dv && dv.online);
 });
-const handoffPending = new Set();   // "<device>/<project>" while its confirm dialog is open: two clicks must not open two dialogs
+const handoffPending = new Set();   // project ids while a confirm dialog is open: one project, one dialog, whatever the device
 ipcMain.handle('sync:jobs', () => syncJobs.list());
 ipcMain.handle('sync:cancel', (_e, id) => syncJobs.cancel(String(id)));
 async function handOffProject(projectId, device) {
   const p = P.findProject(state, projectId);
   if (!p || !linkHost || !win) return;
-  const key = require('./src/sync-jobs.js').keyOf(device.id, projectId);
-  if (syncJobs.isRunning(key) || handoffPending.has(key)) {
-    send('sync:focus', key);   // already moving (or asking): show its progress instead of a second transfer
+  // one project moves to one machine at a time: a running job (any device), an open dialog or a held lock all refuse a start
+  const live = syncJobs.runningForProject(projectId);
+  if (live || handoffPending.has(projectId) || handoffLocks.has(projectId)) {
+    send('sync:focus', live?.key || '');   // already moving (or asking): show its progress instead of a second transfer
     if (!win.isDestroyed()) win.show();
     return;
   }
-  handoffPending.add(key);
+  handoffPending.add(projectId);
   /** @type {any} */ let ok;
   try { ok = await dialog.showMessageBox(win, { type: 'question', buttons: [T('main.handoffGo'), T('main.cancel')], defaultId: 0, cancelId: 1, message: T('main.handoffConfirm', { project: p.name, device: device.name }), detail: T('main.handoffDetail') }); }
-  finally { handoffPending.delete(key); }
+  finally { handoffPending.delete(projectId); }
   if (ok.response !== 0) return;
   const r = await linkHost.handOff(device.id, projectId);
-  if (!r.ok && r.reason !== 'cancelled' && r.reason !== 'already-running') dialog.showMessageBox(win, { type: 'warning', message: T('main.handoffFailed', { project: p.name, device: device.name }), detail: T(`main.handoffReason.${r.reason}`) });
+  if (r.unknown) { dialog.showMessageBox(win, { type: 'info', message: T('main.handoffUnknownNow', { project: p.name, device: device.name }) }); return; }   // neutral: the receiver may have applied it
+  if (!r.ok && r.reason !== 'cancelled-by-user' && r.reason !== 'already-running') dialog.showMessageBox(win, { type: 'warning', message: T('main.handoffFailed', { project: p.name, device: device.name }), detail: T(`main.handoffReason.${r.reason}`) });
 }
 // close the link before exiting so paired devices see this one go offline at once, not after the heartbeat (≤ 1 s),
 // and wait a moment for the killed ptys' onExit callbacks (exit TSFNs can still deliver while the environment dies)

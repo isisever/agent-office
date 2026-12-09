@@ -37,10 +37,10 @@ function createSyncJobs({ now = Date.now, onChange = () => {} } = {}) {
   const running = (j) => !j.finishedAt;
   return {
     /** Starts a job, or returns the one already running for the key: `{ job, existing }`. */
-    start(key, { project, machine, direction, cancel = null, filesTotal = null, bytesTotal = null }) {
+    start(key, { project, projectId = '', machine, direction, cancel = null, filesTotal = null, bytesTotal = null }) {
       const cur = jobs.get(key);
       if (cur && running(cur)) return { job: pub(cur), existing: true };
-      const j = { id: `s${++seq}-${now().toString(36)}`, key, project, machine, direction, phase: 'preparing', filesDone: 0, filesTotal, bytesDone: 0, bytesTotal,
+      const j = { id: `s${++seq}-${now().toString(36)}`, key, project, projectId, machine, direction, phase: 'preparing', filesDone: 0, filesTotal, bytesDone: 0, bytesTotal,
         currentFile: '', startedAt: now(), speed: 0, eta: null, error: '', ok: null, finishedAt: 0, cancel };
       jobs.set(key, j);
       samples.set(key, [{ at: j.startedAt, bytes: 0 }]);
@@ -61,10 +61,10 @@ function createSyncJobs({ now = Date.now, onChange = () => {} } = {}) {
       return pub(j);
     },
     setCancel(key, fn) { const j = jobs.get(key); if (j) j.cancel = fn; },
-    finish(key, { ok, error = '' }) {
+    finish(key, { ok, error = '', unknown = false }) {
       const j = jobs.get(key);
       if (!j || !running(j)) return null;
-      Object.assign(j, { ok: Boolean(ok), error: ok ? '' : String(error || 'failed'), phase: ok ? 'done' : 'failed', finishedAt: now(), speed: 0, eta: null, cancel: null });
+      Object.assign(j, { ok: Boolean(ok), unknown: Boolean(unknown) && !ok, error: ok ? '' : String(error || 'failed'), phase: ok ? 'done' : unknown ? 'unknown' : 'failed', finishedAt: now(), speed: 0, eta: null, cancel: null });
       if (ok && j.bytesTotal != null) j.bytesDone = j.bytesTotal;
       const done = [...jobs.values()].filter((x) => !running(x));
       for (const x of done.slice(0, Math.max(0, done.length - KEEP_FINISHED))) { jobs.delete(x.key); samples.delete(x.key); }
@@ -78,6 +78,8 @@ function createSyncJobs({ now = Date.now, onChange = () => {} } = {}) {
       try { return j.cancel() !== false; } catch { return false; }
     },
     get(key) { const j = jobs.get(key); return j ? pub(j) : null; },
+    /** The running job that moves this project, whatever the machine, or null. */
+    runningForProject(projectId) { const j = [...jobs.values()].find((x) => running(x) && x.projectId === projectId); return j ? pub(j) : null; },
     isRunning(key) { const j = jobs.get(key); return Boolean(j && running(j)); },
     list() { return [...jobs.values()].map(pub); },
   };

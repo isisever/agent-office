@@ -433,6 +433,8 @@ function setupLink(d) {
   }
 
   /** Hands a local project to a paired device. Resolves with the outcome; on success the project leaves this office. */
+  /** @type {Map<string, symbol>} projectId -> the handoff job that holds its lock */
+  const lockOwners = new Map();
   async function handOff(pub, projectId) {
     const l = start();
     const dev = l?.devices.find((x) => x.pub === pub);
@@ -443,9 +445,14 @@ function setupLink(d) {
     const why = H.refusal({ engine: info.engine, busy: info.busy, git: isGit, subfolder: isGit && !H.isRepoRoot(info.dir), online: l.conns.has(pub) });
     if (why) { hlog({ dir: 'out', device: dev.name, project: info.name, outcome: `refused:${why}` }); return { ok: false, reason: why }; }
     // no prompts (typed or remote) reach the project's tabs from the snapshot until the outcome is known
+    // one project moves to one machine at a time: refused while any job of it runs (whatever the device) or its lock is held
+    if (d.syncJobs?.runningForProject(projectId)) return { ok: false, reason: 'already-running' };
+    if (info.locked) return { ok: false, reason: 'busy' };
     const jobKey = SJ.keyOf(pub, projectId);
-    const started = d.syncJobs?.start(jobKey, { project: info.name, machine: dev.name, direction: 'out' });
+    const started = d.syncJobs?.start(jobKey, { project: info.name, projectId, machine: dev.name, direction: 'out' });
     if (started?.existing) return { ok: false, reason: 'already-running' };
+    const lockToken = Symbol('handoff');
+    lockOwners.set(projectId, lockToken);
     d.handoff.lock(projectId, true);
     /** @type {any} */ let r;
     let ticker = null;
@@ -476,18 +483,20 @@ function setupLink(d) {
       }
     } catch (e) { r = { ok: false, reason: String(e.message) === 'too-large' ? 'too-large' : 'bad-data' }; }
     if (ticker) clearInterval(ticker);
-    d.syncJobs?.finish(jobKey, { ok: Boolean(r.ok), error: r.ok ? '' : String(r.reason || 'failed') });
+    d.syncJobs?.finish(jobKey, { ok: Boolean(r.ok), unknown: Boolean(r.unknown), error: r.ok ? '' : String(r.reason || 'failed') });
+    const ownsLock = lockOwners.get(projectId) === lockToken;   // only the job that took the lock may release it
+    if (ownsLock && !r.unknown) lockOwners.delete(projectId);
     hlog({ dir: 'out', device: dev.name, project: info.name, outcome: r.ok ? `done:${r.applied || ''}` : r.unknown ? `unknown:${r.reason}` : `failed:${r.reason}` });
     if (r.ok) {
       setOwner(info.dir, pub, dev.name, info.name);
       if (pushed && snap) H.deleteRemoteWip(snap);
-      d.handoff.release(projectId);
+      if (ownsLock) d.handoff.release(projectId);
     } else if (r.unknown) {
       // the receiver may have applied it: neither side runs it until its result comes (on the next connection)
       setOwner(info.dir, 'unknown', dev.name, info.name, { handoffId: r.id, pub, projectId, wipPushed: pushed, remoteName: snap?.remoteName || '', wip: snap?.wip || '' });
     } else {
       if (pushed && snap) H.deleteRemoteWip(snap);
-      d.handoff.lock(projectId, false);
+      if (ownsLock) d.handoff.lock(projectId, false);
     }
     push();
     return r;

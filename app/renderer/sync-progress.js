@@ -57,6 +57,12 @@ export function mountSyncProgress({ button, api, t, onChange = () => {} }) {
     document.body.append(note);
     setTimeout(() => note.remove(), 4000);
   }
+  /** A reason code as readable text: the main.handoffReason string when there is one, else the code itself. */
+  function reasonText(/** @type {string} */ code) {
+    const key = `main.handoffReason.${code}`;
+    const v = t(key);
+    return v && v !== key ? v : String(code || '');
+  }
   function jobRow(/** @type {any} */ j) {
     const row = document.createElement('div');
     row.className = 'sync-job';
@@ -71,7 +77,7 @@ export function mountSyncProgress({ button, api, t, onChange = () => {} }) {
     bar.append(fill);
     const stat = document.createElement('div');
     stat.className = 'sync-stat';
-    if (j.finishedAt) stat.textContent = j.ok ? t('sync.done') : t('sync.failedWith', { reason: j.error });
+    if (j.finishedAt) stat.textContent = j.ok ? t('sync.done') : j.unknown ? t('sync.unknown') : t('sync.failedWith', { reason: reasonText(j.error) });
     else {
       const left = j.bytesTotal != null ? fmtSize(Math.max(0, j.bytesTotal - j.bytesDone)) : '?';
       stat.textContent = t('sync.stat', { done: fmtSize(j.bytesDone), total: fmtSize(j.bytesTotal), left, files: j.filesDone ?? 0, filesTotal: j.filesTotal ?? '?' });
@@ -116,8 +122,9 @@ export function mountSyncProgress({ button, api, t, onChange = () => {} }) {
       if (last === undefined && !j.finishedAt) toast(t('sync.started', { project: j.project, machine: j.machine }));
       else if (j.finishedAt && !last) {
         if (j.ok) toast(t('sync.doneToast', { project: j.project, machine: j.machine }));
-        else if (j.error === 'cancelled') toast(t('sync.cancelledToast', { project: j.project }));
-        else toast(t('sync.failedToast', { project: j.project, machine: j.machine, reason: j.error }));
+        else if (j.unknown) toast(t('sync.unknownToast', { project: j.project, machine: j.machine }));
+        else if (j.error === 'cancelled-by-user') toast(t('sync.cancelledToast', { project: j.project }));
+        else toast(t('sync.failedToast', { project: j.project, machine: j.machine, reason: reasonText(j.error) }));
       }
     }
   }
