@@ -611,7 +611,7 @@ function restoreSummary(results, expected) {
  * per-file mirror format (`files/<id>/`) is still read. Never overwrites an existing folder. Account config dirs come back
  * under `accountsDir/<id>` without logins (needsSignIn). Sessions go to the target account's config dir with the folder
  * path re-encoded and `cwd` rewritten.
- * @param {{ home?: string, machine: string, ids: string[], baseDir: string, exec?: any, itemWaitMs?: number, existingDirs?: string[], existingAccounts?: any[], pendingSessions?: { dir: string, backupId: string, accountId?: string }[], folder?: string, accountsDir?: string, newId?: () => string, onProgress?: any, timeoutMs?: number }} o
+ * @param {{ home?: string, machine: string, ids: string[], baseDir: string, exec?: any, itemWaitMs?: number, cancelToken?: { cancelled: boolean }, existingDirs?: string[], existingAccounts?: any[], pendingSessions?: { dir: string, backupId: string, accountId?: string }[], folder?: string, accountsDir?: string, newId?: () => string, onProgress?: any, timeoutMs?: number }} o
  * @returns {Promise<{ results: any[], projects: any[], accounts: any[], summary: ReturnType<typeof restoreSummary> }>}
  */
 async function runRestore({ folder = '', home = os.homedir(), machine, ids, baseDir, exec = defaultExec, existingDirs = [], existingAccounts = [], pendingSessions = [], itemWaitMs = undefined, cancelToken = { cancelled: false }, accountsDir = path.join(home, '.agent-office-accounts'), newId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, onProgress, timeoutMs }) {

@@ -63,7 +63,7 @@ const backupsRootOf = (myDrive, pathMod = path) => pathMod.join(myDrive, ...BACK
 
 /**
  * Detects Google Drive for desktop. Returns `[{ account, root, myDrive, backups }]` (empty when not installed).
- * @param {{ platform?: string, home?: string, fsp?: any, timeoutMs?: number, letters?: string[] }} [o]
+ * @param {{ platform?: string, home?: string, fsp?: any, timeoutMs?: number, letters?: string[], refresh?: boolean, driveTypes?: () => Promise<Set<string>> }} [o]
  */
 async function detectDrives({ platform = process.platform, home = os.homedir(), fsp = fs.promises, timeoutMs = TIMEOUT_MS, letters, refresh = false, driveTypes = windowsDriveTypes } = {}) {
   if (platform === 'win32' && !letters && !refresh && winCache) return winCache;
