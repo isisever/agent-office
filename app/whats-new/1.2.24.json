@@ -1,0 +1,17 @@
+{
+  "version": "1.2.24",
+  "items": [
+    {
+      "id": "icloud-restore-missing",
+      "experience": "both",
+      "title": {
+        "en": "iCloud restore fixed",
+        "tr": "iCloud geri yükleme düzeldi"
+      },
+      "body": {
+        "en": "iCloud restore no longer skips projects whose backup hasn't finished downloading on the new Mac: it downloads them, shows 'waiting for iCloud', and Retry restores only the missing ones. Backup counts no longer count failed projects as backed up.",
+        "tr": "iCloud geri yükleme, yeni Mac'e henüz inmemiş yedekleri artık atlamıyor: indiriyor, 'iCloud'dan bekleniyor' gösteriyor, Tekrar dene yalnız eksikleri getiriyor. Yedek sayısı hata alan projeleri artık yedeklendi saymıyor."
+      }
+    }
+  ]
+}

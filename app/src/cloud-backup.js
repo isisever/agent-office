@@ -21,6 +21,7 @@ const EXCLUDE_DIRS = ['node_modules', '.venv', 'venv', '__pycache__', 'dist', 'b
 const SECRET_KEY = /(token|secret|password|passwd|api[_-]?key|credentials?)s?$/i;
 const MAX_SLUG = 200;
 const DOWNLOAD_TIMEOUT_MS = 120000;
+const RESTORE_DEADLINE_MS = 10 * 60 * 1000;
 const JOB = require('./cloud-job.js');
 let jobEmit = (_job) => {};
 /** The one backup or restore job (state shown in the UI). */
@@ -29,6 +30,9 @@ const jobs = JOB.createJobStore({ emit: (j) => jobEmit(j) });
 const onJob = (fn) => { jobEmit = typeof fn === 'function' ? fn : () => {}; };
 const sizeOf = (f) => { try { return fs.statSync(f).size; } catch { return 0; } };
 let stopWatch = () => {};
+let cancelRequested = false;
+/** Asks a running restore to stop waiting for iCloud downloads; the items not yet here are reported as waiting. */
+const cancelWait = () => { cancelRequested = true; };
 const BRCTL_TIMEOUT_MS = 30000;
 
 class BackupError extends Error {
@@ -86,23 +90,39 @@ async function hasStubs(dir) {
   for (const e of entries) if (e.isDirectory() && await hasStubs(path.join(dir, e.name))) return true;
   return false;
 }
-/** True while `p` (a file or a directory tree) still has iCloud stubs. */
-async function pending(p) {
+/**
+ * True when `p` (a file or a directory tree) holds dataless files. macOS 14+ keeps an undownloaded iCloud file under its
+ * real name with no local data, flagged `dataless` in `ls -O`; reading it blocks or returns nothing, so it counts as pending.
+ * @param {string} p @param {Function} exec
+ */
+async function hasDataless(p, exec) {
+  if (process.platform !== 'darwin' && exec === defaultExec) return false;
+  let st;
+  try { st = await fs.promises.lstat(p); } catch { return false; }
+  try {
+    const out = String((await exec('/bin/ls', ['-lO' + (st.isDirectory() ? 'R' : ''), p], {})).stdout || '');
+    // Only the flags column counts (5th field of a long listing), never a file name that happens to contain "dataless".
+    return out.split('\n').some((line) => { const f = line.trim().split(/\s+/); return /^[-dlbcps][rwxsStT-]{9}/.test(f[0] || '') && String(f[4] || '').split(',').includes('dataless'); });
+  } catch { return true; }   // fail safe: when the state cannot be read, never treat the file as data
+}
+/** True while `p` (a file or a directory tree) still has iCloud placeholders: legacy `.name.icloud` stubs or dataless files. */
+async function pending(p, exec = defaultExec) {
   if (fs.existsSync(path.join(path.dirname(p), `.${path.basename(p)}.icloud`))) return true;
-  return hasStubs(p);
+  if (await hasStubs(p)) return true;
+  return hasDataless(p, exec);
 }
 /**
- * Asks iCloud to download `dir` (brctl, with a timeout) and waits until no stub files are left. Throws `not-downloaded`
- * when stubs remain after the wait, so placeholders are never copied or read as data.
+ * Asks iCloud to download `dir` (brctl, with a timeout) and waits until no placeholders (stubs or dataless files) are left. Throws
+ * `not-downloaded` when some remain after the wait, so placeholders are never copied or read as data.
  * @param {string} dir @param {any} [o]
  */
-async function ensureDownloaded(dir, { exec = defaultExec, onProgress = null, timeoutMs = DOWNLOAD_TIMEOUT_MS } = /** @type {any} */ ({})) {
-  if (!(await pending(dir))) return;
+async function ensureDownloaded(dir, { exec = defaultExec, onProgress = null, timeoutMs = DOWNLOAD_TIMEOUT_MS, deadline = 0, kicked = false } = /** @type {any} */ ({})) {
+  if (!(await pending(dir, exec))) return;
   if (onProgress) onProgress({ phase: 'downloading' });
-  try { await exec('brctl', ['download', dir], { timeout: BRCTL_TIMEOUT_MS }); } catch {}
-  const end = Date.now() + timeoutMs;
-  while (Date.now() < end && await pending(dir)) await new Promise((r) => setTimeout(r, Math.min(500, Math.max(10, timeoutMs / 4))));
-  if (await pending(dir)) throw new BackupError('not-downloaded', 'Some backup files are still in iCloud and not downloaded yet. Try again in a moment.');
+  if (!kicked) { try { await exec('brctl', ['download', dir], { timeout: BRCTL_TIMEOUT_MS }); } catch {} }   // `kicked`: the caller already started this download
+  const end = deadline || Date.now() + timeoutMs;   // a shared `deadline` bounds a whole batch of items
+  while (Date.now() < end && !cancelRequested && await pending(dir, exec)) await new Promise((r) => setTimeout(r, Math.min(500, Math.max(10, timeoutMs / 4))));
+  if (await pending(dir, exec)) throw new BackupError('not-downloaded', 'Some backup files are still in iCloud and not downloaded yet. Try again in a moment.');
 }
 
 /** rsync -a src/ → dest/. Only used to read the old per-file mirror format (`files/<id>/`). Exit 24 (files vanished mid-copy) counts as success. */
@@ -428,6 +448,17 @@ async function rewriteCwd(dir, oldDir, newDir) {
 }
 
 /**
+ * Counts the outcome of a restore against what was asked for. `restored` = copied or cloned now; `exists` = already on this Mac
+ * (a retry never touches those); `waiting` = still downloading from iCloud (press Restore again later).
+ * @param {{ status: string, account?: boolean }[]} results @param {number} expected
+ */
+function restoreSummary(results, expected) {
+  results = results.filter((r) => !r.account);   // account problems are listed, but never counted as projects
+  const n = (...s) => results.filter((r) => s.includes(r.status)).length;
+  return { expected, restored: n('copied', 'cloned'), exists: n('exists'), waiting: n('waiting-icloud'), failed: n('failed'), manual: n('manual', 'incomplete') };
+}
+
+/**
  * Restores the chosen projects of one backup. Only the chosen archives are downloaded from iCloud (`brctl download`, then
  * wait until the file is no longer a stub). An archive is verified with `tar -tzf`, extracted into a temp dir next to the
  * target and renamed into place; a missing or corrupt archive (or an incomplete project) falls back to git clone. The old
@@ -435,12 +466,15 @@ async function rewriteCwd(dir, oldDir, newDir) {
  * under `accountsDir/<id>` without logins (needsSignIn). Sessions go to the target account's config dir with the folder
  * path re-encoded and `cwd` rewritten.
  * @param {{ home?: string, machine: string, ids: string[], baseDir: string, exec?: any, existingDirs?: string[], existingAccounts?: any[], pendingSessions?: { dir: string, backupId: string, accountId?: string }[], accountsDir?: string, newId?: () => string, onProgress?: any, timeoutMs?: number }} o
- * @returns {Promise<{ results: any[], projects: any[], accounts: any[] }>}
+ * @returns {Promise<{ results: any[], projects: any[], accounts: any[], summary: ReturnType<typeof restoreSummary> }>}
  */
 async function runRestore({ home = os.homedir(), machine, ids, baseDir, exec = defaultExec, existingDirs = [], existingAccounts = [], pendingSessions = [], accountsDir = path.join(home, '.agent-office-accounts'), newId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, onProgress, timeoutMs }) {
   requireCloud(home);
   const dir = path.join(backupsRoot(home), machine);
-  const need = (p) => ensureDownloaded(p, { exec, onProgress, timeoutMs: timeoutMs ?? DOWNLOAD_TIMEOUT_MS });
+  cancelRequested = false;
+  const deadline = Date.now() + (timeoutMs ?? RESTORE_DEADLINE_MS);   // one deadline for the whole restore, not one wait per item
+  let kicked = new Set();
+  const need = (p) => ensureDownloaded(p, { exec, onProgress, deadline, kicked: kicked.has(p) });
   /** Downloads the archive (or old mirror dir) of one item. */
   const fetchItem = async (kind, id) => { const l = locate(dir, kind, id); if (l) await need(l.archive || l.mirror); };
   await need(path.join(dir, 'backup.json'));
@@ -454,21 +488,25 @@ async function runRestore({ home = os.homedir(), machine, ids, baseDir, exec = d
     try { await sync(exec, /** @type {string} */ (l.mirror), tmp, [], false); if (after) await after(tmp); fs.renameSync(tmp, target); } catch (e) { await fs.promises.rm(tmp, { recursive: true, force: true }); throw e; }
   };
   const accounts = [];
-  const results = [];
   const projects = [];
   const known = new Set(existingDirs);
   /** Only a project that an earlier restore left without sessions (recorded dir + backup id) may get them now, never another folder with the same name. */
   const retryable = (p, target) => pendingSessions.some((x) => x && x.dir === target && x.backupId === p.id);
   const chosen = doc.projects.filter((x) => ids.includes(x.id));
-  for (const id of ids) if (!chosen.some((x) => x.id === id)) jobs.update(id, { status: 'failed', error: 'not in this backup' });
+  const results = [];
+  for (const id of ids) if (!chosen.some((x) => x.id === id)) { jobs.update(id, { status: 'failed', error: 'not in this backup' }); results.push({ id: String(id), name: String(id), status: 'failed', error: 'not in this backup' }); }
   for (const p of chosen) jobs.update(p.id, { name: p.name, bytes: (p.fsize || 0) + (p.ssize || 0) });
   const msg = (e) => String((e && e.message) || e).slice(0, 300);
   const folderOf = (p) => p.folderName || p.name;
+  // Start every download at once (iCloud runs them in parallel); the waits below share one deadline.
+  const wanted = [];
+  for (const p of chosen) if (safeName(p.id)) for (const k of ['files', 'sessions']) { const l = locate(dir, k, p.id); if (l && (k === 'sessions' || (p.complete === true && p.hasFiles))) wanted.push(l.archive || l.mirror); }
+  await Promise.all(wanted.map((w) => pending(w, exec).then((isP) => (isP ? exec('brctl', ['download', w], { timeout: BRCTL_TIMEOUT_MS }).then(() => { kicked.add(w); }, () => {}) : null))));
   // Phase 1, before anything is written: download and verify only what will actually be used. A problem fails that item only.
   const plans = [];   // accounts to restore
   for (const a of doc.accounts || []) {
     if (existingAccounts.some((x) => x.id === a.id)) continue;
-    if (!safeName(a.id)) { results.push({ id: String(a.id), name: String(a.label || a.id), status: 'failed', error: 'unsafe account id in backup' }); continue; }
+    if (!safeName(a.id)) { results.push({ id: String(a.id), name: String(a.label || a.id), account: true, status: 'failed', error: 'unsafe account id in backup' }); continue; }
     const configDir = path.join(accountsDir, a.id);   // always a real folder, so the account is kept and shows "Sign in again"
     const plan = { a, configDir, l: null, error: '' };
     if (!fs.existsSync(configDir) && a.hasConfig) {
@@ -485,6 +523,8 @@ async function runRestore({ home = os.homedir(), machine, ids, baseDir, exec = d
   const failedAccounts = new Set(plans.filter((x) => x.error).map((x) => x.a.id));   // projects of these accounts get no sessions now; a retry places them
   const sessionsDir = (p, target) => path.join(configDirOf([...existingAccounts, ...accounts, ...plans.filter((x) => !x.error).map((x) => ({ id: x.a.id, configDir: x.configDir }))], p.accountId, home), 'projects', encodePath(target));
   const downloadError = new Map();
+  /** Chosen projects whose archive has not arrived from iCloud yet (or is only partly there): reported as waiting, never as manual or failed. */
+  const waitingIds = new Set();
   for (const p of chosen) {
     if (!safeName(p.id) || !safeName(folderOf(p))) continue;   // reported as failed below
     const target = path.join(baseDir, folderOf(p));
@@ -494,19 +534,23 @@ async function runRestore({ home = os.homedir(), machine, ids, baseDir, exec = d
     }
     try {
       jobs.update(p.id, { status: 'downloading' });
-      if (p.complete === true && p.hasFiles) await fetchItem('files', p.id);
+      if (p.complete === true && p.hasFiles) {
+        await fetchItem('files', p.id);
+        const got = locate(dir, 'files', p.id);
+        if (!got || (got.archive && !(fs.existsSync(got.archive) && await verifyArchive(got.archive)))) { waitingIds.add(p.id); jobs.update(p.id, { status: 'waiting-icloud' }); continue; }   // the manifest syncs first, the archive follows; a missing or half-synced archive is never replaced by git clone
+      }
       await fetchItem('sessions', p.id);
       await need(path.join(dir, 'facts', `${p.id}.md`));
       const real = ['files', 'sessions'].reduce((n, k) => n + sizeOf(locate(dir, k, p.id)?.archive || ''), 0);
       if (real) jobs.update(p.id, { bytes: real });
-    } catch (e) { downloadError.set(p.id, msg(e)); }
+    } catch (e) { if (e && e.code === 'not-downloaded') { waitingIds.add(p.id); jobs.update(p.id, { status: 'waiting-icloud' }); } else downloadError.set(p.id, msg(e)); }
   }
   // Writes start here.
   for (const { a, configDir, l, error } of plans) {
-    if (error) { results.push({ id: a.id, name: String(a.label || a.id), status: 'failed', error }); continue; }
+    if (error) { results.push({ id: a.id, name: String(a.label || a.id), account: true, status: 'failed', error }); continue; }
     try {
       if (!fs.existsSync(configDir)) { if (l) await place(l, configDir); else fs.mkdirSync(configDir, { recursive: true }); }   // a failure must not leave an empty folder that later retries skip
-    } catch (e) { results.push({ id: a.id, name: String(a.label || a.id), status: 'failed', error: msg(e) }); continue; }
+    } catch (e) { results.push({ id: a.id, name: String(a.label || a.id), account: true, status: 'failed', error: msg(e) }); continue; }
     accounts.push({ id: a.id, label: a.label, configDir, needsSignIn: true });
     jobs.update(`account:${a.id}`, { status: 'restored' });
   }
@@ -514,11 +558,13 @@ async function runRestore({ home = os.homedir(), machine, ids, baseDir, exec = d
     const p = chosen[i];
     if (onProgress) onProgress({ phase: 'project', i: i + 1, n: chosen.length, name: p.name });
     const res = { id: p.id, name: p.name };
+    if (waitingIds.has(p.id)) { results.push({ ...res, status: 'waiting-icloud' }); continue; }
     jobs.update(p.id, { status: 'extracting' });
     if (!safeName(p.id) || !safeName(folderOf(p))) { results.push({ ...res, status: 'failed', error: 'unsafe project id or folder name in backup' }); continue; }
     const target = path.join(baseDir, folderOf(p));
     const remote = p.git && p.git.remote;
     const stored = p.complete === true && p.hasFiles ? locate(dir, 'files', p.id) : null;   // an incomplete copy is never used, but git clone can still work
+    if (!stored && p.complete === true && p.hasFiles) { results.push({ ...res, status: 'waiting-icloud' }); continue; }   // the expected archive vanished since the first pass: wait, never clone
     if (!stored && !remote) { results.push({ ...res, status: p.complete === true ? 'manual' : 'incomplete' }); continue; }
     if (known.has(target) || fs.existsSync(target)) {
       let placed = 0;
@@ -536,8 +582,8 @@ async function runRestore({ home = os.homedir(), machine, ids, baseDir, exec = d
     if (downloadError.has(p.id)) { results.push({ ...res, status: 'failed', error: downloadError.get(p.id) }); continue; }
     let status = '';
     try {
-      if (stored && (!stored.archive || (fs.existsSync(stored.archive) && await verifyArchive(stored.archive)))) { await place(stored, target); status = 'copied'; }
-      else if (!remote) throw new Error('backup archive is missing or corrupt and the project has no git remote');
+      if (stored && stored.archive && !(fs.existsSync(stored.archive) && await verifyArchive(stored.archive))) { results.push({ ...res, status: 'waiting-icloud' }); continue; }   // expected archive unreadable: never replaced by a clone
+      if (stored) { await place(stored, target); status = 'copied'; }
       if (!status) {   // archive missing or corrupt: fall back to git clone
         fs.mkdirSync(baseDir, { recursive: true });
         const branch = p.git.branch && p.git.branch !== 'HEAD' ? String(p.git.branch) : '';
@@ -565,10 +611,10 @@ async function runRestore({ home = os.homedir(), machine, ids, baseDir, exec = d
   }
   for (const r of results) {
     /** @type {any} */
-    const done = r.status === 'failed' ? { status: 'failed', error: /** @type {any} */ (r).error || 'failed' } : { status: 'restored', detail: r.status };
+    const done = r.status === 'failed' ? { status: 'failed', error: /** @type {any} */ (r).error || 'failed' } : r.status === 'waiting-icloud' ? { status: 'waiting-icloud' } : { status: 'restored', detail: r.status };
     jobs.update(r.id, done);
   }
-  return { results, projects, accounts };
+  return { results, projects, accounts, summary: restoreSummary(results, ids.length) };
 }
 
 /** Single in-flight restore (same guard as backup): a second call while a backup or restore runs throws `busy`. @param {Parameters<typeof runRestore>[0]} o */
@@ -596,4 +642,4 @@ function settleSessions(projects, results, pending) {
   return { projects: list, pending: next };
 }
 
-module.exports = { stopUploadWatch: () => { stopWatch(); stopWatch = () => {}; }, currentJob: () => jobs.current(), onJob, settleSessions, verifyArchive, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };
+module.exports = { stopUploadWatch: () => { stopWatch(); stopWatch = () => {}; }, currentJob: () => jobs.current(), onJob, settleSessions, verifyArchive, restoreSummary, cancelWait, hasDataless, ensureDownloaded, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };

@@ -5,18 +5,22 @@
 
 const { execFile } = require('child_process');
 
-/** @typedef {'waiting'|'packing'|'skipped-unchanged'|'uploading'|'uploaded'|'downloading'|'extracting'|'restored'|'failed'} ItemStatus */
+/** @typedef {'waiting'|'packing'|'skipped-unchanged'|'uploading'|'uploaded'|'downloading'|'extracting'|'restored'|'waiting-icloud'|'failed'} ItemStatus */
 /** @typedef {{ id: string, name: string, status: ItemStatus, bytes: number, uploadedPct?: number, downloadedPct?: number, error?: string, detail?: string }} JobItem */
-/** @typedef {{ kind: 'backup'|'restore', startedAt: number, running: boolean, phase: 'running'|'uploading'|'finished', items: JobItem[], done: number, total: number, bytesTotal: number, bytesDone: number, error?: string }} Job */
+/** @typedef {{ kind: 'backup'|'restore', startedAt: number, running: boolean, phase: 'running'|'uploading'|'finished', items: JobItem[], done: number, failed: number, waiting: number, pendingUpload: number, total: number, bytesTotal: number, bytesDone: number, error?: string }} Job */
 
-const ITEM_DONE = new Set(['skipped-unchanged', 'uploaded', 'restored', 'failed']);
+/** Items that really finished. A failed item is never counted as done. */
+const ITEM_DONE = new Set(['skipped-unchanged', 'uploaded', 'restored']);
 /** Items that no longer need work from this process (an uploading item is finished packing; iCloud does the rest). */
-const ITEM_HANDLED = new Set(['skipped-unchanged', 'uploading', 'uploaded', 'restored', 'failed']);
+const ITEM_HANDLED = new Set(['skipped-unchanged', 'uploading', 'uploaded', 'restored']);
 
 /** Recomputes the totals of a job from its items. Mutates and returns `job`. @param {Job} job */
 function recount(job) {
   job.total = job.items.length;
   job.done = job.items.filter((i) => ITEM_HANDLED.has(i.status)).length;
+  job.failed = job.items.filter((i) => i.status === 'failed').length;
+  job.waiting = job.items.filter((i) => i.status === 'waiting-icloud').length;   // restore: the archive has not arrived from iCloud yet
+  job.pendingUpload = job.items.filter((i) => i.status === 'uploading').length;   // backup: written locally, iCloud has not finished uploading
   job.bytesTotal = job.items.reduce((n, i) => n + (i.status === 'failed' ? 0 : (i.bytes || 0)), 0);   // failed items move no bytes
   job.bytesDone = job.items.reduce((n, i) => {
     if (i.status === 'uploaded' || i.status === 'restored' || i.status === 'skipped-unchanged') return n + (i.bytes || 0);
@@ -47,7 +51,7 @@ function createJobStore({ emit = () => {}, now = Date.now } = {}) {
      */
     start(kind, items = []) {
       if (job && job.running) return { started: false, job: snapshot() };
-      job = { kind, startedAt: now(), running: true, phase: 'running', items: items.map((i) => ({ id: i.id, name: i.name, status: 'waiting', bytes: i.bytes || 0 })), done: 0, total: 0, bytesTotal: 0, bytesDone: 0 };
+      job = { kind, startedAt: now(), running: true, phase: 'running', items: items.map((i) => ({ id: i.id, name: i.name, status: 'waiting', bytes: i.bytes || 0 })), done: 0, failed: 0, waiting: 0, pendingUpload: 0, total: 0, bytesTotal: 0, bytesDone: 0 };
       push();
       return { started: true, job: snapshot() };
     },
