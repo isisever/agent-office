@@ -5,10 +5,15 @@ import { buildJobView, updateJobView, problemSummary } from './icloud-job-view.j
 export function icloudSection({ h, t, api, modal }) {
   const status = h('div', { class: 'sb-hint' });
   const auto = h('input', { type: 'checkbox', onchange: () => api.set({ auto: auto.checked }) });
-  const errText = (r) => (r.code === 'icloud-off' ? t('icloud.off') : r.error || t('icloud.failed'));
+  // icloud-off: the location panel must be reloaded so "Use a local folder" appears.
+  const errText = (r) => {
+    if (r.code === 'icloud-off') { refresh(); return t('icloud.off'); }
+    if (r.code === 'folder-in-project') return t('icloud.folderInProject');
+    return r.error || t('icloud.failed');
+  };
   const when = (at) => (at ? new Date(at).toLocaleString() : t('icloud.never'));
   const where = h('div', { class: 'sb-hint ic-where' });
-  const chooseBtn = h('button', { class: 'sb-btn', onclick: async () => { const r = await api.chooseFolder?.(); if (r?.ok) await refresh(); } }, t('icloud.chooseFolder'));
+  const chooseBtn = h('button', { class: 'sb-btn', onclick: async () => { const r = await api.chooseFolder?.(); if (r?.ok) await refresh(); else if (r?.code === 'folder-in-project') status.textContent = t('icloud.folderInProject'); } }, t('icloud.chooseFolder'));
   const defaultBtn = h('button', { class: 'sb-btn', onclick: async () => { await api.set({ folder: '' }); await refresh(); } }, t('icloud.useDefault'));
   const localBtn = h('button', { class: 'sb-btn', onclick: async () => { const r = await api.useLocal?.(); if (r?.ok) await refresh(); } }, t('icloud.useLocal'));
   const jobBox = h('div', { class: 'ic-job' });

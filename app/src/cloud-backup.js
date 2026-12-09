@@ -167,10 +167,26 @@ const TAR = '/usr/bin/tar';
 const TAR_ENV = { ...process.env, COPYFILE_DISABLE: '1', LC_ALL: 'C' };   // no AppleDouble ._ files in archives; the C locale keeps `tar -tv` dates in one parseable form
 /** Skip rule for project folders: regenerable directories anywhere (never inside .git, which is archived whole). */
 const skipProject = (_rel, name, isDir) => isDir && EXCLUDE_DIRS.includes(name);
+/** Canonical form of a path for comparing: realpath when it exists (else the resolved path), case-folded where the file system is case-insensitive. */
+const canonPath = (p) => {
+  let r = path.resolve(p);
+  try { r = fs.realpathSync(r); } catch {}
+  return process.platform === 'darwin' || process.platform === 'win32' ? r.toLowerCase() : r;
+};
+/** True when `child` is the same folder as `parent` or lies inside it (canonical compare). */
+const isSameOrInside = (child, parent) => {
+  const rel = path.relative(canonPath(parent), canonPath(child));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+};
+/** The project (with a local folder) whose folder equals the backup folder or contains it, else null. @param {string} root @param {any[]} projects */
+function projectHoldingBackup(root, projects) {
+  for (const p of projects || []) if (p && p.dir && !p.hq && !p.remote && !p.staffOwner && isSameOrInside(root, p.dir)) return p;
+  return null;
+}
 /** Like skipProject, and also leaves out the backup root when it lies inside the project (a backup must never archive itself). */
 const skipProjectExcept = (projectDir, backupRoot) => {
-  const root = path.resolve(backupRoot);
-  return (rel, name, isDir) => skipProject(rel, name, isDir) || (isDir && path.join(path.resolve(projectDir), rel) === root);
+  const root = canonPath(backupRoot);
+  return (rel, name, isDir) => skipProject(rel, name, isDir) || (isDir && canonPath(path.join(projectDir, rel)) === root);
 };
 /** Skip rule for account config dirs: logins, token files, rotating backups and the per-project transcripts. */
 const skipAccount = (rel, name) => name === '.credentials.json' || name.startsWith('.claude.json') || name.includes('token') || rel === 'projects' || rel === 'backups';
@@ -358,6 +374,7 @@ function backupNow(o) {
 /** @param {{ home?: string, state: any, exec?: any, machine?: string, now?: () => number, onProgress?: any, timeoutMs?: number, folder?: string, statfs?: (p: string) => any }} o */
 async function runBackup({ home = os.homedir(), state, exec = defaultExec, machine = machineName(), now = Date.now, onProgress = undefined, timeoutMs = undefined, folder = '', statfs = undefined }) {
   const loc = resolveBackupRoot({ home, folder });
+  if (projectHoldingBackup(loc.root, state.projects)) throw new BackupError('folder-in-project', `The backup folder is inside a project folder: ${loc.root}. Choose a folder outside your projects.`);
   jobs.setLocation({ icloud: loc.icloud });
   const dir = path.join(loc.root, machine);
   fs.mkdirSync(dir, { recursive: true });
@@ -689,4 +706,4 @@ function settleSessions(projects, results, pending) {
   return { projects: list, pending: next };
 }
 
-module.exports = { resolveBackupRoot, localDefaultFolder, checkDiskSpace, inICloud, stopUploadWatch: () => { stopWatch(); stopWatch = () => {}; }, currentJob: () => jobs.current(), onJob, settleSessions, verifyArchive, restoreSummary, cancelWait, hasDataless, ensureDownloaded, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };
+module.exports = { projectHoldingBackup, resolveBackupRoot, localDefaultFolder, checkDiskSpace, inICloud, stopUploadWatch: () => { stopWatch(); stopWatch = () => {}; }, currentJob: () => jobs.current(), onJob, settleSessions, verifyArchive, restoreSummary, cancelWait, hasDataless, ensureDownloaded, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };
