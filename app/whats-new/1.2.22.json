@@ -1,0 +1,29 @@
+{
+  "version": "1.2.22",
+  "items": [
+    {
+      "id": "icloud-backup-progress",
+      "experience": "both",
+      "title": {
+        "en": "iCloud backup progress",
+        "tr": "iCloud yedeğinde ilerleme"
+      },
+      "body": {
+        "en": "iCloud backup shows each project's size and status, and the totals left. A chip in the top bar shows when a backup, restore or handoff is running.",
+        "tr": "iCloud yedeği her projenin boyutunu ve durumunu, ayrıca kalan toplamları gösterir. Bir yedekleme, geri yükleme veya taşıma çalışırken üst çubukta bir rozet görünür."
+      }
+    },
+    {
+      "id": "handoff-progress",
+      "experience": "both",
+      "title": {
+        "en": "Project handoff progress",
+        "tr": "Proje taşımada ilerleme"
+      },
+      "body": {
+        "en": "Moving a project to another machine shows bytes, speed and ETA, and can be cancelled. A second click no longer starts a duplicate transfer.",
+        "tr": "Bir projeyi başka bir makineye taşırken aktarılan bayt, hız ve kalan süre görünür; taşıma iptal edilebilir. İkinci bir tıklama artık yinelenen bir aktarım başlatmaz."
+      }
+    }
+  ]
+}
