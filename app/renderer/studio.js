@@ -58,6 +58,7 @@ function el(tag, props = {}, ...kids) {
  *   hooks: {
  *     addProject?: () => void,
  *     removeProject?: (projectId: string) => Promise<void>,
+ *     changeFolder?: (projectId: string) => Promise<any>,
  *     selectSession: (projectId: string, n: number) => void, newSession: (projectId: string) => void,
  *     closeSession: (projectId: string, n: number) => void,
  *     selectProject: (projectId: string) => void, selectHq: () => void, teamChats?: any, openBoard: (tab?: string) => void,
@@ -651,7 +652,9 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       ...(g.recent.length ? recentBlock(g) : []),
       ...(closedSessions(g).length || closedWorkers(g).length ? closedBlock(g) : []),
     ];
-    return el('div', { class: `st-group${g.current ? ' current' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: ${groupCss(color)}` } : {}) }, ...(color ? [el('span', { class: 'st-grp-rail', 'aria-hidden': 'true' })] : []), head, budgetBar(g.id), ...kids);
+    return el('div', { class: `st-group${g.current ? ' current' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: ${groupCss(color)}` } : {}) }, ...(color ? [el('span', { class: 'st-grp-rail', 'aria-hidden': 'true' })] : []), head,
+      ...(g.dirMissing && !g.staffOwner && hooks.changeFolder ? [el('button', { class: 'st-folder-missing', title: g.dir || '', onclick: () => { void changeFolder(g.id); } }, t('sidebar.folderMissing'))] : []),
+      budgetBar(g.id), ...kids);
   }
 
   // ---- v3.153 paired machines' projects as rows of the Projects list: same row shape, a small machine tag, dimmed while
@@ -886,11 +889,16 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         { label: t('studio.renameProject'), onSelect: () => { renamingProject = g.id; projectDraft = {}; draw(); } },
         { label: isPinned ? t('studio.unpin') : t('studio.pin'), onSelect: () => { Promise.resolve(api.projects?.setPinned?.(g.id, !isPinned)).then((/** @type {any} */ r) => { if (r && r.ok === false) throw new Error('refused'); }).catch(() => toast(t('studio.pinFailed'))).then(refresh).then(() => focusProjectHead(g.id)); } },
         { label: t('studio.moveToGroup'), submenu: groupItems },
+        ...(hooks.changeFolder && !g.staffOwner ? [{ label: t('sidebar.changeFolder'), onSelect: () => { void changeFolder(g.id); } }] : []),
         ...(accountItems.length ? [{ label: t('studio.changeAccount'), submenu: accountItems }] : []),
         ...(canSleep ? [{ label: main?.isAsleep ? t('studio.wakeNow') : t('studio.sleepNow'), onSelect: () => sleepNow(g.id, main?.isAsleep ? 'wake' : 'sleep') }] : []),
         ...(hooks.removeProject && canRemoveRow(g) ? [{ label: t('studio.removeProject'), onSelect: () => { Promise.resolve(hooks.removeProject?.(g.id)).finally(() => { void refresh(); focusProjectHead(g.id); }); } }] : []),
       ],
     });
+  }
+  /** Change a project's folder through the app's shared relink flow (picker, errors), then redraw. */
+  async function changeFolder(/** @type {string} */ id) {
+    try { await hooks.changeFolder?.(id); } finally { void refresh(); }
   }
   async function sleepNow(/** @type {string} */ id, /** @type {'sleep'|'wake'} */ op) {
     const rowIds = () => [...lists.querySelectorAll('[data-project-id]')].map((e) => /** @type {HTMLElement} */ (e).dataset.projectId || '');

@@ -36,9 +36,10 @@ test('orderItems: a slow upload is never an item problem; the stall is job-level
 
 test('uploadText and summaryText show iCloud file counts after a backup', () => {
   const T = t;
-  const job = { running: false, kind: 'backup', done: 3, failed: 0, phase: 'uploading', upload: { total: 58, uploaded: 12, stalledMs: 0 } };
-  assert.equal(uploadText(job, T), 'iCloud syncing: 12 of 58 files uploaded (safe to quit the app)');
-  assert.equal(summaryText(job, T), '3 backed up, iCloud syncing: 12 of 58 files uploaded (safe to quit the app)');
+  const job = { running: false, kind: 'backup', done: 3, failed: 0, phase: 'uploading', upload: { total: 58, uploaded: 12, stalledMs: 0, bytesUploaded: 50e6, bytesTotal: 200e6, etaMs: 180000 } };
+  const up = 'Uploading to iCloud: 12 of 58 files (50 MB of 200 MB), about 3 min left. The other Mac cannot restore until the upload finishes.';
+  assert.equal(uploadText(job, T), up);
+  assert.equal(summaryText(job, T), `3 backed up, ${up}`);
   assert.equal(uploadText({ ...job, upload: { total: 58, uploaded: 58, stalledMs: 0 } }, T), '');
   assert.equal(uploadText({ ...job, upload: undefined }, T), '');
   assert.equal(itemPct({ status: 'backed-up' }), 100);
@@ -46,7 +47,7 @@ test('uploadText and summaryText show iCloud file counts after a backup', () => 
 
 test('problemSummary names the problem projects and counts them', () => {
   const s = problemSummary({ items: items.slice(0, 5) }, t);
-  assert.equal(s, '2 with problems: DLP (folder missing); Echo (waiting for iCloud)');
+  assert.equal(s, '2 with problems: DLP (folder missing); Echo (waiting for download)');
 });
 
 test('problemSummary shortens long lists and is empty without problems', () => {

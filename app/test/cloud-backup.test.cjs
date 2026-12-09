@@ -78,7 +78,7 @@ test('restore: identical git repo, account kept without logins, sessions re-enco
   git(s.proj, 'stash', 'list');
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
   const base = tmp(); const accountsDir = tmp();
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir, existingAccounts: [] });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir, existingAccounts: [] });
   const t = path.join(base, 'Alpha');
   assert.equal(r.results[0].status, 'copied');
   assert.equal(git(t, 'rev-parse', 'HEAD'), git(s.proj, 'rev-parse', 'HEAD'));
@@ -96,7 +96,7 @@ test('restore never overwrites an existing folder', async () => {
   const s = setup();
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
   const base = tmp(); w(path.join(base, 'Alpha', 'mine.txt'), 'm');
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
   assert.equal(r.results[0].status, 'exists'); assert.equal(r.projects.length, 0);
   assert.ok(!fs.existsSync(path.join(base, 'Alpha', 'a.txt')));
 });
@@ -110,7 +110,7 @@ test('in-progress and failing projects are skipped on restore; stale tmp removed
   assert.ok(!fs.existsSync(path.join(dest(s.home), 'backup.json.123.tmp')));
   const list = await CB.listBackups({ home: s.home, exec });
   assert.deepEqual(list[0].projects.map((p) => [p.id, p.complete]), [['p1', true], ['p2', false]]);
-  const res = await CB.restore({ home: s.home, machine: 'm1', ids: ['p2'], baseDir: tmp(), exec });
+  const res = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p2'], baseDir: tmp(), exec });
   assert.equal(res.results[0].status, 'incomplete');
 });
 
@@ -256,7 +256,7 @@ test('restore of an incomplete project falls back to git clone', async () => {
   const doc = readDoc(s.home); doc.projects[0].complete = false;
   fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
   const base = tmp();
-  const res = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
+  const res = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
   assert.equal(res.results[0].status, 'cloned');
   assert.ok(fs.existsSync(path.join(base, 'Alpha', 'a.txt')));
 });
@@ -287,7 +287,7 @@ test('remaining iCloud stubs throw not-downloaded; brctl gets a timeout; stub sc
   assert.ok(opts.length === 1 && opts[0].timeout > 0);
   fs.renameSync(path.join(d, '.backup.json.icloud'), path.join(d, 'backup.json'));
   fs.renameSync(path.join(d, 'files', 'p1.tar.gz'), path.join(d, 'files', '.p1.tar.gz.icloud'));
-  const rr = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec: spy, timeoutMs: 100 });
+  const rr = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec: spy, timeoutMs: 100 });
   assert.equal(rr.results[0].status, 'waiting-icloud');   // a stub that never arrives is waiting, not a failed job
   const l = await CB.listBackups({ home: s.home, exec: spy, timeoutMs: 100 });   // listing tolerates stubs
   assert.ok(Array.isArray(l));
@@ -310,7 +310,7 @@ test('restore always creates an account config dir so the account is kept', asyn
   const doc = readDoc(s.home); doc.accounts[0].hasConfig = false;
   fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
   const accountsDir = path.join(tmp(), 'accts');
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: [], baseDir: tmp(), exec, accountsDir });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: [], baseDir: tmp(), exec, accountsDir });
   assert.equal(r.accounts[0].configDir, path.join(accountsDir, 'acc2'));
   assert.ok(fs.statSync(r.accounts[0].configDir).isDirectory()); assert.equal(r.accounts[0].needsSignIn, true);
   assert.equal(require('../src/accounts.js').normalizeAccounts(r.accounts).length, 2);
@@ -324,7 +324,7 @@ test('list waits only for backup.json; restore downloads only chosen items', asy
   fs.renameSync(path.join(dest(s.home), 'files', 'p2.tar.gz'), path.join(dest(s.home), 'files', '.p2.tar.gz.icloud'));   // belongs to the project we do not pick
   const l = await CB.listBackups({ home: s.home, exec, timeoutMs: 100 });
   assert.equal(l[0].projects.length, 2);
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec, timeoutMs: 100 });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec, timeoutMs: 100 });
   assert.equal(r.results[0].status, 'copied');
   // a stubbed backup.json is requested through brctl on its own
   const asked = [];
@@ -340,13 +340,13 @@ test('git clone rejects option-like remote or branch and passes -- before the re
   for (const [remote, branch] of [['--upload-pack=touch /tmp/x', 'main'], ['/ok/repo', '--evil']]) {
     const doc = readDoc(s.home); doc.projects[0].complete = false; doc.projects[0].git = { remote, branch, dirty: false };
     fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
-    const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec });
+    const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec });
     assert.equal(r.results[0].status, 'failed');
   }
   const doc = readDoc(s.home); doc.projects[0].complete = false; doc.projects[0].git = { remote: '/ok/repo', branch: 'main', dirty: false };
   fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
   let argv = null;
-  await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec: (c, a, o) => { if (c === 'git') { argv = a; return Promise.reject(new Error('no')); } return exec(c, a, o); } });
+  await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec: (c, a, o) => { if (c === 'git') { argv = a; return Promise.reject(new Error('no')); } return exec(c, a, o); } });
   assert.deepEqual(argv.slice(0, 4), ['clone', '--branch', 'main', '--']);
 });
 
@@ -357,7 +357,7 @@ test('restore: one project stuck on iCloud stubs fails alone and the others are 
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
   fs.renameSync(path.join(dest(s.home), 'files', 'p2.tar.gz'), path.join(dest(s.home), 'files', '.p2.tar.gz.icloud'));
   const base = tmp();
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p2', 'p1'], baseDir: base, exec, timeoutMs: 100 });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p2', 'p1'], baseDir: base, exec, timeoutMs: 100 });
   assert.deepEqual(r.results.map((x) => [x.id, x.status]), [['p1', 'copied'], ['p2', 'waiting-icloud']]);
   assert.equal(r.projects.length, 1);
   assert.ok(!fs.existsSync(path.join(base, 'Beta')));   // nothing half-written, so a retry works
@@ -368,7 +368,7 @@ test('restore: a failing account download leaves no empty config folder behind',
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
   fs.renameSync(path.join(dest(s.home), 'accounts', 'acc2.tar.gz'), path.join(dest(s.home), 'accounts', '.acc2.tar.gz.icloud'));
   const accountsDir = path.join(tmp(), 'accts');
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: [], baseDir: tmp(), exec, accountsDir, timeoutMs: 100 });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: [], baseDir: tmp(), exec, accountsDir, timeoutMs: 100 });
   assert.deepEqual(r.results.map((x) => [x.id, x.status]), [['acc2', 'failed']]); assert.match(r.results[0].error, /not downloaded/i);
   assert.deepEqual(r.accounts, []);
   assert.ok(!fs.existsSync(path.join(accountsDir, 'acc2')));
@@ -383,7 +383,7 @@ test('restore: a stale stub in an unused files dir does not block the git clone 
   const doc = readDoc(s.home); doc.projects[0].complete = false;
   fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
   w(path.join(dest(s.home), 'files', 'p1', '.stale.icloud'), 'stub');   // an old mirror dir with a stub
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec, timeoutMs: 100 });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec, timeoutMs: 100 });
   assert.equal(r.results[0].status, 'cloned');
 });
 
@@ -436,16 +436,16 @@ test('an expected archive that is corrupt or missing is waiting for iCloud and i
   const good = fs.readFileSync(archive);
   fs.writeFileSync(archive, 'not a gzip archive');   // half-synced or damaged
   const base = tmp();
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
   assert.equal(r.results[0].status, 'waiting-icloud');
   assert.ok(!fs.existsSync(path.join(base, 'Alpha')), 'no clone, so a retry can still restore the real files');
   fs.rmSync(archive);   // not arrived at all
-  const r2 = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
+  const r2 = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
   assert.equal(r2.results[0].status, 'waiting-icloud');
   assert.deepEqual(r2.summary, { expected: 1, restored: 0, exists: 0, waiting: 1, failed: 0, manual: 0 });
   assert.ok(!fs.existsSync(path.join(base, 'Alpha')));
   fs.writeFileSync(archive, good);   // the archive arrives: the retry restores it, including ignored files
-  const r3 = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
+  const r3 = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
   assert.equal(r3.results[0].status, 'copied');
   assert.ok(fs.existsSync(path.join(base, 'Alpha', '.env')));
 });
@@ -453,7 +453,7 @@ test('an expected archive that is corrupt or missing is waiting for iCloud and i
 test('restore results list ids that are not in the backup, and account problems are not counted as projects', async () => {
   const s = setup();
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1', 'ghost'], baseDir: tmp(), exec, accountsDir: tmp() });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1', 'ghost'], baseDir: tmp(), exec, accountsDir: tmp() });
   assert.ok(r.results.some((x) => x.id === 'ghost' && x.status === 'failed'));
   assert.equal(r.summary.expected, 2);
   assert.equal(r.summary.failed, 1);
@@ -469,7 +469,7 @@ test('old per-file mirror backups are still restored and are replaced by an arch
     fs.rmSync(path.join(d, kind, `${id}.tar.gz`));
   }
   const base = tmp(), accountsDir = tmp();
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
   assert.equal(r.results[0].status, 'copied'); assert.equal(r.results[0].sessions, 1);
   assert.ok(fs.existsSync(path.join(base, 'Alpha', '.env')) && fs.existsSync(path.join(accountsDir, 'acc2', 'settings.json')));
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
@@ -505,7 +505,7 @@ test('a failed or interrupted run keeps the previous good archive and its flags 
   assert.ok(seen.length > 0 && seen.every((x) => x[0] === true && x[1] === true && x[2] === before.fp));
   const after = readDoc(s.home).projects[0];
   assert.equal(after.complete, true); assert.equal(after.hasFiles, true); assert.equal(after.fp, before.fp); assert.ok(after.error);
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec });
   assert.equal(r.results[0].status, 'copied');
 });
 
@@ -516,7 +516,7 @@ test('restore: a bad account archive fails that account only; the other accounts
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
   fs.writeFileSync(path.join(dest(s.home), 'accounts', 'acc3.tar.gz'), 'garbage');
   const accountsDir = tmp(), base = tmp();
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
   assert.deepEqual(r.accounts.map((x) => x.id), ['acc2']);
   assert.deepEqual(r.results.map((x) => [x.id, x.status]), [['acc3', 'failed'], ['p1', 'copied']]);
   assert.ok(!fs.existsSync(path.join(accountsDir, 'acc3')) && fs.existsSync(path.join(accountsDir, 'acc2', 'settings.json')));
@@ -542,7 +542,7 @@ test('restore rejects account ids and folder names from backup.json that are not
     const doc = readDoc(s.home);
     doc.projects[0].folderName = bad; doc.accounts[0].id = bad;
     fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
-    const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
+    const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
     assert.ok(r.results.every((x) => x.status === 'failed'), bad); assert.equal(r.projects.length, 0); assert.equal(r.accounts.length, 0);
   }
   assert.ok(!fs.existsSync(base) && !fs.existsSync(accountsDir) && !fs.existsSync(path.join(path.dirname(base), 'evil')));
@@ -555,7 +555,7 @@ test('a hostile archive (../ and absolute entries) is never extracted outside th
   const outside = path.join(tmp(), 'abs-evil.txt');
   execFileSync('/usr/bin/tar', ['-czPf', path.join(dest(s.home), 'files', 'p1.tar.gz'), '-C', src, '-s', '|^a.txt$|../escaped.txt|', '-s', `|^b.txt$|${outside}|`, 'a.txt', 'b.txt']);
   const root = tmp(), base = path.join(root, 'base'); fs.mkdirSync(base);
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
   assert.notEqual(r.results[0].status, 'copied');   // never restored; an unreadable expected archive waits rather than cloning
   assert.ok(!fs.existsSync(path.join(root, 'escaped.txt')) && !fs.existsSync(outside) && !fs.existsSync(path.join(base, 'Alpha')));
 });
@@ -589,7 +589,7 @@ test('projects of an account that failed to restore get no sessions now and are 
   const goodAccount = fs.readFileSync(archive);
   fs.writeFileSync(archive, 'garbage');
   const base = tmp(), accountsDir = tmp();
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
   assert.equal(r.accounts.length, 0);
   assert.ok(r.results.some((x) => x.id === accId && x.status === 'failed'));
   const res = r.results.find((x) => x.id === 'p1');
@@ -599,7 +599,7 @@ test('projects of an account that failed to restore get no sessions now and are 
   // retry once the account archive is good again: the project exists, only the sessions are placed
   fs.writeFileSync(archive, goodAccount);
   const pendingSessions = [{ dir: res.dir, backupId: 'p1', accountId: accId }];
-  const r2 = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir, pendingSessions });
+  const r2 = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir, pendingSessions });
   const res2 = r2.results.find((x) => x.id === 'p1');
   assert.equal(res2.status, 'exists'); assert.ok(res2.sessions >= 1); assert.equal(res2.accountId, accId);
   assert.ok(fs.existsSync(path.join(accountsDir, accId, 'projects', CB.encodePath(path.join(base, 'Alpha')))));
@@ -616,12 +616,12 @@ test('the session retry only touches the project recorded as pending, never an u
   const accId = readDoc(s.home).projects[0].accountId;
   const base = tmp(), accountsDir = tmp();
   w(path.join(base, 'Alpha', 'mine.txt'), 'unrelated');   // an existing, unrelated folder named like the backed-up project
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
+  const r = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir });
   const res = r.results.find((x) => x.id === 'p1');
   assert.equal(res.status, 'exists'); assert.ok(!res.sessions);
   assert.ok(!fs.existsSync(path.join(accountsDir, accId, 'projects', CB.encodePath(path.join(base, 'Alpha')))));
   const other = [{ dir: path.join(base, 'Alpha'), backupId: 'someone-else', accountId: accId }];
-  const r2 = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir, pendingSessions: other });
+  const r2 = await CB.restore({ backgroundMs: 0, home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec, accountsDir, pendingSessions: other });
   assert.ok(!r2.results.find((x) => x.id === 'p1').sessions);
 });
 
@@ -673,14 +673,48 @@ test('create:false reads a chosen folder without creating it', () => {
   assert.ok(!fs.existsSync(folder));
 });
 
-test('a backup folder inside the project is not archived into the project archive', async () => {
+test('a backup folder inside a project is refused instead of archived into itself', async () => {
   const s = setup();
   const folder = path.join(s.proj, 'my-backups');
   fs.mkdirSync(folder);
-  const r = await CB.backupNow({ home: s.home, folder, state: s.state, exec, machine: 'm1' });
-  assert.deepEqual(r.problems, []);
-  const out = tmp();
-  execFileSync('/usr/bin/tar', ['-xzf', path.join(folder, 'm1', 'files', 'p1.tar.gz'), '-C', out]);
-  assert.ok(fs.existsSync(path.join(out, 'a.txt')));
-  assert.ok(!fs.existsSync(path.join(out, 'my-backups')), 'the backup root is left out of its own archive');
+  await assert.rejects(CB.backupNow({ home: s.home, folder, state: s.state, exec, machine: 'm1' }), (e) => e.code === 'folder-in-project');
+});
+
+test('projectHoldingBackup: refuses a backup folder equal to or inside a project, also through a symlink', () => {
+  const base = fs.realpathSync(tmp());
+  const proj = path.join(base, 'proj');
+  fs.mkdirSync(path.join(proj, 'sub'), { recursive: true });
+  const link = path.join(base, 'link');
+  fs.symlinkSync(proj, link);
+  const projects = [{ id: 'a', dir: proj }];
+  try {
+    assert.ok(CB.projectHoldingBackup(proj, projects));
+    assert.ok(CB.projectHoldingBackup(path.join(proj, 'sub'), projects));
+    assert.ok(CB.projectHoldingBackup(path.join(link, 'sub'), projects));
+    assert.ok(CB.projectHoldingBackup(path.join(proj, 'not-yet-created'), projects));
+    assert.strictEqual(CB.projectHoldingBackup(path.join(base, 'elsewhere'), projects), null);
+    assert.strictEqual(CB.projectHoldingBackup(path.join(base, 'proj2'), projects), null);
+    if (process.platform === 'darwin' || process.platform === 'win32') assert.ok(CB.projectHoldingBackup(path.join(base, 'PROJ', 'sub'), projects));
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+test('runBackup throws folder-in-project when the backup folder is inside a project', async () => {
+  const home = tmp(), proj = tmp();
+  try {
+    const folder = path.join(proj, 'backups');
+    await assert.rejects(CB.backupNow({ home, folder, state: { accounts: [], projects: [{ id: 'a', name: 'A', dir: proj }] }, exec, machine: 'm1' }), (e) => e.code === 'folder-in-project');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(proj, { recursive: true, force: true }); }
+});
+
+test('unchanged projects keep the previous upload flag and a pending one is tracked again', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const d = path.join(dest(s.home));
+  const sidecar = path.join(d, 'upload-state.json');
+  // pretend the source Mac had not finished uploading p1 at the end of the first run
+  fs.writeFileSync(sidecar, JSON.stringify({ format: 1, at: 1, total: 2, uploaded: 1, complete: false, items: { p1: false, other: true } }));
+  const seen = [];
+  const r = await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1', readUpload: async (paths) => { seen.push(...paths); return new Map(paths.map((p) => [p, { state: 'uploaded' }])); }, uploadPollMs: 20 });
+  assert.ok(r.written.has('p1'), 'a skipped item still flagged not-uploaded is tracked again');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(d, 'upload-state.json'), 'utf8')).items.other, true, 'unrelated flags survive the merge');
 });

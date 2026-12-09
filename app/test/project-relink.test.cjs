@@ -51,14 +51,24 @@ test('history is merged into an existing target without overwriting its files', 
   fs.mkdirSync(from, { recursive: true }); fs.mkdirSync(to, { recursive: true });
   fs.writeFileSync(path.join(from, 's1.jsonl'), 'old'); fs.writeFileSync(path.join(from, 'shared.jsonl'), 'from');
   fs.writeFileSync(path.join(to, 'shared.jsonl'), 'keep');
-  assert.strictEqual(R.copyHistory(R.historyCopies([root], '/w/PII', '/w/DLP')), 1);
-  assert.strictEqual(fs.readFileSync(path.join(to, 's1.jsonl'), 'utf8'), 'old');
-  assert.strictEqual(fs.readFileSync(path.join(to, 'shared.jsonl'), 'utf8'), 'keep');
-  assert.ok(fs.existsSync(path.join(from, 's1.jsonl')));
+  try {
+    assert.strictEqual(R.copyHistory(R.historyCopies([root], '/w/PII', '/w/DLP')), 1);
+    assert.strictEqual(fs.readFileSync(path.join(to, 's1.jsonl'), 'utf8'), 'old');
+    assert.strictEqual(fs.readFileSync(path.join(to, 'shared.jsonl'), 'utf8'), 'keep');
+    assert.ok(fs.existsSync(path.join(from, 's1.jsonl')));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 test('hasRunningTerminal matches the main tab and extra tabs of that project only', () => {
   assert.strictEqual(R.hasRunningTerminal(['a'], 'a'), true);
   assert.strictEqual(R.hasRunningTerminal(['b', 'a:2'], 'a'), true);
   assert.strictEqual(R.hasRunningTerminal(['ab', 'b:1'], 'a'), false);
   assert.strictEqual(R.hasRunningTerminal([], 'a'), false);
+});
+test('main.js relink handler re-checks running terminals after the folder picker returns', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const body = src.slice(src.indexOf("ipcMain.handle('projects:relink'"));
+  const pick = body.indexOf('await pickFolder()');
+  assert.ok(pick > 0);
+  assert.ok(body.indexOf('PRL.hasRunningTerminal', pick) > pick, 'terminal check must run again after pickFolder()');
+  assert.ok(body.indexOf('PRL.hasRunningTerminal') < pick, 'the early check stays before the picker');
 });

@@ -600,7 +600,7 @@ function syncKeepAwake(busy = keepAwakeBusy) {
   try { keepAwakeId = powerSaveBlocker.start('prevent-app-suspension'); } catch (e) { console.error('keep awake:', e.message); }
 }
 const endKeepAwake = () => { keepAwakeOver = true; stopKeepAwake(); };
-app.on('will-quit', () => { clearTimeout(attnSettle); endKeepAwake(); try { CLOUD_BACKUP.stopUploadWatch(); } catch {} });
+app.on('will-quit', () => { clearTimeout(attnSettle); endKeepAwake(); try { CLOUD_BACKUP.stopUploadWatch(); } catch {} try { const w = CLOUD_BACKUP.watchInfo(); if (w) persistRestoreWatch(w); } catch {} });   // a quit mid-watch keeps the waiting items for the next launch
 app.on('quit', endKeepAwake);
 /** Routine runs in progress (typed or running; one that waits for its turn or for consent keeps nothing awake). */
 function routineRunsBusy() {
@@ -7101,9 +7101,11 @@ ipcMain.handle('projects:rename', (_e, id, name) => {
 ipcMain.handle('projects:relink', async (_e, id) => {
   const p = P.findProject(state, String(id));
   if (!p) return { ok: false, error: 'invalid' };
+  if (p.staffOwner) return { ok: false, error: 'invalid' };   // a staff member's workspace folder is managed by the app
   if (PRL.hasRunningTerminal(terms.keys(), p.id)) return { ok: false, error: 'running' };
   const dir = await pickFolder();
   if (!dir) return { ok: false, canceled: true };
+  if (PRL.hasRunningTerminal(terms.keys(), p.id)) return { ok: false, error: 'running' };   // a terminal may have started while the picker was open
   const v = PRL.validateNewDir(state, p.id, dir);
   if (!v.ok) return { ok: false, error: v.error };
   const roots = [path.join(app.getPath('home'), '.claude'), ...state.accounts.map((a) => a.configDir).filter(Boolean)];
@@ -7166,6 +7168,7 @@ ipcMain.handle('projects:menu', (_e, id) => {
     },
     { type: 'separator' },
     showFolderItem(p),
+    { label: T('main.changeFolder'), click: () => send('projects:relinkStart', p.id) },
     { type: 'separator' },
     { label: T('main.deleteProject'), click: () => send('projects:removeStart', p.id) },   // the renderer confirms, then calls projects:remove
     { type: 'separator' },
@@ -8575,7 +8578,7 @@ async function createWindow() {
     e.preventDefault();
     if (win.isFullScreen()) { win.once('leave-full-screen', () => win?.hide()); win.setFullScreen(false); } else win.hide();
   });
-  win.webContents.on('did-finish-load', () => { isLoaded = true; startMissing(); flushImports(); setTimeout(depsAtStart, 1500); });
+  win.webContents.on('did-finish-load', () => { isLoaded = true; startMissing(); flushImports(); setTimeout(depsAtStart, 1500); setTimeout(resumeRestoreWatch, 6000); });
   await win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   startPolling();
 }
@@ -8878,54 +8881,100 @@ function cloudBackupCfg() {
   try { const c = JSON.parse(fs.readFileSync(cloudBackupCfgPath(), 'utf8')); return { auto: c.auto === true, folder: typeof c.folder === 'string' ? c.folder : '', last: Number.isFinite(c.last) ? c.last : 0, pendingSessions: Array.isArray(c.pendingSessions) ? c.pendingSessions.filter((x) => x && typeof x.dir === 'string' && typeof x.backupId === 'string') : [] }; } catch { return { auto: false, folder: '', last: 0, pendingSessions: [] }; }
 }
 const cloudBackupSave = (patch) => { const next = { ...cloudBackupCfg(), ...patch }; SF.writeAtomic(cloudBackupCfgPath(), JSON.stringify(next)); return next; };
-CLOUD_BACKUP.onJob((job) => send('icloud:job', job));   // every job update goes to the windows; icloud:job asks for the current one
+/** The restore watcher's state for the UI (null when no restore is waiting for iCloud files). */
+const restoreWatchView = () => { const w = CLOUD_BACKUP.watchInfo(); return w ? { count: w.ids.length, ids: w.ids, deadline: w.deadline } : null; };
+const jobPayload = (job) => ({ ...(job || {}), watching: restoreWatchView() });
+CLOUD_BACKUP.onJob((job) => send('icloud:job', jobPayload(job)));   // every job update goes to the windows; icloud:job asks for the current one
 const cloudErr = (e) => (e && e.code === 'busy' ? { ok: true, running: true, job: CLOUD_BACKUP.currentJob() } : { ok: false, code: e && e.code ? e.code : 'failed', error: String((e && e.message) || e) });
 async function cloudBackupRun() {
   const r = await CLOUD_BACKUP.backupNow({ home: app.getPath('home'), folder: cloudBackupCfg().folder, state, onProgress: (ev) => send('icloud:progress', ev) });
   cloudBackupSave({ last: r.at });
   return { ok: true, at: r.at, projects: r.projects, problems: r.problems };
 }
-ipcMain.handle('icloud:job', (e) => (fromWin(e) ? { ok: true, job: CLOUD_BACKUP.currentJob() } : { ok: false }));
-const cloudLocation = () => { try { const l = CLOUD_BACKUP.resolveBackupRoot({ home: app.getPath('home'), folder: cloudBackupCfg().folder, create: false }); return { root: l.root, kind: l.kind }; } catch (e) { return { root: '', kind: 'unavailable', code: (e && e.code) || 'failed', error: String((e && e.message) || e) }; } };
-ipcMain.handle('icloud:status', (e) => (fromWin(e) ? { ok: true, ...cloudBackupCfg(), location: cloudLocation() } : { ok: false }));
+ipcMain.handle('icloud:cancel', (e) => { if (!fromWin(e)) return { ok: false }; CLOUD_BACKUP.cancelWait(); return { ok: true }; });
+ipcMain.handle('icloud:job', (e) => (fromWin(e) ? { ok: true, job: CLOUD_BACKUP.currentJob(), watching: restoreWatchView() } : { ok: false }));
+const cloudLocation = async () => { try { const l = await CLOUD_BACKUP.resolveBackupRootAsync({ home: app.getPath('home'), folder: cloudBackupCfg().folder, create: false }); return { root: l.root, kind: l.kind }; } catch (e) { return { root: '', kind: 'unavailable', code: (e && e.code) || 'failed', error: String((e && e.message) || e) }; } };
+ipcMain.handle('icloud:status', async (e) => (fromWin(e) ? { ok: true, ...cloudBackupCfg(), location: await cloudLocation() } : { ok: false }));
 ipcMain.handle('icloud:chooseFolder', async (e) => {
   if (!fromWin(e)) return { ok: false };
   const pick = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: cloudBackupCfg().folder || app.getPath('documents') });
   if (pick.canceled || !pick.filePaths[0]) return { ok: false, code: 'cancelled' };
+  if (CLOUD_BACKUP.projectHoldingBackup(pick.filePaths[0], state.projects)) return { ok: false, code: 'folder-in-project' };
   cloudBackupSave({ folder: pick.filePaths[0] });
-  return { ok: true, ...cloudBackupCfg(), location: cloudLocation() };
+  return { ok: true, ...cloudBackupCfg(), location: await cloudLocation() };
 });
-ipcMain.handle('icloud:useLocal', (e) => {   // explicit choice: back up to the local default folder instead of iCloud
+ipcMain.handle('icloud:useLocal', async (e) => {   // explicit choice: back up to the local default folder instead of iCloud
   if (!fromWin(e)) return { ok: false };
   const dir = CLOUD_BACKUP.localDefaultFolder(app.getPath('home'));
-  try { fs.mkdirSync(dir, { recursive: true }); } catch (err) { return { ok: false, code: 'failed', error: String((err && err.message) || err) }; }
+  try { await fs.promises.mkdir(dir, { recursive: true }); } catch (err) { return { ok: false, code: 'failed', error: String((err && err.message) || err) }; }
   cloudBackupSave({ folder: dir });
-  return { ok: true, ...cloudBackupCfg(), location: cloudLocation() };
+  return { ok: true, ...cloudBackupCfg(), location: await cloudLocation() };
 });
+const GDRIVE = require('./src/gdrive.js');
+ipcMain.handle('icloud:gdrive', async (e) => {   // Google Drive for desktop: detected accounts + which provider is active
+  if (!fromWin(e)) return { ok: false };
+  const drives = await GDRIVE.detectDrives({ home: app.getPath('home'), refresh: true });   // reopening the panel rescans
+  const cur = GDRIVE.providerFor(cloudBackupCfg().folder, drives);
+  return { ok: true, ...GDRIVE.driveOptions(drives), provider: cur.provider, account: cur.drive ? cur.drive.account : '' };
+});
+ipcMain.handle('icloud:useGdrive', async (e, folder) => {   // only a backups folder of a detected Drive account is accepted
+  if (!fromWin(e)) return { ok: false };
+  const dir = GDRIVE.pickDriveFolder(folder, await GDRIVE.detectDrives({ home: app.getPath('home') }));
+  if (!dir) return { ok: false, code: 'failed', error: 'Google Drive folder not found' };
+  if (CLOUD_BACKUP.projectHoldingBackup(dir, state.projects)) return { ok: false, code: 'folder-in-project' };   // same refusal as chooseFolder, before anything is created
+  try { await fs.promises.mkdir(dir, { recursive: true }); } catch (err) { return { ok: false, code: 'failed', error: String((err && err.message) || err) }; }
+  cloudBackupSave({ folder: dir });
+  return { ok: true, ...cloudBackupCfg(), location: await cloudLocation() };
+});
+ipcMain.handle('icloud:openGdriveDownload', (e) => { if (fromWin(e)) eShell.openExternal(GDRIVE.DOWNLOAD_URL).catch(() => {}); });
 ipcMain.handle('icloud:set', (e, patch) => {
   if (!fromWin(e) || !patch || typeof patch !== 'object') return { ok: false };
   return { ok: true, ...cloudBackupSave({ ...(typeof patch.auto === 'boolean' ? { auto: patch.auto } : {}), ...(patch.folder === '' ? { folder: '' } : {}) }) };
 });
 ipcMain.handle('icloud:backup', async (e) => { if (!fromWin(e)) return { ok: false }; try { return await cloudBackupRun(); } catch (err) { return cloudErr(err); } });
-ipcMain.handle('icloud:list', async (e) => { if (!fromWin(e)) return { ok: false }; try { return { ok: true, backups: await CLOUD_BACKUP.listBackups({ home: app.getPath('home'), folder: cloudBackupCfg().folder, onProgress: (ev) => send('icloud:progress', ev) }) }; } catch (err) { return cloudErr(err); } });
+ipcMain.handle('icloud:list', async (e) => { if (!fromWin(e)) return { ok: false }; try { return { ok: true, backups: (await CLOUD_BACKUP.listBackups({ home: app.getPath('home'), folder: cloudBackupCfg().folder, onProgress: (ev) => send('icloud:progress', ev) })).map((b) => ({ ...b, self: b.machine === CLOUD_BACKUP.machineName() })) }; } catch (err) { return cloudErr(err); } });
+// Background restore watch (items still downloading from iCloud): its pending state survives a quit so the next launch resumes it.
+const restoreWatchFile = () => path.join(app.getPath('userData'), 'restore-watch.json');
+function persistRestoreWatch(w) { try { if (w) fs.writeFileSync(restoreWatchFile(), JSON.stringify(w)); else fs.rmSync(restoreWatchFile(), { force: true }); } catch {} }
+function restoreWatchOpts() {
+  const applyBatch = (r) => {
+      if (r.projects.length || r.accounts.length) {
+        // accounts come back as label + config dir only (no logins): they show as signed out and sign in again
+        const accounts = P.normalizeState({ accounts: [...state.accounts, ...r.accounts] }).accounts;
+        commit({ ...state, accounts, projects: [...state.projects, ...P.normalizeState({ accounts, projects: r.projects }).projects] }, { accounts: true });
+        for (const a of r.accounts) checkAuth(a.id, { showChecking: true });   // the "Sign in again" badge shows right away
+      }
+      // projects restored without sessions are remembered; a retry that placed them links the project to its account
+      const settled = CLOUD_BACKUP.settleSessions(state.projects, r.results, cloudBackupCfg().pendingSessions);
+      cloudBackupSave({ pendingSessions: settled.pending });
+      if (settled.projects.some((p, i) => p !== state.projects[i])) commit({ ...state, projects: settled.projects });
+    };
+  return { onBatch: applyBatch, home: app.getPath('home'), folder: cloudBackupCfg().folder, accountsDir: accountsRoot(), onProgress: (ev) => send('icloud:progress', ev), onWatch: (w) => { persistRestoreWatch(w); send('icloud:job', jobPayload(CLOUD_BACKUP.currentJob())); },
+    getPendingSessions: () => cloudBackupCfg().pendingSessions,   // each watcher pass reads the live list
+    onDone: (r) => { send('icloud:restoreDone', { ok: !r.error, ...(r.error ? { code: 'failed', error: r.error } : {}), results: r.results, summary: r.summary, accounts: r.accounts.map((a) => a.label), watchEnd: true, notUploaded: r.notUploaded }); } };
+}
+function resumeRestoreWatch() {
+  if (CLOUD_BACKUP.watchInfo()) return;   // already watching (a window reload must not start a second one)
+  try {
+    const w = JSON.parse(fs.readFileSync(restoreWatchFile(), 'utf8'));
+    if (!w || typeof w.machine !== 'string' || !Array.isArray(w.ids) || !w.ids.length || typeof w.baseDir !== 'string' || !(w.deadline > Date.now())) { persistRestoreWatch(null); return; }   // past the deadline: dropped
+    void CLOUD_BACKUP.resumeWatch({ ...restoreWatchOpts(), machine: w.machine, ids: w.ids.filter((x) => typeof x === 'string'), baseDir: w.baseDir, backgroundMs: w.deadline - Date.now(), existingDirs: state.projects.map((p) => p.dir), existingAccounts: state.accounts, pendingSessions: cloudBackupCfg().pendingSessions });
+  } catch (e) { if (e && e.code !== 'ENOENT') persistRestoreWatch(null); }
+}
 ipcMain.handle('icloud:restore', async (e, machine, ids) => {
   if (!fromWin(e) || typeof machine !== 'string' || !Array.isArray(ids)) return { ok: false };
   try {
+    if (CLOUD_BACKUP.watchInfo()) return { ok: false, code: 'restore-watching' };   // an earlier restore still waits for iCloud files: cancel it first
     { const j = CLOUD_BACKUP.currentJob(); if (j && j.running) return { ok: true, running: true, job: j }; }   // single flight: show the running job instead of asking again
     const pick = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: app.getPath('home') });
     if (pick.canceled || !pick.filePaths[0]) return { ok: false, code: 'cancelled' };
-    const r = await CLOUD_BACKUP.restore({ home: app.getPath('home'), folder: cloudBackupCfg().folder, machine: path.basename(machine), ids: ids.filter((x) => typeof x === 'string'), baseDir: pick.filePaths[0], existingDirs: state.projects.map((p) => p.dir), existingAccounts: state.accounts, pendingSessions: cloudBackupCfg().pendingSessions, accountsDir: accountsRoot(), onProgress: (ev) => send('icloud:progress', ev) });
-    if (r.projects.length || r.accounts.length) {
-      // accounts come back as label + config dir only (no logins): they show as signed out and sign in again
-      const accounts = P.normalizeState({ accounts: [...state.accounts, ...r.accounts] }).accounts;
-      commit({ ...state, accounts, projects: [...state.projects, ...P.normalizeState({ accounts, projects: r.projects }).projects] }, { accounts: true });
-      for (const a of r.accounts) checkAuth(a.id, { showChecking: true });   // the "Sign in again" badge shows right away
-    }
-    // projects restored without sessions are remembered; a retry that placed them links the project to its account
-    const settled = CLOUD_BACKUP.settleSessions(state.projects, r.results, cloudBackupCfg().pendingSessions);
-    cloudBackupSave({ pendingSessions: settled.pending });
-    if (settled.projects.some((p, i) => p !== state.projects[i])) commit({ ...state, projects: settled.projects });
-    return { ok: true, results: r.results, summary: r.summary, accounts: r.accounts.map((a) => a.label) };
+    // Detached: the IPC returns at once with the running job; progress follows the icloud:job events and the dialog can be closed freely.
+    const run = CLOUD_BACKUP.restore({ ...restoreWatchOpts(), machine: path.basename(machine), ids: ids.filter((x) => typeof x === 'string'), baseDir: pick.filePaths[0], existingDirs: state.projects.map((p) => p.dir), existingAccounts: state.accounts, pendingSessions: cloudBackupCfg().pendingSessions });
+    const started = CLOUD_BACKUP.currentJob();
+    run.then((r) => {   // ready items were already applied batch by batch (onBatch); this only reports. Waiting items continue in the background watcher (onDone reports its end)
+      send('icloud:restoreDone', { ok: true, results: r.results, summary: r.summary, accounts: r.accounts.map((a) => a.label), watching: r.results.some((x) => x.status === 'waiting-icloud' && x.detail !== 'not-uploaded-source'), notUploaded: r.results.filter((x) => x.detail === 'not-uploaded-source').map((x) => x.id) });
+    }).catch((err) => { send('icloud:restoreDone', cloudErr(err)); });
+    return { ok: true, running: true, job: started };
   } catch (err) { return cloudErr(err); }
 });
 setInterval(() => { try { const c = cloudBackupCfg(); if (state && c.auto && Date.now() - c.last > 24 * 3600 * 1000) cloudBackupRun().catch((e) => console.error('icloud backup:', e.message)); } catch {} }, 30 * 60 * 1000).unref?.();
