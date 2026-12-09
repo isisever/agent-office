@@ -1,0 +1,17 @@
+{
+  "version": "1.2.23",
+  "items": [
+    {
+      "id": "icloud-backup-layout",
+      "experience": "both",
+      "title": {
+        "en": "iCloud backup layout fixed",
+        "tr": "iCloud yedeği düzeni düzeldi"
+      },
+      "body": {
+        "en": "The iCloud backup section in Settings is laid out cleanly again: buttons on top, progress and per-project list below.",
+        "tr": "Ayarlar'daki iCloud yedeği bölümü yeniden düzgün görünüyor: düğmeler üstte, ilerleme ve proje listesi altta."
+      }
+    }
+  ]
+}
