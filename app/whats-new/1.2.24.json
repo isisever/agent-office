@@ -36,6 +36,30 @@
         "en": "A backup now counts as done as soon as it is written and checked on your Mac; iCloud's upload is shown separately as a file count and never blocks the next backup. Backups also work without iCloud: pick a folder in Settings, or the app falls back to Documents/Agent Office Backups. It warns before packing when the disk is too full.",
         "tr": "Yedek artık Mac'inize yazılıp doğrulanır doğrulanmaz tamamlanmış sayılır; iCloud yüklemesi ayrıca dosya sayısı olarak gösterilir ve sonraki yedeği engellemez. Yedekleme iCloud olmadan da çalışır: Ayarlar'dan bir klasör seçin, yoksa uygulama Documents/Agent Office Backups'a düşer. Disk çok doluysa paketlemeden önce uyarır."
       }
+    },
+    {
+      "id": "project-change-folder",
+      "experience": "both",
+      "title": {
+        "en": "Change a project's folder",
+        "tr": "Projenin klasörünü değiştir"
+      },
+      "body": {
+        "en": "Projects can now point at a moved or renamed folder with \"Change folder…\" in project settings. A missing folder is flagged, and the Claude history is copied to the new path.",
+        "tr": "Taşınan ya da adı değişen klasörü artık proje ayarlarındaki \"Klasörü değiştir…\" ile gösterebilirsin. Eksik klasör işaretleniyor ve Claude geçmişi yeni yola kopyalanıyor."
+      }
+    },
+    {
+      "id": "closed-session-moon",
+      "experience": "both",
+      "title": {
+        "en": "Closed sessions stay closed",
+        "tr": "Kapatılan oturumlar kapalı kalıyor"
+      },
+      "body": {
+        "en": "A closed session no longer stays in the active list with a moon icon: it moves to Closed and stays there after a restart.",
+        "tr": "Kapatılan oturum artık ay simgesiyle aktif listede kalmıyor: Kapalı'ya geçiyor ve yeniden başlatmadan sonra da orada duruyor."
+      }
     }
   ]
 }
