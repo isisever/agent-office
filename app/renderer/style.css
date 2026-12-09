@@ -2137,3 +2137,4 @@ body.studio.studio-board .hq-orders { display: none; }
 .ic-item.ic-problem { background: rgba(217, 83, 79, .08); }
 .ic-advice { grid-column: 1 / -1; font-size: 12px; line-height: 1.4; color: #b4443f; }
 .ic-advice[hidden], .ic-problems[hidden] { display: none; }
+.sb-proj.dir-missing .sb-name { color: var(--warn, #d9822b); }

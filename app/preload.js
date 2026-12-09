@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     onChange: listen('projects:changed'),
     onReveal: listen('studio:reveal-project'),   // a clicked notification: the project id to bring into view in the Studio list
     rename: (id, name) => ipcRenderer.invoke('projects:rename', id, name),   // v3.200 the display name only (1-80 chars)
+    relink: (id) => ipcRenderer.invoke('projects:relink', id),   // pick a new folder for the project -> { ok, dir, copied } | { ok:false, error|canceled }
     onRemoveStart: listen('projects:removeStart'),   // the classic sidebar's native menu Delete → confirm, then remove
     onRenameStart: listen('projects:renameStart'),   // the classic sidebar's native menu → inline name box
   },

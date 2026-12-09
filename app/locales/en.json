@@ -2809,7 +2809,7 @@
     "chipTitle": "iCloud backup is running — open Settings → iCloud backup",
     "st_waitingUpload": "waiting for iCloud to upload",
     "problemList": "{n} with problems: {list}",
-    "adviceMissing": "The project folder no longer exists on this Mac. Restore or move it back, or remove the project from Agent Office, then back up again.",
+    "adviceMissing": "The project folder was not found. If you moved or renamed it, choose the new folder with Change folder… in the project's settings, then back up again.",
     "adviceSpace": "Not enough space. Free up space on this Mac or in iCloud, then back up again.",
     "adviceFailed": "Could not back this up: {error}. Press Back up now to retry.",
     "adviceWaitingDownload": "iCloud has not delivered this archive yet. Wait for iCloud to finish downloading, then press Restore again.",

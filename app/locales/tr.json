@@ -2781,7 +2781,7 @@
     "chipTitle": "iCloud yedeği çalışıyor — Ayarlar → iCloud yedeği'ni aç",
     "st_waitingUpload": "iCloud yüklemesi bekleniyor",
     "problemList": "{n} sorunlu: {list}",
-    "adviceMissing": "Proje klasörü bu Mac'te artık yok. Klasörü geri koyun veya projeyi Agent Office'ten kaldırın, sonra yeniden yedekleyin.",
+    "adviceMissing": "Proje klasörü bulunamadı. Taşıdıysanız ya da adını değiştirdiyseniz proje ayarlarındaki Klasörü değiştir… ile yeni klasörü seçin, sonra yeniden yedekleyin.",
     "adviceSpace": "Yer yetersiz. Bu Mac'te veya iCloud'da yer açın, sonra yeniden yedekleyin.",
     "adviceFailed": "Yedeklenemedi: {error}. Yeniden denemek için Şimdi yedekle'ye basın.",
     "adviceWaitingDownload": "iCloud bu arşivi henüz getirmedi. iCloud indirmeyi bitirsin, sonra Geri yükle'ye yeniden basın.",

@@ -955,6 +955,11 @@ async function setEngine(projectId, value) {
   } catch (e) { console.error(e); return null; }
 }
 
+/** Change a project's folder (native picker in main); the list refreshes from the broadcast. */
+async function relinkFolder(projectId) {
+  try { const r = await api.projects.relink?.(projectId); applyProjects(await api.projects.list()); return r; } catch (e) { console.error(e); return null; }
+}
+
 /** Per-project backup account (v3.17): null (none) | 'auto' | an account id; nothing restarts. */
 async function setBackup(projectId, value) {
   try {
@@ -1078,6 +1083,7 @@ sidebar = mountSidebar($('sidebar'), {
   setSavings,
   setEngine,
   setBackup,
+  relinkFolder,
   setLimitModel,
   setDelegates,
   addAccount,
