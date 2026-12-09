@@ -5,14 +5,15 @@
 
 const { execFile } = require('child_process');
 
-/** @typedef {'waiting'|'packing'|'skipped-unchanged'|'uploading'|'uploaded'|'downloading'|'extracting'|'restored'|'waiting-icloud'|'failed'} ItemStatus */
-/** @typedef {{ id: string, name: string, status: ItemStatus, bytes: number, uploadedPct?: number, downloadedPct?: number, error?: string, detail?: string }} JobItem */
-/** @typedef {{ kind: 'backup'|'restore', startedAt: number, running: boolean, phase: 'running'|'uploading'|'finished', items: JobItem[], done: number, failed: number, waiting: number, pendingUpload: number, total: number, bytesTotal: number, bytesDone: number, error?: string }} Job */
+/** @typedef {'waiting'|'packing'|'skipped-unchanged'|'backed-up'|'uploading'|'uploaded'|'downloading'|'extracting'|'restored'|'waiting-icloud'|'failed'} ItemStatus */
+/** @typedef {{ id: string, name: string, status: ItemStatus, bytes: number, uploadedPct?: number, stalledMs?: number, downloadedPct?: number, error?: string, detail?: string }} JobItem */
+/** @typedef {{ kind: 'backup'|'restore', startedAt: number, running: boolean, phase: 'running'|'uploading'|'finished', items: JobItem[], done: number, failed: number, waiting: number, pendingUpload: number, upload?: { total: number, uploaded: number, stalledMs: number, ended?: boolean }, icloud?: boolean, total: number, bytesTotal: number, bytesDone: number, error?: string }} Job */
 
 /** Items that really finished. A failed item is never counted as done. */
-const ITEM_DONE = new Set(['skipped-unchanged', 'uploaded', 'restored']);
+// 'backed-up' = the archive is written and checked locally: that is a finished backup, whatever iCloud does later.
+const ITEM_DONE = new Set(['skipped-unchanged', 'backed-up', 'uploaded', 'restored']);
 /** Items that no longer need work from this process (an uploading item is finished packing; iCloud does the rest). */
-const ITEM_HANDLED = new Set(['skipped-unchanged', 'uploading', 'uploaded', 'restored']);
+const ITEM_HANDLED = new Set(['skipped-unchanged', 'backed-up', 'uploading', 'uploaded', 'restored']);
 
 /** Recomputes the totals of a job from its items. Mutates and returns `job`. @param {Job} job */
 function recount(job) {
@@ -23,7 +24,7 @@ function recount(job) {
   job.pendingUpload = job.items.filter((i) => i.status === 'uploading').length;   // backup: written locally, iCloud has not finished uploading
   job.bytesTotal = job.items.reduce((n, i) => n + (i.status === 'failed' ? 0 : (i.bytes || 0)), 0);   // failed items move no bytes
   job.bytesDone = job.items.reduce((n, i) => {
-    if (i.status === 'uploaded' || i.status === 'restored' || i.status === 'skipped-unchanged') return n + (i.bytes || 0);
+    if (ITEM_DONE.has(i.status)) return n + (i.bytes || 0);
     if (i.status === 'uploading' && typeof i.uploadedPct === 'number') return n + Math.round(((i.bytes || 0) * i.uploadedPct) / 100);
     if (i.status === 'downloading' && typeof i.downloadedPct === 'number') return n + Math.round(((i.bytes || 0) * i.downloadedPct) / 100);
     if (i.status === 'extracting') return n + (i.bytes || 0);
@@ -73,6 +74,12 @@ function createJobStore({ emit = () => {}, now = Date.now } = {}) {
       if (error) job.error = error;
       push();
     },
+    /** Sets the iCloud upload counts (files, not bytes) of the finished backup. @param {{ total: number, uploaded: number, stalledMs: number } | null} u */
+    setUpload(u) { if (job) { if (u) job.upload = u; else delete job.upload; push(); } },
+    /** Records whether the backup location is inside iCloud Drive (the UI words advice differently otherwise). @param {{ icloud: boolean }} l */
+    setLocation(l) { if (job) { job.icloud = l.icloud === true; push(); } },
+    /** Marks the upload counts as no longer followed (the watch gave up); the counts stay as the last known state. */
+    endUpload() { if (job && job.upload && job.upload.uploaded < job.upload.total) { job.upload = { ...job.upload, stalledMs: 0, ended: true }; push(); } else if (job && job.upload) { delete job.upload; push(); } },
     /** Ends the upload watch. */
     settle() { if (job && job.phase === 'uploading') { job.phase = 'finished'; push(); } },
     /** True when this is still the job that started at `startedAt` (a watcher must stop when a newer job began). @param {number} startedAt */
@@ -123,7 +130,7 @@ function readUploadStatus(paths, { exec = null } = {}) {
 
 /**
  * Follows the iCloud upload of the archives a backup wrote. `files` maps an item id to its archive paths (with sizes).
- * Marks items uploading/uploaded (with a size-weighted percentage when an item has several archives) and stops when
+ * Reports per-file upload counts on the job (`job.upload`), marks an item uploaded once all its archives are, and stops when
  * all are uploaded, the job was replaced, or `maxMs` passed. Returns a stop function.
  * @param {ReturnType<typeof createJobStore>} store @param {number} startedAt @param {Map<string, { path: string, size: number }[]>} files
  * @param {{ intervalMs?: number, maxMs?: number, read?: (paths: string[]) => Promise<Map<string, any>>, onDone?: () => void }} [o]
@@ -132,26 +139,24 @@ function watchUploads(store, startedAt, files, { intervalMs = 5000, maxMs = 6 * 
   let stopped = false;
   let timer = null;
   const t0 = Date.now();
+  let lastSig = '';
+  let lastChange = Date.now();   // the last time any file changed upload state (iCloud reports booleans only, so "nothing changed" is the stall signal)
   const stop = () => { stopped = true; if (timer) clearTimeout(timer); };
   const tick = async () => {
     if (stopped || !store.isCurrent(startedAt)) return;
     const all = [...files.values()].flat().map((f) => f.path);
     const st = await read(all);
     if (stopped || !store.isCurrent(startedAt)) return;
-    let open = 0;
-    let known = st.size > 0;
-    for (const [id, list] of files) {
-      const cur = list.map((f) => ({ f, s: st.get(f.path) }));
-      const total = list.reduce((n, x) => n + x.size, 0) || list.length;
-      const upBytes = cur.reduce((n, x) => n + (x.s && x.s.state === 'uploaded' ? (x.f.size || 1) : 0), 0);
-      const pct = Math.min(100, Math.round((upBytes * 100) / total));
-      const err = cur.find((x) => x.s && (x.s.state === 'error' || x.s.error));
-      if (!st.size) continue;   // status unreadable: leave the items on "handed to iCloud"
-      if (cur.every((x) => x.s && x.s.state === 'uploaded')) store.update(id, { status: 'uploaded', uploadedPct: 100 });
-      else if (cur.every((x) => x.s && (x.s.state === 'uploaded' || x.s.state === 'unknown'))) continue;   // upload status unknown: stays on "handed to iCloud", never claimed as uploaded; nothing left to poll
-      else { open++; store.update(id, { status: 'uploading', uploadedPct: pct, ...(err ? { detail: err.s.error } : { detail: '' }) }); }
+    if (st.size) {
+      const sum = uploadCounts(st, all);
+      const sig = all.map((p) => (st.get(p) || {}).state || '?').join(',');
+      if (sig !== lastSig) { lastSig = sig; lastChange = Date.now(); }
+      store.setUpload({ total: sum.total, uploaded: sum.uploaded, stalledMs: sum.uploaded < sum.total ? Date.now() - lastChange : 0 });
+      // an item whose every archive is uploaded becomes "uploaded"; a slow upload never changes an item into a problem
+      for (const [id, list] of files) if (list.every((f) => (st.get(f.path) || {}).state === 'uploaded')) store.update(id, { status: 'uploaded', uploadedPct: 100 });
+      if (sum.uploaded >= sum.total) { store.settle(); onDone(); return; }
     }
-    if (!known || !open || Date.now() - t0 > maxMs) { store.settle(); onDone(); return; }
+    if (!st.size || Date.now() - t0 > maxMs) { store.endUpload(); store.settle(); onDone(); return; }   // gave up (unreadable or too long): the last counts are no longer live
     timer = setTimeout(tick, intervalMs);
     timer.unref?.();
   };
@@ -159,4 +164,14 @@ function watchUploads(store, startedAt, files, { intervalMs = 5000, maxMs = 6 * 
   return stop;
 }
 
-module.exports = { createJobStore, parseUploadStatus, readUploadStatus, uploadScript, watchUploads, recount, ITEM_DONE };
+/**
+ * File counts of an upload status map: `total` counts files iCloud tracks (unknown ones, not in iCloud, are left out), `uploaded` those done.
+ * @param {Map<string, { state: string }>} st @param {string[]} paths @returns {{ total: number, uploaded: number }}
+ */
+function uploadCounts(st, paths) {
+  let total = 0, uploaded = 0;
+  for (const p of paths) { const s = st.get(p); if (!s || s.state === 'unknown') continue; total++; if (s.state === 'uploaded') uploaded++; }
+  return { total, uploaded };
+}
+
+module.exports = { createJobStore, parseUploadStatus, readUploadStatus, uploadScript, watchUploads, uploadCounts, recount, ITEM_DONE };

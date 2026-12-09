@@ -12,6 +12,54 @@
         "en": "iCloud restore no longer skips projects whose backup hasn't finished downloading on the new Mac: it downloads them, shows 'waiting for iCloud', and Retry restores only the missing ones. Backup counts no longer count failed projects as backed up.",
         "tr": "iCloud geri yükleme, yeni Mac'e henüz inmemiş yedekleri artık atlamıyor: indiriyor, 'iCloud'dan bekleniyor' gösteriyor, Tekrar dene yalnız eksikleri getiriyor. Yedek sayısı hata alan projeleri artık yedeklendi saymıyor."
       }
+    },
+    {
+      "id": "settings-polish",
+      "experience": "both",
+      "title": {
+        "en": "Settings polish and clearer iCloud status",
+        "tr": "Ayarlar cilası ve daha net iCloud durumu"
+      },
+      "body": {
+        "en": "Settings cards now have proper inner padding and the page no longer jumps back to the top while it refreshes. The iCloud section shows which project has a problem and what to do about it, and no longer sits on a stuck 0% while waiting for iCloud to upload.",
+        "tr": "Ayar kartlarında düzgün iç boşluk var ve sayfa yenilenirken artık en başa atlamıyor. iCloud bölümü hangi projenin sorunlu olduğunu ve ne yapılacağını gösteriyor; iCloud yüklemesini beklerken takılı kalmış bir %0 görünmüyor."
+      }
+    },
+    {
+      "id": "backup-local-done",
+      "experience": "both",
+      "title": {
+        "en": "Backups finish when written, and work without iCloud",
+        "tr": "Yedek yazılınca biter, iCloud olmadan da çalışır"
+      },
+      "body": {
+        "en": "A backup now counts as done as soon as it is written and checked on your Mac; iCloud's upload is shown separately as a file count and never blocks the next backup. Backups also work without iCloud: choose a folder in Settings when iCloud Drive is off. It warns before packing when the disk is too full.",
+        "tr": "Yedek artık Mac'inize yazılıp doğrulanır doğrulanmaz tamamlanmış sayılır; iCloud yüklemesi ayrıca dosya sayısı olarak gösterilir ve sonraki yedeği engellemez. Yedekleme iCloud olmadan da çalışır: iCloud Drive kapalıysa Ayarlar'dan bir klasör seçin. Disk çok doluysa paketlemeden önce uyarır."
+      }
+    },
+    {
+      "id": "project-change-folder",
+      "experience": "both",
+      "title": {
+        "en": "Change a project's folder",
+        "tr": "Projenin klasörünü değiştir"
+      },
+      "body": {
+        "en": "Projects can now point at a moved or renamed folder with \"Change folder…\" in project settings. A missing folder is flagged, and the Claude history is copied to the new path.",
+        "tr": "Taşınan ya da adı değişen klasörü artık proje ayarlarındaki \"Klasörü değiştir…\" ile gösterebilirsin. Eksik klasör işaretleniyor ve Claude geçmişi yeni yola kopyalanıyor."
+      }
+    },
+    {
+      "id": "closed-session-moon",
+      "experience": "both",
+      "title": {
+        "en": "Closed sessions stay closed",
+        "tr": "Kapatılan oturumlar kapalı kalıyor"
+      },
+      "body": {
+        "en": "A closed session no longer stays in the active list with a moon icon: it moves to Closed and stays there after a restart.",
+        "tr": "Kapatılan oturum artık ay simgesiyle aktif listede kalmıyor: Kapalı'ya geçiyor ve yeniden başlatmadan sonra da orada duruyor."
+      }
     }
   ]
 }

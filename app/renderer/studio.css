@@ -2105,3 +2105,10 @@ body.studio .chat-say { margin: 0 0 8px; padding: 0 0 0 10px; border-left: 2px s
 body.studio #studio-sidebar .st-pinned { padding-left: 8px; gap: 8px; }
 body.studio #studio-sidebar .st-pinned .st-pin-mark { flex: 0 0 auto; display: grid; place-items: center; color: var(--st-faint); }
 body.studio #studio-sidebar .st-pinned .st-acct { flex: 0 1 auto; max-width: 35%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Section bodies inside a settings card: same 16px inner padding as the card head, consistent vertical rhythm (nothing touches the card edges) */
+body.studio #studio-settings .st-set-block { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; min-width: 0; }
+body.studio #studio-settings .st-set-block > :not(.st-set-row, .st-set-item, .st-set-actions, .st-set-project-body, .st-set-skills) { box-sizing: border-box; margin: 0; padding-inline: 16px; max-width: 100%; }
+body.studio #studio-settings .st-set-block > .st-set-skills { padding-bottom: 8px; }
+body.studio #studio-settings .st-set-block .ic-section { gap: 10px; }
+body.studio #studio-settings .st-set-block > .st-set-actions { padding-bottom: 0; }

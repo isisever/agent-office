@@ -6,6 +6,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const P = require('./src/projects.js');
 const MS = require('./src/mcp-servers.js');
+const PRL = require('./src/project-relink.js');
 const MCPL = require('./src/mcp-live.js');
 const SEALED = require('./src/sealed.js');
 const { renameRetry } = SEALED;
@@ -228,13 +229,19 @@ const clearGuard = (ptyId, projectId) => { if (mcpGuards.delete(ptyId)) send('mc
 const send = (ch, ...args) => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(ch, ...args); };
 /** Terminal tabs whose claude is mid-turn (set by checkTurns); the renderer shows a Stop button on them. */
 const termBusy = new Set();
+/** Whether an asleep tab holds a session (a moon means "an open session is sleeping"; an emptied main tab holds none). */
+function asleepHasSession(id) {
+  if (!asleep.has(id)) return false;
+  const r = P.resolvePty(state, id);
+  return Boolean((r && studioSid(id, r)) || (r && !r.tab && STU.validSessionId(r.project.sessionId)));
+}
 const snapshot = () => ({
   projects: P.forRenderer(state.projects),
   activeId: state.activeId,
   status: state.projects.map((p) => ({
-    id: p.id, isRunning: terms.has(p.id), isAsleep: asleep.has(p.id), attention: attention.get(p.id) || null, isBusy: terms.has(p.id) && termBusy.has(p.id),
+    id: p.id, dirMissing: !isDir(p.dir), isRunning: terms.has(p.id), isAsleep: asleep.has(p.id), hasSession: asleepHasSession(p.id), attention: attention.get(p.id) || null, isBusy: terms.has(p.id) && termBusy.has(p.id),
     isGui: guiMode(p.id),   // v3.120 the renderer shows the chat of a GUI tab (running, or stopped and starting as one)
-    tabs: P.tabsOf(p).map((t) => ({ n: t.n, isRunning: terms.has(P.tabPtyId(p.id, t.n)), isAsleep: asleep.has(P.tabPtyId(p.id, t.n)), isBusy: terms.has(P.tabPtyId(p.id, t.n)) && termBusy.has(P.tabPtyId(p.id, t.n)), isGui: guiMode(P.tabPtyId(p.id, t.n)) })),
+    tabs: P.tabsOf(p).map((t) => ({ n: t.n, isRunning: terms.has(P.tabPtyId(p.id, t.n)), isAsleep: asleep.has(P.tabPtyId(p.id, t.n)), hasSession: asleepHasSession(P.tabPtyId(p.id, t.n)), isBusy: terms.has(P.tabPtyId(p.id, t.n)) && termBusy.has(P.tabPtyId(p.id, t.n)), isGui: guiMode(P.tabPtyId(p.id, t.n)) })),
   })),
 });
 /** v3.120 a running tab: does its claude run as a GUI chat; a stopped one: would it start as one (like guiInfo). */
@@ -7089,6 +7096,23 @@ ipcMain.handle('projects:rename', (_e, id, name) => {
   broadcast();
   return { ok: true };
 });
+// Change a project's folder: native picker -> validate (exists, directory, not used by another project) -> copy Claude Code's history
+// folder to the new encoded name (never moves or deletes) -> only `dir` changes; everything else is keyed by the project id.
+ipcMain.handle('projects:relink', async (_e, id) => {
+  const p = P.findProject(state, String(id));
+  if (!p) return { ok: false, error: 'invalid' };
+  if (PRL.hasRunningTerminal(terms.keys(), p.id)) return { ok: false, error: 'running' };
+  const dir = await pickFolder();
+  if (!dir) return { ok: false, canceled: true };
+  const v = PRL.validateNewDir(state, p.id, dir);
+  if (!v.ok) return { ok: false, error: v.error };
+  const roots = [path.join(app.getPath('home'), '.claude'), ...state.accounts.map((a) => a.configDir).filter(Boolean)];
+  const copied = PRL.copyHistory(PRL.historyCopies(roots, p.dir, v.dir));
+  const next = PRL.relinkProject(state, p.id, v.dir);
+  commit({ ...next, mcpServers: MS.adoptHeld(next.mcpServers || [], v.dir, p.id) });
+  broadcast();
+  return { ok: true, dir: v.dir, copied };
+});
 ipcMain.handle('projects:renameGroup', (_e, from, to) => {
   commit(P.renameGroup(state, String(from || ''), to));
   broadcast();
@@ -8851,31 +8875,46 @@ ipcMain.handle('prefs:get', () => prefs());
 const CLOUD_BACKUP = require('./src/cloud-backup.js');
 const cloudBackupCfgPath = () => path.join(app.getPath('userData'), 'icloud-backup.json');
 function cloudBackupCfg() {
-  try { const c = JSON.parse(fs.readFileSync(cloudBackupCfgPath(), 'utf8')); return { auto: c.auto === true, last: Number.isFinite(c.last) ? c.last : 0, pendingSessions: Array.isArray(c.pendingSessions) ? c.pendingSessions.filter((x) => x && typeof x.dir === 'string' && typeof x.backupId === 'string') : [] }; } catch { return { auto: false, last: 0, pendingSessions: [] }; }
+  try { const c = JSON.parse(fs.readFileSync(cloudBackupCfgPath(), 'utf8')); return { auto: c.auto === true, folder: typeof c.folder === 'string' ? c.folder : '', last: Number.isFinite(c.last) ? c.last : 0, pendingSessions: Array.isArray(c.pendingSessions) ? c.pendingSessions.filter((x) => x && typeof x.dir === 'string' && typeof x.backupId === 'string') : [] }; } catch { return { auto: false, folder: '', last: 0, pendingSessions: [] }; }
 }
 const cloudBackupSave = (patch) => { const next = { ...cloudBackupCfg(), ...patch }; SF.writeAtomic(cloudBackupCfgPath(), JSON.stringify(next)); return next; };
 CLOUD_BACKUP.onJob((job) => send('icloud:job', job));   // every job update goes to the windows; icloud:job asks for the current one
 const cloudErr = (e) => (e && e.code === 'busy' ? { ok: true, running: true, job: CLOUD_BACKUP.currentJob() } : { ok: false, code: e && e.code ? e.code : 'failed', error: String((e && e.message) || e) });
 async function cloudBackupRun() {
-  const r = await CLOUD_BACKUP.backupNow({ home: app.getPath('home'), state, onProgress: (ev) => send('icloud:progress', ev) });
+  const r = await CLOUD_BACKUP.backupNow({ home: app.getPath('home'), folder: cloudBackupCfg().folder, state, onProgress: (ev) => send('icloud:progress', ev) });
   cloudBackupSave({ last: r.at });
   return { ok: true, at: r.at, projects: r.projects, problems: r.problems };
 }
 ipcMain.handle('icloud:job', (e) => (fromWin(e) ? { ok: true, job: CLOUD_BACKUP.currentJob() } : { ok: false }));
-ipcMain.handle('icloud:status', (e) => (fromWin(e) ? { ok: true, ...cloudBackupCfg() } : { ok: false }));
+const cloudLocation = () => { try { const l = CLOUD_BACKUP.resolveBackupRoot({ home: app.getPath('home'), folder: cloudBackupCfg().folder, create: false }); return { root: l.root, kind: l.kind }; } catch (e) { return { root: '', kind: 'unavailable', code: (e && e.code) || 'failed', error: String((e && e.message) || e) }; } };
+ipcMain.handle('icloud:status', (e) => (fromWin(e) ? { ok: true, ...cloudBackupCfg(), location: cloudLocation() } : { ok: false }));
+ipcMain.handle('icloud:chooseFolder', async (e) => {
+  if (!fromWin(e)) return { ok: false };
+  const pick = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: cloudBackupCfg().folder || app.getPath('documents') });
+  if (pick.canceled || !pick.filePaths[0]) return { ok: false, code: 'cancelled' };
+  cloudBackupSave({ folder: pick.filePaths[0] });
+  return { ok: true, ...cloudBackupCfg(), location: cloudLocation() };
+});
+ipcMain.handle('icloud:useLocal', (e) => {   // explicit choice: back up to the local default folder instead of iCloud
+  if (!fromWin(e)) return { ok: false };
+  const dir = CLOUD_BACKUP.localDefaultFolder(app.getPath('home'));
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (err) { return { ok: false, code: 'failed', error: String((err && err.message) || err) }; }
+  cloudBackupSave({ folder: dir });
+  return { ok: true, ...cloudBackupCfg(), location: cloudLocation() };
+});
 ipcMain.handle('icloud:set', (e, patch) => {
   if (!fromWin(e) || !patch || typeof patch !== 'object') return { ok: false };
-  return { ok: true, ...cloudBackupSave({ ...(typeof patch.auto === 'boolean' ? { auto: patch.auto } : {}), }) };
+  return { ok: true, ...cloudBackupSave({ ...(typeof patch.auto === 'boolean' ? { auto: patch.auto } : {}), ...(patch.folder === '' ? { folder: '' } : {}) }) };
 });
 ipcMain.handle('icloud:backup', async (e) => { if (!fromWin(e)) return { ok: false }; try { return await cloudBackupRun(); } catch (err) { return cloudErr(err); } });
-ipcMain.handle('icloud:list', async (e) => { if (!fromWin(e)) return { ok: false }; try { return { ok: true, backups: await CLOUD_BACKUP.listBackups({ home: app.getPath('home'), onProgress: (ev) => send('icloud:progress', ev) }) }; } catch (err) { return cloudErr(err); } });
+ipcMain.handle('icloud:list', async (e) => { if (!fromWin(e)) return { ok: false }; try { return { ok: true, backups: await CLOUD_BACKUP.listBackups({ home: app.getPath('home'), folder: cloudBackupCfg().folder, onProgress: (ev) => send('icloud:progress', ev) }) }; } catch (err) { return cloudErr(err); } });
 ipcMain.handle('icloud:restore', async (e, machine, ids) => {
   if (!fromWin(e) || typeof machine !== 'string' || !Array.isArray(ids)) return { ok: false };
   try {
     { const j = CLOUD_BACKUP.currentJob(); if (j && j.running) return { ok: true, running: true, job: j }; }   // single flight: show the running job instead of asking again
     const pick = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: app.getPath('home') });
     if (pick.canceled || !pick.filePaths[0]) return { ok: false, code: 'cancelled' };
-    const r = await CLOUD_BACKUP.restore({ home: app.getPath('home'), machine: path.basename(machine), ids: ids.filter((x) => typeof x === 'string'), baseDir: pick.filePaths[0], existingDirs: state.projects.map((p) => p.dir), existingAccounts: state.accounts, pendingSessions: cloudBackupCfg().pendingSessions, accountsDir: accountsRoot(), onProgress: (ev) => send('icloud:progress', ev) });
+    const r = await CLOUD_BACKUP.restore({ home: app.getPath('home'), folder: cloudBackupCfg().folder, machine: path.basename(machine), ids: ids.filter((x) => typeof x === 'string'), baseDir: pick.filePaths[0], existingDirs: state.projects.map((p) => p.dir), existingAccounts: state.accounts, pendingSessions: cloudBackupCfg().pendingSessions, accountsDir: accountsRoot(), onProgress: (ev) => send('icloud:progress', ev) });
     if (r.projects.length || r.accounts.length) {
       // accounts come back as label + config dir only (no logins): they show as signed out and sign in again
       const accounts = P.normalizeState({ accounts: [...state.accounts, ...r.accounts] }).accounts;
