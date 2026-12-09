@@ -2811,6 +2811,7 @@
     "sumRestore": "Restored {done} of {total}",
     "sumStillDownloading": "{waiting} still downloading from the cloud folder",
     "retryHint": "Press Restore again once the cloud folder has finished downloading; only the missing projects are restored.",
+    "notUploadedSource": "The other Mac has not finished uploading some projects; restore them again later.",
     "st_packing": "packing",
     "st_skipped-unchanged": "unchanged, skipped",
     "st_uploading": "uploading {pct}%",

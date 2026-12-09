@@ -83,7 +83,7 @@ export function awayRow({ el, t, variant }) {
   const pinLine = el('div', { class: studio ? 'st-set-actions' : 'sb-row' }, pin1, pin2, savePin, removePin);
   // Stacked vertically so the narrow Settings dialog never cramps it: label, status, the on/off control, the Touch ID note, the PIN controls.
   if (studio) {
-    return el('div', { class: 'st-set-block', 'data-key': 'away', style: 'display:flex;flex-direction:column;gap:6px' },
+    return el('div', { class: 'st-set-block', 'data-key': 'away', title: t('settings.desc.away'), style: 'display:flex;flex-direction:column;gap:6px' },
       el('div', { class: 'st-set-label' }, label), stateLine, el('div', { class: 'st-set-actions' }, enable), note, pinLine, msg);
   }
   return el('div', { class: 'sb-botcolor', 'data-settings-section': 'away', title: t('settings.desc.away'), style: 'display:flex;flex-direction:column;align-items:stretch;gap:6px' },

@@ -35,12 +35,27 @@ const readdir = (fsp, d, ms) => withTimeout(() => fsp.readdir(d, { withFileTypes
 const isDirEnt = (e) => e.isDirectory() || (e.isSymbolicLink && e.isSymbolicLink());
 
 let winCache = null;
-/** Letters of network/remote drives (Win32_LogicalDisk DriveType 4) that the Windows scan skips. Falls back to "none" when PowerShell is unavailable or slow (4 s). @returns {Promise<Set<string>>} */
+/**
+ * Letters of network/remote drives to skip, from `DeviceID|VolumeName` lines (Win32_LogicalDisk with DriveType 4). A drive whose volume
+ * name contains "Google Drive" is kept: Drive for desktop's virtual drive may report DriveType 4.
+ * @param {string} stdout @returns {Set<string>}
+ */
+function parseNetworkDrives(stdout) {
+  const out = new Set();
+  for (const line of String(stdout).split(/\r?\n/)) {
+    const [dev, ...rest] = line.split('|');
+    const letter = String(dev || '').trim().charAt(0).toUpperCase();
+    if (!letter || /google\s*drive/i.test(rest.join('|'))) continue;
+    out.add(letter);
+  }
+  return out;
+}
+/** Network/remote drives that the Windows scan skips. Falls back to "none" when PowerShell is unavailable or slow (4 s). @returns {Promise<Set<string>>} */
 function windowsDriveTypes() {
   return new Promise((resolve) => {
     try {
-      require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DriveType -eq 4 } | ForEach-Object { $_.DeviceID }"], { timeout: 4000, windowsHide: true }, (err, stdout) => {
-        resolve(err ? new Set() : new Set(String(stdout).split(/\r?\n/).map((x) => x.trim().charAt(0).toUpperCase()).filter(Boolean)));
+      require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DriveType -eq 4 } | ForEach-Object { $_.DeviceID + '|' + $_.VolumeName }"], { timeout: 4000, windowsHide: true }, (err, stdout) => {
+        resolve(err ? new Set() : parseNetworkDrives(stdout));
       });
     } catch { resolve(new Set()); }
   });
@@ -86,7 +101,7 @@ async function detectDrives({ platform = process.platform, home = os.homedir(), 
     const net = letters ? new Set() : await driveTypes();
     const ls = (letters || 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('')).filter((l) => !net.has(l));
     for (const l of ls) { const root = `${l}:\\`; add(root.slice(0, 2), root, await findMyDrive(fsp, root, timeoutMs)); }
-    if (!letters) winCache = out;   // cached for the session; `refresh: true` rescans
+    if (!letters && out.length) winCache = out;   // only a non-empty result is cached (an empty scan retries); `refresh: true` always rescans
   }
   return out;
 }
@@ -121,4 +136,4 @@ function pickDriveFolder(folder, drives) {
   return d ? d.backups : '';
 }
 
-module.exports = { DOWNLOAD_URL, MY_DRIVE_NAMES, detectDrives, findMyDrive, driveOfFolder, providerFor, driveOptions, pickDriveFolder, backupsRootOf, withTimeout };
+module.exports = { parseNetworkDrives, DOWNLOAD_URL, MY_DRIVE_NAMES, detectDrives, findMyDrive, driveOfFolder, providerFor, driveOptions, pickDriveFolder, backupsRootOf, withTimeout };

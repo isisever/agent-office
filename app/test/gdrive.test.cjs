@@ -85,3 +85,19 @@ test('windows scan skips network drives and scans sequentially', async () => {
   assert.equal((await G.detectDrives({ platform: 'win32', fsp: spy, driveTypes: async () => new Set() })).length, 1);
   assert.equal(seen.length, calls, 'second call served from the session cache');
 });
+
+test('parseNetworkDrives skips network drives but keeps a Google Drive virtual drive', () => {
+  const G = require('../src/gdrive.js');
+  const out = G.parseNetworkDrives('Z:|Office share\r\nG:|Google Drive\r\nH:|google  drive (work)\nY:|\n');
+  assert.deepEqual([...out].sort(), ['Y', 'Z']);
+});
+
+test('an empty Windows scan is not cached for the session', async () => {
+  const G = require('../src/gdrive.js');
+  let found = false;
+  const fsp = { readdir: async (d) => (found && d.startsWith('D') ? [{ name: 'My Drive', isDirectory: () => true }] : []) };
+  const o = { platform: 'win32', fsp, driveTypes: async () => new Set() };
+  assert.equal((await G.detectDrives({ ...o, refresh: true })).length, 0);
+  found = true;
+  assert.equal((await G.detectDrives(o)).length, 1, 'the empty result was not cached');
+});

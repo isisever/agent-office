@@ -32,9 +32,11 @@ const onJob = (fn) => { jobEmit = typeof fn === 'function' ? fn : () => {}; };
 const sizeOf = (f) => { try { return fs.statSync(f).size; } catch { return 0; } };
 let stopWatch = () => {};
 /** Cancel token of the restore that is running now (one per run, so a cancel never leaks into later calls). */
-let activeToken = null;
+const activeTokens = new Set();
 /** Asks the running restore to stop waiting for iCloud downloads; the items not yet here are reported as waiting. */
-const cancelWait = () => { if (activeToken) activeToken.cancelled = true; };
+const cancelWait = () => { for (const t of activeTokens) t.cancelled = true; };
+/** The pending background watch (machine, ids, deadline) or null; main persists it so a quit does not drop the waiting items. */
+let watchInfo = null;
 const BRCTL_TIMEOUT_MS = 30000;
 
 class BackupError extends Error {
@@ -708,13 +710,13 @@ async function runRestore({ folder = '', home = os.homedir(), machine, ids, base
     const p = chosen[i];
     if (onProgress) onProgress({ phase: 'project', i: i + 1, n: chosen.length, name: p.name });
     const res = { id: p.id, name: p.name };
-    if (waitingIds.has(p.id)) { results.push({ ...res, status: 'waiting-icloud' }); continue; }
+    if (waitingIds.has(p.id)) { results.push({ ...res, status: 'waiting-icloud', detail: waitDetail(p.id) }); continue; }
     jobs.update(p.id, { status: 'extracting' });
     if (!safeName(p.id) || !safeName(folderOf(p))) { results.push({ ...res, status: 'failed', error: 'unsafe project id or folder name in backup' }); continue; }
     const target = path.join(baseDir, folderOf(p));
     const remote = p.git && p.git.remote;
     const stored = p.complete === true && p.hasFiles ? await locate(dir, 'files', p.id) : null;   // an incomplete copy is never used, but git clone can still work
-    if (!stored && p.complete === true && p.hasFiles) { results.push({ ...res, status: 'waiting-icloud' }); continue; }   // the expected archive vanished since the first pass: wait, never clone
+    if (!stored && p.complete === true && p.hasFiles) { results.push({ ...res, status: 'waiting-icloud', detail: waitDetail(p.id) }); continue; }   // the expected archive vanished since the first pass: wait, never clone
     if (!stored && !remote) { results.push({ ...res, status: p.complete === true ? 'manual' : 'incomplete' }); continue; }
     if (known.has(target) || fs.existsSync(target)) {
       let placed = 0;
@@ -732,7 +734,7 @@ async function runRestore({ folder = '', home = os.homedir(), machine, ids, base
     if (downloadError.has(p.id)) { results.push({ ...res, status: 'failed', error: downloadError.get(p.id) }); continue; }
     let status = '';
     try {
-      if (stored && stored.archive && !(fs.existsSync(stored.archive) && await verifyArchive(stored.archive))) { results.push({ ...res, status: 'waiting-icloud' }); continue; }   // expected archive unreadable: never replaced by a clone
+      if (stored && stored.archive && !(fs.existsSync(stored.archive) && await verifyArchive(stored.archive))) { results.push({ ...res, status: 'waiting-icloud', detail: waitDetail(p.id) }); continue; }   // expected archive unreadable: never replaced by a clone
       if (stored) { await place(stored, target); status = 'copied'; }
       if (!status) {   // archive missing or corrupt: fall back to git clone
         fs.mkdirSync(baseDir, { recursive: true });
@@ -769,43 +771,87 @@ async function runRestore({ folder = '', home = os.homedir(), machine, ids, base
 
 const BACKGROUND_WAIT_MS = 6 * 60 * 60 * 1000;   // how long archives still in iCloud keep being polled
 const BACKGROUND_POLL_MS = 15000;
+const WATCH_PASS_MS = 1500;   // the most one watcher pass holds the job slot
+const sleepUnless = async (ms, token) => { for (let slept = 0; slept < ms && !token.cancelled; slept += 100) await new Promise((res) => setTimeout(res, Math.min(100, ms - slept))); };
+
+/**
+ * Lightweight background watcher: does NOT hold the job slot while it waits. When a pass finds the slot free it takes it briefly,
+ * restores whatever has arrived from iCloud, and frees it again; a busy slot just means a retry on the next poll. Items whose source
+ * Mac has not finished uploading (`not-uploaded-source`) are never polled. A failed pass is logged and polling goes on until the
+ * deadline; the last error is reported if items are still unrestored then.
+ * @returns {Promise<{ results: any[], projects: any[], accounts: any[], summary: any, notUploaded: string[], error?: string }>}
+ */
+async function watchWaiting({ base, results, projects, accounts, token, endAt, pollMs, onBatch, onDone, onWatch, total }) {
+  const emit = (b) => { if (onBatch) { try { onBatch(b); } catch {} } };
+  const polled = () => results.filter((x) => x.status === 'waiting-icloud' && x.detail !== 'not-uploaded-source').map((x) => x.id);
+  const msg = (e) => String((e && e.message) || e).slice(0, 300);
+  let lastError = '';
+  const setInfo = () => { watchInfo = polled().length ? { machine: base.machine, ids: polled(), baseDir: base.baseDir, deadline: endAt } : null; if (onWatch) { try { onWatch(watchInfo); } catch {} } };
+  setInfo();
+  try {
+    while (polled().length && !token.cancelled && Date.now() < endAt) {
+      await sleepUnless(pollMs, token);
+      if (token.cancelled || Date.now() >= endAt) break;
+      const ids = polled();
+      if (!jobs.start('restore', ids.map((id) => ({ id, name: id }))).started) continue;   // slot busy: retry on the next poll
+      try {
+        const r = await runRestore({ ...base, ids, cancelToken: token, timeoutMs: Math.min(WATCH_PASS_MS, pollMs),
+          pendingSessions: base.getPendingSessions ? base.getPendingSessions() : base.pendingSessions,   // the live list, not the one from when the watch began
+          existingDirs: [...(base.existingDirs || []), ...projects.map((p) => p.dir)], existingAccounts: [...(base.existingAccounts || []), ...accounts] });
+        for (const x of r.results) { const k = results.findIndex((y) => y.id === x.id); if (k >= 0) results[k] = x; else results.push(x); }
+        projects.push(...r.projects); accounts.push(...r.accounts);
+        jobs.finish();
+        if (r.results.some((x) => x.status !== 'waiting-icloud')) { emit(r); setInfo(); }
+      } catch (e) {
+        lastError = msg(e);
+        console.error('restore watch pass failed:', lastError);
+        jobs.finish();
+      }
+    }
+  } finally { activeTokens.delete(token); }
+  const left = results.filter((x) => x.status === 'waiting-icloud');
+  if (!token.cancelled || !left.length) { watchInfo = null; if (onWatch) { try { onWatch(null); } catch {} } }
+  const out = { results, projects, accounts, summary: restoreSummary(results, total), notUploaded: results.filter((x) => x.status === 'waiting-icloud' && x.detail === 'not-uploaded-source').map((x) => x.id), ...(left.length && lastError ? { error: lastError } : {}) };
+  if (onDone) { try { onDone(out); } catch {} }
+  return out;
+}
+
 /**
  * Single in-flight restore (same guard as backup): a second call while a backup or restore runs throws `busy`.
- * Items that are ready restore at once (reported through `onBatch`); items still downloading from iCloud keep being polled in the same
- * job until they arrive (each is restored as it does, again through `onBatch`), the overall deadline passes or the user cancels.
- * Resolves with the merged results of every pass.
- * @param {Parameters<typeof runRestore>[0] & { onBatch?: (r: any) => void, backgroundMs?: number, pollMs?: number }} o
+ * Items that are ready restore at once (reported through `onBatch`) and the job slot is freed. Items still downloading from iCloud go to a
+ * background watcher (`watchDone`) that does not hold the slot; `onDone` fires with the final result when the watcher ends.
+ * Resolves with the first-pass results (waiting items included) plus `watchDone`.
+ * @param {Parameters<typeof runRestore>[0] & { onBatch?: (r: any) => void, onDone?: (r: any) => void, onWatch?: (w: any) => void, getPendingSessions?: () => any[], backgroundMs?: number, pollMs?: number }} o
  */
 async function restore(o) {
   const started = jobs.start('restore', (o.ids || []).map((id) => ({ id, name: id })));
   if (!started.started) throw new BackupError('busy', 'A backup or restore is already running.');
   const token = { cancelled: false };
-  activeToken = token;
-  const { onBatch, backgroundMs = BACKGROUND_WAIT_MS, pollMs = BACKGROUND_POLL_MS, ...base } = o;
+  activeTokens.add(token);
+  const { onBatch, onDone, onWatch, backgroundMs = BACKGROUND_WAIT_MS, pollMs = BACKGROUND_POLL_MS, ...base } = o;
+  let watching = false;
   try {
-    let r = await runRestore({ ...base, cancelToken: token });
-    const results = r.results.slice();
-    const projects = r.projects.slice();
-    const accounts = r.accounts.slice();
-    const emit = (b) => { if (onBatch) { try { onBatch(b); } catch {} } };
-    emit(r);
-    const end = Date.now() + backgroundMs;
-    const waiting = () => results.filter((x) => x.status === 'waiting-icloud').map((x) => x.id);
-    while (waiting().length && !token.cancelled && Date.now() < end) {
-      for (let slept = 0; slept < pollMs && !token.cancelled; slept += 100) await new Promise((res) => setTimeout(res, Math.min(100, pollMs - slept)));
-      if (token.cancelled) break;
-      try {
-        r = await runRestore({ ...base, ids: waiting(), cancelToken: token, timeoutMs: Math.max(1000, Math.min(pollMs, end - Date.now())),
-          existingDirs: [...(base.existingDirs || []), ...projects.map((p) => p.dir)], existingAccounts: [...(base.existingAccounts || []), ...accounts] });
-      } catch { break; }
-      for (const x of r.results) { const k = results.findIndex((y) => y.id === x.id); if (k >= 0) results[k] = x; else results.push(x); }
-      projects.push(...r.projects); accounts.push(...r.accounts);
-      emit(r);
+    const r = await runRestore({ ...base, cancelToken: token });
+    const results = r.results.slice(), projects = r.projects.slice(), accounts = r.accounts.slice();
+    if (onBatch) { try { onBatch(r); } catch {} }
+    jobs.finish();   // the slot is free from here on, whatever is still waiting
+    const out = { results, projects, accounts, summary: restoreSummary(results, (o.ids || []).length), watchDone: /** @type {Promise<any>} */ (Promise.resolve(null)) };
+    out.watchDone = Promise.resolve({ results, projects, accounts, summary: out.summary, notUploaded: results.filter((x) => x.status === 'waiting-icloud' && x.detail === 'not-uploaded-source').map((x) => x.id) });   // no watcher needed
+    if (results.some((x) => x.status === 'waiting-icloud' && x.detail !== 'not-uploaded-source') && !token.cancelled && backgroundMs > 0) {
+      watching = true;
+      out.watchDone = watchWaiting({ base: { ...base, machine: o.machine }, results, projects, accounts, token, endAt: Date.now() + backgroundMs, pollMs, onBatch, onDone, onWatch, total: (o.ids || []).length });
     }
-    const out = { results, projects, accounts, summary: restoreSummary(results, (o.ids || []).length) };
-    jobs.finish();
     return out;
-  } catch (e) { jobs.finish({ error: String((e && e.message) || e).slice(0, 300) }); throw e; } finally { if (activeToken === token) activeToken = null; }
+  } catch (e) { jobs.finish({ error: String((e && e.message) || e).slice(0, 300) }); throw e; } finally { if (!watching) activeTokens.delete(token); }
+}
+
+/** Resumes a persisted watch (after a restart): only the watcher, no first pass. Same options as `restore` plus `ids` that are still waiting. */
+function resumeWatch(o) {
+  const { onBatch, onDone, onWatch, backgroundMs = BACKGROUND_WAIT_MS, pollMs = BACKGROUND_POLL_MS, ...base } = o;
+  const token = { cancelled: false };
+  activeTokens.add(token);
+  const results = (o.ids || []).map((id) => ({ id, status: 'waiting-icloud', detail: 'downloading' }));
+  return watchWaiting({ base, results, projects: [], accounts: [], token, endAt: Date.now() + backgroundMs, pollMs, onBatch, onDone, onWatch, total: results.length });
 }
 
 /**
@@ -826,4 +872,4 @@ function settleSessions(projects, results, pending) {
   return { projects: list, pending: next };
 }
 
-module.exports = { projectHoldingBackup, icloudProbe, icloudProbeAsync, resolveBackupRootAsync, writeUploadState, readUploadState, sourceUploadState, resolveBackupRoot, localDefaultFolder, checkDiskSpace, inICloud, stopUploadWatch: () => { stopWatch(); stopWatch = () => {}; }, currentJob: () => jobs.current(), onJob, settleSessions, verifyArchive, restoreSummary, cancelWait, hasDataless, ensureDownloaded, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };
+module.exports = { resumeWatch, watchInfo: () => watchInfo, projectHoldingBackup, icloudProbe, icloudProbeAsync, resolveBackupRootAsync, writeUploadState, readUploadState, sourceUploadState, resolveBackupRoot, localDefaultFolder, checkDiskSpace, inICloud, stopUploadWatch: () => { stopWatch(); stopWatch = () => {}; }, currentJob: () => jobs.current(), onJob, settleSessions, verifyArchive, restoreSummary, cancelWait, hasDataless, ensureDownloaded, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };

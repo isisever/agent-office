@@ -129,7 +129,8 @@ test('items still downloading keep being polled and are restored as they arrive'
   const batches = [];
   setTimeout(() => f.arrive('p1'), 150);
   setTimeout(() => f.arrive('p2'), 400);
-  const r = await CB.restore({ home: f.home, machine: 'm1', ids: ['p0', 'p1', 'p2'], baseDir: tmp(), exec, timeoutMs: 100, itemWaitMs: 20, pollMs: 50, backgroundMs: 5000, onBatch: (b) => batches.push(b.projects.length) });
+  const first = await CB.restore({ home: f.home, machine: 'm1', ids: ['p0', 'p1', 'p2'], baseDir: tmp(), exec, timeoutMs: 100, itemWaitMs: 20, pollMs: 50, backgroundMs: 5000, onBatch: (b) => batches.push(b.projects.length) });
+  const r = await first.watchDone;
   assert.deepEqual(Object.fromEntries(r.results.map((x) => [x.id, x.status])), { p0: 'copied', p1: 'copied', p2: 'copied' });
   assert.equal(r.projects.length, 3);
   assert.equal(r.summary.waiting, 0);
@@ -141,7 +142,7 @@ test('cancel stops the background wait and does not leak into the next restore',
   const f = fixture(2, ['p0']);
   const run = CB.restore({ home: f.home, machine: 'm1', ids: ['p0', 'p1'], baseDir: tmp(), exec, timeoutMs: 100, itemWaitMs: 20, pollMs: 50, backgroundMs: 60000 });
   setTimeout(() => CB.cancelWait(), 200);
-  const r = await run;
+  const r = await (await run).watchDone;
   assert.equal(r.summary.waiting, 1);
   if (process.platform !== 'darwin') return;
   // a later wait (not part of a restore) still polls until its deadline
@@ -158,4 +159,73 @@ test('writeUploadState is async, never throws and coalesces overlapping writes',
   await Promise.all(ps);
   assert.equal((await CB.readUploadState(dir)).items.p1, true);
   await CB.writeUploadState(path.join(dir, 'nope', '\0bad'), ...mk(1));   // an unwritable target is swallowed
+});
+
+const opts = (f, extra) => ({ home: f.home, machine: 'm1', baseDir: tmp(), exec, timeoutMs: 100, itemWaitMs: 20, pollMs: 50, ...extra });
+
+test('the job slot is freed while items still wait, and the watcher restores a later-downloaded item', async () => {
+  const f = fixture(2, ['p0']);
+  const done = [];
+  const first = await CB.restore(opts(f, { ids: ['p0', 'p1'], backgroundMs: 5000, onDone: (r) => done.push(r) }));
+  assert.equal(CB.currentJob().running, false, 'the restore job no longer holds the slot');
+  assert.equal(first.summary.waiting, 1);
+  assert.equal(done.length, 0);
+  f.arrive('p1');
+  const end = await first.watchDone;
+  assert.equal(end.results.find((x) => x.id === 'p1').status, 'copied');
+  assert.equal(done.length, 1, 'a final notice fires when the watcher ends');
+  assert.equal(end.summary.waiting, 0);
+  assert.equal(CB.currentJob().running, false);
+});
+
+test('items whose source has not uploaded are not polled', async () => {
+  const f = fixture(2, ['p0']);
+  fs.writeFileSync(path.join(f.dir, 'upload-state.json'), JSON.stringify({ items: { p1: false } }));
+  let passes = 0;
+  const first = await CB.restore(opts(f, { ids: ['p0', 'p1'], backgroundMs: 2000, getPendingSessions: () => { passes++; return []; } }));
+  const end = await first.watchDone;
+  assert.equal(passes, 0, 'no watcher pass for an item that was never uploaded');
+  assert.deepEqual(end.notUploaded, ['p1']);
+  assert.equal(end.results.find((x) => x.id === 'p1').detail, 'not-uploaded-source');
+});
+
+test('a failed poll is logged and polling goes on; the last error surfaces when items stay unrestored', async () => {
+  const f = fixture(2, ['p0']);
+  let n = 0;
+  const log = console.error; console.error = () => {};
+  try {
+    const first = await CB.restore(opts(f, { ids: ['p0', 'p1'], backgroundMs: 5000, getPendingSessions: () => { if (n++ === 0) throw new Error('boom'); return []; } }));
+    setTimeout(() => f.arrive('p1'), 150);
+    const end = await first.watchDone;
+    assert.equal(end.results.find((x) => x.id === 'p1').status, 'copied', 'one failed pass did not end the watch');
+    assert.equal(end.error, undefined);
+    const g = fixture(2, ['p0']);
+    const second = await CB.restore(opts(g, { ids: ['p0', 'p1'], backgroundMs: 300, getPendingSessions: () => { throw new Error('still broken'); } }));
+    const end2 = await second.watchDone;
+    assert.equal(end2.error, 'still broken');
+    assert.equal(end2.summary.waiting, 1);
+  } finally { console.error = log; }
+});
+
+test('the pending watch is reported for persistence and can be resumed', async () => {
+  const f = fixture(2, ['p0']);
+  const infos = [];
+  const first = await CB.restore(opts(f, { ids: ['p0', 'p1'], backgroundMs: 200, onWatch: (w) => infos.push(w) }));
+  assert.deepEqual(infos[0].ids, ['p1']);
+  assert.equal(infos[0].machine, 'm1');
+  assert.ok(infos[0].deadline > Date.now() - 1000);
+  await first.watchDone;   // deadline passes with the item still missing
+  // "next launch": resume with the persisted ids once the archive has arrived
+  f.arrive('p1');
+  const end = await CB.resumeWatch({ ...opts(f, {}), ids: infos[0].ids, backgroundMs: 3000 });
+  assert.equal(end.results.find((x) => x.id === 'p1').status, 'copied');
+  assert.equal(CB.watchInfo(), null);
+});
+
+test('every watcher pass reads the live pending-session list', async () => {
+  const f = fixture(2, ['p0']);
+  let reads = 0;
+  const first = await CB.restore(opts(f, { ids: ['p0', 'p1'], backgroundMs: 400, getPendingSessions: () => { reads++; return []; } }));
+  await first.watchDone;
+  assert.ok(reads >= 2, `the list was re-read on later passes (${reads})`);
 });

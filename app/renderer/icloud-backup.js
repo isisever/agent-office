@@ -46,7 +46,7 @@ export function icloudSection({ h, t, api, modal }) {
   let view = null;
   api.job?.().then((r) => showJob(r?.job || null)).catch(() => {});
   api.onJob?.(showJob);
-  api.onRestoreDone?.((r) => { if (!status.isConnected) return; if (r?.ok) { const sm = r.summary; status.textContent = sm ? t('icloud.sumRestore', { done: sm.restored + sm.exists, total: sm.expected }) : ''; } else if (r && r.code !== 'cancelled') status.textContent = errText(r); });
+  api.onRestoreDone?.((r) => { if (!status.isConnected) return; if (r?.ok) { const sm = r.summary; status.textContent = (sm ? t('icloud.sumRestore', { done: sm.restored + sm.exists, total: sm.expected }) : '') + (r.notUploaded && r.notUploaded.length ? ` ${t('icloud.notUploadedSource')}` : ''); } else if (r && r.code !== 'cancelled') status.textContent = errText(r); });
   api.onProgress?.((ev) => { if (!status.isConnected) return; status.textContent = ev.phase === 'downloading' ? t('icloud.downloading') : t('icloud.progress', { i: ev.i, n: ev.n, name: ev.name }); });
   const refresh = () => api.status().then((s) => {
     if (!s?.ok) return;

@@ -2783,6 +2783,7 @@
     "sumRestore": "{total} projeden {done} geri yüklendi",
     "sumStillDownloading": "{waiting} tanesi hâlâ bulut klasöründen iniyor",
     "retryHint": "Bulut klasörü indirmeyi bitirince Geri yükle'ye yeniden basın; yalnızca eksik projeler geri yüklenir.",
+    "notUploadedSource": "Diğer Mac bazı projeleri henüz yüklemeyi bitirmedi; bunları daha sonra yeniden geri yükleyin.",
     "st_packing": "paketleniyor",
     "st_skipped-unchanged": "değişmedi, atlandı",
     "st_uploading": "yükleniyor %{pct}",
