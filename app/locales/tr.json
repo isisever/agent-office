@@ -2751,6 +2751,24 @@
     "progress": "Proje {i}/{n}: {name}",
     "problems": "{n} sorunlu",
     "notDownloaded": "Henüz indirilmedi",
-    "s_incomplete": "eksik, atlandı"
+    "s_incomplete": "eksik, atlandı",
+    "runningView": "Çalışıyor — ilerlemeyi gör",
+    "kindBackup": "Yedekleme",
+    "kindRestore": "Geri yükleme",
+    "jobSummary": "{total} projeden {done}, {bytesTotal} içinden {bytesDone}, {left} kaldı",
+    "st_waiting": "bekliyor",
+    "st_packing": "paketleniyor",
+    "st_skipped-unchanged": "değişmedi, atlandı",
+    "st_uploading": "yükleniyor %{pct}",
+    "st_handed": "iCloud'a devredildi",
+    "st_uploaded": "yüklendi",
+    "st_downloading": "indiriliyor",
+    "st_downloadingPct": "indiriliyor %{pct}",
+    "st_extracting": "açılıyor",
+    "st_restored": "geri yüklendi",
+    "st_failed": "başarısız",
+    "chipUp": "iCloud ↑ %{pct}",
+    "chipDown": "iCloud ↓ {done}/{total}",
+    "chipTitle": "iCloud yedeği çalışıyor — Ayarlar → iCloud yedeği'ni aç"
   }
 }

@@ -14,6 +14,7 @@ import { modLabel, isModKey, keyOf, isMac, platform as osPlatform } from './plat
 import { mountStudio } from './studio.js';
 import { icon } from './studio-icons.js';
 import { mountKeepAwake } from './keep-awake-button.js';
+import { mountIcloudChip } from './icloud-chip.js';
 import { mountQuotaMenu } from './quota-menu.js';
 import { mountEconomy } from './economy-button.js';
 import { mountAwayButton } from './away-ui.js';
@@ -1686,6 +1687,7 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   isMac,
 } });
 mountKeepAwake({ button: $('keep-awake'), t, control: () => sidebar?.settingControl('keepAwake') || null });
+mountIcloudChip({ button: $('icloud-job'), t, api: api.icloud, open: () => (studio?.isOn() ? studio.openSettings('icloud') : sidebar?.openSettings()) });
 // account quotas in the title bar: the same account list as the accounts panel (usage included)
 quotaMenu = mountQuotaMenu({
   button: $('quota-menu'), t,

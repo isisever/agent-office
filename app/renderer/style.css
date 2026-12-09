@@ -2092,3 +2092,14 @@ body.studio.studio-board .hq-orders { display: none; }
 #studio-sidebar .st-connect:hover:not(:disabled) { background: rgba(127,127,127,.15); }
 #studio-sidebar .st-connect:disabled { opacity: .45; cursor: not-allowed; }
 #studio-sidebar .st-device-wrap .st-warn { color: var(--st-amber, #d9a441); padding: 0 10px 4px 30px; }
+
+/* iCloud backup or restore running (icloud-chip.js) and the per-item job list in Settings (icloud-backup.js) */
+#icloud-job { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; margin-left: 6px; border: 0; border-radius: 6px; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; -webkit-app-region: no-drag; flex: none; order: 9; }
+#icloud-job[hidden] { display: none; }
+#icloud-job:hover { background: rgba(127, 127, 127, .15); }
+.ic-job { margin: 6px 0; max-height: 260px; overflow: auto; }
+.ic-item { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 3px 0; font-size: 12px; }
+.ic-item .ic-bar { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: rgba(127, 127, 127, .25); overflow: hidden; }
+.ic-fill { height: 100%; background: var(--accent); transition: width .3s; }
+.ic-failed .ic-fill { background: #d9534f; }
+.ic-unknown .ic-fill { opacity: .35; }
