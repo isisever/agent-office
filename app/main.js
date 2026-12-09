@@ -8833,12 +8833,14 @@ function cloudBackupCfg() {
   try { const c = JSON.parse(fs.readFileSync(cloudBackupCfgPath(), 'utf8')); return { auto: c.auto === true, last: Number.isFinite(c.last) ? c.last : 0, pendingSessions: Array.isArray(c.pendingSessions) ? c.pendingSessions.filter((x) => x && typeof x.dir === 'string' && typeof x.backupId === 'string') : [] }; } catch { return { auto: false, last: 0, pendingSessions: [] }; }
 }
 const cloudBackupSave = (patch) => { const next = { ...cloudBackupCfg(), ...patch }; SF.writeAtomic(cloudBackupCfgPath(), JSON.stringify(next)); return next; };
-const cloudErr = (e) => ({ ok: false, code: e && e.code ? e.code : 'failed', error: String((e && e.message) || e) });
+CLOUD_BACKUP.onJob((job) => send('icloud:job', job));   // every job update goes to the windows; icloud:job asks for the current one
+const cloudErr = (e) => (e && e.code === 'busy' ? { ok: true, running: true, job: CLOUD_BACKUP.currentJob() } : { ok: false, code: e && e.code ? e.code : 'failed', error: String((e && e.message) || e) });
 async function cloudBackupRun() {
   const r = await CLOUD_BACKUP.backupNow({ home: app.getPath('home'), state, onProgress: (ev) => send('icloud:progress', ev) });
   cloudBackupSave({ last: r.at });
   return { ok: true, at: r.at, projects: r.projects, problems: r.problems };
 }
+ipcMain.handle('icloud:job', (e) => (fromWin(e) ? { ok: true, job: CLOUD_BACKUP.currentJob() } : { ok: false }));
 ipcMain.handle('icloud:status', (e) => (fromWin(e) ? { ok: true, ...cloudBackupCfg() } : { ok: false }));
 ipcMain.handle('icloud:set', (e, patch) => {
   if (!fromWin(e) || !patch || typeof patch !== 'object') return { ok: false };
@@ -8849,6 +8851,7 @@ ipcMain.handle('icloud:list', async (e) => { if (!fromWin(e)) return { ok: false
 ipcMain.handle('icloud:restore', async (e, machine, ids) => {
   if (!fromWin(e) || typeof machine !== 'string' || !Array.isArray(ids)) return { ok: false };
   try {
+    { const j = CLOUD_BACKUP.currentJob(); if (j && j.running) return { ok: true, running: true, job: j }; }   // single flight: show the running job instead of asking again
     const pick = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: app.getPath('home') });
     if (pick.canceled || !pick.filePaths[0]) return { ok: false, code: 'cancelled' };
     const r = await CLOUD_BACKUP.restore({ home: app.getPath('home'), machine: path.basename(machine), ids: ids.filter((x) => typeof x === 'string'), baseDir: pick.filePaths[0], existingDirs: state.projects.map((p) => p.dir), existingAccounts: state.accounts, pendingSessions: cloudBackupCfg().pendingSessions, accountsDir: accountsRoot(), onProgress: (ev) => send('icloud:progress', ev) });

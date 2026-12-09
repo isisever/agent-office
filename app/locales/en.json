@@ -2779,6 +2779,24 @@
     "progress": "Project {i} of {n}: {name}",
     "problems": "{n} with problems",
     "notDownloaded": "Not downloaded yet",
-    "s_incomplete": "incomplete, skipped"
+    "s_incomplete": "incomplete, skipped",
+    "runningView": "Running — view progress",
+    "kindBackup": "Backup",
+    "kindRestore": "Restore",
+    "jobSummary": "{done} of {total} projects, {bytesDone} of {bytesTotal}, {left} left",
+    "st_waiting": "waiting",
+    "st_packing": "packing",
+    "st_skipped-unchanged": "unchanged, skipped",
+    "st_uploading": "uploading {pct}%",
+    "st_handed": "handed to iCloud",
+    "st_uploaded": "uploaded",
+    "st_downloading": "downloading",
+    "st_downloadingPct": "downloading {pct}%",
+    "st_extracting": "extracting",
+    "st_restored": "restored",
+    "st_failed": "failed",
+    "chipUp": "iCloud ↑ {pct}%",
+    "chipDown": "iCloud ↓ {done}/{total}",
+    "chipTitle": "iCloud backup is running — open Settings → iCloud backup"
   }
 }
