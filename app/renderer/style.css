@@ -2098,6 +2098,9 @@ body.studio.studio-board .hq-orders { display: none; }
 #icloud-job[hidden] { display: none; }
 #icloud-job:hover { background: rgba(127, 127, 127, .15); }
 .ic-section { display: flex; flex-direction: column; align-items: stretch; gap: 12px; width: 100%; font-size: 13px; }
+/* checkbox and label share one centered row; the inline text baseline used to sit about 4px off the box */
+.ic-auto { display: flex; align-items: center; gap: 8px; line-height: 1.3; }
+.ic-auto input { flex: 0 0 auto; margin: 0; }
 .ic-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ic-actions .sb-hint { margin-left: 4px; }
 .ic-job { display: flex; flex-direction: column; gap: 6px; }
