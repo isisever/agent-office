@@ -418,6 +418,9 @@
     "budgetClose": "×"
   },
   "sidebar": {
+    "folderErr": { "missing": "That folder does not exist.", "notDir": "That is not a folder.", "sameDir": "That is already the project's folder.", "used": "Another project already uses that folder.", "invalid": "Could not change the folder." },
+    "folderMissing": "Folder not found — Change folder…",
+    "changeFolder": "Change folder…",
     "experience": "Experience",
     "experienceTitle": "Office: the pixel office, projects and tabs. Studio: a Claude Code view with a session sidebar. ⌘⇧E (Ctrl+Shift+E) switches.",
     "experienceOffice": "Office",
@@ -2790,6 +2793,12 @@
     "s_waiting-icloud": "waiting for iCloud (not downloaded yet)",
     "sumBackup": "{done} backed up",
     "sumFailed": "{failed} failed",
+    "chooseFolder": "Choose folder…",
+    "useDefault": "Use default location",
+    "backingUpTo": "Backing up to: {path}",
+    "upSync": "iCloud syncing: {done} of {total} files uploaded (safe to quit the app)",
+    "chipUpCount": "iCloud ↑ {done}/{total} files",
+    "st_backed-up": "backed up",
     "sumWaitingUpload": "waiting for iCloud upload",
     "sumRestore": "Restored {done} of {total}",
     "sumStillDownloading": "{waiting} still downloading from iCloud",

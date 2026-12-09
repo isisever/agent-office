@@ -418,6 +418,9 @@
     "budgetClose": "×"
   },
   "sidebar": {
+    "folderErr": { "missing": "Bu klasör yok.", "notDir": "Bu bir klasör değil.", "sameDir": "Burası zaten projenin klasörü.", "used": "Başka bir proje bu klasörü kullanıyor.", "invalid": "Klasör değiştirilemedi." },
+    "folderMissing": "Klasör bulunamadı — Klasörü değiştir…",
+    "changeFolder": "Klasörü değiştir…",
     "experience": "Deneyim",
     "experienceTitle": "Ofis: piksel ofis, projeler ve sekmeler. Stüdyo: oturum kenar çubuklu bir Claude Code görünümü. ⌘⇧E (Ctrl+Shift+E) geçiş yapar.",
     "experienceOffice": "Ofis",
@@ -2762,6 +2765,12 @@
     "s_waiting-icloud": "iCloud bekleniyor (henüz indirilmedi)",
     "sumBackup": "{done} yedeklendi",
     "sumFailed": "{failed} başarısız",
+    "chooseFolder": "Klasör seç…",
+    "useDefault": "Varsayılan konumu kullan",
+    "backingUpTo": "Yedek konumu: {path}",
+    "upSync": "iCloud eşitliyor: {done} / {total} dosya yüklendi (uygulamayı kapatmak güvenli)",
+    "chipUpCount": "iCloud ↑ {done}/{total} dosya",
+    "st_backed-up": "yedeklendi",
     "sumWaitingUpload": "iCloud yüklemesi bekleniyor",
     "sumRestore": "{total} projeden {done} geri yüklendi",
     "sumStillDownloading": "{waiting} tanesi hâlâ iCloud'dan iniyor",
