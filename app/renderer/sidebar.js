@@ -1009,15 +1009,16 @@ export function mountSidebar(el, on) {
   function folderControl(p) {
     const gone = dirGone.has(p.id);
     const msg = h('div', { class: 'sb-hint' });
+    const path = h('div', { class: 'sb-hint', title: p.dir }, gone ? `${t('sidebar.folderMissing')} ${p.dir}` : p.dir);
     const btn = h('button', {
       class: 'sb-btn', onclick: async (e) => {
         e.stopPropagation();
         const r = await on.relinkFolder?.(p.id);
         if (r && !r.ok && !r.canceled) msg.textContent = t(`sidebar.folderErr.${r.error}`);
-        else if (r?.ok) closeModal();
+        else if (r?.ok) { msg.textContent = ''; path.textContent = r.dir; path.title = r.dir; closeModal(); }   // show the new path at once
       },
     }, t('sidebar.changeFolder'));
-    return h('div', { class: 'sb-field' }, h('div', { class: 'sb-hint', title: p.dir }, gone ? `${t('sidebar.folderMissing')} ${p.dir}` : p.dir), btn, msg);
+    return h('div', { class: 'sb-field' }, path, btn, msg);
   }
 
   /** The project's popup (contract v3.42): every per-project setting; Save applies what changed. */

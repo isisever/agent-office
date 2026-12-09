@@ -33,3 +33,8 @@ test('the shared flow alerts relink errors and both locales have the new keys', 
     assert.ok(j.main.changeFolder && j.studio.set.pgFolder && j.sidebar.changeFolder);
   }
 });
+test('the Settings folder row shows the new path right after a successful change', () => {
+  const src = rd('../renderer/sidebar.js');
+  const fn = src.slice(src.indexOf('function folderControl'), src.indexOf('function folderControl') + 1200);
+  assert.match(fn, /else if \(r\?\.ok\) \{[^}]*path\.textContent = r\.dir/);
+});
