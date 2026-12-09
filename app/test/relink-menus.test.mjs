@@ -23,7 +23,7 @@ test('Settings → Projects shows the folder control', () => {
 });
 test('a missing folder shows a clickable warning', () => {
   const src = rd('../renderer/studio.js');
-  assert.match(src, /g\.dirMissing && hooks\.changeFolder[\s\S]{0,200}t\('sidebar\.folderMissing'\)/);
+  assert.match(src, /g\.dirMissing && !g\.staffOwner && hooks\.changeFolder[\s\S]{0,200}t\('sidebar\.folderMissing'\)/);
   assert.match(rd('../src/studio.js'), /dirMissing: Boolean\(st\.dirMissing\)/);
 });
 test('a project with a missing folder keeps dirMissing through the real data path (listSessions -> studioGroups)', async () => {
