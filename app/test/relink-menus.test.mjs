@@ -36,6 +36,16 @@ test('a project with a missing folder keeps dirMissing through the real data pat
   assert.equal(groups.find((g) => g.id === 'a').dir, '/nonexistent/gone');
   assert.equal(groups.find((g) => g.id === 'b').dirMissing, false);
 });
+test('studioGroups keeps engine, home and staffOwner so the sleep button and staff guards work', async () => {
+  const { listSessions } = await import('../src/studio.js');
+  const { studioGroups } = await import('../src/studio-view.mjs');
+  const projects = [{ id: 'a', name: 'Staff', dir: '/tmp', engine: 'claude', staffOwner: 'm1' }, { id: 'b', name: 'Mine', dir: '/tmp' }];
+  const groups = studioGroups(listSessions({ projects, status: [], recent: [] }), {});
+  const a = groups.find((g) => g.id === 'a'); const b = groups.find((g) => g.id === 'b');
+  assert.equal(a.engine, 'claude'); assert.equal(a.staffOwner, 'm1');
+  assert.equal(b.engine, 'claude'); assert.equal('staffOwner' in b, false);
+  assert.equal(typeof a.home, 'string');
+});
 test('the shared flow alerts relink errors and both locales have the new keys', () => {
   assert.match(rd('../renderer/app.js'), /async function changeFolder[\s\S]{0,300}alert\(t\(`sidebar\.folderErr\.\$\{r\.error\}`\)\)/);
   for (const l of ['en', 'tr']) {
