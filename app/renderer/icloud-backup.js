@@ -22,7 +22,7 @@ export function icloudSection({ h, t, api, modal }) {
   const refreshGdrive = () => (api.gdrive ? api.gdrive() : Promise.resolve(null)).then((g) => {
     if (!g?.ok) return;
     const btns = g.installed
-      ? g.options.map((o) => h('button', { class: 'sb-btn', onclick: async () => { const r = await api.useGdrive(o.folder); if (r?.ok) await refresh(); } }, o.account ? t('icloud.useGdriveAccount', { account: o.account }) : t('icloud.useGdrive')))
+      ? g.options.map((o) => h('button', { class: 'sb-btn', onclick: async () => { try { const r = await api.useGdrive(o.folder); if (r?.ok) await refresh(); else status.textContent = r?.code === 'folder-in-project' ? t('icloud.folderInProject') : (r?.error || t('icloud.failed')); } catch (err) { status.textContent = String((err && err.message) || err); await refresh(); } } }, o.account ? t('icloud.useGdriveAccount', { account: o.account }) : t('icloud.useGdrive')))
       : [h('span', { class: 'sb-hint' }, t('icloud.gdriveInstall')), h('a', { href: g.downloadUrl, class: 'sb-link', onclick: (ev) => { ev.preventDefault(); api.openGdriveDownload?.(); } }, g.downloadUrl)];
     gdBox.replaceChildren(...btns);
     gdNote.textContent = g.provider === 'gdrive' ? t('icloud.gdriveSyncing') : '';
@@ -86,25 +86,37 @@ export function icloudSection({ h, t, api, modal }) {
       go.disabled = n === 0 || busy;
     };
     let busy = false;
-    const body = backups.map((b) => h('div', { class: 'ic-rs-machine' },
-      h('div', { class: 'ic-rs-head' }, `${b.machine} — ${when(b.at)}`),
-      b.upload && !b.upload.complete ? h('div', { class: 'ic-rs-banner' }, t('icloud.srcUploadingBanner', { done: b.upload.uploaded, total: b.upload.total })) : null,
-      b.notDownloaded ? h('div', { class: 'sb-hint' }, t('icloud.notDownloaded')) : null,
-      h('div', { class: 'ic-rs-list' }, ...b.projects.map((p) => {
-        const incomplete = !p.complete && !p.remote;
-        const why = incomplete ? t('icloud.whyIncomplete') : p.source === 'not-uploaded' ? t('icloud.srcNotUploaded') : p.hasFiles || p.remote ? '' : t('icloud.manual');
-        const box = h('input', { type: 'checkbox', disabled: incomplete });
-        box.checked = !incomplete;   // everything is preselected; a row that cannot be restored explains why
-        box.addEventListener('change', sync);
-        rows.push({ machine: b.machine, id: p.id, box });
-        return h('label', { class: `ic-rs-row${incomplete ? ' is-off' : ''}` }, box,
-          h('span', { class: 'ic-rs-name', title: p.name }, p.name),
-          h('span', { class: 'ic-rs-size' }, fmtSize(p.size || 0)),
-          h('span', { class: `ic-rs-status${why ? ' is-warn' : ''}` }, why || t('icloud.srcReady')));
-      }))));
+    // One machine at a time: the restore runs against a single machine's backup, so the list, the count and the button always agree.
+    const ordered = backups.slice().sort((x, y) => (y.at || 0) - (x.at || 0));
+    let current = (ordered.find((b) => !b.self) || ordered[0]).machine;
+    const listBox = h('div', { class: 'ic-rs-body' });
+    const picker = h('select', { class: 'ic-rs-machine-pick', onchange: () => { current = picker.value; drawMachine(); } },
+      ...ordered.map((b) => h('option', { value: b.machine }, `${b.machine} — ${when(b.at)}`)));
+    function drawMachine() {
+      rows.length = 0;
+      const b = ordered.find((x) => x.machine === current) || ordered[0];
+      listBox.replaceChildren(h('div', { class: 'ic-rs-machine' },
+        h('div', { class: 'ic-rs-head' }, `${b.machine} — ${when(b.at)}`),
+        b.upload && !b.upload.complete ? h('div', { class: 'ic-rs-banner' }, t('icloud.srcUploadingBanner', { done: b.upload.uploaded, total: b.upload.total })) : null,
+        b.notDownloaded ? h('div', { class: 'sb-hint' }, t('icloud.notDownloaded')) : null,
+        h('div', { class: 'ic-rs-list' }, ...b.projects.map((p) => {
+          const incomplete = !p.complete && !p.remote;
+          const why = incomplete ? t('icloud.whyIncomplete') : p.source === 'not-uploaded' ? t('icloud.srcNotUploaded') : p.hasFiles || p.remote ? '' : t('icloud.manual');
+          const box = h('input', { type: 'checkbox', disabled: incomplete });
+          box.checked = !incomplete;   // everything of this machine is preselected; a row that cannot be restored explains why
+          box.addEventListener('change', sync);
+          rows.push({ machine: b.machine, id: p.id, box });
+          return h('label', { class: `ic-rs-row${incomplete ? ' is-off' : ''}` }, box,
+            h('span', { class: 'ic-rs-name', title: p.name }, p.name),
+            h('span', { class: 'ic-rs-size' }, fmtSize(p.size || 0)),
+            h('span', { class: `ic-rs-status${why ? ' is-warn' : ''}` }, why || t('icloud.srcReady')));
+        }))));
+      sync();
+    }
     async function onGo() {
       const chosen = rows.filter((x) => x.box.checked);
-      const machine = chosen[0]?.machine;
+      const machine = current;
+      if (!chosen.length) return;
       if (!machine || busy) return;
       busy = true; sync();   // a second click must not start a second restore
       let r;
@@ -117,8 +129,8 @@ export function icloudSection({ h, t, api, modal }) {
       out.textContent = head + r.results.map((x) => `${x.name}: ${t(`icloud.s_${x.status}`)}${x.error ? ` (${x.error})` : ''}`).join('\n');
       out.style.whiteSpace = 'pre-line';
     }
-    sync();
-    modal.open(t('icloud.restoreTitle'), [h('div', { class: 'ic-rs-bar' }, toggle, hint), ...body, out], [go, h('button', { class: 'sb-btn', onclick: () => modal.close() }, t('sidebar.close'))]);
+    drawMachine();
+    modal.open(t('icloud.restoreTitle'), [...(ordered.length > 1 ? [picker] : []), h('div', { class: 'ic-rs-bar' }, toggle, hint), listBox, out], [go, h('button', { class: 'sb-btn', onclick: () => modal.close() }, t('sidebar.close'))]);
   }
 
   refresh();

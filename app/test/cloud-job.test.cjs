@@ -128,8 +128,8 @@ test('backup records real sizes, skips unchanged with previous size, and restore
   assert.equal(job.bytesDone, first);
   assert.ok(events.some((e) => e.items.some((i) => i.status === 'packing')));
   // restore: a second call while the first runs is refused with busy and the running job stays
-  const p1 = CB.restore({ home, machine: 'm1', ids: ['p1'], baseDir: path.join(tmp(), 'out'), exec, timeoutMs: 50 });
-  await assert.rejects(CB.restore({ home, machine: 'm1', ids: ['p1'], baseDir: path.join(tmp(), 'out2'), exec, timeoutMs: 50 }), (e) => e.code === 'busy');
+  const p1 = CB.restore({ backgroundMs: 0, home, machine: 'm1', ids: ['p1'], baseDir: path.join(tmp(), 'out'), exec, timeoutMs: 50 });
+  await assert.rejects(CB.restore({ backgroundMs: 0, home, machine: 'm1', ids: ['p1'], baseDir: path.join(tmp(), 'out2'), exec, timeoutMs: 50 }), (e) => e.code === 'busy');
   assert.equal(CB.currentJob().kind, 'restore');
   const res = await p1;
   assert.equal(res.results[0].status, 'copied');
@@ -145,7 +145,7 @@ test('backup claims the job before its first await: a restore in the gap is reje
   const state = { projects: [], accounts: [] };
   const run = CB.backupNow({ home, state, exec, machine: 'race' }).catch((e) => e);   // no iCloud folder: fails after the claim
   assert.equal(CB.currentJob().kind, 'backup');   // claimed synchronously
-  const rejected = assert.rejects(CB.restore({ home, machine: 'race', ids: [], baseDir: tmp(), exec, timeoutMs: 50 }), (e) => e.code === 'busy');   // starts inside the backup's pre-await gap
+  const rejected = assert.rejects(CB.restore({ backgroundMs: 0, home, machine: 'race', ids: [], baseDir: tmp(), exec, timeoutMs: 50 }), (e) => e.code === 'busy');   // starts inside the backup's pre-await gap
   assert.equal(CB.currentJob().kind, 'backup');
   assert.equal(CB.currentJob().running, true);   // the rejected restore did not touch the backup's job
   await rejected;
@@ -181,7 +181,7 @@ test('restored accounts reach "restored" so done reaches total', async () => {
   fs.mkdirSync(path.join(root, 'accounts'), { recursive: true });
   require('child_process').execFileSync('/usr/bin/tar', ['-czf', path.join(root, 'accounts', 'acc1.tar.gz'), '-C', src, '.']);
   const accountsDir = path.join(tmp(), 'accts');
-  const r = await CB.restore({ home, machine: 'm9', ids: [], baseDir: tmp(), exec, accountsDir, timeoutMs: 50 });
+  const r = await CB.restore({ backgroundMs: 0, home, machine: 'm9', ids: [], baseDir: tmp(), exec, accountsDir, timeoutMs: 50 });
   assert.equal(r.accounts.length, 1);
   const job = CB.currentJob();
   assert.equal(job.items.find((i) => i.id === 'account:acc1').status, 'restored');

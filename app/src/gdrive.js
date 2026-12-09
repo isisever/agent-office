@@ -34,6 +34,17 @@ function withTimeout(fn, fallback, ms = TIMEOUT_MS) {
 const readdir = (fsp, d, ms) => withTimeout(() => fsp.readdir(d, { withFileTypes: true }), null, ms);
 const isDirEnt = (e) => e.isDirectory() || (e.isSymbolicLink && e.isSymbolicLink());
 
+let winCache = null;
+/** Letters of network/remote drives (Win32_LogicalDisk DriveType 4) that the Windows scan skips. Falls back to "none" when PowerShell is unavailable or slow (4 s). @returns {Promise<Set<string>>} */
+function windowsDriveTypes() {
+  return new Promise((resolve) => {
+    try {
+      require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DriveType -eq 4 } | ForEach-Object { $_.DeviceID }"], { timeout: 4000, windowsHide: true }, (err, stdout) => {
+        resolve(err ? new Set() : new Set(String(stdout).split(/\r?\n/).map((x) => x.trim().charAt(0).toUpperCase()).filter(Boolean)));
+      });
+    } catch { resolve(new Set()); }
+  });
+}
 /** The account's "My Drive" folder inside a Drive mount root, or '' when none is found. */
 async function findMyDrive(fsp, root, ms) {
   const entries = await readdir(fsp, root, ms);
@@ -54,7 +65,8 @@ const backupsRootOf = (myDrive, pathMod = path) => pathMod.join(myDrive, ...BACK
  * Detects Google Drive for desktop. Returns `[{ account, root, myDrive, backups }]` (empty when not installed).
  * @param {{ platform?: string, home?: string, fsp?: any, timeoutMs?: number, letters?: string[] }} [o]
  */
-async function detectDrives({ platform = process.platform, home = os.homedir(), fsp = fs.promises, timeoutMs = TIMEOUT_MS, letters } = {}) {
+async function detectDrives({ platform = process.platform, home = os.homedir(), fsp = fs.promises, timeoutMs = TIMEOUT_MS, letters, refresh = false, driveTypes = windowsDriveTypes } = {}) {
+  if (platform === 'win32' && !letters && !refresh && winCache) return winCache;
   const out = [];
   const add = (account, root, myDrive) => { if (myDrive && !out.some((d) => d.myDrive === myDrive)) out.push({ account, root, myDrive, backups: backupsRootOf(myDrive) }); };
   if (platform === 'darwin') {
@@ -70,9 +82,11 @@ async function detectDrives({ platform = process.platform, home = os.homedir(), 
     if (md) add('', legacy, md);
     else if (await withTimeout(async () => (await fsp.stat(legacy)).isDirectory(), false, timeoutMs)) add('', legacy, legacy);   // legacy "Backup and Sync"/stream folder
   } else if (platform === 'win32') {
-    const ls = letters || 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
-    const found = await Promise.all(ls.map(async (l) => { const root = `${l}:\\`; return { root, md: await findMyDrive(fsp, root, timeoutMs) }; }));
-    for (const f of found) add(f.root.slice(0, 2), f.root, f.md);
+    // Sequential on purpose: a readdir on a dead network drive can hold a libuv thread until the OS gives up, so 24 parallel scans could starve the pool.
+    const net = letters ? new Set() : await driveTypes();
+    const ls = (letters || 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('')).filter((l) => !net.has(l));
+    for (const l of ls) { const root = `${l}:\\`; add(root.slice(0, 2), root, await findMyDrive(fsp, root, timeoutMs)); }
+    if (!letters) winCache = out;   // cached for the session; `refresh: true` rescans
   }
   return out;
 }
