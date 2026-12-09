@@ -229,13 +229,19 @@ const clearGuard = (ptyId, projectId) => { if (mcpGuards.delete(ptyId)) send('mc
 const send = (ch, ...args) => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(ch, ...args); };
 /** Terminal tabs whose claude is mid-turn (set by checkTurns); the renderer shows a Stop button on them. */
 const termBusy = new Set();
+/** Whether an asleep tab holds a session (a moon means "an open session is sleeping"; an emptied main tab holds none). */
+function asleepHasSession(id) {
+  if (!asleep.has(id)) return false;
+  const r = P.resolvePty(state, id);
+  return Boolean((r && studioSid(id, r)) || (r && !r.tab && STU.validSessionId(r.project.sessionId)));
+}
 const snapshot = () => ({
   projects: P.forRenderer(state.projects),
   activeId: state.activeId,
   status: state.projects.map((p) => ({
-    id: p.id, dirMissing: !isDir(p.dir), isRunning: terms.has(p.id), isAsleep: asleep.has(p.id), attention: attention.get(p.id) || null, isBusy: terms.has(p.id) && termBusy.has(p.id),
+    id: p.id, dirMissing: !isDir(p.dir), isRunning: terms.has(p.id), isAsleep: asleep.has(p.id), hasSession: asleepHasSession(p.id), attention: attention.get(p.id) || null, isBusy: terms.has(p.id) && termBusy.has(p.id),
     isGui: guiMode(p.id),   // v3.120 the renderer shows the chat of a GUI tab (running, or stopped and starting as one)
-    tabs: P.tabsOf(p).map((t) => ({ n: t.n, isRunning: terms.has(P.tabPtyId(p.id, t.n)), isAsleep: asleep.has(P.tabPtyId(p.id, t.n)), isBusy: terms.has(P.tabPtyId(p.id, t.n)) && termBusy.has(P.tabPtyId(p.id, t.n)), isGui: guiMode(P.tabPtyId(p.id, t.n)) })),
+    tabs: P.tabsOf(p).map((t) => ({ n: t.n, isRunning: terms.has(P.tabPtyId(p.id, t.n)), isAsleep: asleep.has(P.tabPtyId(p.id, t.n)), hasSession: asleepHasSession(P.tabPtyId(p.id, t.n)), isBusy: terms.has(P.tabPtyId(p.id, t.n)) && termBusy.has(P.tabPtyId(p.id, t.n)), isGui: guiMode(P.tabPtyId(p.id, t.n)) })),
   })),
 });
 /** v3.120 a running tab: does its claude run as a GUI chat; a stopped one: would it start as one (like guiInfo). */
