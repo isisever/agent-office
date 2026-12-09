@@ -2112,3 +2112,10 @@ body.studio #studio-settings .st-set-block > :not(.st-set-row, .st-set-item, .st
 body.studio #studio-settings .st-set-block > .st-set-skills { padding-bottom: 8px; }
 body.studio #studio-settings .st-set-block .ic-section { gap: 10px; }
 body.studio #studio-settings .st-set-block > .st-set-actions { padding-bottom: 0; }
+
+/* A project whose folder is gone: a clickable warning under its row opens the folder picker. */
+body.studio #studio-sidebar .st-folder-missing {
+  display: block; width: 100%; box-sizing: border-box; text-align: left; cursor: pointer;
+  padding: 3px 12px 3px 28px; font-size: 11px; color: #e0a458; background: none; border: 0;
+}
+body.studio #studio-sidebar .st-folder-missing:hover { text-decoration: underline; }
