@@ -92,6 +92,7 @@ export function icloudSection({ h, t, api, modal }) {
     const listBox = h('div', { class: 'ic-rs-body' });
     const picker = h('select', { class: 'ic-rs-machine-pick', onchange: () => { current = picker.value; drawMachine(); } },
       ...ordered.map((b) => h('option', { value: b.machine }, `${b.machine} — ${when(b.at)}`)));
+    picker.value = current;   // the selector must name the machine whose list is shown
     function drawMachine() {
       rows.length = 0;
       const b = ordered.find((x) => x.machine === current) || ordered[0];

@@ -43,3 +43,9 @@ test('Away mode row is stacked: label, status, controls', () => {
   assert.match(src, /flex-direction:column/);
   assert.match(src, /label\), stateLine, el\('div', \{ class: 'st-set-actions' \}, enable\)/);
 });
+
+test('the restore machine selector opens on the machine whose list is shown', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../renderer/icloud-backup.js', import.meta.url), 'utf8');
+  assert.match(src, /const picker = h\('select'[\s\S]{0,400}?\n\s*picker\.value = current;/);
+});
