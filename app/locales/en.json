@@ -2765,7 +2765,7 @@
   },
   "icloud": {
     "backupNow": "Back up now",
-    "restore": "Restore from iCloud…",
+    "restore": "Restore from backup…",
     "last": "Last backup: {time}",
     "never": "never",
     "working": "Backing up…",
@@ -2773,7 +2773,7 @@
     "off": "iCloud Drive is off. Turn it on in System Settings, or choose a backup folder.",
     "failed": "The backup failed.",
     "noBackups": "No backups found in iCloud.",
-    "restoreTitle": "Restore from iCloud",
+    "restoreTitle": "Restore from backup",
     "manual": "(manual copy needed)",
     "s_cloned": "restored",
     "s_exists": "folder already exists, skipped",

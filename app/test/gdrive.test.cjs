@@ -70,3 +70,18 @@ test('a Drive folder resolves as a chosen (non-iCloud) backup root', () => {
   assert.equal(r.kind, 'chosen');
   assert.equal(r.icloud, false);
 });
+
+test('windows scan skips network drives and scans sequentially', async () => {
+  const G = require('../src/gdrive.js');
+  let live = 0; let peak = 0;
+  const fsp = { readdir: async (d) => { live++; peak = Math.max(peak, live); await new Promise((r) => setTimeout(r, 5)); live--; return d.startsWith('D') ? [{ name: 'My Drive', isDirectory: () => true }] : []; } };
+  const seen = [];
+  const spy = { readdir: (d, o) => { seen.push(d[0]); return fsp.readdir(d, o); } };
+  const first = await G.detectDrives({ platform: 'win32', fsp: spy, refresh: true, driveTypes: async () => new Set(['Z']) });
+  assert.equal(peak, 1);
+  assert.ok(!seen.includes('Z'));
+  assert.equal(first.length, 1);
+  const calls = seen.length;
+  assert.equal((await G.detectDrives({ platform: 'win32', fsp: spy, driveTypes: async () => new Set() })).length, 1);
+  assert.equal(seen.length, calls, 'second call served from the session cache');
+});

@@ -31,9 +31,10 @@ const jobs = JOB.createJobStore({ emit: (j) => jobEmit(j) });
 const onJob = (fn) => { jobEmit = typeof fn === 'function' ? fn : () => {}; };
 const sizeOf = (f) => { try { return fs.statSync(f).size; } catch { return 0; } };
 let stopWatch = () => {};
-let cancelRequested = false;
-/** Asks a running restore to stop waiting for iCloud downloads; the items not yet here are reported as waiting. */
-const cancelWait = () => { cancelRequested = true; };
+/** Cancel token of the restore that is running now (one per run, so a cancel never leaks into later calls). */
+let activeToken = null;
+/** Asks the running restore to stop waiting for iCloud downloads; the items not yet here are reported as waiting. */
+const cancelWait = () => { if (activeToken) activeToken.cancelled = true; };
 const BRCTL_TIMEOUT_MS = 30000;
 
 class BackupError extends Error {
@@ -54,6 +55,11 @@ function encodePath(dir) {
 }
 const machineName = (host = os.hostname()) => String(host).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'mac';
 
+async function writeAtomicAsync(file, data) {
+  await fs.promises.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  try { await fs.promises.writeFile(tmp, data); await fs.promises.rename(tmp, file); } catch (e) { await fs.promises.rm(tmp, { force: true }).catch(() => {}); throw e; }
+}
 function writeAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
@@ -183,12 +189,12 @@ async function pending(p, exec = defaultExec) {
  * `not-downloaded` when some remain after the wait, so placeholders are never copied or read as data.
  * @param {string} dir @param {any} [o]
  */
-async function ensureDownloaded(dir, { exec = defaultExec, onProgress = null, timeoutMs = DOWNLOAD_TIMEOUT_MS, deadline = 0, kicked = false } = /** @type {any} */ ({})) {
+async function ensureDownloaded(dir, { exec = defaultExec, onProgress = null, timeoutMs = DOWNLOAD_TIMEOUT_MS, deadline = 0, kicked = false, isCancelled = () => false } = /** @type {any} */ ({})) {
   if (!(await pending(dir, exec))) return;
   if (onProgress) onProgress({ phase: 'downloading' });
   if (!kicked) { try { await exec('brctl', ['download', dir], { timeout: BRCTL_TIMEOUT_MS }); } catch {} }   // `kicked`: the caller already started this download
   const end = deadline || Date.now() + timeoutMs;   // a shared `deadline` bounds a whole batch of items
-  while (Date.now() < end && !cancelRequested && await pending(dir, exec)) await new Promise((r) => setTimeout(r, Math.min(500, Math.max(10, timeoutMs / 4))));
+  while (Date.now() < end && !isCancelled() && await pending(dir, exec)) await new Promise((r) => setTimeout(r, Math.min(500, Math.max(10, timeoutMs / 4))));
   if (await pending(dir, exec)) throw new BackupError('not-downloaded', 'Some backup files are still in iCloud and not downloaded yet. Try again in a moment.');
 }
 
@@ -382,13 +388,27 @@ const UPLOAD_STATE_FILE = 'upload-state.json';
  * "not uploaded on the source yet" from "downloading". Merged with the previous sidecar so unchanged items keep their flag.
  * @param {string} dir machine folder @param {Map<string, {state: string}>} st @param {Map<string, {path: string}[]>} files @param {{total: number, uploaded: number}} sum
  */
-function writeUploadState(dir, st, files, sum) {
+const uploadWrites = new Map();   // sidecar file -> { queued, promise }: one write in flight per file, newest state wins
+async function writeUploadState(dir, st, files, sum) {
   const file = path.join(dir, UPLOAD_STATE_FILE);
-  let prev = {};
-  try { prev = JSON.parse(fs.readFileSync(file, 'utf8')).items || {}; } catch {}
-  const items = { ...prev };
-  for (const [id, list] of files) items[id] = list.every((f) => (st.get(f.path) || {}).state === 'uploaded');
-  try { writeAtomic(file, JSON.stringify({ format: 1, at: Date.now(), total: sum.total, uploaded: sum.uploaded, complete: sum.uploaded >= sum.total, items })); } catch {}
+  const running = uploadWrites.get(file);
+  if (running) { running.queued = { st, files, sum }; return running.promise; }   // a write is in flight: remember only the latest state
+  const slot = { queued: null, promise: null };
+  slot.promise = (async () => {
+    try {
+      let job = { st, files, sum };
+      while (job) {
+        let prev = {};
+        try { prev = JSON.parse(await fs.promises.readFile(file, 'utf8')).items || {}; } catch {}
+        const items = { ...prev };
+        for (const [id, list] of job.files) items[id] = list.every((f) => (job.st.get(f.path) || {}).state === 'uploaded');
+        await writeAtomicAsync(file, JSON.stringify({ format: 1, at: Date.now(), total: job.sum.total, uploaded: job.sum.uploaded, complete: job.sum.uploaded >= job.sum.total, items }));
+        job = slot.queued; slot.queued = null;
+      }
+    } catch {} finally { uploadWrites.delete(file); }
+  })();
+  uploadWrites.set(file, slot);
+  return slot.promise;
 }
 /** Reads the sidecar (async, never throws). Resolves to null when absent or not downloaded yet. @param {string} dir */
 async function readUploadState(dir) {
@@ -591,21 +611,20 @@ function restoreSummary(results, expected) {
  * per-file mirror format (`files/<id>/`) is still read. Never overwrites an existing folder. Account config dirs come back
  * under `accountsDir/<id>` without logins (needsSignIn). Sessions go to the target account's config dir with the folder
  * path re-encoded and `cwd` rewritten.
- * @param {{ home?: string, machine: string, ids: string[], baseDir: string, exec?: any, itemWaitMs?: number, existingDirs?: string[], existingAccounts?: any[], pendingSessions?: { dir: string, backupId: string, accountId?: string }[], folder?: string, accountsDir?: string, newId?: () => string, onProgress?: any, timeoutMs?: number }} o
+ * @param {{ home?: string, machine: string, ids: string[], baseDir: string, exec?: any, itemWaitMs?: number, cancelToken?: { cancelled: boolean }, existingDirs?: string[], existingAccounts?: any[], pendingSessions?: { dir: string, backupId: string, accountId?: string }[], folder?: string, accountsDir?: string, newId?: () => string, onProgress?: any, timeoutMs?: number }} o
  * @returns {Promise<{ results: any[], projects: any[], accounts: any[], summary: ReturnType<typeof restoreSummary> }>}
  */
-async function runRestore({ folder = '', home = os.homedir(), machine, ids, baseDir, exec = defaultExec, existingDirs = [], existingAccounts = [], pendingSessions = [], itemWaitMs = undefined, accountsDir = path.join(home, '.agent-office-accounts'), newId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, onProgress, timeoutMs }) {
+async function runRestore({ folder = '', home = os.homedir(), machine, ids, baseDir, exec = defaultExec, existingDirs = [], existingAccounts = [], pendingSessions = [], itemWaitMs = undefined, cancelToken = { cancelled: false }, accountsDir = path.join(home, '.agent-office-accounts'), newId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, onProgress, timeoutMs }) {
   const loc = await resolveBackupRootAsync({ home, folder });
   jobs.setLocation({ icloud: loc.icloud });
   const dir = path.join(loc.root, machine);
-  cancelRequested = false;
   const deadline = Date.now() + (timeoutMs ?? RESTORE_DEADLINE_MS);   // one deadline for the whole restore, not one wait per item
   let kicked = new Set();
   // Each item waits at most ITEM_WAIT_MS (bounded by the overall deadline): one slow archive must not eat the whole budget and starve the ones that are ready.
-  const need = (p) => (loc.icloud ? ensureDownloaded(p, { exec, onProgress, deadline: Math.min(deadline, Date.now() + (itemWaitMs ?? ITEM_WAIT_MS)), kicked: kicked.has(p) }) : Promise.resolve());   // a local folder has nothing to download
+  const need = (p) => (loc.icloud ? ensureDownloaded(p, { exec, onProgress, deadline: Math.min(deadline, Date.now() + (itemWaitMs ?? ITEM_WAIT_MS)), kicked: kicked.has(p), isCancelled: () => cancelToken.cancelled }) : Promise.resolve());   // a local folder has nothing to download
   /** Downloads the archive (or old mirror dir) of one item. */
   const fetchItem = async (kind, id) => { const l = await locate(dir, kind, id); if (l) await need(l.archive || l.mirror); };
-  if (loc.icloud) await ensureDownloaded(path.join(dir, 'backup.json'), { exec, onProgress, deadline });   // the manifest gets the whole budget
+  if (loc.icloud) await ensureDownloaded(path.join(dir, 'backup.json'), { exec, onProgress, deadline, isCancelled: () => cancelToken.cancelled });   // the manifest gets the whole budget
   const upState = await readUploadState(dir);
   const waitDetail = (id) => (sourceUploadState(upState, id) === 'not-uploaded' ? 'not-uploaded-source' : 'downloading');
   let doc;
@@ -748,11 +767,45 @@ async function runRestore({ folder = '', home = os.homedir(), machine, ids, base
   return { results, projects, accounts, summary: restoreSummary(results, ids.length) };
 }
 
-/** Single in-flight restore (same guard as backup): a second call while a backup or restore runs throws `busy`. @param {Parameters<typeof runRestore>[0]} o */
+const BACKGROUND_WAIT_MS = 6 * 60 * 60 * 1000;   // how long archives still in iCloud keep being polled
+const BACKGROUND_POLL_MS = 15000;
+/**
+ * Single in-flight restore (same guard as backup): a second call while a backup or restore runs throws `busy`.
+ * Items that are ready restore at once (reported through `onBatch`); items still downloading from iCloud keep being polled in the same
+ * job until they arrive (each is restored as it does, again through `onBatch`), the overall deadline passes or the user cancels.
+ * Resolves with the merged results of every pass.
+ * @param {Parameters<typeof runRestore>[0] & { onBatch?: (r: any) => void, backgroundMs?: number, pollMs?: number }} o
+ */
 async function restore(o) {
   const started = jobs.start('restore', (o.ids || []).map((id) => ({ id, name: id })));
   if (!started.started) throw new BackupError('busy', 'A backup or restore is already running.');
-  try { const r = await runRestore(o); jobs.finish(); return r; } catch (e) { jobs.finish({ error: String((e && e.message) || e).slice(0, 300) }); throw e; }
+  const token = { cancelled: false };
+  activeToken = token;
+  const { onBatch, backgroundMs = BACKGROUND_WAIT_MS, pollMs = BACKGROUND_POLL_MS, ...base } = o;
+  try {
+    let r = await runRestore({ ...base, cancelToken: token });
+    const results = r.results.slice();
+    const projects = r.projects.slice();
+    const accounts = r.accounts.slice();
+    const emit = (b) => { if (onBatch) { try { onBatch(b); } catch {} } };
+    emit(r);
+    const end = Date.now() + backgroundMs;
+    const waiting = () => results.filter((x) => x.status === 'waiting-icloud').map((x) => x.id);
+    while (waiting().length && !token.cancelled && Date.now() < end) {
+      for (let slept = 0; slept < pollMs && !token.cancelled; slept += 100) await new Promise((res) => setTimeout(res, Math.min(100, pollMs - slept)));
+      if (token.cancelled) break;
+      try {
+        r = await runRestore({ ...base, ids: waiting(), cancelToken: token, timeoutMs: Math.max(1000, Math.min(pollMs, end - Date.now())),
+          existingDirs: [...(base.existingDirs || []), ...projects.map((p) => p.dir)], existingAccounts: [...(base.existingAccounts || []), ...accounts] });
+      } catch { break; }
+      for (const x of r.results) { const k = results.findIndex((y) => y.id === x.id); if (k >= 0) results[k] = x; else results.push(x); }
+      projects.push(...r.projects); accounts.push(...r.accounts);
+      emit(r);
+    }
+    const out = { results, projects, accounts, summary: restoreSummary(results, (o.ids || []).length) };
+    jobs.finish();
+    return out;
+  } catch (e) { jobs.finish({ error: String((e && e.message) || e).slice(0, 300) }); throw e; } finally { if (activeToken === token) activeToken = null; }
 }
 
 /**

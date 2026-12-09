@@ -2737,7 +2737,7 @@
   },
   "icloud": {
     "backupNow": "Şimdi yedekle",
-    "restore": "iCloud'dan geri yükle…",
+    "restore": "Yedekten geri yükle…",
     "last": "Son yedek: {time}",
     "never": "hiç",
     "working": "Yedekleniyor…",
@@ -2745,7 +2745,7 @@
     "off": "iCloud Drive kapalı. Sistem Ayarları'nda açın ya da bir yedek klasörü seçin.",
     "failed": "Yedekleme başarısız oldu.",
     "noBackups": "iCloud'da yedek bulunamadı.",
-    "restoreTitle": "iCloud'dan geri yükle",
+    "restoreTitle": "Yedekten geri yükle",
     "manual": "(elle kopyalama gerekli)",
     "s_cloned": "geri yüklendi",
     "s_exists": "klasör zaten var, atlandı",

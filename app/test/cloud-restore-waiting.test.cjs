@@ -73,7 +73,7 @@ test('a dataless iCloud file triggers a download and is waited for', async () =>
 
 test('a partly synced manifest reports the missing items as waiting for iCloud', async () => {
   const f = fixture(4, ['p0']);
-  const r = await CB.restore({ home: f.home, machine: 'm1', ids: ['p0', 'p1', 'p2', 'p3'], baseDir: tmp(), exec, timeoutMs: 100 });
+  const r = await CB.restore({ home: f.home, machine: 'm1', ids: ['p0', 'p1', 'p2', 'p3'], baseDir: tmp(), exec, timeoutMs: 100, backgroundMs: 0 });
   const by = Object.fromEntries(r.results.map((x) => [x.id, x.status]));
   assert.equal(by.p0, 'copied');
   assert.deepEqual([by.p1, by.p2, by.p3], ['waiting-icloud', 'waiting-icloud', 'waiting-icloud']);
@@ -87,12 +87,12 @@ test('a partly synced manifest reports the missing items as waiting for iCloud',
 test('a retry restores only the missing projects and never touches restored ones', async () => {
   const f = fixture(3, ['p0']);
   const baseDir = tmp();
-  const first = await CB.restore({ home: f.home, machine: 'm1', ids: ['p0', 'p1', 'p2'], baseDir, exec, timeoutMs: 100 });
+  const first = await CB.restore({ home: f.home, machine: 'm1', ids: ['p0', 'p1', 'p2'], baseDir, exec, timeoutMs: 100, backgroundMs: 0 });
   assert.equal(first.summary.restored, 1);
   const marker = path.join(baseDir, 'Proj0', 'marker.txt');
   fs.writeFileSync(marker, 'local edit');
   f.arrive('p1'); f.arrive('p2');
-  const second = await CB.restore({ home: f.home, machine: 'm1', ids: ['p0', 'p1', 'p2'], baseDir, exec, existingDirs: first.projects.map((p) => p.dir), timeoutMs: 100 });
+  const second = await CB.restore({ home: f.home, machine: 'm1', ids: ['p0', 'p1', 'p2'], baseDir, exec, existingDirs: first.projects.map((p) => p.dir), timeoutMs: 100, backgroundMs: 0 });
   const by = Object.fromEntries(second.results.map((x) => [x.id, x.status]));
   assert.deepEqual(by, { p0: 'exists', p1: 'copied', p2: 'copied' });
   assert.equal(second.projects.length, 2);
@@ -118,8 +118,44 @@ test('downloads start together and share one deadline', async () => {
   const spy = async (c, a, o) => { if (c === 'brctl') starts.push(a[1]); return exec(c, a, o); };
   const stuck = async (c, a, o) => (c === '/bin/ls' && String(a[a.length - 1]).endsWith('.tar.gz') ? { stdout: '-rw-r--r--  1 u  staff  dataless  2 Jan  1 00:00 x\n' } : spy(c, a, o));
   if (process.platform !== 'darwin') return;
-  const r = await CB.restore({ home: f.home, machine: 'm1', ids: ['p0', 'p1', 'p2'], baseDir: tmp(), exec: stuck, timeoutMs: 600 });
+  const r = await CB.restore({ home: f.home, machine: 'm1', ids: ['p0', 'p1', 'p2'], baseDir: tmp(), exec: stuck, timeoutMs: 600, backgroundMs: 0 });
   assert.ok(Date.now() - t0 < 4000, 'three items wait on one deadline, not three');
   assert.ok(r.results.every((x) => x.status === 'waiting-icloud'));
   assert.ok(starts.length >= 3);
+});
+
+test('items still downloading keep being polled and are restored as they arrive', async () => {
+  const f = fixture(3, ['p0']);
+  const batches = [];
+  setTimeout(() => f.arrive('p1'), 150);
+  setTimeout(() => f.arrive('p2'), 400);
+  const r = await CB.restore({ home: f.home, machine: 'm1', ids: ['p0', 'p1', 'p2'], baseDir: tmp(), exec, timeoutMs: 100, itemWaitMs: 20, pollMs: 50, backgroundMs: 5000, onBatch: (b) => batches.push(b.projects.length) });
+  assert.deepEqual(Object.fromEntries(r.results.map((x) => [x.id, x.status])), { p0: 'copied', p1: 'copied', p2: 'copied' });
+  assert.equal(r.projects.length, 3);
+  assert.equal(r.summary.waiting, 0);
+  assert.equal(batches[0], 1, 'the ready item was reported at once');
+  assert.equal(batches.reduce((a, b) => a + b, 0), 3);
+});
+
+test('cancel stops the background wait and does not leak into the next restore', async () => {
+  const f = fixture(2, ['p0']);
+  const run = CB.restore({ home: f.home, machine: 'm1', ids: ['p0', 'p1'], baseDir: tmp(), exec, timeoutMs: 100, itemWaitMs: 20, pollMs: 50, backgroundMs: 60000 });
+  setTimeout(() => CB.cancelWait(), 200);
+  const r = await run;
+  assert.equal(r.summary.waiting, 1);
+  if (process.platform !== 'darwin') return;
+  // a later wait (not part of a restore) still polls until its deadline
+  const file = path.join(f.dir, 'backup.json');
+  let calls = 0;
+  const slow = async (c) => (c === 'brctl' ? { stdout: '' } : (calls++, { stdout: calls < 4 ? '-rw-r--r--  1 u  staff  dataless  2 Jan 1 00:00 backup.json\n' : '-rw-r--r--  1 u  staff  -  2 Jan 1 00:00 backup.json\n' }));
+  await CB.ensureDownloaded(file, { exec: slow, timeoutMs: 2000 });
+});
+
+test('writeUploadState is async, never throws and coalesces overlapping writes', async () => {
+  const dir = tmp();
+  const mk = (n) => [new Map([['/x', { state: n > 1 ? 'uploaded' : 'uploading' }]]), new Map([['p1', [{ path: '/x' }]]]), { total: 1, uploaded: n > 1 ? 1 : 0 }];
+  const ps = [CB.writeUploadState(dir, ...mk(1)), CB.writeUploadState(dir, ...mk(2)), CB.writeUploadState(dir, ...mk(2))];
+  await Promise.all(ps);
+  assert.equal((await CB.readUploadState(dir)).items.p1, true);
+  await CB.writeUploadState(path.join(dir, 'nope', '\0bad'), ...mk(1));   // an unwritable target is swallowed
 });

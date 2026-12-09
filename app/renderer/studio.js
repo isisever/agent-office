@@ -889,7 +889,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         { label: t('studio.renameProject'), onSelect: () => { renamingProject = g.id; projectDraft = {}; draw(); } },
         { label: isPinned ? t('studio.unpin') : t('studio.pin'), onSelect: () => { Promise.resolve(api.projects?.setPinned?.(g.id, !isPinned)).then((/** @type {any} */ r) => { if (r && r.ok === false) throw new Error('refused'); }).catch(() => toast(t('studio.pinFailed'))).then(refresh).then(() => focusProjectHead(g.id)); } },
         { label: t('studio.moveToGroup'), submenu: groupItems },
-        ...(hooks.changeFolder ? [{ label: t('sidebar.changeFolder'), onSelect: () => { void changeFolder(g.id); } }] : []),
+        ...(hooks.changeFolder && !g.staffOwner ? [{ label: t('sidebar.changeFolder'), onSelect: () => { void changeFolder(g.id); } }] : []),
         ...(accountItems.length ? [{ label: t('studio.changeAccount'), submenu: accountItems }] : []),
         ...(canSleep ? [{ label: main?.isAsleep ? t('studio.wakeNow') : t('studio.sleepNow'), onSelect: () => sleepNow(g.id, main?.isAsleep ? 'wake' : 'sleep') }] : []),
         ...(hooks.removeProject && canRemoveRow(g) ? [{ label: t('studio.removeProject'), onSelect: () => { Promise.resolve(hooks.removeProject?.(g.id)).finally(() => { void refresh(); focusProjectHead(g.id); }); } }] : []),
