@@ -29,7 +29,20 @@ export function itemStatusText(it, t) {
 
 /** "12 of 30 projects, 1.2 GB of 3.4 GB, 2.2 GB left". @param {any} job @param {(k: string, v?: any) => string} t */
 export function summaryText(job, t) {
-  return t('icloud.jobSummary', { done: job.done, total: job.total, bytesDone: fmtBytes(job.bytesDone), bytesTotal: fmtBytes(job.bytesTotal), left: fmtBytes(Math.max(0, job.bytesTotal - job.bytesDone)) });
+  if (!job.running && job.kind === 'restore') {
+    const parts = [t('icloud.sumRestore', { done: job.done, total: job.total })];
+    if (job.waiting) parts.push(t('icloud.sumStillDownloading', { waiting: job.waiting }));
+    if (job.failed) parts.push(t('icloud.sumFailed', { failed: job.failed }));
+    return parts.join(', ');
+  }
+  if (!job.running && job.kind === 'backup') {
+    const parts = [t('icloud.sumBackup', { done: job.done })];
+    if (job.failed) parts.push(t('icloud.sumFailed', { failed: job.failed }));
+    if (job.pendingUpload || job.phase === 'uploading') parts.push(t('icloud.sumWaitingUpload'));
+    return parts.join(', ');
+  }
+  const base = t('icloud.jobSummary', { done: job.done, total: job.total, bytesDone: fmtBytes(job.bytesDone), bytesTotal: fmtBytes(job.bytesTotal), left: fmtBytes(Math.max(0, job.bytesTotal - job.bytesDone)) });
+  return job.failed ? `${base}, ${t('icloud.sumFailed', { failed: job.failed })}` : base;
 }
 
 /** Whether the top-bar chip shows: a job runs, or iCloud is still uploading the archives of a backup. @param {any} job */

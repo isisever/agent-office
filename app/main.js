@@ -8886,7 +8886,7 @@ ipcMain.handle('icloud:restore', async (e, machine, ids) => {
     const settled = CLOUD_BACKUP.settleSessions(state.projects, r.results, cloudBackupCfg().pendingSessions);
     cloudBackupSave({ pendingSessions: settled.pending });
     if (settled.projects.some((p, i) => p !== state.projects[i])) commit({ ...state, projects: settled.projects });
-    return { ok: true, results: r.results, accounts: r.accounts.map((a) => a.label) };
+    return { ok: true, results: r.results, summary: r.summary, accounts: r.accounts.map((a) => a.label) };
   } catch (err) { return cloudErr(err); }
 });
 setInterval(() => { try { const c = cloudBackupCfg(); if (state && c.auto && Date.now() - c.last > 24 * 3600 * 1000) cloudBackupRun().catch((e) => console.error('icloud backup:', e.message)); } catch {} }, 30 * 60 * 1000).unref?.();

@@ -72,7 +72,9 @@ export function icloudSection({ h, t, api, modal }) {
       if (r.running) { modal.close(); showJob(r.job); return; }
       go.disabled = false;
       if (!r.ok) { if (r.code !== 'cancelled') out.textContent = errText(r); return; }
-      out.textContent = r.results.map((x) => `${x.name}: ${t(`icloud.s_${x.status}`)}${x.error ? ` (${x.error})` : ''}`).join('\n');
+      const sm = r.summary;
+      const head = sm ? [t('icloud.sumRestore', { done: sm.restored + sm.exists, total: sm.expected }), ...(sm.waiting ? [t('icloud.sumStillDownloading', { waiting: sm.waiting })] : []), ...(sm.failed ? [t('icloud.sumFailed', { failed: sm.failed })] : [])].join(', ') + (sm.waiting ? `\n${t('icloud.retryHint')}\n` : '\n') : '';
+      out.textContent = head + r.results.map((x) => `${x.name}: ${t(`icloud.s_${x.status}`)}${x.error ? ` (${x.error})` : ''}`).join('\n');
       out.style.whiteSpace = 'pre-line';
     } }, t('icloud.restoreSelected'));
     modal.open(t('icloud.restoreTitle'), [...body, out], [go, h('button', { class: 'sb-btn', onclick: () => modal.close() }, t('sidebar.close'))]);

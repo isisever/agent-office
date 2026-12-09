@@ -234,7 +234,7 @@ test('remaining iCloud stubs throw not-downloaded; brctl gets a timeout; stub sc
   fs.renameSync(path.join(d, '.backup.json.icloud'), path.join(d, 'backup.json'));
   fs.renameSync(path.join(d, 'files', 'p1.tar.gz'), path.join(d, 'files', '.p1.tar.gz.icloud'));
   const rr = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec: spy, timeoutMs: 100 });
-  assert.equal(rr.results[0].status, 'failed'); assert.match(rr.results[0].error, /not downloaded/i);
+  assert.equal(rr.results[0].status, 'waiting-icloud');   // a stub that never arrives is waiting, not a failed job
   const l = await CB.listBackups({ home: s.home, exec: spy, timeoutMs: 100 });   // listing tolerates stubs
   assert.ok(Array.isArray(l));
 });
@@ -304,7 +304,7 @@ test('restore: one project stuck on iCloud stubs fails alone and the others are 
   fs.renameSync(path.join(dest(s.home), 'files', 'p2.tar.gz'), path.join(dest(s.home), 'files', '.p2.tar.gz.icloud'));
   const base = tmp();
   const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p2', 'p1'], baseDir: base, exec, timeoutMs: 100 });
-  assert.deepEqual(r.results.map((x) => [x.id, x.status]), [['p1', 'copied'], ['p2', 'failed']]);
+  assert.deepEqual(r.results.map((x) => [x.id, x.status]), [['p1', 'copied'], ['p2', 'waiting-icloud']]);
   assert.equal(r.projects.length, 1);
   assert.ok(!fs.existsSync(path.join(base, 'Beta')));   // nothing half-written, so a retry works
 });
