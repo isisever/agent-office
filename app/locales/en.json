@@ -2825,7 +2825,22 @@
     "adviceSpace": "Not enough space. Free up space on this Mac or in iCloud, then back up again.",
     "adviceFailed": "Could not back this up: {error}. Press Back up now to retry.",
     "adviceWaitingDownload": "iCloud has not delivered this archive yet. Wait for iCloud to finish downloading, then press Restore again.",
-    "adviceStalled": "No upload progress for several minutes. iCloud Drive may be paused, low on space or signed out: check System Settings → Apple Account → iCloud."
+    "adviceStalled": "No upload progress for several minutes. iCloud Drive may be paused, low on space or signed out: check System Settings → Apple Account → iCloud.",
+    "upSyncBytes": "Uploading to iCloud: {done} of {total} files ({bytesDone} of {bytesTotal}){eta}. The other Mac cannot restore until the upload finishes.",
+    "etaLeft": ", about {time} left",
+    "restoreCount": "Restore {n} projects",
+    "restoreCountOne": "Restore 1 project",
+    "restoreNone": "Select projects to restore",
+    "selectAll": "Select all",
+    "selectNone": "Select none",
+    "pickHint": "{n} of {total} selected",
+    "srcNotUploaded": "Not uploaded from the other Mac yet",
+    "srcReady": "Ready",
+    "srcWaitingDownload": "Waiting for iCloud download",
+    "whyIncomplete": "Backup of this project is incomplete (the other Mac has not finished writing it)",
+    "srcUploadingBanner": "The other Mac is still uploading this backup ({done} of {total} files). Projects become restorable as they arrive.",
+    "stDetail_not-uploaded-source": "not uploaded from the other Mac yet",
+    "stDetail_downloading": "downloading from iCloud"
   },
   "sync": {
     "unknown": "Result unknown: check the other machine",

@@ -22,6 +22,7 @@ const SECRET_KEY = /(token|secret|password|passwd|api[_-]?key|credentials?)s?$/i
 const MAX_SLUG = 200;
 const DOWNLOAD_TIMEOUT_MS = 120000;
 const RESTORE_DEADLINE_MS = 10 * 60 * 1000;
+const ITEM_WAIT_MS = 8000;
 const JOB = require('./cloud-job.js');
 let jobEmit = (_job) => {};
 /** The one backup or restore job (state shown in the UI). */
@@ -64,7 +65,18 @@ const LOCAL_DEFAULT = 'Agent Office Backups';
 const inICloud = (p, home) => { const r = path.relative(path.join(home, 'Library', 'Mobile Documents'), path.resolve(p)); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
 const writableDir = (d) => { try { return fs.statSync(d).isDirectory() && (fs.accessSync(d, fs.constants.R_OK | fs.constants.W_OK), true); } catch { return false; } };
 /** True when iCloud Drive's folder exists and can be read and written (not signed out or blocked). */
-const icloudUsable = (home) => writableDir(cloudRoot(home));
+const icloudUsable = (home) => icloudProbe(cloudRoot(home)) !== 'off';
+/**
+ * 'ok' | 'off'. The folder is off only when it truly does not exist, is not a directory, or is plainly not writable (EACCES/EPERM/EROFS).
+ * Transient errors while iCloud is busy syncing (timeouts, EAGAIN, EBUSY, EIO, EDEADLK...) never mean "off": they count as 'ok'.
+ */
+function icloudProbe(dir) {
+  try {
+    if (!fs.statSync(dir).isDirectory()) return 'off';
+  } catch (e) { return e && (e.code === 'ENOENT' || e.code === 'ENOTDIR') ? 'off' : 'ok'; }
+  try { fs.accessSync(dir, fs.constants.R_OK | fs.constants.W_OK); } catch (e) { return e && (e.code === 'EACCES' || e.code === 'EPERM' || e.code === 'EROFS') ? 'off' : 'ok'; }
+  return 'ok';
+}
 
 /** The local backup folder offered by "Use a local folder". Only ever used when the user picks it (saved as the chosen folder). */
 const localDefaultFolder = (home = os.homedir()) => path.join(home, 'Documents', LOCAL_DEFAULT);
@@ -324,6 +336,27 @@ async function describeProject(p, exec) {
 const configDirOf = (accounts, accountId, home) => (accounts || []).find((a) => a.id === accountId)?.configDir || path.join(home, '.claude');
 
 /** The previous backup.json project entries (empty when there is none or it is unreadable). */
+const UPLOAD_STATE_FILE = 'upload-state.json';
+/**
+ * Sidecar next to backup.json: which items iCloud has finished uploading from the source Mac. The other Mac reads it to tell
+ * "not uploaded on the source yet" from "downloading". Merged with the previous sidecar so unchanged items keep their flag.
+ * @param {string} dir machine folder @param {Map<string, {state: string}>} st @param {Map<string, {path: string}[]>} files @param {{total: number, uploaded: number}} sum
+ */
+function writeUploadState(dir, st, files, sum) {
+  const file = path.join(dir, UPLOAD_STATE_FILE);
+  let prev = {};
+  try { prev = JSON.parse(fs.readFileSync(file, 'utf8')).items || {}; } catch {}
+  const items = { ...prev };
+  for (const [id, list] of files) items[id] = list.every((f) => (st.get(f.path) || {}).state === 'uploaded');
+  try { writeAtomic(file, JSON.stringify({ format: 1, at: Date.now(), total: sum.total, uploaded: sum.uploaded, complete: sum.uploaded >= sum.total, items })); } catch {}
+}
+/** Reads the sidecar (async, never throws). Resolves to null when absent or not downloaded yet. @param {string} dir */
+async function readUploadState(dir) {
+  try { const d = JSON.parse(await fs.promises.readFile(path.join(dir, UPLOAD_STATE_FILE), 'utf8')); return d && typeof d.items === 'object' ? d : null; } catch { return null; }
+}
+/** Restore status of an item from the source's upload flags: 'not-uploaded' only when the sidecar says so explicitly. */
+function sourceUploadState(state, id) { return state && state.items && state.items[id] === false ? 'not-uploaded' : 'ok'; }
+
 function readPrevious(file) {
   try { const d = JSON.parse(fs.readFileSync(file, 'utf8')); return d && d.format === FORMAT && Array.isArray(d.projects) ? d : null; } catch { return null; }
 }
@@ -348,7 +381,7 @@ function backupNow(o) {
     // done = written locally. The job ends now and the lock is free; iCloud's upload (only when the root is in iCloud) is a separate watch.
     const uploading = r.icloud && r.written.size > 0;
     jobs.finish({ uploading });
-    if (uploading) { const at = jobs.current().startedAt; stopWatch(); stopWatch = JOB.watchUploads(jobs, at, r.written, { intervalMs: o.uploadPollMs, read: o.readUpload }); }
+    if (uploading) { const at = jobs.current().startedAt; stopWatch(); stopWatch = JOB.watchUploads(jobs, at, r.written, { intervalMs: o.uploadPollMs, read: o.readUpload, onTick: (st, files, sum) => writeUploadState(path.dirname(r.file), st, files, sum) }); }
     return r;
   }, (e) => { jobs.finish({ error: String((e && e.message) || e).slice(0, 300) }); throw e; }).finally(() => { if (inflight === run) inflight = null; });
   inflight = run;
@@ -464,17 +497,20 @@ async function runBackup({ home = os.homedir(), state, exec = defaultExec, machi
 async function listBackups({ home = os.homedir(), exec = defaultExec, onProgress, timeoutMs, folder = '' } = {}) {
   const loc = resolveBackupRoot({ home, folder });
   const root = loc.root;
+  const has = (f) => fs.promises.access(f).then(() => true, () => false);
   let names = [];
-  try { names = fs.readdirSync(root); } catch {}
+  try { names = await fs.promises.readdir(root); } catch {}
   const out = [];
   for (const machine of names) {
     const file = path.join(root, machine, 'backup.json');
-    if (!fs.existsSync(file) && !fs.existsSync(path.join(root, machine, '.backup.json.icloud'))) continue;
+    if (!(await has(file)) && !(await has(path.join(root, machine, '.backup.json.icloud')))) continue;
     try {
       if (loc.icloud) await ensureDownloaded(file, { exec, onProgress, timeoutMs: timeoutMs ?? DOWNLOAD_TIMEOUT_MS });   // only backup.json, not the whole tree
-      const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const doc = JSON.parse(await fs.promises.readFile(file, 'utf8'));
       if (doc.format !== FORMAT || !Array.isArray(doc.projects)) continue;
-      out.push({ machine, at: doc.at || 0, projects: doc.projects.map((p) => ({ id: p.id, name: p.name, remote: p.git?.remote || '', branch: p.git?.branch || '', dirty: Boolean(p.git?.dirty), sessions: p.sessions || 0, hasFiles: Boolean(p.hasFiles), complete: p.complete === true })) });
+      if (loc.icloud) { try { await exec('brctl', ['download', path.join(root, machine, UPLOAD_STATE_FILE)], { timeout: BRCTL_TIMEOUT_MS }); } catch {} }
+      const up = await readUploadState(path.join(root, machine));
+      out.push({ machine, at: doc.at || 0, ...(up ? { upload: { total: up.total, uploaded: up.uploaded, complete: up.complete === true, at: up.at || 0 } } : {}), projects: doc.projects.map((p) => ({ id: p.id, name: p.name, remote: p.git?.remote || '', branch: p.git?.branch || '', dirty: Boolean(p.git?.dirty), sessions: p.sessions || 0, hasFiles: Boolean(p.hasFiles), complete: p.complete === true, size: (p.fsize || 0) + (p.ssize || 0), source: sourceUploadState(up, p.id) })) });
     } catch { out.push({ machine, at: 0, notDownloaded: true, projects: [] }); }
   }
   return out.sort((a, b) => b.at - a.at);
@@ -514,17 +550,20 @@ function restoreSummary(results, expected) {
  * @param {{ home?: string, machine: string, ids: string[], baseDir: string, exec?: any, existingDirs?: string[], existingAccounts?: any[], pendingSessions?: { dir: string, backupId: string, accountId?: string }[], folder?: string, accountsDir?: string, newId?: () => string, onProgress?: any, timeoutMs?: number }} o
  * @returns {Promise<{ results: any[], projects: any[], accounts: any[], summary: ReturnType<typeof restoreSummary> }>}
  */
-async function runRestore({ folder = '', home = os.homedir(), machine, ids, baseDir, exec = defaultExec, existingDirs = [], existingAccounts = [], pendingSessions = [], accountsDir = path.join(home, '.agent-office-accounts'), newId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, onProgress, timeoutMs }) {
+async function runRestore({ folder = '', home = os.homedir(), machine, ids, baseDir, exec = defaultExec, existingDirs = [], existingAccounts = [], pendingSessions = [], itemWaitMs = undefined, accountsDir = path.join(home, '.agent-office-accounts'), newId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, onProgress, timeoutMs }) {
   const loc = resolveBackupRoot({ home, folder });
   jobs.setLocation({ icloud: loc.icloud });
   const dir = path.join(loc.root, machine);
   cancelRequested = false;
   const deadline = Date.now() + (timeoutMs ?? RESTORE_DEADLINE_MS);   // one deadline for the whole restore, not one wait per item
   let kicked = new Set();
-  const need = (p) => (loc.icloud ? ensureDownloaded(p, { exec, onProgress, deadline, kicked: kicked.has(p) }) : Promise.resolve());   // a local folder has nothing to download
+  // Each item waits at most ITEM_WAIT_MS (bounded by the overall deadline): one slow archive must not eat the whole budget and starve the ones that are ready.
+  const need = (p) => (loc.icloud ? ensureDownloaded(p, { exec, onProgress, deadline: Math.min(deadline, Date.now() + (itemWaitMs ?? ITEM_WAIT_MS)), kicked: kicked.has(p) }) : Promise.resolve());   // a local folder has nothing to download
   /** Downloads the archive (or old mirror dir) of one item. */
   const fetchItem = async (kind, id) => { const l = locate(dir, kind, id); if (l) await need(l.archive || l.mirror); };
-  await need(path.join(dir, 'backup.json'));
+  if (loc.icloud) await ensureDownloaded(path.join(dir, 'backup.json'), { exec, onProgress, deadline });   // the manifest gets the whole budget
+  const upState = await readUploadState(dir);
+  const waitDetail = (id) => (sourceUploadState(upState, id) === 'not-uploaded' ? 'not-uploaded-source' : 'downloading');
   let doc;
   try { doc = JSON.parse(fs.readFileSync(path.join(dir, 'backup.json'), 'utf8')); } catch { throw new BackupError('no-backup', `No usable backup found for ${machine} (it may not be downloaded from iCloud yet).`); }
   /** Copies one stored item (archive or old mirror) to `target` through a temp dir. @param {{archive: string|null, mirror: string|null}} l */
@@ -584,13 +623,13 @@ async function runRestore({ folder = '', home = os.homedir(), machine, ids, base
       if (p.complete === true && p.hasFiles) {
         await fetchItem('files', p.id);
         const got = locate(dir, 'files', p.id);
-        if (!got || (got.archive && !(fs.existsSync(got.archive) && await verifyArchive(got.archive)))) { waitingIds.add(p.id); jobs.update(p.id, { status: 'waiting-icloud' }); continue; }   // the manifest syncs first, the archive follows; a missing or half-synced archive is never replaced by git clone
+        if (!got || (got.archive && !(fs.existsSync(got.archive) && await verifyArchive(got.archive)))) { waitingIds.add(p.id); jobs.update(p.id, { status: 'waiting-icloud', detail: waitDetail(p.id) }); continue; }   // the manifest syncs first, the archive follows; a missing or half-synced archive is never replaced by git clone
       }
       await fetchItem('sessions', p.id);
       await need(path.join(dir, 'facts', `${p.id}.md`));
       const real = ['files', 'sessions'].reduce((n, k) => n + sizeOf(locate(dir, k, p.id)?.archive || ''), 0);
       if (real) jobs.update(p.id, { bytes: real });
-    } catch (e) { if (e && e.code === 'not-downloaded') { waitingIds.add(p.id); jobs.update(p.id, { status: 'waiting-icloud' }); } else downloadError.set(p.id, msg(e)); }
+    } catch (e) { if (e && e.code === 'not-downloaded') { waitingIds.add(p.id); jobs.update(p.id, { status: 'waiting-icloud', detail: waitDetail(p.id) }); } else downloadError.set(p.id, msg(e)); }
   }
   // Writes start here.
   for (const { a, configDir, l, error } of plans) {
@@ -689,4 +728,4 @@ function settleSessions(projects, results, pending) {
   return { projects: list, pending: next };
 }
 
-module.exports = { resolveBackupRoot, localDefaultFolder, checkDiskSpace, inICloud, stopUploadWatch: () => { stopWatch(); stopWatch = () => {}; }, currentJob: () => jobs.current(), onJob, settleSessions, verifyArchive, restoreSummary, cancelWait, hasDataless, ensureDownloaded, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };
+module.exports = { icloudProbe, writeUploadState, readUploadState, sourceUploadState, resolveBackupRoot, localDefaultFolder, checkDiskSpace, inICloud, stopUploadWatch: () => { stopWatch(); stopWatch = () => {}; }, currentJob: () => jobs.current(), onJob, settleSessions, verifyArchive, restoreSummary, cancelWait, hasDataless, ensureDownloaded, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };

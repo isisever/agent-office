@@ -135,7 +135,7 @@ function readUploadStatus(paths, { exec = null } = {}) {
  * @param {ReturnType<typeof createJobStore>} store @param {number} startedAt @param {Map<string, { path: string, size: number }[]>} files
  * @param {{ intervalMs?: number, maxMs?: number, read?: (paths: string[]) => Promise<Map<string, any>>, onDone?: () => void }} [o]
  */
-function watchUploads(store, startedAt, files, { intervalMs = 5000, maxMs = 6 * 3600 * 1000, read = readUploadStatus, onDone = () => {} } = {}) {
+function watchUploads(store, startedAt, files, { intervalMs = 5000, maxMs = 6 * 3600 * 1000, read = readUploadStatus, onDone = () => {}, onTick = () => {} } = {}) {
   let stopped = false;
   let timer = null;
   const t0 = Date.now();
@@ -151,7 +151,9 @@ function watchUploads(store, startedAt, files, { intervalMs = 5000, maxMs = 6 * 
       const sum = uploadCounts(st, all);
       const sig = all.map((p) => (st.get(p) || {}).state || '?').join(',');
       if (sig !== lastSig) { lastSig = sig; lastChange = Date.now(); }
-      store.setUpload({ total: sum.total, uploaded: sum.uploaded, stalledMs: sum.uploaded < sum.total ? Date.now() - lastChange : 0 });
+      const bytes = uploadBytes(st, files);
+      store.setUpload({ total: sum.total, uploaded: sum.uploaded, stalledMs: sum.uploaded < sum.total ? Date.now() - lastChange : 0, bytesTotal: bytes.total, bytesUploaded: bytes.uploaded, etaMs: uploadEta(bytes, Date.now() - t0) });
+      try { onTick(st, files, sum); } catch {}   // e.g. the sidecar writer; never breaks the watch
       // an item whose every archive is uploaded becomes "uploaded"; a slow upload never changes an item into a problem
       for (const [id, list] of files) if (list.every((f) => (st.get(f.path) || {}).state === 'uploaded')) store.update(id, { status: 'uploaded', uploadedPct: 100 });
       if (sum.uploaded >= sum.total) { store.settle(); onDone(); return; }
@@ -174,4 +176,20 @@ function uploadCounts(st, paths) {
   return { total, uploaded };
 }
 
-module.exports = { createJobStore, parseUploadStatus, readUploadStatus, uploadScript, watchUploads, uploadCounts, recount, ITEM_DONE };
+/**
+ * Bytes of the tracked archives and how many are already uploaded (whole files only: iCloud reports booleans, no partial progress).
+ * @param {Map<string, { state: string }>} st @param {Map<string, { path: string, size: number }[]>} files @returns {{ total: number, uploaded: number }}
+ */
+function uploadBytes(st, files) {
+  let total = 0, uploaded = 0;
+  for (const list of files.values()) for (const f of list) { const s = st.get(f.path); if (!s || s.state === 'unknown') continue; total += f.size || 0; if (s.state === 'uploaded') uploaded += f.size || 0; }
+  return { total, uploaded };
+}
+
+/** Estimated remaining ms from the average rate so far; null while there is no basis (nothing uploaded yet or under 10 s observed). */
+function uploadEta(bytes, elapsedMs) {
+  if (!bytes || bytes.uploaded <= 0 || elapsedMs < 10000 || bytes.uploaded >= bytes.total) return null;
+  return Math.round(((bytes.total - bytes.uploaded) * elapsedMs) / bytes.uploaded);
+}
+
+module.exports = { uploadBytes, uploadEta, createJobStore, parseUploadStatus, readUploadStatus, uploadScript, watchUploads, uploadCounts, recount, ITEM_DONE };

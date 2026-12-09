@@ -2797,7 +2797,22 @@
     "adviceSpace": "Yer yetersiz. Bu Mac'te veya iCloud'da yer açın, sonra yeniden yedekleyin.",
     "adviceFailed": "Yedeklenemedi: {error}. Yeniden denemek için Şimdi yedekle'ye basın.",
     "adviceWaitingDownload": "iCloud bu arşivi henüz getirmedi. iCloud indirmeyi bitirsin, sonra Geri yükle'ye yeniden basın.",
-    "adviceStalled": "Birkaç dakikadır yükleme ilerlemedi. iCloud Drive duraklatılmış, dolu veya oturumu kapalı olabilir: Sistem Ayarları → Apple Hesabı → iCloud."
+    "adviceStalled": "Birkaç dakikadır yükleme ilerlemedi. iCloud Drive duraklatılmış, dolu veya oturumu kapalı olabilir: Sistem Ayarları → Apple Hesabı → iCloud.",
+    "upSyncBytes": "iCloud'a yükleniyor: {done}/{total} dosya ({bytesDone} / {bytesTotal}){eta}. Yükleme bitene kadar diğer Mac geri yükleyemez.",
+    "etaLeft": ", yaklaşık {time} kaldı",
+    "restoreCount": "{n} projeyi geri yükle",
+    "restoreCountOne": "1 projeyi geri yükle",
+    "restoreNone": "Geri yüklenecek proje seç",
+    "selectAll": "Tümünü seç",
+    "selectNone": "Hiçbirini seçme",
+    "pickHint": "{total} projeden {n} seçili",
+    "srcNotUploaded": "Diğer Mac henüz yüklemedi",
+    "srcReady": "Hazır",
+    "srcWaitingDownload": "iCloud indirmesi bekleniyor",
+    "whyIncomplete": "Bu projenin yedeği eksik (diğer Mac yazmayı bitirmedi)",
+    "srcUploadingBanner": "Diğer Mac bu yedeği hâlâ yüklüyor ({done}/{total} dosya). Projeler geldikçe geri yüklenebilir.",
+    "stDetail_not-uploaded-source": "diğer Mac henüz yüklemedi",
+    "stDetail_downloading": "iCloud'dan indiriliyor"
   },
   "sync": {
     "unknown": "Sonuç bilinmiyor: diğer makineyi kontrol edin",

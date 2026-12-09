@@ -55,7 +55,9 @@ export function uploadText(job, t) {
   const u = job && job.upload;
   if (!u || !(u.total > 0) || u.uploaded >= u.total) return '';
   if (u.ended) return t('icloud.upEnded', { done: u.uploaded, total: u.total });
-  return t('icloud.upSync', { done: u.uploaded, total: u.total });
+  const fmt = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round((n || 0) / 1e6))} MB`);
+  const eta = u.etaMs ? t('icloud.etaLeft', { time: u.etaMs >= 5400000 ? `${Math.round(u.etaMs / 360000) / 10} h` : `${Math.max(1, Math.round(u.etaMs / 60000))} min` }) : '';
+  return t('icloud.upSyncBytes', { done: u.uploaded, total: u.total, bytesDone: fmt(u.bytesUploaded), bytesTotal: fmt(u.bytesTotal), eta });
 }
 
 /** Whether the top-bar chip shows: a job runs, or iCloud is still uploading the archives of a backup. @param {any} job */
