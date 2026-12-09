@@ -8902,6 +8902,22 @@ ipcMain.handle('icloud:useLocal', (e) => {   // explicit choice: back up to the 
   cloudBackupSave({ folder: dir });
   return { ok: true, ...cloudBackupCfg(), location: cloudLocation() };
 });
+const GDRIVE = require('./src/gdrive.js');
+ipcMain.handle('icloud:gdrive', async (e) => {   // Google Drive for desktop: detected accounts + which provider is active
+  if (!fromWin(e)) return { ok: false };
+  const drives = await GDRIVE.detectDrives({ home: app.getPath('home') });
+  const cur = GDRIVE.providerFor(cloudBackupCfg().folder, drives);
+  return { ok: true, ...GDRIVE.driveOptions(drives), provider: cur.provider, account: cur.drive ? cur.drive.account : '' };
+});
+ipcMain.handle('icloud:useGdrive', async (e, folder) => {   // only a backups folder of a detected Drive account is accepted
+  if (!fromWin(e)) return { ok: false };
+  const dir = GDRIVE.pickDriveFolder(folder, await GDRIVE.detectDrives({ home: app.getPath('home') }));
+  if (!dir) return { ok: false, code: 'failed', error: 'Google Drive folder not found' };
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (err) { return { ok: false, code: 'failed', error: String((err && err.message) || err) }; }
+  cloudBackupSave({ folder: dir });
+  return { ok: true, ...cloudBackupCfg(), location: cloudLocation() };
+});
+ipcMain.handle('icloud:openGdriveDownload', (e) => { if (fromWin(e)) eShell.openExternal(GDRIVE.DOWNLOAD_URL).catch(() => {}); });
 ipcMain.handle('icloud:set', (e, patch) => {
   if (!fromWin(e) || !patch || typeof patch !== 'object') return { ok: false };
   return { ok: true, ...cloudBackupSave({ ...(typeof patch.auto === 'boolean' ? { auto: patch.auto } : {}), ...(patch.folder === '' ? { folder: '' } : {}) }) };

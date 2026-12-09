@@ -288,6 +288,9 @@ contextBridge.exposeInMainWorld('agentOffice', {
     set: (patch) => ipcRenderer.invoke('icloud:set', patch),       // patch: { auto?: boolean }
     useLocal: () => ipcRenderer.invoke('icloud:useLocal'),         // sets the backup folder to the local default; { ok, folder, location }
     chooseFolder: () => ipcRenderer.invoke('icloud:chooseFolder'),   // native folder picker; saves the choice; { ok, folder, location } | { ok: false, code: 'cancelled' }
+    gdrive: () => ipcRenderer.invoke('icloud:gdrive'),             // { ok, installed, options: [{ account, myDrive, folder }], downloadUrl?, provider: 'icloud'|'gdrive'|'folder', account }
+    useGdrive: (folder) => ipcRenderer.invoke('icloud:useGdrive', folder),   // folder must be one of options[].folder; { ok, folder, location }
+    openGdriveDownload: () => ipcRenderer.invoke('icloud:openGdriveDownload'),
     backup: () => ipcRenderer.invoke('icloud:backup'),             // { ok, at, projects, sessions } | { ok: false, code, error }
     list: () => ipcRenderer.invoke('icloud:list'),                 // { ok, backups: [{ machine, at, projects: [...] }] } | { ok: false, code: 'icloud-off', error }
     onProgress: (cb) => { ipcRenderer.on('icloud:progress', (_e, ev) => cb(ev)); },   // { phase: 'downloading' } | { phase: 'project', i, n, name }
