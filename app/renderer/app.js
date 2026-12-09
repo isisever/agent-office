@@ -14,6 +14,8 @@ import { modLabel, isModKey, keyOf, isMac, platform as osPlatform } from './plat
 import { mountStudio } from './studio.js';
 import { icon } from './studio-icons.js';
 import { mountKeepAwake } from './keep-awake-button.js';
+import { mountIcloudChip } from './icloud-chip.js';
+import { mountSyncProgress } from './sync-progress.js';
 import { mountQuotaMenu } from './quota-menu.js';
 import { mountEconomy } from './economy-button.js';
 import { mountAwayButton } from './away-ui.js';
@@ -1562,10 +1564,12 @@ onLang(() => sceneInit());
 // v3.28: this user's other Agent Offices (renderer/devices.js): Devices section, remote projects, remote desks
 let machines = null;
 const devices = mountDevices($('sidebar'), api, { onMachines: () => machines?.toggle() });
+/** @type {any} */ let syncProgress = null;
 // v3.32 Machines panel (renderer/machines.js): every machine's resources and projects, over the office like the others
 try {
   const { mountMachines } = await import('./machines.js');
   machines = mountMachines($('machines-panel'), { api, view: () => devices.view(), anchor: $('office'), onClose: () => { studio?.hidePanel(); focusActive(); },
+    syncJob: (deviceId, projectId) => syncProgress?.jobFor(deviceId, projectId) || null,
     onLogin: (device, account) => login?.openRemote({ api, device, account, view: () => devices.view() }) });   // v3.34 login relay
   devices.onView(() => { machines?.render(); login?.updateRemote(); });
   if (new URLSearchParams(location.search).has('machines')) setTimeout(() => machines?.show(), 300);
@@ -1685,7 +1689,9 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   showAccounts: () => studioCommands(studio?.currentProject() || '').find((c) => c.id === 'accounts')?.run(),
   isMac,
 } });
+syncProgress = mountSyncProgress({ button: $('sync-progress'), api, t, onChange: () => machines?.render() });
 mountKeepAwake({ button: $('keep-awake'), t, control: () => sidebar?.settingControl('keepAwake') || null });
+mountIcloudChip({ button: $('icloud-job'), t, api: api.icloud, open: () => (studio?.isOn() ? studio.openSettings('icloud') : sidebar?.openSettings()) });
 // account quotas in the title bar: the same account list as the accounts panel (usage included)
 quotaMenu = mountQuotaMenu({
   button: $('quota-menu'), t,

@@ -21,6 +21,14 @@ const EXCLUDE_DIRS = ['node_modules', '.venv', 'venv', '__pycache__', 'dist', 'b
 const SECRET_KEY = /(token|secret|password|passwd|api[_-]?key|credentials?)s?$/i;
 const MAX_SLUG = 200;
 const DOWNLOAD_TIMEOUT_MS = 120000;
+const JOB = require('./cloud-job.js');
+let jobEmit = (_job) => {};
+/** The one backup or restore job (state shown in the UI). */
+const jobs = JOB.createJobStore({ emit: (j) => jobEmit(j) });
+/** Sets the function that receives every job update (main sends it to the windows). @param {(job: any) => void} fn */
+const onJob = (fn) => { jobEmit = typeof fn === 'function' ? fn : () => {}; };
+const sizeOf = (f) => { try { return fs.statSync(f).size; } catch { return 0; } };
+let stopWatch = () => {};
 const BRCTL_TIMEOUT_MS = 30000;
 
 class BackupError extends Error {
@@ -271,12 +279,19 @@ let inflight = null;
  * project is marked in progress before it is synced; an error in one project is recorded and the run continues. A
  * project whose source folder is missing keeps its previous entry. Concurrent calls reuse the run already in flight.
  * `onProgress({ phase: 'project', i, n, name })` is sent before each project.
- * @param {{ home?: string, state: any, exec?: any, machine?: string, now?: () => number, onProgress?: any, timeoutMs?: number }} o
- * @returns {Promise<{ file: string, at: number, projects: number, problems: { id: string, name: string, error: string }[] }>}
+ * @param {{ home?: string, state: any, exec?: any, machine?: string, now?: () => number, onProgress?: any, timeoutMs?: number, uploadPollMs?: number, readUpload?: any }} o
+ * @returns {Promise<{ file: string, at: number, projects: number, problems: { id: string, name: string, error: string }[], written: Map<string, { path: string, size: number }[]> }>}
  */
 function backupNow(o) {
   if (inflight) return inflight;
-  const run = runBackup(o).finally(() => { if (inflight === run) inflight = null; });
+  if (!jobs.start('backup', []).started) throw new BackupError('busy', 'A backup or restore is already running.');   // claimed before the first await, so a restore cannot slip in
+  stopWatch();   // a new run replaces the upload watch of the last one
+  const run = runBackup(o).then((r) => {
+    const uploading = r.written.size > 0;
+    jobs.finish({ uploading });
+    if (uploading) { const at = jobs.current().startedAt; stopWatch(); stopWatch = JOB.watchUploads(jobs, at, r.written, { intervalMs: o.uploadPollMs, read: o.readUpload }); }
+    return r;
+  }, (e) => { jobs.finish({ error: String((e && e.message) || e).slice(0, 300) }); throw e; }).finally(() => { if (inflight === run) inflight = null; });
   inflight = run;
   return run;
 }
@@ -295,7 +310,7 @@ async function runBackup({ home = os.homedir(), state, exec = defaultExec, machi
   const list = (state.projects || []).filter((x) => x && x.dir && !x.hq && !x.remote && !x.staffOwner);
   const prev = readPrevious(path.join(dir, 'backup.json'));
   const prevAccounts = new Map((prev?.accounts || []).filter((a) => a && a.hasConfig).map((a) => [a.id, a]));   // hasConfig and fingerprint kept on every save
-  const accounts = (state.accounts || []).map((a) => ({ id: a.id, label: a.label || a.name || a.id, configDir: a.configDir || '', ...(prevAccounts.has(a.id) ? { hasConfig: true, ...(prevAccounts.get(a.id).fp ? { fp: prevAccounts.get(a.id).fp } : {}) } : {}) }));
+  const accounts = (state.accounts || []).map((a) => ({ id: a.id, label: a.label || a.name || a.id, configDir: a.configDir || '', ...(prevAccounts.has(a.id) ? { hasConfig: true, ...(prevAccounts.get(a.id).fp ? { fp: prevAccounts.get(a.id).fp } : {}), ...(prevAccounts.get(a.id).size ? { size: prevAccounts.get(a.id).size } : {}) } : {}) }));
   const { projects: _p, accounts: _a, ...other } = state;
   const at = now();
   const file = path.join(dir, 'backup.json');
@@ -303,28 +318,39 @@ async function runBackup({ home = os.homedir(), state, exec = defaultExec, machi
   const entries = prev ? prev.projects : [];   // updated in place; projects not reached keep their previous entry
   const save = () => writeAtomic(file, JSON.stringify({ format: FORMAT, machine, at, settings: scrub(other), accounts, projects: entries }, null, 2));
   const problems = [];
+  const prevById = new Map(entries.map((x) => [x && x.id, x]));
+  for (const p of list) jobs.addItem({ id: p.id, name: p.name || path.basename(p.dir), bytes: (prevById.get(p.id)?.fsize || 0) + (prevById.get(p.id)?.ssize || 0) });
+  /** Archives written by this run, by item id: iCloud uploads them after they are written. @type {Map<string, { path: string, size: number }[]>} */
+  const written = new Map();
+  const note = (id, file) => { const l = written.get(id) || []; l.push({ path: file, size: sizeOf(file) }); written.set(id, l); };
   const present = (kind, id) => fs.existsSync(path.join(dir, kind, `${id}.tar.gz`)) || fs.existsSync(path.join(dir, kind, `.${id}.tar.gz.icloud`));
   for (let i = 0; i < list.length; i++) {
     const p = list[i];
     if (onProgress) onProgress({ phase: 'project', i: i + 1, n: list.length, name: p.name || path.basename(p.dir) });
     const d = await describeProject(p, exec);
+    jobs.update(d.id, { status: 'packing' });
     const at0 = entries.findIndex((x) => x && x.id === d.id);
     const old = at0 >= 0 ? entries[at0] : null;
     if (!fs.existsSync(p.dir)) {   // source folder gone: keep the previous entry and its flags untouched
       const msg = 'folder missing';
       problems.push({ id: d.id, name: d.name, error: msg });
+      jobs.update(d.id, { status: 'failed', error: msg });
       if (at0 < 0) { entries.push({ ...d, hasFiles: false, complete: false, error: msg }); save(); }
       continue;
     }
     // The previous flags stay until the new archive is renamed into place, so an interrupted or failed run leaves the last good archive restorable.
-    Object.assign(d, old ? { hasFiles: old.hasFiles === true, complete: old.complete === true, ...(old.fp ? { fp: old.fp } : {}), ...(old.sfp ? { sfp: old.sfp } : {}), ...(old.sessions ? { sessions: old.sessions } : {}) } : { hasFiles: false, complete: false });
+    Object.assign(d, old ? { hasFiles: old.hasFiles === true, complete: old.complete === true, ...(old.fp ? { fp: old.fp } : {}), ...(old.sfp ? { sfp: old.sfp } : {}), ...(old.sessions ? { sessions: old.sessions } : {}), ...(old.fsize ? { fsize: old.fsize } : {}), ...(old.ssize ? { ssize: old.ssize } : {}) } : { hasFiles: false, complete: false });
     if (at0 >= 0) entries[at0] = d; else entries.push(d);
     try {
       const tree = await walkTree(p.dir, skipProject);
       const head = await git(exec, p.dir, ['rev-parse', 'HEAD']);
       const status = await git(exec, p.dir, ['status', '--porcelain']);
       const fp = crypto.createHash('sha1').update(`${head}\n${status}\n${tree.newest}\n${tree.newestC}\n${tree.count}`).digest('hex');
-      if (!(old && old.complete === true && old.fp === fp && present('files', d.id))) await makeArchive(exec, p.dir, path.join(dir, 'files', `${d.id}.tar.gz`), tree.list);   // unchanged projects are skipped
+      const fileArchive = path.join(dir, 'files', `${d.id}.tar.gz`);
+      let wrote = false;
+      if (!(old && old.complete === true && old.fp === fp && present('files', d.id))) { await makeArchive(exec, p.dir, fileArchive, tree.list); wrote = true; note(d.id, fileArchive); d.fsize = sizeOf(fileArchive); }   // unchanged projects are skipped
+      else d.fsize = old.fsize || sizeOf(fileArchive);
+      jobs.update(d.id, { bytes: (d.fsize || 0) + (old?.ssize || 0) });
       await dropMirror(dir, 'files', d.id);
       d.fp = fp; d.hasFiles = true;
       d.complete = false;   // sessions and facts below finish this project
@@ -332,15 +358,18 @@ async function runBackup({ home = os.homedir(), state, exec = defaultExec, machi
       if (fs.existsSync(sess)) {
         const st = await walkTree(sess, () => false);
         const sfp = `${st.newest}:${st.newestC}:${st.count}`;
-        if (!(old && old.sfp === sfp && present('sessions', d.id))) await makeArchive(exec, sess, path.join(dir, 'sessions', `${d.id}.tar.gz`), st.list);
+        const sessArchive = path.join(dir, 'sessions', `${d.id}.tar.gz`);
+        if (!(old && old.sfp === sfp && present('sessions', d.id))) { await makeArchive(exec, sess, sessArchive, st.list); wrote = true; note(d.id, sessArchive); d.ssize = sizeOf(sessArchive); }
+        else d.ssize = old.ssize || sizeOf(sessArchive);
         await dropMirror(dir, 'sessions', d.id);
         d.sfp = sfp;
         d.sessions = (await fs.promises.readdir(sess)).filter((f) => f.endsWith('.jsonl')).length;
-      }
+      } else { delete d.ssize; }   // the sessions folder is gone: no stale size from the previous run
       const facts = path.join(home, '.claude', 'agent-office', 'facts', `${d.folderName}.md`);
       if (fs.existsSync(facts)) { await fs.promises.mkdir(path.join(dir, 'facts'), { recursive: true }); await fs.promises.copyFile(facts, path.join(dir, 'facts', `${d.id}.md`)); }
       d.complete = true;
-    } catch (e) { d.error = String((e && e.message) || e).slice(0, 300); problems.push({ id: d.id, name: d.name, error: d.error }); if (old) { d.complete = old.complete === true; d.hasFiles = old.hasFiles === true; if (old.fp) d.fp = old.fp; if (old.sfp) d.sfp = old.sfp; } }
+      jobs.update(d.id, { bytes: (d.fsize || 0) + (d.ssize || 0), status: wrote ? 'uploading' : 'skipped-unchanged' });   // written archives are handed to iCloud; the watcher reports the upload
+    } catch (e) { jobs.update(d.id, { status: 'failed', error: String((e && e.message) || e).slice(0, 300) }); written.delete(d.id); d.error = String((e && e.message) || e).slice(0, 300); problems.push({ id: d.id, name: d.name, error: d.error }); if (old) { d.complete = old.complete === true; d.hasFiles = old.hasFiles === true; if (old.fp) d.fp = old.fp; if (old.sfp) d.sfp = old.sfp; if (old.fsize) d.fsize = old.fsize; if (old.ssize) d.ssize = old.ssize; } }
     save();
   }
   for (const a of accounts) {   // account config without logins; the default ~/.claude is not portable
@@ -348,13 +377,18 @@ async function runBackup({ home = os.homedir(), state, exec = defaultExec, machi
     try {
       const tree = await walkTree(a.configDir, skipAccount);
       const fp = `${tree.newest}:${tree.newestC}:${tree.count}`;
-      if (!(a.hasConfig && a.fp === fp && present('accounts', a.id))) await makeArchive(exec, a.configDir, path.join(dir, 'accounts', `${a.id}.tar.gz`), tree.list);
+      const aid = `account:${a.id}`;
+      const acctArchive = path.join(dir, 'accounts', `${a.id}.tar.gz`);
+      jobs.addItem({ id: aid, name: a.label });
+      jobs.update(aid, { status: 'packing' });
+      if (!(a.hasConfig && a.fp === fp && present('accounts', a.id))) { await makeArchive(exec, a.configDir, acctArchive, tree.list); note(aid, acctArchive); a.size = sizeOf(acctArchive); jobs.update(aid, { status: 'uploading', bytes: a.size }); }
+      else { a.size = prevAccounts.get(a.id)?.size || sizeOf(acctArchive); jobs.update(aid, { status: 'skipped-unchanged', bytes: a.size }); }
       await dropMirror(dir, 'accounts', a.id);
       a.hasConfig = true; a.fp = fp;
-    } catch (e) { problems.push({ id: a.id, name: a.label, error: String((e && e.message) || e).slice(0, 300) }); }
+    } catch (e) { jobs.update(`account:${a.id}`, { status: 'failed', error: String((e && e.message) || e).slice(0, 300) }); problems.push({ id: a.id, name: a.label, error: String((e && e.message) || e).slice(0, 300) }); }
   }
   save();
-  return { file, at, projects: entries.length, problems };
+  return { file, at, projects: entries.length, problems, written };
 }
 
 /**
@@ -403,7 +437,7 @@ async function rewriteCwd(dir, oldDir, newDir) {
  * @param {{ home?: string, machine: string, ids: string[], baseDir: string, exec?: any, existingDirs?: string[], existingAccounts?: any[], pendingSessions?: { dir: string, backupId: string, accountId?: string }[], accountsDir?: string, newId?: () => string, onProgress?: any, timeoutMs?: number }} o
  * @returns {Promise<{ results: any[], projects: any[], accounts: any[] }>}
  */
-async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defaultExec, existingDirs = [], existingAccounts = [], pendingSessions = [], accountsDir = path.join(home, '.agent-office-accounts'), newId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, onProgress, timeoutMs }) {
+async function runRestore({ home = os.homedir(), machine, ids, baseDir, exec = defaultExec, existingDirs = [], existingAccounts = [], pendingSessions = [], accountsDir = path.join(home, '.agent-office-accounts'), newId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, onProgress, timeoutMs }) {
   requireCloud(home);
   const dir = path.join(backupsRoot(home), machine);
   const need = (p) => ensureDownloaded(p, { exec, onProgress, timeoutMs: timeoutMs ?? DOWNLOAD_TIMEOUT_MS });
@@ -426,6 +460,8 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
   /** Only a project that an earlier restore left without sessions (recorded dir + backup id) may get them now, never another folder with the same name. */
   const retryable = (p, target) => pendingSessions.some((x) => x && x.dir === target && x.backupId === p.id);
   const chosen = doc.projects.filter((x) => ids.includes(x.id));
+  for (const id of ids) if (!chosen.some((x) => x.id === id)) jobs.update(id, { status: 'failed', error: 'not in this backup' });
+  for (const p of chosen) jobs.update(p.id, { name: p.name, bytes: (p.fsize || 0) + (p.ssize || 0) });
   const msg = (e) => String((e && e.message) || e).slice(0, 300);
   const folderOf = (p) => p.folderName || p.name;
   // Phase 1, before anything is written: download and verify only what will actually be used. A problem fails that item only.
@@ -437,6 +473,8 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
     const plan = { a, configDir, l: null, error: '' };
     if (!fs.existsSync(configDir) && a.hasConfig) {
       try {
+        jobs.addItem({ id: `account:${a.id}`, name: String(a.label || a.id), bytes: a.size || 0 });
+        jobs.update(`account:${a.id}`, { status: 'downloading' });
         await fetchItem('accounts', a.id);
         plan.l = locate(dir, 'accounts', a.id);
         if (plan.l && plan.l.archive && (!fs.existsSync(plan.l.archive) || !(await verifyArchive(plan.l.archive)))) throw new Error('account archive is missing or corrupt');
@@ -455,9 +493,12 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
       continue;
     }
     try {
+      jobs.update(p.id, { status: 'downloading' });
       if (p.complete === true && p.hasFiles) await fetchItem('files', p.id);
       await fetchItem('sessions', p.id);
       await need(path.join(dir, 'facts', `${p.id}.md`));
+      const real = ['files', 'sessions'].reduce((n, k) => n + sizeOf(locate(dir, k, p.id)?.archive || ''), 0);
+      if (real) jobs.update(p.id, { bytes: real });
     } catch (e) { downloadError.set(p.id, msg(e)); }
   }
   // Writes start here.
@@ -467,11 +508,13 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
       if (!fs.existsSync(configDir)) { if (l) await place(l, configDir); else fs.mkdirSync(configDir, { recursive: true }); }   // a failure must not leave an empty folder that later retries skip
     } catch (e) { results.push({ id: a.id, name: String(a.label || a.id), status: 'failed', error: msg(e) }); continue; }
     accounts.push({ id: a.id, label: a.label, configDir, needsSignIn: true });
+    jobs.update(`account:${a.id}`, { status: 'restored' });
   }
   for (let i = 0; i < chosen.length; i++) {
     const p = chosen[i];
     if (onProgress) onProgress({ phase: 'project', i: i + 1, n: chosen.length, name: p.name });
     const res = { id: p.id, name: p.name };
+    jobs.update(p.id, { status: 'extracting' });
     if (!safeName(p.id) || !safeName(folderOf(p))) { results.push({ ...res, status: 'failed', error: 'unsafe project id or folder name in backup' }); continue; }
     const target = path.join(baseDir, folderOf(p));
     const remote = p.git && p.git.remote;
@@ -520,7 +563,19 @@ async function restore({ home = os.homedir(), machine, ids, baseDir, exec = defa
     projects.push({ ...(p.settings || {}), id: newId(), dir: target, name: p.name, ...(pending ? {} : { accountId: p.accountId }) });
     results.push({ ...res, status, dir: target, sessions: copied, ...(pending ? { sessionsPending: true, accountId: p.accountId } : {}) });
   }
+  for (const r of results) {
+    /** @type {any} */
+    const done = r.status === 'failed' ? { status: 'failed', error: /** @type {any} */ (r).error || 'failed' } : { status: 'restored', detail: r.status };
+    jobs.update(r.id, done);
+  }
   return { results, projects, accounts };
+}
+
+/** Single in-flight restore (same guard as backup): a second call while a backup or restore runs throws `busy`. @param {Parameters<typeof runRestore>[0]} o */
+async function restore(o) {
+  const started = jobs.start('restore', (o.ids || []).map((id) => ({ id, name: id })));
+  if (!started.started) throw new BackupError('busy', 'A backup or restore is already running.');
+  try { const r = await runRestore(o); jobs.finish(); return r; } catch (e) { jobs.finish({ error: String((e && e.message) || e).slice(0, 300) }); throw e; }
 }
 
 /**
@@ -541,4 +596,4 @@ function settleSessions(projects, results, pending) {
   return { projects: list, pending: next };
 }
 
-module.exports = { settleSessions, verifyArchive, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };
+module.exports = { stopUploadWatch: () => { stopWatch(); stopWatch = () => {}; }, currentJob: () => jobs.current(), onJob, settleSessions, verifyArchive, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };

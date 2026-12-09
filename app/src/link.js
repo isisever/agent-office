@@ -539,16 +539,17 @@ class Link extends EventEmitter {
    * all data was sent (timeout or connection lost while the receiver applies) is `unknown: true` with the id: the
    * receiver may still apply it and reports through 'handoff-late-result'.
    * @param {string} pub @param {{ name: string, dir: string, git: any }} offer @param {{ pack: Buffer, bundle?: Buffer | null }} parts
-   * @param {{ answerMs?: number, resultMs?: number, beforeSend?: () => Promise<string | null> | string | null }} [o]
+   * @param {{ answerMs?: number, resultMs?: number, beforeSend?: () => Promise<string | null> | string | null, onStart?: (h: any) => void }} [o]
    * @returns {Promise<{ ok: boolean, reason?: string, applied?: string, unknown?: boolean, id?: string }>}
    */
-  offerHandoff(pub, offer, parts, { answerMs = 10 * 60 * 1000, resultMs = 60 * 60 * 1000, beforeSend } = {}) {
+  offerHandoff(pub, offer, parts, { answerMs = 10 * 60 * 1000, resultMs = 60 * 60 * 1000, beforeSend, onStart } = {}) {
     const conn = this.conns.get(pub);
     if (!conn) return Promise.resolve({ ok: false, reason: 'offline' });
     const id = crypto.randomBytes(8).toString('hex');
     const sum = (b) => (b ? { size: b.length, sha: crypto.createHash('sha256').update(b).digest('hex') } : null);
-    const h = { id, pub, name: C.cleanLine(offer.name, 60), stage: 'asking', sent: 0, total: parts.pack.length + (parts.bundle?.length || 0), at: this.now() };
+    const h = { id, pub, name: C.cleanLine(offer.name, 60), stage: 'asking', sent: 0, total: parts.pack.length + (parts.bundle?.length || 0), partsTotal: parts.bundle ? 2 : 1, partsDone: 0, part: '', at: this.now() };
     this.handoffsOut.set(id, h);
+    try { onStart?.(h); } catch { /* the observer must not break the transfer */ }
     return new Promise((resolve) => {
       let timer = setTimeout(() => h.finish({ ok: false, reason: 'timeout' }), answerMs);
       h.finish = (r, fromPeer = false) => {
@@ -556,7 +557,7 @@ class Link extends EventEmitter {
         h.done = true;
         clearTimeout(timer);
         if (!r.ok && !fromPeer) {
-          if (!conn.destroyed) this.write(conn, { t: 'ho-result', id, ok: false, reason: r.reason });
+          if (!conn.destroyed) this.write(conn, { t: 'ho-result', id, ok: false, reason: r.reason === 'cancelled-by-user' ? 'cancelled' : r.reason });   // the wire knows one cancel reason
           if (h.stage === 'applying') r = { ...r, unknown: true, id };
         }
         Object.assign(h, { stage: r.ok ? 'done' : r.unknown ? 'unknown' : 'failed', reason: r.reason, applied: r.applied });
@@ -585,6 +586,7 @@ class Link extends EventEmitter {
   }
   async stream(conn, h, part, buf) {
     let last = 0;
+    h.part = part;
     for (let off = 0, seq = 0; off < buf.length; off += C.CHUNK, seq++) {
       if (conn.destroyed || h.done) throw new Error('closed');
       const line = C.encode({ t: 'ho-chunk', id: h.id, part, seq, data: buf.subarray(off, off + C.CHUNK).toString('base64') });
@@ -592,6 +594,18 @@ class Link extends EventEmitter {
       h.sent += Math.min(C.CHUNK, buf.length - off);
       if (this.now() - last > 250) { last = this.now(); this.emit('change'); }
     }
+    h.partsDone++;
+    this.emit('change');
+  }
+  /** Stops a transfer this device sends or receives (not one already being applied). False when nothing could be stopped. */
+  cancelHandoff(id) {
+    const h = this.handoffsOut.get(id);
+    if (h) { if (h.done || (h.stage !== 'asking' && h.stage !== 'sending')) return false; h.finish({ ok: false, reason: 'cancelled-by-user' }); return true; }
+    const hin = this.handoffsIn.get(id);
+    if (!hin || hin.stage === 'applying') return false;
+    if (hin.stage === 'asking') return this.answerHandoff(id, false, 'cancelled') !== false;
+    this.dropIn(hin, 'cancelled');
+    return true;
   }
 
   receiveOffer(conn, d, m) {

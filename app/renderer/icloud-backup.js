@@ -1,11 +1,31 @@
 // Settings section "iCloud backup": Back up now, last backup time, daily auto-backup toggle and the restore dialog.
 // `api` is window.agentOffice.icloud; `modal` is the sidebar's { open(title, body, buttons), close() }.
+import { fmtBytes, itemPct, itemStatusText, summaryText } from './icloud-job-view.js';
+
 export function icloudSection({ h, t, api, modal }) {
   const status = h('div', { class: 'sb-hint' });
   const auto = h('input', { type: 'checkbox', onchange: () => api.set({ auto: auto.checked }) });
   const errText = (r) => (r.code === 'icloud-off' ? t('icloud.off') : r.error || t('icloud.failed'));
   const when = (at) => (at ? new Date(at).toLocaleString() : t('icloud.never'));
-  api.onProgress?.((ev) => { status.textContent = ev.phase === 'downloading' ? t('icloud.downloading') : t('icloud.progress', { i: ev.i, n: ev.n, name: ev.name }); });
+  const jobBox = h('div', { class: 'ic-job' });
+  /** Renders the job (live item list with sizes, status and a bar per item, plus totals) and keeps the buttons in step with it. */
+  const showJob = (job) => {
+    const running = !!job && job.running;
+    backupBtn.disabled = running; restoreBtn.disabled = running;
+    backupBtn.textContent = running ? t('icloud.runningView') : t('icloud.backupNow');
+    jobBox.replaceChildren();
+    if (!job) return;
+    jobBox.append(h('div', { class: 'sb-hint ic-sum' }, `${job.kind === 'restore' ? t('icloud.kindRestore') : t('icloud.kindBackup')}: ${summaryText(job, t)}`));
+    if (job.error) jobBox.append(h('div', { class: 'sb-hint' }, job.error));
+    for (const it of job.items) {
+      const pct = itemPct(it);
+      const bar = h('div', { class: `ic-bar${pct === null ? ' ic-unknown' : ''}` }, h('div', { class: 'ic-fill', style: `width:${pct ?? 100}%` }));
+      jobBox.append(h('div', { class: `ic-item ic-${it.status}`, title: it.error || it.detail || '' }, h('span', { class: 'ic-name' }, it.name), h('span', { class: 'sb-hint ic-meta' }, `${fmtBytes(it.bytes)} · ${itemStatusText(it, t)}${it.error ? ` (${it.error})` : ''}`), bar));
+    }
+  };
+  api.job?.().then((r) => showJob(r?.job || null)).catch(() => {});
+  api.onJob?.(showJob);
+  api.onProgress?.((ev) => { if (!status.isConnected) return; status.textContent = ev.phase === 'downloading' ? t('icloud.downloading') : t('icloud.progress', { i: ev.i, n: ev.n, name: ev.name }); });
   const refresh = () => api.status().then((s) => {
     if (!s?.ok) return;
     auto.checked = s.auto;
@@ -13,9 +33,11 @@ export function icloudSection({ h, t, api, modal }) {
   }).catch(() => {});
   const backupBtn = h('button', { class: 'sb-btn', onclick: async () => {
     backupBtn.disabled = true; status.textContent = t('icloud.working');
-    try { const r = await api.backup(); if (r.ok) { await refresh(); if (r.problems?.length) status.textContent += ` (${t('icloud.problems', { n: r.problems.length })})`; } else status.textContent = errText(r); } finally { backupBtn.disabled = false; }
+    try { const r = await api.backup(); if (r.running) { showJob(r.job); return; } if (r.ok) { await refresh(); if (r.problems?.length) status.textContent += ` (${t('icloud.problems', { n: r.problems.length })})`; } else status.textContent = errText(r); } finally { if (api.job) api.job().then((x) => showJob(x?.job || null)).catch(() => { backupBtn.disabled = false; }); else backupBtn.disabled = false; }
   } }, t('icloud.backupNow'));
   const restoreBtn = h('button', { class: 'sb-btn', onclick: async () => {
+    const cur = await api.job?.().catch(() => null);
+    if (cur?.job?.running) { showJob(cur.job); return; }
     const r = await api.list();
     if (!r.ok) { status.textContent = errText(r); return; }
     openRestore(r.backups);
@@ -37,8 +59,11 @@ export function icloudSection({ h, t, api, modal }) {
       const chosen = picks.filter((x) => x.box.checked);
       const machine = chosen[0]?.machine;
       if (!machine) return;
-      go.disabled = true;
-      const r = await api.restore(machine, chosen.filter((x) => x.machine === machine).map((x) => x.id));
+      if (go.disabled) return;
+      go.disabled = true;   // a second click must not start a second restore
+      let r;
+      try { r = await api.restore(machine, chosen.filter((x) => x.machine === machine).map((x) => x.id)); } catch (err) { r = { ok: false, error: String(err && err.message || err) }; }
+      if (r.running) { modal.close(); showJob(r.job); return; }
       go.disabled = false;
       if (!r.ok) { if (r.code !== 'cancelled') out.textContent = errText(r); return; }
       out.textContent = r.results.map((x) => `${x.name}: ${t(`icloud.s_${x.status}`)}${x.error ? ` (${x.error})` : ''}`).join('\n');
@@ -52,6 +77,7 @@ export function icloudSection({ h, t, api, modal }) {
     h('div', {}, h('b', {}, t('icloud.title'))),
     h('div', {}, backupBtn, ' ', restoreBtn),
     status,
+    jobBox,
     h('label', { class: 'sb-check' }, auto, ' ', t('icloud.auto')),
     h('div', { class: 'sb-hint' }, t('icloud.signIn')));
 }
