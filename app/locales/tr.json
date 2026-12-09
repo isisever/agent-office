@@ -418,6 +418,9 @@
     "budgetClose": "×"
   },
   "sidebar": {
+    "folderErr": { "missing": "Bu klasör yok.", "notDir": "Bu bir klasör değil.", "sameDir": "Burası zaten projenin klasörü.", "used": "Başka bir proje bu klasörü kullanıyor.", "invalid": "Klasör değiştirilemedi." },
+    "folderMissing": "Klasör bulunamadı — Klasörü değiştir…",
+    "changeFolder": "Klasörü değiştir…",
     "experience": "Deneyim",
     "experienceTitle": "Ofis: piksel ofis, projeler ve sekmeler. Stüdyo: oturum kenar çubuklu bir Claude Code görünümü. ⌘⇧E (Ctrl+Shift+E) geçiş yapar.",
     "experienceOffice": "Ofis",
@@ -2731,6 +2734,7 @@
     "you": "Sen"
   },
   "icloud": {
+    "folderMissingHint": "klasör bulunamadı: proje ayarlarından klasörü değiştirin",
     "title": "iCloud yedeği",
     "backupNow": "Şimdi yedekle",
     "restore": "iCloud'dan geri yükle…",

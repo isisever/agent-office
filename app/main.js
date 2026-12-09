@@ -6,6 +6,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const P = require('./src/projects.js');
 const MS = require('./src/mcp-servers.js');
+const PRL = require('./src/project-relink.js');
 const MCPL = require('./src/mcp-live.js');
 const SEALED = require('./src/sealed.js');
 const { renameRetry } = SEALED;
@@ -232,7 +233,7 @@ const snapshot = () => ({
   projects: P.forRenderer(state.projects),
   activeId: state.activeId,
   status: state.projects.map((p) => ({
-    id: p.id, isRunning: terms.has(p.id), isAsleep: asleep.has(p.id), attention: attention.get(p.id) || null, isBusy: terms.has(p.id) && termBusy.has(p.id),
+    id: p.id, dirMissing: !isDir(p.dir), isRunning: terms.has(p.id), isAsleep: asleep.has(p.id), attention: attention.get(p.id) || null, isBusy: terms.has(p.id) && termBusy.has(p.id),
     isGui: guiMode(p.id),   // v3.120 the renderer shows the chat of a GUI tab (running, or stopped and starting as one)
     tabs: P.tabsOf(p).map((t) => ({ n: t.n, isRunning: terms.has(P.tabPtyId(p.id, t.n)), isAsleep: asleep.has(P.tabPtyId(p.id, t.n)), isBusy: terms.has(P.tabPtyId(p.id, t.n)) && termBusy.has(P.tabPtyId(p.id, t.n)), isGui: guiMode(P.tabPtyId(p.id, t.n)) })),
   })),
@@ -7088,6 +7089,22 @@ ipcMain.handle('projects:rename', (_e, id, name) => {
   commit(next);
   broadcast();
   return { ok: true };
+});
+// Change a project's folder: native picker -> validate (exists, directory, not used by another project) -> copy Claude Code's history
+// folder to the new encoded name (never moves or deletes) -> only `dir` changes; everything else is keyed by the project id.
+ipcMain.handle('projects:relink', async (_e, id) => {
+  const p = P.findProject(state, String(id));
+  if (!p) return { ok: false, error: 'invalid' };
+  const dir = await pickFolder();
+  if (!dir) return { ok: false, canceled: true };
+  const v = PRL.validateNewDir(state, p.id, dir);
+  if (!v.ok) return { ok: false, error: v.error };
+  const roots = [path.join(app.getPath('home'), '.claude'), ...state.accounts.map((a) => a.configDir).filter(Boolean)];
+  const copied = PRL.copyHistory(PRL.historyCopies(roots, p.dir, v.dir));
+  const next = PRL.relinkProject(state, p.id, v.dir);
+  commit({ ...next, mcpServers: MS.adoptHeld(next.mcpServers || [], v.dir, p.id) });
+  broadcast();
+  return { ok: true, dir: v.dir, copied };
 });
 ipcMain.handle('projects:renameGroup', (_e, from, to) => {
   commit(P.renameGroup(state, String(from || ''), to));

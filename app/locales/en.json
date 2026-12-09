@@ -418,6 +418,9 @@
     "budgetClose": "×"
   },
   "sidebar": {
+    "folderErr": { "missing": "That folder does not exist.", "notDir": "That is not a folder.", "sameDir": "That is already the project's folder.", "used": "Another project already uses that folder.", "invalid": "Could not change the folder." },
+    "folderMissing": "Folder not found — Change folder…",
+    "changeFolder": "Change folder…",
     "experience": "Experience",
     "experienceTitle": "Office: the pixel office, projects and tabs. Studio: a Claude Code view with a session sidebar. ⌘⇧E (Ctrl+Shift+E) switches.",
     "experienceOffice": "Office",
@@ -2759,6 +2762,7 @@
     "you": "You"
   },
   "icloud": {
+    "folderMissingHint": "folder not found: change the folder in the project's settings",
     "title": "iCloud backup",
     "backupNow": "Back up now",
     "restore": "Restore from iCloud…",

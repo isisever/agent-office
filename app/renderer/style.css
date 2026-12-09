@@ -2128,3 +2128,4 @@ body.studio.studio-board .hq-orders { display: none; }
 .sync-bar.indeterminate > div { animation: sync-slide 1.2s ease-in-out infinite alternate; }
 @keyframes sync-slide { from { margin-left: 0; } to { margin-left: 60%; } }
 .sync-file, .sync-speed { opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-proj.dir-missing .sb-name { color: var(--warn, #d9822b); }

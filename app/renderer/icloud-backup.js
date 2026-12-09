@@ -26,7 +26,7 @@ export function icloudSection({ h, t, api, modal }) {
     for (const it of job.items) {
       const pct = itemPct(it);
       const bar = h('div', { class: `ic-bar${pct === null ? ' ic-unknown' : ''}` }, h('div', { class: 'ic-fill', style: `width:${pct ?? 100}%` }));
-      list.append(h('div', { class: `ic-item ic-${it.status}`, title: it.error || it.detail || '' }, h('span', { class: 'ic-name' }, it.name), h('span', { class: 'sb-hint ic-meta' }, `${fmtBytes(it.bytes)} · ${itemStatusText(it, t)}${it.error ? ` (${it.error})` : ''}`), bar));
+      list.append(h('div', { class: `ic-item ic-${it.status}`, title: it.error || it.detail || '' }, h('span', { class: 'ic-name' }, it.name), h('span', { class: 'sb-hint ic-meta' }, `${fmtBytes(it.bytes)} · ${itemStatusText(it, t)}${it.error ? ` (${it.error === 'folder missing' ? t('icloud.folderMissingHint') : it.error})` : ''}`), bar));
     }
   };
   api.job?.().then((r) => showJob(r?.job || null)).catch(() => {});

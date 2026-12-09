@@ -88,6 +88,7 @@ export function mountSidebar(el, on) {
   let addFor = null; // the project whose Account dropdown opened the type menu (v3.36): a new Claude account goes to it
   let activeId = null;
   let status = new Map();
+  let dirGone = new Set(); // projects whose folder no longer exists
   let asleep = new Set(); // projects whose main claude sleeps (src/sleep.js)
   let attn = new Map(); // projectId → 'permission' | 'done' (main's notification state)
   let stats = new Map();
@@ -1004,12 +1005,27 @@ export function mountSidebar(el, on) {
     return box;
   }
 
+  /** Folder row of the project's settings: the path, and "Change folder…" (a missing folder is flagged). */
+  function folderControl(p) {
+    const gone = dirGone.has(p.id);
+    const msg = h('div', { class: 'sb-hint' });
+    const btn = h('button', {
+      class: 'sb-btn', onclick: async (e) => {
+        e.stopPropagation();
+        const r = await on.relinkFolder?.(p.id);
+        if (r && !r.ok && !r.canceled) msg.textContent = t(`sidebar.folderErr.${r.error}`);
+        else if (r?.ok) closeModal();
+      },
+    }, t('sidebar.changeFolder'));
+    return h('div', { class: 'sb-field' }, h('div', { class: 'sb-hint', title: p.dir }, gone ? `${t('sidebar.folderMissing')} ${p.dir}` : p.dir), btn, msg);
+  }
+
   /** The project's popup (contract v3.42): every per-project setting; Save applies what changed. */
   function openProjectSettings(p) {
     const map = new Map();
     badFields.clear();
     const body = [
-      groupInput(p), accountSelect(p), managerSelect(p), chromeSelect(p), bossModelSelect(p), agentModelSelect(p), projectFilesToggle(p), parallelToggle(p),
+      folderControl(p), groupInput(p), accountSelect(p), managerSelect(p), chromeSelect(p), bossModelSelect(p), agentModelSelect(p), projectFilesToggle(p), parallelToggle(p),
       economySelect(p), budgetControl(p), contextCapSelect(p), savingsSelect(p), autoApproveToggle(p), skipPermissionsToggle(p), autoDevelopToggle(p), shareMcpToggle(p), mcpOnlyControl(p), backupSelect(p), limitModelSelect(p), delegatesControl(p), projectSkillsSection(p), projectToolsSection(p),
     ];
     const save = h('button', {
@@ -1318,9 +1334,9 @@ export function mountSidebar(el, on) {
           : live ? t('sidebar.agyRunning') : sleeping ? t('sidebar.agyAsleep') : t('sidebar.agyStopped'))
         : live ? t('sidebar.claudeRunning') : sleeping ? t('sidebar.claudeAsleep') : t('sidebar.claudeStopped');
       return h('li', {
-        class: 'sb-proj' + (p.id === activeId ? ' active' : ''),
+        class: 'sb-proj' + (p.id === activeId ? ' active' : '') + (dirGone.has(p.id) ? ' dir-missing' : ''),
         'data-id': p.id,
-        title: p.dir + (i < 9 ? `\n${modLabel}${i + 1}` : ''),
+        title: (dirGone.has(p.id) ? `${t('sidebar.folderMissing')}\n` : '') + p.dir + (i < 9 ? `\n${modLabel}${i + 1}` : ''),
         onclick: () => on.select(p.id),
         oncontextmenu: (e) => { e.preventDefault(); on.projectMenu?.(p); },
       },
@@ -1858,8 +1874,9 @@ export function mountSidebar(el, on) {
       activeId = s.activeId;
       status = new Map((s.status || []).map((x) => [x.id, x.isRunning]));
       asleep = new Set((s.status || []).filter((x) => x.isAsleep).map((x) => x.id));
+      dirGone = new Set((s.status || []).filter((x) => x.dirMissing).map((x) => x.id));
       attn = new Map((s.status || []).filter((x) => x.attention).map((x) => [x.id, x.attention]));
-      const pk = JSON.stringify([projects, activeId, [...status], [...asleep], [...attn], accounts.map((a) => [a.id, a.label, a.auth?.state])]);
+      const pk = JSON.stringify([projects, activeId, [...status], [...asleep], [...dirGone], [...attn], accounts.map((a) => [a.id, a.label, a.auth?.state])]);
       if (pk !== projKey) { projKey = pk; renderProjects(); renderTeam(); }
       const ak = JSON.stringify([accounts, agyShown(), cmdShown(), ocShown()]);
       if (ak !== acctKey && !editing) { acctKey = ak; renderAccounts(); }
