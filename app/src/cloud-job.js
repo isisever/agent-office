@@ -17,7 +17,7 @@ const ITEM_HANDLED = new Set(['skipped-unchanged', 'uploading', 'uploaded', 'res
 function recount(job) {
   job.total = job.items.length;
   job.done = job.items.filter((i) => ITEM_HANDLED.has(i.status)).length;
-  job.bytesTotal = job.items.reduce((n, i) => n + (i.bytes || 0), 0);
+  job.bytesTotal = job.items.reduce((n, i) => n + (i.status === 'failed' ? 0 : (i.bytes || 0)), 0);   // failed items move no bytes
   job.bytesDone = job.items.reduce((n, i) => {
     if (i.status === 'uploaded' || i.status === 'restored' || i.status === 'skipped-unchanged') return n + (i.bytes || 0);
     if (i.status === 'uploading' && typeof i.uploadedPct === 'number') return n + Math.round(((i.bytes || 0) * i.uploadedPct) / 100);
@@ -143,7 +143,8 @@ function watchUploads(store, startedAt, files, { intervalMs = 5000, maxMs = 6 * 
       const pct = Math.min(100, Math.round((upBytes * 100) / total));
       const err = cur.find((x) => x.s && (x.s.state === 'error' || x.s.error));
       if (!st.size) continue;   // status unreadable: leave the items on "handed to iCloud"
-      if (cur.every((x) => x.s && (x.s.state === 'uploaded' || x.s.state === 'unknown'))) store.update(id, { status: 'uploaded', uploadedPct: 100 });
+      if (cur.every((x) => x.s && x.s.state === 'uploaded')) store.update(id, { status: 'uploaded', uploadedPct: 100 });
+      else if (cur.every((x) => x.s && (x.s.state === 'uploaded' || x.s.state === 'unknown'))) continue;   // upload status unknown: stays on "handed to iCloud", never claimed as uploaded; nothing left to poll
       else { open++; store.update(id, { status: 'uploading', uploadedPct: pct, ...(err ? { detail: err.s.error } : { detail: '' }) }); }
     }
     if (!known || !open || Date.now() - t0 > maxMs) { store.settle(); onDone(); return; }

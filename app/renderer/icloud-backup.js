@@ -33,7 +33,7 @@ export function icloudSection({ h, t, api, modal }) {
   }).catch(() => {});
   const backupBtn = h('button', { class: 'sb-btn', onclick: async () => {
     backupBtn.disabled = true; status.textContent = t('icloud.working');
-    try { const r = await api.backup(); if (r.running) { showJob(r.job); return; } if (r.ok) { await refresh(); if (r.problems?.length) status.textContent += ` (${t('icloud.problems', { n: r.problems.length })})`; } else status.textContent = errText(r); } finally { api.job?.().then((x) => showJob(x?.job || null)).catch(() => { backupBtn.disabled = false; }); }
+    try { const r = await api.backup(); if (r.running) { showJob(r.job); return; } if (r.ok) { await refresh(); if (r.problems?.length) status.textContent += ` (${t('icloud.problems', { n: r.problems.length })})`; } else status.textContent = errText(r); } finally { if (api.job) api.job().then((x) => showJob(x?.job || null)).catch(() => { backupBtn.disabled = false; }); else backupBtn.disabled = false; }
   } }, t('icloud.backupNow'));
   const restoreBtn = h('button', { class: 'sb-btn', onclick: async () => {
     const cur = await api.job?.().catch(() => null);

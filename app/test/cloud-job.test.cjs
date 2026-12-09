@@ -115,3 +115,71 @@ test('backup records real sizes, skips unchanged with previous size, and restore
   assert.ok(job.items[0].bytes > 0);
   CB.onJob(null);
 });
+
+test('backup claims the job before its first await: a restore in the gap is rejected and leaves the job alone', async () => {
+  const home = tmp();
+  const state = { projects: [], accounts: [] };
+  const run = CB.backupNow({ home, state, exec, machine: 'race' }).catch((e) => e);   // no iCloud folder: fails after the claim
+  assert.equal(CB.currentJob().kind, 'backup');   // claimed synchronously
+  const rejected = assert.rejects(CB.restore({ home, machine: 'race', ids: [], baseDir: tmp(), exec, timeoutMs: 50 }), (e) => e.code === 'busy');   // starts inside the backup's pre-await gap
+  assert.equal(CB.currentJob().kind, 'backup');
+  assert.equal(CB.currentJob().running, true);   // the rejected restore did not touch the backup's job
+  await rejected;
+  await run;
+  assert.equal(CB.currentJob().running, false);
+  CB.onJob(null);
+});
+
+test('job totals: failed items leave bytesTotal; unknown upload status is not "uploaded"', async () => {
+  const s = J.createJobStore();
+  s.start('backup', [{ id: 'a', name: 'A', bytes: 100 }, { id: 'b', name: 'B', bytes: 50 }]);
+  s.update('a', { status: 'uploaded', uploadedPct: 100 });
+  s.update('b', { status: 'failed', error: 'x' });
+  s.finish({ uploading: true });
+  assert.equal(s.current().bytesTotal, 100);
+  assert.equal(s.current().bytesTotal - s.current().bytesDone, 0);
+  const s2 = J.createJobStore();
+  s2.start('backup', [{ id: 'a', name: 'A', bytes: 10 }]);
+  s2.update('a', { status: 'uploading' });
+  s2.finish({ uploading: true });
+  const at = s2.current().startedAt;
+  await new Promise((res) => { J.watchUploads(s2, at, new Map([['a', [{ path: '/x', size: 10 }]]]), { intervalMs: 5, read: async () => new Map([['/x', { state: 'unknown' }]]), onDone: res }); });
+  assert.equal(s2.current().items[0].status, 'uploading');
+  assert.notEqual(s2.current().items[0].uploadedPct, 100);
+});
+
+test('restored accounts reach "restored" so done reaches total', async () => {
+  const home = tmp();
+  const root = path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs', 'Agent Office', 'backups', 'm9');
+  w(path.join(root, 'backup.json'), JSON.stringify({ format: CB.FORMAT, machine: 'm9', at: 1, settings: {}, accounts: [{ id: 'acc1', label: 'Acc', configDir: '/x', hasConfig: true, size: 10 }], projects: [] }));
+  const src = path.join(tmp(), 'cfg');
+  w(path.join(src, 'settings.json'), '{}');
+  fs.mkdirSync(path.join(root, 'accounts'), { recursive: true });
+  require('child_process').execFileSync('/usr/bin/tar', ['-czf', path.join(root, 'accounts', 'acc1.tar.gz'), '-C', src, '.']);
+  const accountsDir = path.join(tmp(), 'accts');
+  const r = await CB.restore({ home, machine: 'm9', ids: [], baseDir: tmp(), exec, accountsDir, timeoutMs: 50 });
+  assert.equal(r.accounts.length, 1);
+  const job = CB.currentJob();
+  assert.equal(job.items.find((i) => i.id === 'account:acc1').status, 'restored');
+  assert.equal(job.done, job.total);
+  CB.onJob(null);
+});
+
+test('a vanished sessions folder clears the stored sessions size', async () => {
+  const home = tmp();
+  fs.mkdirSync(path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs'), { recursive: true });
+  const proj = path.join(tmp(), 'proj');
+  w(path.join(proj, 'a.txt'), 'hello');
+  const sess = path.join(home, '.claude', 'projects', CB.encodePath(proj));
+  w(path.join(sess, 's1.jsonl'), '{}\n');
+  const state = { projects: [{ id: 'p1', name: 'Proj', dir: proj }], accounts: [] };
+  const docPath = path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs', 'Agent Office', 'backups', 'm5', 'backup.json');
+  await CB.backupNow({ home, state, exec, machine: 'm5', readUpload: async () => new Map(), uploadPollMs: 5 });
+  assert.ok(JSON.parse(fs.readFileSync(docPath, 'utf8')).projects[0].ssize > 0);
+  fs.rmSync(sess, { recursive: true });
+  w(path.join(proj, 'b.txt'), 'changed');   // force a new project archive
+  await CB.backupNow({ home, state, exec, machine: 'm5', readUpload: async () => new Map(), uploadPollMs: 5 });
+  assert.equal(JSON.parse(fs.readFileSync(docPath, 'utf8')).projects[0].ssize, undefined);
+  CB.stopUploadWatch();
+  CB.onJob(null);
+});
