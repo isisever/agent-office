@@ -99,3 +99,27 @@ test('a retry restores only the missing projects and never touches restored ones
   assert.equal(second.summary.waiting, 0);
   assert.equal(fs.readFileSync(marker, 'utf8'), 'local edit');
 });
+
+test('dataless parsing reads the flags column only and fails safe', async () => {
+  const dir = tmp();
+  const file = path.join(dir, 'a.txt');
+  fs.writeFileSync(file, 'x');
+  if (process.platform !== 'darwin') return;
+  const line = (flags, name) => `-rw-r--r--  1 u  staff  ${flags}  2 Jan  1 00:00 ${name}\n`;
+  assert.equal(await CB.hasDataless(file, async () => ({ stdout: line('-', 'dataless.txt') })), false);   // a name is not a flag
+  assert.equal(await CB.hasDataless(file, async () => ({ stdout: line('compressed,dataless', 'a.txt') })), true);
+  assert.equal(await CB.hasDataless(file, async () => { throw new Error('ls failed'); }), true);   // unknown = pending
+});
+
+test('downloads start together and share one deadline', async () => {
+  const f = fixture(3, ['p0', 'p1', 'p2']);
+  const starts = [];
+  const t0 = Date.now();
+  const spy = async (c, a, o) => { if (c === 'brctl') starts.push(a[1]); return exec(c, a, o); };
+  const stuck = async (c, a, o) => (c === '/bin/ls' && String(a[a.length - 1]).endsWith('.tar.gz') ? { stdout: '-rw-r--r--  1 u  staff  dataless  2 Jan  1 00:00 x\n' } : spy(c, a, o));
+  if (process.platform !== 'darwin') return;
+  const r = await CB.restore({ home: f.home, machine: 'm1', ids: ['p0', 'p1', 'p2'], baseDir: tmp(), exec: stuck, timeoutMs: 600 });
+  assert.ok(Date.now() - t0 < 4000, 'three items wait on one deadline, not three');
+  assert.ok(r.results.every((x) => x.status === 'waiting-icloud'));
+  assert.ok(starts.length >= 3);
+});

@@ -372,32 +372,38 @@ test('archives are written to a .tmp file and renamed: a failing tar leaves no f
   assert.ok(fs.readFileSync(path.join(dest(s.home), 'files', 'p1.tar.gz')).equals(good), 'the previous archive survives a failed rewrite');
 });
 
-test('a corrupt archive falls back to git clone; without a remote the project fails', async () => {
+test('an expected archive that is corrupt or missing is waiting for iCloud and is never replaced by a git clone', async () => {
   const s = setup();
   const bare = path.join(tmp(), 'origin.git');
   execFileSync('git', ['clone', '-q', '--bare', s.proj, bare]);
   git(s.proj, 'remote', 'add', 'origin', bare);
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
-  fs.writeFileSync(path.join(dest(s.home), 'files', 'p1.tar.gz'), 'not a gzip archive');
+  const archive = path.join(dest(s.home), 'files', 'p1.tar.gz');
+  const good = fs.readFileSync(archive);
+  fs.writeFileSync(archive, 'not a gzip archive');   // half-synced or damaged
   const base = tmp();
   const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
-  assert.equal(r.results[0].status, 'cloned');
-  assert.ok(fs.existsSync(path.join(base, 'Alpha', 'a.txt')));
-  const doc = readDoc(s.home); doc.projects[0].git.remote = '';
-  fs.writeFileSync(path.join(dest(s.home), 'backup.json'), JSON.stringify(doc));
-  const r2 = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec });
-  assert.equal(r2.results[0].status, 'failed'); assert.match(r2.results[0].error, /corrupt/);
+  assert.equal(r.results[0].status, 'waiting-icloud');
+  assert.ok(!fs.existsSync(path.join(base, 'Alpha')), 'no clone, so a retry can still restore the real files');
+  fs.rmSync(archive);   // not arrived at all
+  const r2 = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
+  assert.equal(r2.results[0].status, 'waiting-icloud');
+  assert.deepEqual(r2.summary, { expected: 1, restored: 0, exists: 0, waiting: 1, failed: 0, manual: 0 });
+  assert.ok(!fs.existsSync(path.join(base, 'Alpha')));
+  fs.writeFileSync(archive, good);   // the archive arrives: the retry restores it, including ignored files
+  const r3 = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
+  assert.equal(r3.results[0].status, 'copied');
+  assert.ok(fs.existsSync(path.join(base, 'Alpha', '.env')));
 });
 
-test('a missing archive falls back to git clone', async () => {
+test('restore results list ids that are not in the backup, and account problems are not counted as projects', async () => {
   const s = setup();
-  const bare = path.join(tmp(), 'origin.git');
-  execFileSync('git', ['clone', '-q', '--bare', s.proj, bare]);
-  git(s.proj, 'remote', 'add', 'origin', bare);
   await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
-  fs.rmSync(path.join(dest(s.home), 'files', 'p1.tar.gz'));
-  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: tmp(), exec });
-  assert.equal(r.results[0].status, 'cloned');
+  const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1', 'ghost'], baseDir: tmp(), exec, accountsDir: tmp() });
+  assert.ok(r.results.some((x) => x.id === 'ghost' && x.status === 'failed'));
+  assert.equal(r.summary.expected, 2);
+  assert.equal(r.summary.failed, 1);
+  assert.equal(r.summary.restored, 1);
 });
 
 test('old per-file mirror backups are still restored and are replaced by an archive on the next backup', async () => {
@@ -496,7 +502,7 @@ test('a hostile archive (../ and absolute entries) is never extracted outside th
   execFileSync('/usr/bin/tar', ['-czPf', path.join(dest(s.home), 'files', 'p1.tar.gz'), '-C', src, '-s', '|^a.txt$|../escaped.txt|', '-s', `|^b.txt$|${outside}|`, 'a.txt', 'b.txt']);
   const root = tmp(), base = path.join(root, 'base'); fs.mkdirSync(base);
   const r = await CB.restore({ home: s.home, machine: 'm1', ids: ['p1'], baseDir: base, exec });
-  assert.equal(r.results[0].status, 'failed');
+  assert.notEqual(r.results[0].status, 'copied');   // never restored; an unreadable expected archive waits rather than cloning
   assert.ok(!fs.existsSync(path.join(root, 'escaped.txt')) && !fs.existsSync(outside) && !fs.existsSync(path.join(base, 'Alpha')));
 });
 
