@@ -1,0 +1,65 @@
+{
+  "version": "1.2.25",
+  "items": [
+    {
+      "id": "sync-honesty",
+      "experience": "both",
+      "title": {
+        "en": "Honest backup status",
+        "tr": "Dürüst yedekleme durumu"
+      },
+      "body": {
+        "en": "Backups now say whether the cloud folder has really received your files, and no longer claim iCloud Drive is off when it is on.",
+        "tr": "Yedekler artık bulut klasörünün dosyaları gerçekten alıp almadığını söylüyor ve iCloud Drive açıkken kapalı demiyor."
+      }
+    },
+    {
+      "id": "restore-dialog",
+      "experience": "both",
+      "title": {
+        "en": "A clearer restore dialog",
+        "tr": "Daha anlaşılır geri yükleme penceresi"
+      },
+      "body": {
+        "en": "Restore shows a vertical list with sizes, everything preselected, and Select all / none. It runs in the background and can be cancelled.",
+        "tr": "Geri yükleme dikey bir liste, boyutlar, hepsi seçili hâlde ve Tümünü seç / hiçbiri ile geliyor. Arka planda çalışıyor ve iptal edilebiliyor."
+      }
+    },
+    {
+      "id": "google-drive-backup",
+      "experience": "both",
+      "title": {
+        "en": "Google Drive as a backup location",
+        "tr": "Yedek konumu olarak Google Drive"
+      },
+      "body": {
+        "en": "Choose Google Drive next to iCloud in the backup settings.",
+        "tr": "Yedekleme ayarlarında iCloud'un yanında Google Drive'ı seçebilirsiniz."
+      }
+    },
+    {
+      "id": "change-folder-everywhere",
+      "experience": "both",
+      "title": {
+        "en": "Change a project's folder anywhere",
+        "tr": "Proje klasörünü her yerden değiştirin"
+      },
+      "body": {
+        "en": "\"Change folder…\" is in the Studio right-click menu, the terminal sidebar menu and Settings → Projects, and the missing-folder warning links to it.",
+        "tr": "\"Klasörü değiştir…\" Studio sağ tık menüsünde, terminal kenar çubuğu menüsünde ve Ayarlar → Projeler'de; eksik klasör uyarısı da buna bağlanıyor."
+      }
+    },
+    {
+      "id": "composer-grows",
+      "experience": "both",
+      "title": {
+        "en": "A taller Studio composer",
+        "tr": "Daha uzayan Studio mesaj kutusu"
+      },
+      "body": {
+        "en": "The message box grows up to 10 lines as you type.",
+        "tr": "Mesaj kutusu yazdıkça 10 satıra kadar uzuyor."
+      }
+    }
+  ]
+}

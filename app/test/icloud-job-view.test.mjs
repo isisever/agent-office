@@ -47,7 +47,7 @@ test('uploadText and summaryText show iCloud file counts after a backup', () => 
 
 test('problemSummary names the problem projects and counts them', () => {
   const s = problemSummary({ items: items.slice(0, 5) }, t);
-  assert.equal(s, '2 with problems: DLP (folder missing); Echo (waiting for iCloud)');
+  assert.equal(s, '2 with problems: DLP (folder missing); Echo (waiting for download)');
 });
 
 test('problemSummary shortens long lists and is empty without problems', () => {

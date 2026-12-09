@@ -14,5 +14,5 @@ test('the backup summary says "19 backed up, 1 failed" and "waiting for iCloud u
   const base = { kind: 'backup', running: false, phase: 'finished', done: 19, failed: 1, pendingUpload: 0, total: 20 };
   assert.equal(summaryText(base, t), '19 backed up, 1 failed');
   assert.equal(summaryText({ ...base, phase: 'uploading', pendingUpload: 2 }, t), '19 backed up, 1 failed, waiting for iCloud upload');
-  assert.equal(summaryText({ kind: 'restore', running: false, done: 7, waiting: 13, failed: 0, total: 20 }, t), 'Restored 7 of 20, 13 still downloading from iCloud');
+  assert.equal(summaryText({ kind: 'restore', running: false, done: 7, waiting: 13, failed: 0, total: 20 }, t), 'Restored 7 of 20, 13 still downloading from the cloud folder');
 });
