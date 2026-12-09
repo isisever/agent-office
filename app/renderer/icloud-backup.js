@@ -10,6 +10,7 @@ export function icloudSection({ h, t, api, modal }) {
   const where = h('div', { class: 'sb-hint ic-where' });
   const chooseBtn = h('button', { class: 'sb-btn', onclick: async () => { const r = await api.chooseFolder?.(); if (r?.ok) await refresh(); } }, t('icloud.chooseFolder'));
   const defaultBtn = h('button', { class: 'sb-btn', onclick: async () => { await api.set({ folder: '' }); await refresh(); } }, t('icloud.useDefault'));
+  const localBtn = h('button', { class: 'sb-btn', onclick: async () => { const r = await api.useLocal?.(); if (r?.ok) await refresh(); } }, t('icloud.useLocal'));
   const jobBox = h('div', { class: 'ic-job' });
   /** Renders the job (live item list with sizes, status and a bar per item, plus totals) and keeps the buttons in step with it. */
   const showJob = (job) => {
@@ -31,8 +32,9 @@ export function icloudSection({ h, t, api, modal }) {
     if (!s?.ok) return;
     auto.checked = s.auto;
     status.textContent = t('icloud.last', { time: when(s.last) });
-    where.textContent = s.location?.root ? t('icloud.backingUpTo', { path: s.location.root }) : (s.location?.error || '');
+    where.textContent = s.location?.root ? t('icloud.backingUpTo', { path: s.location.root }) : (s.location?.code === 'icloud-off' ? t('icloud.off') : (s.location?.error || ''));
     defaultBtn.hidden = !s.folder;
+    localBtn.hidden = s.location?.kind !== 'unavailable';
   }).catch(() => {});
   const backupBtn = h('button', { class: 'sb-btn', onclick: async () => {
     backupBtn.disabled = true; status.textContent = t('icloud.working');
@@ -81,7 +83,7 @@ export function icloudSection({ h, t, api, modal }) {
   return h('div', { class: 'ic-section', 'data-settings-section': 'icloud' },
     h('div', { class: 'ic-actions' }, backupBtn, restoreBtn, status),
     where,
-    h('div', { class: 'ic-actions' }, chooseBtn, defaultBtn),
+    h('div', { class: 'ic-actions' }, chooseBtn, localBtn, defaultBtn),
     jobBox,
     h('label', { class: 'sb-check ic-auto' }, auto, h('span', {}, t('icloud.auto'))),
     h('div', { class: 'sb-hint' }, t('icloud.signIn')));

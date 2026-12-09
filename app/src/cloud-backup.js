@@ -66,23 +66,27 @@ const writableDir = (d) => { try { return fs.statSync(d).isDirectory() && (fs.ac
 /** True when iCloud Drive's folder exists and can be read and written (not signed out or blocked). */
 const icloudUsable = (home) => writableDir(cloudRoot(home));
 
+/** The local backup folder offered by "Use a local folder". Only ever used when the user picks it (saved as the chosen folder). */
+const localDefaultFolder = (home = os.homedir()) => path.join(home, 'Documents', LOCAL_DEFAULT);
+
 /**
- * Where backups live. Order: the folder the user chose, else iCloud Drive when it is usable, else ~/Documents/Agent Office Backups.
+ * Where backups live. Order: the folder the user chose, else iCloud Drive when it is usable. With no chosen folder and iCloud
+ * Drive unusable this throws `icloud-off`: it never falls back to a local folder on its own (the user picks one deliberately).
  * A chosen folder that cannot be used is an error (never a silent switch to another place). The root holds one folder per machine.
- * @param {{ home?: string, folder?: string }} [o] @returns {{ root: string, kind: 'chosen'|'icloud'|'local', icloud: boolean }}
+ * `create: false` only reads: the chosen folder is not created (used when showing the location).
+ * @param {{ home?: string, folder?: string, create?: boolean }} [o] @returns {{ root: string, kind: 'chosen'|'icloud', icloud: boolean }}
  */
-function resolveBackupRoot({ home = os.homedir(), folder = '' } = {}) {
+function resolveBackupRoot({ home = os.homedir(), folder = '', create = true } = {}) {
   if (folder) {
     const root = path.resolve(folder);
-    try { fs.mkdirSync(root, { recursive: true }); } catch {}
-    if (!writableDir(root)) throw new BackupError('folder-unavailable', `The backup folder is not available or not writable: ${root}`);
+    if (create) {
+      try { fs.mkdirSync(root, { recursive: true }); } catch {}
+      if (!writableDir(root)) throw new BackupError('folder-unavailable', `The backup folder is not available or not writable: ${root}`);
+    }
     return { root, kind: 'chosen', icloud: inICloud(root, home) };
   }
   if (icloudUsable(home)) return { root: backupsRoot(home), kind: 'icloud', icloud: true };
-  const root = path.join(home, 'Documents', LOCAL_DEFAULT);
-  try { fs.mkdirSync(root, { recursive: true }); } catch {}
-  if (!writableDir(root)) throw new BackupError('folder-unavailable', `The backup folder is not available or not writable: ${root}`);
-  return { root, kind: 'local', icloud: false };
+  throw new BackupError('icloud-off', 'iCloud Drive is not available. Turn on iCloud Drive in System Settings, or choose a backup folder.');
 }
 
 /**
@@ -163,6 +167,11 @@ const TAR = '/usr/bin/tar';
 const TAR_ENV = { ...process.env, COPYFILE_DISABLE: '1', LC_ALL: 'C' };   // no AppleDouble ._ files in archives; the C locale keeps `tar -tv` dates in one parseable form
 /** Skip rule for project folders: regenerable directories anywhere (never inside .git, which is archived whole). */
 const skipProject = (_rel, name, isDir) => isDir && EXCLUDE_DIRS.includes(name);
+/** Like skipProject, and also leaves out the backup root when it lies inside the project (a backup must never archive itself). */
+const skipProjectExcept = (projectDir, backupRoot) => {
+  const root = path.resolve(backupRoot);
+  return (rel, name, isDir) => skipProject(rel, name, isDir) || (isDir && path.join(path.resolve(projectDir), rel) === root);
+};
 /** Skip rule for account config dirs: logins, token files, rotating backups and the per-project transcripts. */
 const skipAccount = (rel, name) => name === '.credentials.json' || name.startsWith('.claude.json') || name.includes('token') || rel === 'projects' || rel === 'backups';
 
@@ -349,6 +358,7 @@ function backupNow(o) {
 /** @param {{ home?: string, state: any, exec?: any, machine?: string, now?: () => number, onProgress?: any, timeoutMs?: number, folder?: string, statfs?: (p: string) => any }} o */
 async function runBackup({ home = os.homedir(), state, exec = defaultExec, machine = machineName(), now = Date.now, onProgress = undefined, timeoutMs = undefined, folder = '', statfs = undefined }) {
   const loc = resolveBackupRoot({ home, folder });
+  jobs.setLocation({ icloud: loc.icloud });
   const dir = path.join(loc.root, machine);
   fs.mkdirSync(dir, { recursive: true });
   for (const sub of ['', 'files', 'sessions', 'accounts']) {   // stale temp files of an interrupted run
@@ -398,7 +408,7 @@ async function runBackup({ home = os.homedir(), state, exec = defaultExec, machi
     Object.assign(d, old ? { hasFiles: old.hasFiles === true, complete: old.complete === true, ...(old.fp ? { fp: old.fp } : {}), ...(old.sfp ? { sfp: old.sfp } : {}), ...(old.sessions ? { sessions: old.sessions } : {}), ...(old.fsize ? { fsize: old.fsize } : {}), ...(old.ssize ? { ssize: old.ssize } : {}) } : { hasFiles: false, complete: false });
     if (at0 >= 0) entries[at0] = d; else entries.push(d);
     try {
-      const tree = await walkTree(p.dir, skipProject);
+      const tree = await walkTree(p.dir, skipProjectExcept(p.dir, loc.root));
       const head = await git(exec, p.dir, ['rev-parse', 'HEAD']);
       const status = await git(exec, p.dir, ['status', '--porcelain']);
       const fp = crypto.createHash('sha1').update(`${head}\n${status}\n${tree.newest}\n${tree.newestC}\n${tree.count}`).digest('hex');
@@ -506,6 +516,7 @@ function restoreSummary(results, expected) {
  */
 async function runRestore({ folder = '', home = os.homedir(), machine, ids, baseDir, exec = defaultExec, existingDirs = [], existingAccounts = [], pendingSessions = [], accountsDir = path.join(home, '.agent-office-accounts'), newId = () => `p-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, onProgress, timeoutMs }) {
   const loc = resolveBackupRoot({ home, folder });
+  jobs.setLocation({ icloud: loc.icloud });
   const dir = path.join(loc.root, machine);
   cancelRequested = false;
   const deadline = Date.now() + (timeoutMs ?? RESTORE_DEADLINE_MS);   // one deadline for the whole restore, not one wait per item
@@ -678,4 +689,4 @@ function settleSessions(projects, results, pending) {
   return { projects: list, pending: next };
 }
 
-module.exports = { resolveBackupRoot, checkDiskSpace, inICloud, stopUploadWatch: () => { stopWatch(); stopWatch = () => {}; }, currentJob: () => jobs.current(), onJob, settleSessions, verifyArchive, restoreSummary, cancelWait, hasDataless, ensureDownloaded, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };
+module.exports = { resolveBackupRoot, localDefaultFolder, checkDiskSpace, inICloud, stopUploadWatch: () => { stopWatch(); stopWatch = () => {}; }, currentJob: () => jobs.current(), onJob, settleSessions, verifyArchive, restoreSummary, cancelWait, hasDataless, ensureDownloaded, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };

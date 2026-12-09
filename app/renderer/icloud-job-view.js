@@ -54,6 +54,7 @@ export function summaryText(job, t) {
 export function uploadText(job, t) {
   const u = job && job.upload;
   if (!u || !(u.total > 0) || u.uploaded >= u.total) return '';
+  if (u.ended) return t('icloud.upEnded', { done: u.uploaded, total: u.total });
   return t('icloud.upSync', { done: u.uploaded, total: u.total });
 }
 
@@ -63,7 +64,7 @@ export const chipVisible = (job) => !!job && (job.running || job.phase === 'uplo
 /** "iCloud ↑ 40%" for backups, "iCloud ↓ 3/10" for restores. @param {any} job @param {(k: string, v?: any) => string} t */
 export function chipText(job, t) {
   if (job.kind === 'restore') return t('icloud.chipDown', { done: job.done, total: job.total });
-  if (job.upload && job.upload.total > 0) return t('icloud.chipUpCount', { done: job.upload.uploaded, total: job.upload.total });
+  if (job.upload && job.upload.total > 0 && !job.upload.ended) return t('icloud.chipUpCount', { done: job.upload.uploaded, total: job.upload.total });
   const pct = job.bytesTotal > 0 ? Math.min(100, Math.floor((job.bytesDone * 100) / job.bytesTotal)) : 0;
   return t('icloud.chipUp', { pct });
 }
@@ -72,7 +73,7 @@ export function chipText(job, t) {
 export const STALL_MS = 5 * 60 * 1000;
 
 /** True when no file changed upload state for a long time (file counts, not a percentage). @param {any} job */
-export const uploadStalled = (job) => !!(job && job.upload && job.upload.uploaded < job.upload.total && (job.upload.stalledMs || 0) >= STALL_MS);
+export const uploadStalled = (job) => !!(job && job.upload && job.upload.uploaded < job.upload.total && !job.upload.ended && (job.upload.stalledMs || 0) >= STALL_MS);
 
 /** @param {any} it */
 export const isProblem = (it) => it.status === 'failed' || it.status === 'waiting-icloud';   // a slow iCloud upload never makes an item a problem; the job-level stall hint covers it
@@ -88,14 +89,14 @@ function rank(it) {
 export const orderItems = (items) => items.map((it, i) => ({ it, i })).sort((a, b) => rank(a.it) - rank(b.it) || a.i - b.i).map((x) => x.it);
 
 /** A plain-language reason and next step for a problem item, or '' when it is not one. @param {any} it @param {(k: string, v?: any) => string} t */
-export function itemAdvice(it, t) {
+export function itemAdvice(it, t, job) {
   if (it.status === 'failed') {
     const e = String(it.error || '');
     if (/folder missing|ENOENT|no such/i.test(e)) return t('icloud.adviceMissing');
     if (/ENOSPC|space|quota/i.test(e)) return t('icloud.adviceSpace');
     return t('icloud.adviceFailed', { error: e || '?' });
   }
-  if (it.status === 'waiting-icloud') return t('icloud.adviceWaitingDownload');
+  if (it.status === 'waiting-icloud') return job && job.icloud === false ? t('icloud.adviceMissingArchive') : t('icloud.adviceWaitingDownload');
   return '';
 }
 
@@ -150,7 +151,7 @@ export function updateJobView(v, job, { h, t }) {
     let r = v.rows.get(it.id);
     if (!r) { r = buildRow(h); v.rows.set(it.id, r); }
     const pct = itemPct(it);
-    const advice = itemAdvice(it, t);
+    const advice = itemAdvice(it, t, job);
     r.el.className = `ic-item ic-${it.status}${isProblem(it) ? ' ic-problem' : ''}`;
     r.el.title = it.error || it.detail || '';
     r.name.textContent = it.name;

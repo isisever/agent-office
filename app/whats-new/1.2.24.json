@@ -33,8 +33,8 @@
         "tr": "Yedek yazılınca biter, iCloud olmadan da çalışır"
       },
       "body": {
-        "en": "A backup now counts as done as soon as it is written and checked on your Mac; iCloud's upload is shown separately as a file count and never blocks the next backup. Backups also work without iCloud: pick a folder in Settings, or the app falls back to Documents/Agent Office Backups. It warns before packing when the disk is too full.",
-        "tr": "Yedek artık Mac'inize yazılıp doğrulanır doğrulanmaz tamamlanmış sayılır; iCloud yüklemesi ayrıca dosya sayısı olarak gösterilir ve sonraki yedeği engellemez. Yedekleme iCloud olmadan da çalışır: Ayarlar'dan bir klasör seçin, yoksa uygulama Documents/Agent Office Backups'a düşer. Disk çok doluysa paketlemeden önce uyarır."
+        "en": "A backup now counts as done as soon as it is written and checked on your Mac; iCloud's upload is shown separately as a file count and never blocks the next backup. Backups also work without iCloud: choose a folder in Settings when iCloud Drive is off. It warns before packing when the disk is too full.",
+        "tr": "Yedek artık Mac'inize yazılıp doğrulanır doğrulanmaz tamamlanmış sayılır; iCloud yüklemesi ayrıca dosya sayısı olarak gösterilir ve sonraki yedeği engellemez. Yedekleme iCloud olmadan da çalışır: iCloud Drive kapalıysa Ayarlar'dan bir klasör seçin. Disk çok doluysa paketlemeden önce uyarır."
       }
     },
     {

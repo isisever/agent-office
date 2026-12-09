@@ -207,3 +207,17 @@ test('a vanished sessions folder clears the stored sessions size', async () => {
   CB.stopUploadWatch();
   CB.onJob(null);
 });
+
+test('upload watch giving up ends the upload: counts stay, ended is set and the job settles', async () => {
+  const s = J.createJobStore();
+  s.start('backup', [{ id: 'p', name: 'P', bytes: 300 }]);
+  s.update('p', { status: 'backed-up' });
+  s.finish({ uploading: true });
+  const at = s.current().startedAt;
+  const files = new Map([['p', [{ path: '/f1', size: 100 }, { path: '/f2', size: 200 }]]]);
+  const rounds = [new Map([['/f1', { state: 'uploaded' }], ['/f2', { state: 'uploading' }]]), new Map()];
+  await new Promise((resolve) => J.watchUploads(s, at, files, { intervalMs: 5, read: async () => rounds.shift() || new Map(), onDone: resolve }));
+  const u = s.current().upload;
+  assert.equal(u.ended, true); assert.equal(u.uploaded, 1); assert.equal(u.total, 2); assert.equal(u.stalledMs, 0);
+  assert.equal(s.current().phase, 'finished');
+});

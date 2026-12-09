@@ -7,7 +7,7 @@ const { execFile } = require('child_process');
 
 /** @typedef {'waiting'|'packing'|'skipped-unchanged'|'backed-up'|'uploading'|'uploaded'|'downloading'|'extracting'|'restored'|'waiting-icloud'|'failed'} ItemStatus */
 /** @typedef {{ id: string, name: string, status: ItemStatus, bytes: number, uploadedPct?: number, stalledMs?: number, downloadedPct?: number, error?: string, detail?: string }} JobItem */
-/** @typedef {{ kind: 'backup'|'restore', startedAt: number, running: boolean, phase: 'running'|'uploading'|'finished', items: JobItem[], done: number, failed: number, waiting: number, pendingUpload: number, upload?: { total: number, uploaded: number, stalledMs: number }, total: number, bytesTotal: number, bytesDone: number, error?: string }} Job */
+/** @typedef {{ kind: 'backup'|'restore', startedAt: number, running: boolean, phase: 'running'|'uploading'|'finished', items: JobItem[], done: number, failed: number, waiting: number, pendingUpload: number, upload?: { total: number, uploaded: number, stalledMs: number, ended?: boolean }, icloud?: boolean, total: number, bytesTotal: number, bytesDone: number, error?: string }} Job */
 
 /** Items that really finished. A failed item is never counted as done. */
 // 'backed-up' = the archive is written and checked locally: that is a finished backup, whatever iCloud does later.
@@ -76,6 +76,10 @@ function createJobStore({ emit = () => {}, now = Date.now } = {}) {
     },
     /** Sets the iCloud upload counts (files, not bytes) of the finished backup. @param {{ total: number, uploaded: number, stalledMs: number } | null} u */
     setUpload(u) { if (job) { if (u) job.upload = u; else delete job.upload; push(); } },
+    /** Records whether the backup location is inside iCloud Drive (the UI words advice differently otherwise). @param {{ icloud: boolean }} l */
+    setLocation(l) { if (job) { job.icloud = l.icloud === true; push(); } },
+    /** Marks the upload counts as no longer followed (the watch gave up); the counts stay as the last known state. */
+    endUpload() { if (job && job.upload && job.upload.uploaded < job.upload.total) { job.upload = { ...job.upload, stalledMs: 0, ended: true }; push(); } else if (job && job.upload) { delete job.upload; push(); } },
     /** Ends the upload watch. */
     settle() { if (job && job.phase === 'uploading') { job.phase = 'finished'; push(); } },
     /** True when this is still the job that started at `startedAt` (a watcher must stop when a newer job began). @param {number} startedAt */
@@ -152,7 +156,7 @@ function watchUploads(store, startedAt, files, { intervalMs = 5000, maxMs = 6 * 
       for (const [id, list] of files) if (list.every((f) => (st.get(f.path) || {}).state === 'uploaded')) store.update(id, { status: 'uploaded', uploadedPct: 100 });
       if (sum.uploaded >= sum.total) { store.settle(); onDone(); return; }
     }
-    if (!st.size || Date.now() - t0 > maxMs) { store.settle(); onDone(); return; }
+    if (!st.size || Date.now() - t0 > maxMs) { store.endUpload(); store.settle(); onDone(); return; }   // gave up (unreadable or too long): the last counts are no longer live
     timer = setTimeout(tick, intervalMs);
     timer.unref?.();
   };

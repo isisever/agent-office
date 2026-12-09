@@ -133,11 +133,9 @@ test('scrub removes real secrets only; env, mcp, auth and key settings survive',
   assert.deepEqual(o, { env: { A: 1 }, mcp: { x: 1 }, auth: 'sso', key: 'k', keybinding: 'x', nested: { ok: 1 } });
 });
 
-test('resolveBackupRoot: chosen folder, then usable iCloud Drive, then ~/Documents/Agent Office Backups', () => {
+test('resolveBackupRoot: chosen folder, then usable iCloud Drive, else icloud-off', () => {
   const home = tmp();
-  const local = CB.resolveBackupRoot({ home });
-  assert.deepEqual([local.kind, local.icloud, local.root], ['local', false, path.join(home, 'Documents', 'Agent Office Backups')]);
-  assert.ok(fs.statSync(local.root).isDirectory());
+  assert.throws(() => CB.resolveBackupRoot({ home }), (e) => e.code === 'icloud-off');   // no silent local fallback
   cloud(home);
   const ic = CB.resolveBackupRoot({ home });
   assert.deepEqual([ic.kind, ic.icloud], ['icloud', true]);
@@ -155,14 +153,15 @@ test('resolveBackupRoot: an unusable chosen folder is folder-unavailable, never 
   assert.throws(() => CB.resolveBackupRoot({ home, folder: path.join(file, 'sub') }), (e) => e.code === 'folder-unavailable');
 });
 
-test('without iCloud Drive, backups and listing use the local default folder', async () => {
+test('without iCloud Drive, an explicitly chosen local folder works for backups and listing', async () => {
   const home = tmp();
-  assert.deepEqual(await CB.listBackups({ home, exec }), []);
+  const folder = CB.localDefaultFolder(home);
+  assert.deepEqual(await CB.listBackups({ home, folder, exec }), []);
   const proj = path.join(tmp(), 'proj'); w(path.join(proj, 'a.txt'), 'hello');
   const state = { projects: [{ id: 'p1', name: 'Proj', dir: proj }], accounts: [] };
-  await CB.backupNow({ home, state, exec, machine: 'm1' });
-  assert.ok(fs.existsSync(path.join(home, 'Documents', 'Agent Office Backups')));
-  const l = await CB.listBackups({ home, exec });
+  await CB.backupNow({ home, folder, state, exec, machine: 'm1' });
+  assert.ok(fs.existsSync(folder));
+  const l = await CB.listBackups({ home, folder, exec });
   assert.equal(l.length, 1);
   const job = CB.currentJob();
   assert.equal(job.items[0].status, 'backed-up');   // done on the local write
@@ -657,4 +656,31 @@ test('verifyArchive rejects a symlink whose target hides an escape behind a seco
   const out = path.join(tmp(), 'arrow.tar.gz');
   execFileSync('/usr/bin/tar', ['-czf', out, '-C', src, '.']);
   assert.equal(await CB.verifyArchive(out), false);
+});
+
+test('no chosen folder and iCloud Drive off: backup root, backup and list all report icloud-off', async () => {
+  const home = tmp();   // no iCloud folder under this home
+  assert.throws(() => CB.resolveBackupRoot({ home }), (e) => e.code === 'icloud-off');
+  await assert.rejects(CB.listBackups({ home, exec }), (e) => e.code === 'icloud-off');
+  await assert.rejects(CB.backupNow({ home, state: { accounts: [], projects: [] }, exec, machine: 'm1' }), (e) => e.code === 'icloud-off');
+  assert.ok(!fs.existsSync(path.join(home, 'Documents')), 'nothing was created as a fallback');
+  assert.equal(CB.localDefaultFolder(home), path.join(home, 'Documents', 'Agent Office Backups'));
+});
+
+test('create:false reads a chosen folder without creating it', () => {
+  const home = tmp(); const folder = path.join(home, 'nope');
+  assert.equal(CB.resolveBackupRoot({ home, folder, create: false }).kind, 'chosen');
+  assert.ok(!fs.existsSync(folder));
+});
+
+test('a backup folder inside the project is not archived into the project archive', async () => {
+  const s = setup();
+  const folder = path.join(s.proj, 'my-backups');
+  fs.mkdirSync(folder);
+  const r = await CB.backupNow({ home: s.home, folder, state: s.state, exec, machine: 'm1' });
+  assert.deepEqual(r.problems, []);
+  const out = tmp();
+  execFileSync('/usr/bin/tar', ['-xzf', path.join(folder, 'm1', 'files', 'p1.tar.gz'), '-C', out]);
+  assert.ok(fs.existsSync(path.join(out, 'a.txt')));
+  assert.ok(!fs.existsSync(path.join(out, 'my-backups')), 'the backup root is left out of its own archive');
 });

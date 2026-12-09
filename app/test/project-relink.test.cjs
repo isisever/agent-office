@@ -26,12 +26,12 @@ test('relinkProject changes only the dir', () => {
   assert.strictEqual(next.projects[1], state.projects[1]);
   assert.strictEqual(R.relinkProject(state, 'nope', '/x'), state);
 });
-test('historyCopies maps encoded folders and skips existing targets', () => {
+test('historyCopies maps encoded folders and keeps existing targets (merge)', () => {
   const seen = new Set(['/c/projects/-w-PII']);
   const exists = (p) => seen.has(p);
   assert.deepStrictEqual(R.historyCopies(['/c'], '/w/PII', '/w/DLP', exists), [{ from: '/c/projects/-w-PII', to: '/c/projects/-w-DLP' }]);
   seen.add('/c/projects/-w-DLP');
-  assert.deepStrictEqual(R.historyCopies(['/c'], '/w/PII', '/w/DLP', exists), []);
+  assert.deepStrictEqual(R.historyCopies(['/c'], '/w/PII', '/w/DLP', exists), [{ from: '/c/projects/-w-PII', to: '/c/projects/-w-DLP' }]);
   assert.deepStrictEqual(R.historyCopies(['/c'], '/w/PII', '/w/PII', exists), []);
 });
 test('copyHistory copies without deleting the old folder', () => {
@@ -44,4 +44,21 @@ test('copyHistory copies without deleting the old folder', () => {
   assert.strictEqual(fs.readFileSync(path.join(to, 's.jsonl'), 'utf8'), 'x');
   assert.ok(fs.existsSync(path.join(from, 's.jsonl')));
   fs.rmSync(root, { recursive: true, force: true });
+});
+test('history is merged into an existing target without overwriting its files', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relink-'));
+  const from = path.join(root, 'projects', '-w-PII'), to = path.join(root, 'projects', '-w-DLP');
+  fs.mkdirSync(from, { recursive: true }); fs.mkdirSync(to, { recursive: true });
+  fs.writeFileSync(path.join(from, 's1.jsonl'), 'old'); fs.writeFileSync(path.join(from, 'shared.jsonl'), 'from');
+  fs.writeFileSync(path.join(to, 'shared.jsonl'), 'keep');
+  assert.strictEqual(R.copyHistory(R.historyCopies([root], '/w/PII', '/w/DLP')), 1);
+  assert.strictEqual(fs.readFileSync(path.join(to, 's1.jsonl'), 'utf8'), 'old');
+  assert.strictEqual(fs.readFileSync(path.join(to, 'shared.jsonl'), 'utf8'), 'keep');
+  assert.ok(fs.existsSync(path.join(from, 's1.jsonl')));
+});
+test('hasRunningTerminal matches the main tab and extra tabs of that project only', () => {
+  assert.strictEqual(R.hasRunningTerminal(['a'], 'a'), true);
+  assert.strictEqual(R.hasRunningTerminal(['b', 'a:2'], 'a'), true);
+  assert.strictEqual(R.hasRunningTerminal(['ab', 'b:1'], 'a'), false);
+  assert.strictEqual(R.hasRunningTerminal([], 'a'), false);
 });

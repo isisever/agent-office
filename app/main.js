@@ -7101,6 +7101,7 @@ ipcMain.handle('projects:rename', (_e, id, name) => {
 ipcMain.handle('projects:relink', async (_e, id) => {
   const p = P.findProject(state, String(id));
   if (!p) return { ok: false, error: 'invalid' };
+  if (PRL.hasRunningTerminal(terms.keys(), p.id)) return { ok: false, error: 'running' };
   const dir = await pickFolder();
   if (!dir) return { ok: false, canceled: true };
   const v = PRL.validateNewDir(state, p.id, dir);
@@ -8885,13 +8886,20 @@ async function cloudBackupRun() {
   return { ok: true, at: r.at, projects: r.projects, problems: r.problems };
 }
 ipcMain.handle('icloud:job', (e) => (fromWin(e) ? { ok: true, job: CLOUD_BACKUP.currentJob() } : { ok: false }));
-const cloudLocation = () => { try { const l = CLOUD_BACKUP.resolveBackupRoot({ home: app.getPath('home'), folder: cloudBackupCfg().folder }); return { root: l.root, kind: l.kind }; } catch (e) { return { root: '', kind: 'unavailable', error: String((e && e.message) || e) }; } };
+const cloudLocation = () => { try { const l = CLOUD_BACKUP.resolveBackupRoot({ home: app.getPath('home'), folder: cloudBackupCfg().folder, create: false }); return { root: l.root, kind: l.kind }; } catch (e) { return { root: '', kind: 'unavailable', code: (e && e.code) || 'failed', error: String((e && e.message) || e) }; } };
 ipcMain.handle('icloud:status', (e) => (fromWin(e) ? { ok: true, ...cloudBackupCfg(), location: cloudLocation() } : { ok: false }));
 ipcMain.handle('icloud:chooseFolder', async (e) => {
   if (!fromWin(e)) return { ok: false };
   const pick = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: cloudBackupCfg().folder || app.getPath('documents') });
   if (pick.canceled || !pick.filePaths[0]) return { ok: false, code: 'cancelled' };
   cloudBackupSave({ folder: pick.filePaths[0] });
+  return { ok: true, ...cloudBackupCfg(), location: cloudLocation() };
+});
+ipcMain.handle('icloud:useLocal', (e) => {   // explicit choice: back up to the local default folder instead of iCloud
+  if (!fromWin(e)) return { ok: false };
+  const dir = CLOUD_BACKUP.localDefaultFolder(app.getPath('home'));
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (err) { return { ok: false, code: 'failed', error: String((err && err.message) || err) }; }
+  cloudBackupSave({ folder: dir });
   return { ok: true, ...cloudBackupCfg(), location: cloudLocation() };
 });
 ipcMain.handle('icloud:set', (e, patch) => {

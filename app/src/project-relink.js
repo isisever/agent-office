@@ -28,16 +28,22 @@ function relinkProject(state, id, dir) {
   return { ...state, projects: state.projects.map((p) => (p.id === id ? { ...p, dir } : p)) };
 }
 
-/** Claude Code history folders to copy: [{ from, to }] for each config root; empty when a slug is unusable, equal, or `to` already exists. */
+/** Claude Code history folders to copy: [{ from, to }] for each config root; empty when a slug is unusable or equal; an existing `to` is merged into without overwriting. */
 function historyCopies(roots, oldDir, newDir, exists = fs.existsSync) {
   const a = memorySlug(oldDir), b = memorySlug(newDir);
   if (!a || !b || a === b) return [];
   const out = [];
   for (const root of roots) {
     const from = path.join(root, 'projects', a), to = path.join(root, 'projects', b);
-    if (exists(from) && !exists(to)) out.push({ from, to });
+    if (exists(from)) out.push({ from, to });
   }
   return out;
+}
+
+/** True when a terminal of the project (main tab `id` or an extra tab `id:n`) is running. @param {Iterable<string>} termIds */
+function hasRunningTerminal(termIds, id) {
+  for (const k of termIds) if (k === id || String(k).startsWith(`${id}:`)) return true;
+  return false;
 }
 
 /** Runs the copies (recursive, never overwriting, never deleting). Returns the number of folders copied. */
@@ -49,4 +55,4 @@ function copyHistory(copies) {
   return n;
 }
 
-module.exports = { validateNewDir, relinkProject, historyCopies, copyHistory };
+module.exports = { hasRunningTerminal, validateNewDir, relinkProject, historyCopies, copyHistory };
