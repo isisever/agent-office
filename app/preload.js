@@ -293,6 +293,8 @@ contextBridge.exposeInMainWorld('agentOffice', {
     onProgress: (cb) => { ipcRenderer.on('icloud:progress', (_e, ev) => cb(ev)); },   // { phase: 'downloading' } | { phase: 'project', i, n, name }
     job: () => ipcRenderer.invoke('icloud:job'),                   // { ok, job } — job is null or { kind, startedAt, running, phase, items: [{ id, name, status, bytes, uploadedPct?, error? }], done, total, bytesTotal, bytesDone }
     onJob: (cb) => { ipcRenderer.on('icloud:job', (_e, job) => cb(job)); },   // pushed on every job update
+    cancel: () => ipcRenderer.invoke('icloud:cancel'),             // stops waiting for iCloud downloads of the running restore
+    onRestoreDone: (cb) => { ipcRenderer.on('icloud:restoreDone', (_e, r) => cb(r)); },   // { ok, results, summary } | { ok: false, code, error }
     restore: (machine, ids) => ipcRenderer.invoke('icloud:restore', machine, ids),   // asks for a base folder; { ok, results }
   },
   prefs: {

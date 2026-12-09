@@ -8885,22 +8885,23 @@ async function cloudBackupRun() {
   cloudBackupSave({ last: r.at });
   return { ok: true, at: r.at, projects: r.projects, problems: r.problems };
 }
+ipcMain.handle('icloud:cancel', (e) => { if (!fromWin(e)) return { ok: false }; CLOUD_BACKUP.cancelWait(); return { ok: true }; });
 ipcMain.handle('icloud:job', (e) => (fromWin(e) ? { ok: true, job: CLOUD_BACKUP.currentJob() } : { ok: false }));
-const cloudLocation = () => { try { const l = CLOUD_BACKUP.resolveBackupRoot({ home: app.getPath('home'), folder: cloudBackupCfg().folder, create: false }); return { root: l.root, kind: l.kind }; } catch (e) { return { root: '', kind: 'unavailable', code: (e && e.code) || 'failed', error: String((e && e.message) || e) }; } };
-ipcMain.handle('icloud:status', (e) => (fromWin(e) ? { ok: true, ...cloudBackupCfg(), location: cloudLocation() } : { ok: false }));
+const cloudLocation = async () => { try { const l = await CLOUD_BACKUP.resolveBackupRootAsync({ home: app.getPath('home'), folder: cloudBackupCfg().folder, create: false }); return { root: l.root, kind: l.kind }; } catch (e) { return { root: '', kind: 'unavailable', code: (e && e.code) || 'failed', error: String((e && e.message) || e) }; } };
+ipcMain.handle('icloud:status', async (e) => (fromWin(e) ? { ok: true, ...cloudBackupCfg(), location: await cloudLocation() } : { ok: false }));
 ipcMain.handle('icloud:chooseFolder', async (e) => {
   if (!fromWin(e)) return { ok: false };
   const pick = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: cloudBackupCfg().folder || app.getPath('documents') });
   if (pick.canceled || !pick.filePaths[0]) return { ok: false, code: 'cancelled' };
   cloudBackupSave({ folder: pick.filePaths[0] });
-  return { ok: true, ...cloudBackupCfg(), location: cloudLocation() };
+  return { ok: true, ...cloudBackupCfg(), location: await cloudLocation() };
 });
-ipcMain.handle('icloud:useLocal', (e) => {   // explicit choice: back up to the local default folder instead of iCloud
+ipcMain.handle('icloud:useLocal', async (e) => {   // explicit choice: back up to the local default folder instead of iCloud
   if (!fromWin(e)) return { ok: false };
   const dir = CLOUD_BACKUP.localDefaultFolder(app.getPath('home'));
-  try { fs.mkdirSync(dir, { recursive: true }); } catch (err) { return { ok: false, code: 'failed', error: String((err && err.message) || err) }; }
+  try { await fs.promises.mkdir(dir, { recursive: true }); } catch (err) { return { ok: false, code: 'failed', error: String((err && err.message) || err) }; }
   cloudBackupSave({ folder: dir });
-  return { ok: true, ...cloudBackupCfg(), location: cloudLocation() };
+  return { ok: true, ...cloudBackupCfg(), location: await cloudLocation() };
 });
 ipcMain.handle('icloud:set', (e, patch) => {
   if (!fromWin(e) || !patch || typeof patch !== 'object') return { ok: false };
@@ -8914,18 +8915,23 @@ ipcMain.handle('icloud:restore', async (e, machine, ids) => {
     { const j = CLOUD_BACKUP.currentJob(); if (j && j.running) return { ok: true, running: true, job: j }; }   // single flight: show the running job instead of asking again
     const pick = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: app.getPath('home') });
     if (pick.canceled || !pick.filePaths[0]) return { ok: false, code: 'cancelled' };
-    const r = await CLOUD_BACKUP.restore({ home: app.getPath('home'), folder: cloudBackupCfg().folder, machine: path.basename(machine), ids: ids.filter((x) => typeof x === 'string'), baseDir: pick.filePaths[0], existingDirs: state.projects.map((p) => p.dir), existingAccounts: state.accounts, pendingSessions: cloudBackupCfg().pendingSessions, accountsDir: accountsRoot(), onProgress: (ev) => send('icloud:progress', ev) });
-    if (r.projects.length || r.accounts.length) {
-      // accounts come back as label + config dir only (no logins): they show as signed out and sign in again
-      const accounts = P.normalizeState({ accounts: [...state.accounts, ...r.accounts] }).accounts;
-      commit({ ...state, accounts, projects: [...state.projects, ...P.normalizeState({ accounts, projects: r.projects }).projects] }, { accounts: true });
-      for (const a of r.accounts) checkAuth(a.id, { showChecking: true });   // the "Sign in again" badge shows right away
-    }
-    // projects restored without sessions are remembered; a retry that placed them links the project to its account
-    const settled = CLOUD_BACKUP.settleSessions(state.projects, r.results, cloudBackupCfg().pendingSessions);
-    cloudBackupSave({ pendingSessions: settled.pending });
-    if (settled.projects.some((p, i) => p !== state.projects[i])) commit({ ...state, projects: settled.projects });
-    return { ok: true, results: r.results, summary: r.summary, accounts: r.accounts.map((a) => a.label) };
+    // Detached: the IPC returns at once with the running job; progress follows the icloud:job events and the dialog can be closed freely.
+    const run = CLOUD_BACKUP.restore({ home: app.getPath('home'), folder: cloudBackupCfg().folder, machine: path.basename(machine), ids: ids.filter((x) => typeof x === 'string'), baseDir: pick.filePaths[0], existingDirs: state.projects.map((p) => p.dir), existingAccounts: state.accounts, pendingSessions: cloudBackupCfg().pendingSessions, accountsDir: accountsRoot(), onProgress: (ev) => send('icloud:progress', ev) });
+    const started = CLOUD_BACKUP.currentJob();
+    run.then((r) => {
+      if (r.projects.length || r.accounts.length) {
+        // accounts come back as label + config dir only (no logins): they show as signed out and sign in again
+        const accounts = P.normalizeState({ accounts: [...state.accounts, ...r.accounts] }).accounts;
+        commit({ ...state, accounts, projects: [...state.projects, ...P.normalizeState({ accounts, projects: r.projects }).projects] }, { accounts: true });
+        for (const a of r.accounts) checkAuth(a.id, { showChecking: true });   // the "Sign in again" badge shows right away
+      }
+      // projects restored without sessions are remembered; a retry that placed them links the project to its account
+      const settled = CLOUD_BACKUP.settleSessions(state.projects, r.results, cloudBackupCfg().pendingSessions);
+      cloudBackupSave({ pendingSessions: settled.pending });
+      if (settled.projects.some((p, i) => p !== state.projects[i])) commit({ ...state, projects: settled.projects });
+      send('icloud:restoreDone', { ok: true, results: r.results, summary: r.summary, accounts: r.accounts.map((a) => a.label) });
+    }).catch((err) => { send('icloud:restoreDone', cloudErr(err)); });
+    return { ok: true, running: true, job: started };
   } catch (err) { return cloudErr(err); }
 });
 setInterval(() => { try { const c = cloudBackupCfg(); if (state && c.auto && Date.now() - c.last > 24 * 3600 * 1000) cloudBackupRun().catch((e) => console.error('icloud backup:', e.message)); } catch {} }, 30 * 60 * 1000).unref?.();

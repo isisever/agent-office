@@ -12,11 +12,14 @@ export function icloudSection({ h, t, api, modal }) {
   const defaultBtn = h('button', { class: 'sb-btn', onclick: async () => { await api.set({ folder: '' }); await refresh(); } }, t('icloud.useDefault'));
   const localBtn = h('button', { class: 'sb-btn', onclick: async () => { const r = await api.useLocal?.(); if (r?.ok) await refresh(); } }, t('icloud.useLocal'));
   const jobBox = h('div', { class: 'ic-job' });
+  // Stops waiting for iCloud downloads of a running restore (finished items stay restored); never blocks the UI
+  const cancelBtn = h('button', { class: 'sb-btn', hidden: true, onclick: () => { cancelBtn.disabled = true; api.cancel?.(); } }, t('sidebar.cancel'));
   /** Renders the job (live item list with sizes, status and a bar per item, plus totals) and keeps the buttons in step with it. */
   const showJob = (job) => {
     const running = !!job && job.running;
     backupBtn.disabled = running; restoreBtn.disabled = running;
     backupBtn.textContent = running ? t('icloud.runningView') : t('icloud.backupNow');
+    cancelBtn.hidden = !(running && job.kind === 'restore'); cancelBtn.disabled = false;
     status.hidden = running;   // the job summary below says the same thing in more detail
     if (!job) { jobBox.replaceChildren(); view = null; return; }
     if (!view) view = buildJobView(h);
@@ -27,6 +30,7 @@ export function icloudSection({ h, t, api, modal }) {
   let view = null;
   api.job?.().then((r) => showJob(r?.job || null)).catch(() => {});
   api.onJob?.(showJob);
+  api.onRestoreDone?.((r) => { if (!status.isConnected) return; if (r?.ok) { const sm = r.summary; status.textContent = sm ? t('icloud.sumRestore', { done: sm.restored + sm.exists, total: sm.expected }) : ''; } else if (r && r.code !== 'cancelled') status.textContent = errText(r); });
   api.onProgress?.((ev) => { if (!status.isConnected) return; status.textContent = ev.phase === 'downloading' ? t('icloud.downloading') : t('icloud.progress', { i: ev.i, n: ev.n, name: ev.name }); });
   const refresh = () => api.status().then((s) => {
     if (!s?.ok) return;
@@ -89,7 +93,7 @@ export function icloudSection({ h, t, api, modal }) {
       let r;
       try { r = await api.restore(machine, chosen.filter((x) => x.machine === machine).map((x) => x.id)); } catch (err) { r = { ok: false, error: String(err && err.message || err) }; }
       busy = false; sync();
-      if (r.running) { modal.close(); showJob(r.job); return; }
+      if (r.running) { modal.close(); if (r.job) showJob(r.job); return; }   // the restore continues in the background; the header follows icloud:job events
       if (!r.ok) { if (r.code !== 'cancelled') out.textContent = errText(r); return; }
       const sm = r.summary;
       const head = sm ? [t('icloud.sumRestore', { done: sm.restored + sm.exists, total: sm.expected }), ...(sm.waiting ? [t('icloud.sumStillDownloading', { waiting: sm.waiting })] : []), ...(sm.failed ? [t('icloud.sumFailed', { failed: sm.failed })] : [])].join(', ') + (sm.waiting ? `\n${t('icloud.retryHint')}\n` : '\n') : '';
@@ -102,7 +106,7 @@ export function icloudSection({ h, t, api, modal }) {
 
   refresh();
   return h('div', { class: 'ic-section', 'data-settings-section': 'icloud' },
-    h('div', { class: 'ic-actions' }, backupBtn, restoreBtn, status),
+    h('div', { class: 'ic-actions' }, backupBtn, restoreBtn, cancelBtn, status),
     where,
     h('div', { class: 'ic-actions' }, chooseBtn, localBtn, defaultBtn),
     jobBox,
