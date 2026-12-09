@@ -1612,6 +1612,7 @@
     "handoffDetail": "Uncommitted changes go on a new branch agent-office/handoff-… (your branch and files stay as they are), pushed to the remote or sent directly. The sessions, memory and settings go with it. The project then runs on the other device; here it closes and shows as a remote project.",
     "handoffFailed": "{project} was not handed off to {device}",
     "handoffReason": {
+      "cancelled-by-user": "you cancelled the transfer",
       "declined": "they declined",
       "not-allowed": "handoffs from this device are off there",
       "busy": "a tab of the project is working: wait or stop it first",
@@ -1624,13 +1625,15 @@
       "apply-failed": "the other device could not apply it (see handoff.log there)",
       "timeout": "no answer in time",
       "in-progress": "another handoff is in progress there",
-      "cancelled": "no folder was chosen",
+      "cancelled": "the other device cancelled the transfer (no folder was chosen)",
       "unknown-project": "no such project",
       "changed": "files or commits changed in the folder during the transfer: hand it off again",
       "subfolder": "the folder is a subfolder of a larger git repository: add the repository's top folder as the project to hand it off",
       "push-declined": "the code is larger than 200 MB and pushing it to the remote was declined",
-      "push-failed": "the code is larger than 200 MB and pushing it to the remote failed"
+      "push-failed": "the code is larger than 200 MB and pushing it to the remote failed",
+      "already-running": "this project is already being moved, or is locked by an earlier transfer"
     },
+    "handoffUnknownNow": "Result unknown: {project} may have reached {device}. Check that machine before moving it again.",
     "handoffOffer": "{device} wants to hand you {project}",
     "handoffBranchOnly": "{project}: the folder had other changes, so the work is on branch {branch}",
     "handoffPickFolder": "Folder for the handed-off project",
@@ -2798,5 +2801,21 @@
     "chipUp": "iCloud ↑ {pct}%",
     "chipDown": "iCloud ↓ {done}/{total}",
     "chipTitle": "iCloud backup is running — open Settings → iCloud backup"
+  },
+  "sync": {
+    "unknown": "Result unknown: check the other machine",
+    "unknownToast": "{project}: result unknown. Check {machine} to see if it arrived",
+    "chipTitle": "Project transfers in progress",
+    "stat": "{done} of {total} · {left} left · {files}/{filesTotal} files",
+    "speed": "{speed} · ETA {eta}",
+    "cancel": "Cancel",
+    "done": "Done",
+    "failedWith": "Failed: {reason}",
+    "started": "Moving {project} to {machine}…",
+    "doneToast": "{project} moved to {machine}",
+    "failedToast": "Moving {project} to {machine} failed: {reason}",
+    "cancelledToast": "Moving {project} cancelled",
+    "moving": "Moving… {pct}%",
+    "movingUnknown": "Moving…"
   }
 }

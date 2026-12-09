@@ -2323,6 +2323,11 @@ function typePrompt(id, text, { taskId = '', images = [], supersede = false, voi
   return true;
 }
 // --- device link (v3.28, src/link-host.js): remote commands go to the project's main tab, only when it is idle
+// Project handoff progress: one job per project and machine; the chip and panel in the renderer read it (sync:jobs).
+let syncPushTimer = null;
+const syncJobs = require('./src/sync-jobs.js').createSyncJobs({
+  onChange: () => { if (!syncPushTimer) syncPushTimer = setTimeout(() => { syncPushTimer = null; send('sync:changed', syncJobs.list()); }, 250); },   // about 4 pushes a second
+});
 let linkHost = null;
 // v3.83 amendment: tabs started with a queued task as their first prompt (the pty object), so one is never restarted twice
 const stoppedHere = new Map();   // v3.99 tab id -> when its claude ended by itself (the person quit it in the tab; never an app or remote stop: those go through killPty)
@@ -4298,6 +4303,7 @@ function startLink() {
   linkHost = LH.setupLink({
     ensureFirewall: () => winFirewall.ensure(),   // Windows: one elevated netsh add when the P2P rule is missing (src/win-firewall.js)
     rd: rdApp,
+    syncJobs,
     app, safeStorage, ipcMain, send, T, push: phonePush,
     notify: (title, body) => notify(title, body, null),
     projects: () => state.projects.map((p) => ({ id: p.id, name: p.name, engine: P.engineOf(p) })),
@@ -4412,6 +4418,7 @@ function handoffDeps() {
         if (sid && !sessionIds.includes(sid)) sessionIds.push(sid);
       }
       return {
+        locked: handoffLocks.has(p.id),
         name: p.name, dir: p.dir, engine: P.engineOf(p), root: PD.claudeRoot(configDir, home), sessionIds,
         busy: ids.some((id) => {
           const t = terms.get(id);
@@ -4469,13 +4476,27 @@ ipcMain.handle('link:handOff', (_e, projectId, deviceId) => {
   if (dv && dv.online) handOffProject(String(projectId), dv).catch((e) => console.error('handoff:', e.message));
   return Boolean(dv && dv.online);
 });
+const handoffPending = new Set();   // project ids while a confirm dialog is open: one project, one dialog, whatever the device
+ipcMain.handle('sync:jobs', () => syncJobs.list());
+ipcMain.handle('sync:cancel', (_e, id) => syncJobs.cancel(String(id)));
 async function handOffProject(projectId, device) {
   const p = P.findProject(state, projectId);
   if (!p || !linkHost || !win) return;
-  const ok = await dialog.showMessageBox(win, { type: 'question', buttons: [T('main.handoffGo'), T('main.cancel')], defaultId: 0, cancelId: 1, message: T('main.handoffConfirm', { project: p.name, device: device.name }), detail: T('main.handoffDetail') });
+  // one project moves to one machine at a time: a running job (any device), an open dialog or a held lock all refuse a start
+  const live = syncJobs.runningForProject(projectId);
+  if (live || handoffPending.has(projectId) || handoffLocks.has(projectId)) {
+    send('sync:focus', live?.key || '');   // already moving (or asking): show its progress instead of a second transfer
+    if (!win.isDestroyed()) win.show();
+    return;
+  }
+  handoffPending.add(projectId);
+  /** @type {any} */ let ok;
+  try { ok = await dialog.showMessageBox(win, { type: 'question', buttons: [T('main.handoffGo'), T('main.cancel')], defaultId: 0, cancelId: 1, message: T('main.handoffConfirm', { project: p.name, device: device.name }), detail: T('main.handoffDetail') }); }
+  finally { handoffPending.delete(projectId); }
   if (ok.response !== 0) return;
   const r = await linkHost.handOff(device.id, projectId);
-  if (!r.ok) dialog.showMessageBox(win, { type: 'warning', message: T('main.handoffFailed', { project: p.name, device: device.name }), detail: T(`main.handoffReason.${r.reason}`) });
+  if (r.unknown) { dialog.showMessageBox(win, { type: 'info', message: T('main.handoffUnknownNow', { project: p.name, device: device.name }) }); return; }   // neutral: the receiver may have applied it
+  if (!r.ok && r.reason !== 'cancelled-by-user' && r.reason !== 'already-running') dialog.showMessageBox(win, { type: 'warning', message: T('main.handoffFailed', { project: p.name, device: device.name }), detail: T(`main.handoffReason.${r.reason}`) });
 }
 // close the link before exiting so paired devices see this one go offline at once, not after the heartbeat (≤ 1 s),
 // and wait a moment for the killed ptys' onExit callbacks (exit TSFNs can still deliver while the environment dies)

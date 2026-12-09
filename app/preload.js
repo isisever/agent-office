@@ -352,6 +352,13 @@ contextBridge.exposeInMainWorld('agentOffice', {
     loginCancel: (loginId) => ipcRenderer.invoke('link:loginCancel', loginId),
     onChange: listen('link:changed'),
   },
+  // project handoff progress (src/sync-jobs.js): the running and recent jobs, cancel, a throttled push, and focus on a repeated click
+  sync: {
+    jobs: () => ipcRenderer.invoke('sync:jobs'),
+    cancel: (id) => ipcRenderer.invoke('sync:cancel', id),
+    onChange: listen('sync:changed'),
+    onFocus: listen('sync:focus'),
+  },
   // v3.46 HQ: board, settings, report text (data), remote rows' manage actions
   autodev: {
     waiting: () => ipcRenderer.invoke('autodev:waiting'),

@@ -2103,3 +2103,17 @@ body.studio.studio-board .hq-orders { display: none; }
 .ic-fill { height: 100%; background: var(--accent); transition: width .3s; }
 .ic-failed .ic-fill { background: #d9534f; }
 .ic-unknown .ic-fill { opacity: .35; }
+/* project handoff progress (sync-progress.js): the top-bar chip and its popover */
+#sync-progress { height: 22px; padding: 0 8px; margin-left: 6px; border: 0; border-radius: 6px; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; -webkit-app-region: no-drag; flex: none; order: 8; }
+#sync-progress[hidden] { display: none; }
+#sync-progress:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sync-pop { position: fixed; z-index: 60; width: 320px; max-height: 60vh; overflow: auto; padding: 8px; border-radius: 8px; background: var(--panel, #222); border: 1px solid rgba(128,128,128,.35); font-size: 12px; }
+.sync-pop[hidden] { display: none; }
+.sync-job { padding: 6px 4px; display: grid; gap: 4px; }
+.sync-job + .sync-job { border-top: 1px solid rgba(128,128,128,.25); }
+.sync-title { font-weight: 600; }
+.sync-bar { height: 6px; border-radius: 3px; background: rgba(128,128,128,.3); overflow: hidden; }
+.sync-bar > div { height: 100%; background: var(--accent); transition: width .25s; }
+.sync-bar.indeterminate > div { animation: sync-slide 1.2s ease-in-out infinite alternate; }
+@keyframes sync-slide { from { margin-left: 0; } to { margin-left: 60%; } }
+.sync-file, .sync-speed { opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

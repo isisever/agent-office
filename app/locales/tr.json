@@ -1593,6 +1593,7 @@
     "handoffDetail": "Kaydedilmemiş değişiklikler yeni bir agent-office/handoff-… dalına gider (dalın ve dosyaların olduğu gibi kalır), uzak depoya gönderilir ya da doğrudan aktarılır. Oturumlar, hafıza ve ayarlar da gider. Proje bundan sonra diğer cihazda çalışır; burada kapanır ve uzak proje olarak görünür.",
     "handoffFailed": "{project}, {device} cihazına devredilemedi",
     "handoffReason": {
+      "cancelled-by-user": "aktarımı siz iptal ettiniz",
       "declined": "reddetti",
       "not-allowed": "orada bu cihazdan devir kapalı",
       "busy": "projenin bir sekmesi çalışıyor: bekle ya da durdur",
@@ -1605,13 +1606,15 @@
       "apply-failed": "diğer cihaz uygulayamadı (oradaki handoff.log dosyasına bak)",
       "timeout": "zamanında yanıt gelmedi",
       "in-progress": "orada başka bir devir sürüyor",
-      "cancelled": "klasör seçilmedi",
+      "cancelled": "diğer cihaz aktarımı iptal etti (klasör seçilmedi)",
       "unknown-project": "böyle bir proje yok",
       "changed": "aktarım sırasında klasörde dosya ya da commit değişti: yeniden devret",
       "subfolder": "klasör daha büyük bir git deposunun alt klasörü: devretmek için deponun üst klasörünü proje olarak ekle",
       "push-declined": "kod 200 MB'tan büyük ve uzak depoya gönderme reddedildi",
-      "push-failed": "kod 200 MB'tan büyük ve uzak depoya gönderme başarısız oldu"
+      "push-failed": "kod 200 MB'tan büyük ve uzak depoya gönderme başarısız oldu",
+      "already-running": "bu proje zaten aktarılıyor veya önceki bir aktarım nedeniyle kilitli"
     },
+    "handoffUnknownNow": "Sonuç bilinmiyor: {project}, {device} cihazına ulaşmış olabilir. Tekrar taşımadan önce o makineyi kontrol edin.",
     "handoffOffer": "{device} sana {project} projesini devretmek istiyor",
     "handoffBranchOnly": "{project}: klasörde başka değişiklikler vardı, iş {branch} dalında",
     "handoffPickFolder": "Devredilen proje için klasör",
@@ -2770,5 +2773,21 @@
     "chipUp": "iCloud ↑ %{pct}",
     "chipDown": "iCloud ↓ {done}/{total}",
     "chipTitle": "iCloud yedeği çalışıyor — Ayarlar → iCloud yedeği'ni aç"
+  },
+  "sync": {
+    "unknown": "Sonuç bilinmiyor: diğer makineyi kontrol edin",
+    "unknownToast": "{project}: sonuç bilinmiyor. Ulaşıp ulaşmadığını {machine} üzerinde kontrol edin",
+    "chipTitle": "Devam eden proje aktarımları",
+    "stat": "{total} içinden {done} · {left} kaldı · {files}/{filesTotal} dosya",
+    "speed": "{speed} · kalan süre {eta}",
+    "cancel": "İptal",
+    "done": "Bitti",
+    "failedWith": "Başarısız: {reason}",
+    "started": "{project}, {machine} cihazına taşınıyor…",
+    "doneToast": "{project}, {machine} cihazına taşındı",
+    "failedToast": "{project} taşınamadı ({machine}): {reason}",
+    "cancelledToast": "{project} taşıması iptal edildi",
+    "moving": "Taşınıyor… %{pct}",
+    "movingUnknown": "Taşınıyor…"
   }
 }

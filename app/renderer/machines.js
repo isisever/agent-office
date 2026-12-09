@@ -39,9 +39,9 @@ export function machinesOf(view) {
 
 /**
  * @param {HTMLElement} el the #machines-panel aside
- * @param {{ api: any, view: () => any, anchor?: HTMLElement, onClose?: () => void, onLogin?: (device: any, account: any) => void }} o
+ * @param {{ api: any, view: () => any, anchor?: HTMLElement, onClose?: () => void, onLogin?: (device: any, account: any) => void, syncJob?: (deviceId: string, projectId: string) => any }} o
  */
-export function mountMachines(el, { api, view, anchor, onClose, onLogin }) {
+export function mountMachines(el, { api, view, anchor, onClose, onLogin, syncJob = () => null }) {
   el.classList.add('agent-panel', 'machines-panel');
   el.tabIndex = -1;
   el.setAttribute('role', 'dialog');
@@ -101,7 +101,12 @@ export function mountMachines(el, { api, view, anchor, onClose, onLogin }) {
           h('span', { class: 'mc-sub' }, [t(`machines.state.${p.state}`), p.engine !== 'claude' ? p.engine : '', p.accountLabel].filter(Boolean).join(' · '))),
         m.self && p.engine === 'claude' && targets.length
           ? h('div', { class: 'mc-actions' }, h('span', { class: 'mc-sub' }, t('machines.move')),
-            targets.map((d) => h('button', { class: 'sb-x mc-move', title: t('machines.moveTo', { project: p.dirName, device: d.name }), onclick: () => api.link?.handOff?.(p.id, d.id) }, `▸ ${d.name}`)))
+            targets.map((d) => {
+              const job = syncJob(d.id, p.id);   // a running transfer of this project to this device: show it, never start a second
+              const pct = job && job.bytesTotal > 0 ? Math.min(100, Math.floor((job.bytesDone / job.bytesTotal) * 100)) : null;
+              return h('button', { class: 'sb-x mc-move', disabled: Boolean(job), title: t('machines.moveTo', { project: p.dirName, device: d.name }), onclick: () => api.link?.handOff?.(p.id, d.id) },
+                job ? (pct == null ? t('sync.movingUnknown') : t('sync.moving', { pct })) : `▸ ${d.name}`);
+            }))
           : null,
         manageButtons(m, p),
         canPrompt
