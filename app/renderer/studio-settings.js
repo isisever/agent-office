@@ -284,7 +284,16 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
 
   function card(/** @type {Node[]} */ rows) { return el('div', { class: 'st-set-card' }, ...rows); }
 
+  /** Redraws the page; a redraw of the same section/search keeps the scroll position of the content and the nav. */
+  let drawnKey = '';
   function draw() {
+    const key = `${section}\n${query}`;
+    const keep = key === drawnKey ? { c: content.scrollTop, n: nav.scrollTop } : null;
+    drawNow();
+    drawnKey = key;
+    if (keep) { content.scrollTop = keep.c; nav.scrollTop = keep.n; }
+  }
+  function drawNow() {
     syncers = [];
     title.textContent = t('studio.settings');
     search.placeholder = t('studio.set.search');
@@ -316,6 +325,7 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
     query = '';
     search.value = '';
     page.hidden = false;
+    drawnKey = '';
     draw();
     clearInterval(timer);
     timer = window.setInterval(() => { for (const f of syncers) { try { f(); } catch (e) { console.error(e); } } }, SYNC_MS);

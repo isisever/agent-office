@@ -2759,7 +2759,6 @@
     "you": "You"
   },
   "icloud": {
-    "title": "iCloud backup",
     "backupNow": "Back up now",
     "restore": "Restore from iCloud…",
     "last": "Last backup: {time}",
@@ -2808,7 +2807,14 @@
     "st_failed": "failed",
     "chipUp": "iCloud ↑ {pct}%",
     "chipDown": "iCloud ↓ {done}/{total}",
-    "chipTitle": "iCloud backup is running — open Settings → iCloud backup"
+    "chipTitle": "iCloud backup is running — open Settings → iCloud backup",
+    "st_waitingUpload": "waiting for iCloud to upload",
+    "problemList": "{n} with problems: {list}",
+    "adviceMissing": "The project folder no longer exists on this Mac. Restore or move it back, or remove the project from Agent Office, then back up again.",
+    "adviceSpace": "Not enough space. Free up space on this Mac or in iCloud, then back up again.",
+    "adviceFailed": "Could not back this up: {error}. Press Back up now to retry.",
+    "adviceWaitingDownload": "iCloud has not delivered this archive yet. Wait for iCloud to finish downloading, then press Restore again.",
+    "adviceStalled": "No upload progress for several minutes. iCloud Drive may be paused, low on space or signed out: check System Settings → Apple Account → iCloud."
   },
   "sync": {
     "unknown": "Result unknown: check the other machine",

@@ -2128,3 +2128,9 @@ body.studio.studio-board .hq-orders { display: none; }
 .sync-bar.indeterminate > div { animation: sync-slide 1.2s ease-in-out infinite alternate; }
 @keyframes sync-slide { from { margin-left: 0; } to { margin-left: 60%; } }
 .sync-file, .sync-speed { opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ic-unknown:not(.ic-total) .ic-fill { width: 40% !important; opacity: .5; animation: ic-slide 1.4s ease-in-out infinite; }
+@keyframes ic-slide { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
+.ic-problems { font-size: 12px; font-weight: 500; color: #b4443f; }
+.ic-item.ic-problem { background: rgba(217, 83, 79, .08); }
+.ic-advice { grid-column: 1 / -1; font-size: 12px; line-height: 1.4; color: #b4443f; }
+.ic-advice[hidden], .ic-problems[hidden] { display: none; }

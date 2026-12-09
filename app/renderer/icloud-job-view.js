@@ -14,7 +14,7 @@ export function fmtBytes(n) {
 /** Progress of one item as 0..100, or null when it is not known (never invented). @param {any} it */
 export function itemPct(it) {
   if (it.status === 'uploaded' || it.status === 'restored' || it.status === 'skipped-unchanged') return 100;
-  if (it.status === 'uploading') return typeof it.uploadedPct === 'number' ? it.uploadedPct : null;
+  if (it.status === 'uploading') return typeof it.uploadedPct === 'number' && it.uploadedPct > 0 ? it.uploadedPct : null;   // 0 is never shown: iCloud gives no real progress before the first file lands
   if (it.status === 'downloading') return typeof it.downloadedPct === 'number' ? it.downloadedPct : null;
   if (it.status === 'extracting') return 100;
   return it.status === 'waiting' || it.status === 'packing' ? 0 : null;
@@ -22,7 +22,7 @@ export function itemPct(it) {
 
 /** Status text of one item. An uploading item without a readable percentage is "handed to iCloud". @param {any} it @param {(k: string, v?: any) => string} t */
 export function itemStatusText(it, t) {
-  if (it.status === 'uploading') return it.uploadedPct === undefined ? t('icloud.st_handed') : t('icloud.st_uploading', { pct: it.uploadedPct });
+  if (it.status === 'uploading') return typeof it.uploadedPct === 'number' && it.uploadedPct > 0 ? t('icloud.st_uploading', { pct: it.uploadedPct }) : t('icloud.st_waitingUpload');
   if (it.status === 'downloading' && it.downloadedPct !== undefined) return t('icloud.st_downloadingPct', { pct: it.downloadedPct });
   return t(`icloud.st_${it.status}`);
 }
@@ -53,4 +53,101 @@ export function chipText(job, t) {
   if (job.kind === 'restore') return t('icloud.chipDown', { done: job.done, total: job.total });
   const pct = job.bytesTotal > 0 ? Math.min(100, Math.floor((job.bytesDone * 100) / job.bytesTotal)) : 0;
   return t('icloud.chipUp', { pct });
+}
+
+/** How long an upload may show no change before the UI says so. */
+export const STALL_MS = 5 * 60 * 1000;
+
+/** @param {any} it */
+export const isProblem = (it) => it.status === 'failed' || it.status === 'waiting-icloud' || (it.status === 'uploading' && (it.stalledMs || 0) >= STALL_MS);
+
+/** Sort rank: problems first, then active work, then finished and skipped items. @param {any} it */
+function rank(it) {
+  if (isProblem(it)) return it.status === 'failed' ? 0 : 1;
+  if (['waiting', 'packing', 'uploading', 'downloading', 'extracting'].includes(it.status)) return 2;
+  return 3;
+}
+
+/** Items in display order (stable inside a rank). @param {any[]} items */
+export const orderItems = (items) => items.map((it, i) => ({ it, i })).sort((a, b) => rank(a.it) - rank(b.it) || a.i - b.i).map((x) => x.it);
+
+/** A plain-language reason and next step for a problem item, or '' when it is not one. @param {any} it @param {(k: string, v?: any) => string} t */
+export function itemAdvice(it, t) {
+  if (it.status === 'failed') {
+    const e = String(it.error || '');
+    if (/folder missing|ENOENT|no such/i.test(e)) return t('icloud.adviceMissing');
+    if (/ENOSPC|space|quota/i.test(e)) return t('icloud.adviceSpace');
+    return t('icloud.adviceFailed', { error: e || '?' });
+  }
+  if (it.status === 'waiting-icloud') return t('icloud.adviceWaitingDownload');
+  if (it.status === 'uploading' && (it.stalledMs || 0) >= STALL_MS) return t('icloud.adviceStalled');
+  return '';
+}
+
+/** "1 problem: DLP (folder missing)" naming the problem items, or '' when there are none. @param {any} job @param {(k: string, v?: any) => string} t */
+export function problemSummary(job, t) {
+  const bad = orderItems(job.items).filter(isProblem);
+  if (!bad.length) return '';
+  const short = (/** @type {any} */ it) => (it.status === 'failed' ? `${it.name} (${it.error || t('icloud.st_failed')})` : `${it.name} (${itemStatusText(it, t)})`);
+  const shown = bad.slice(0, 3).map(short).join('; ');
+  return t('icloud.problemList', { n: bad.length, list: shown + (bad.length > 3 ? '; …' : '') });
+}
+
+/** Creates the job view skeleton once; updateJobView then changes it in place, so list scroll and the page scroll survive updates. @param {(tag: string, attrs?: any, ...kids: any[]) => HTMLElement} h */
+export function buildJobView(h) {
+  const sum = h('div', { class: 'ic-sum' });
+  const fill = h('div', { class: 'ic-fill' });
+  const bar = h('div', { class: 'ic-bar ic-total' }, fill);
+  const problems = h('div', { class: 'ic-problems', hidden: true });
+  const error = h('div', { class: 'sb-hint', hidden: true });
+  const list = h('div', { class: 'ic-list' });
+  const root = h('div', { class: 'ic-jobview' }, sum, bar, problems, error, list);
+  return { root, sum, bar, fill, problems, error, list, rows: new Map() };
+}
+
+/** One item row (created once per item id). */
+function buildRow(h) {
+  const name = h('span', { class: 'ic-name' });
+  const meta = h('span', { class: 'sb-hint ic-meta' });
+  const fill = h('div', { class: 'ic-fill' });
+  const bar = h('div', { class: 'ic-bar' }, fill);
+  const advice = h('div', { class: 'ic-advice', hidden: true });
+  const el = h('div', { class: 'ic-item' }, name, meta, bar, advice);
+  return { el, name, meta, bar, fill, advice };
+}
+
+/** Applies a job snapshot to the view: rows are reused by item id and only reordered when the order really changed. @param {ReturnType<typeof buildJobView>} v @param {any} job @param {{ h: any, t: (k: string, v?: any) => string }} o */
+export function updateJobView(v, job, { h, t }) {
+  const total = job.bytesTotal || 0;
+  const overall = total ? Math.min(100, Math.round(((job.bytesDone || 0) / total) * 100)) : null;
+  v.sum.textContent = `${job.kind === 'restore' ? t('icloud.kindRestore') : t('icloud.kindBackup')}: ${summaryText(job, t)}`;
+  v.bar.classList.toggle('ic-unknown', overall === null);
+  v.fill.style.width = `${overall ?? 100}%`;
+  const ps = problemSummary(job, t);
+  v.problems.hidden = !ps;
+  v.problems.textContent = ps;
+  v.error.hidden = !job.error;
+  v.error.textContent = job.error || '';
+  const ordered = orderItems(job.items);
+  const seen = new Set();
+  for (const it of ordered) {
+    seen.add(it.id);
+    let r = v.rows.get(it.id);
+    if (!r) { r = buildRow(h); v.rows.set(it.id, r); }
+    const pct = itemPct(it);
+    const advice = itemAdvice(it, t);
+    r.el.className = `ic-item ic-${it.status}${isProblem(it) ? ' ic-problem' : ''}`;
+    r.el.title = it.error || it.detail || '';
+    r.name.textContent = it.name;
+    r.meta.textContent = `${fmtBytes(it.bytes)} · ${itemStatusText(it, t)}`;
+    r.bar.className = `ic-bar${pct === null ? ' ic-unknown' : ''}`;
+    r.fill.style.width = `${pct ?? 100}%`;
+    r.advice.hidden = !advice;
+    r.advice.textContent = advice;
+  }
+  for (const [id, r] of v.rows) if (!seen.has(id)) { r.el.remove(); v.rows.delete(id); }
+  // reorder only when needed: moving nodes would not reset scroll by itself, but skipping no-ops keeps hover/selection stable
+  const want = ordered.map((it) => v.rows.get(it.id).el);
+  const same = want.length === v.list.children.length && want.every((el, i) => v.list.children[i] === el);
+  if (!same) v.list.append(...want);
 }

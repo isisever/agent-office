@@ -6,7 +6,7 @@
 const { execFile } = require('child_process');
 
 /** @typedef {'waiting'|'packing'|'skipped-unchanged'|'uploading'|'uploaded'|'downloading'|'extracting'|'restored'|'waiting-icloud'|'failed'} ItemStatus */
-/** @typedef {{ id: string, name: string, status: ItemStatus, bytes: number, uploadedPct?: number, downloadedPct?: number, error?: string, detail?: string }} JobItem */
+/** @typedef {{ id: string, name: string, status: ItemStatus, bytes: number, uploadedPct?: number, stalledMs?: number, downloadedPct?: number, error?: string, detail?: string }} JobItem */
 /** @typedef {{ kind: 'backup'|'restore', startedAt: number, running: boolean, phase: 'running'|'uploading'|'finished', items: JobItem[], done: number, failed: number, waiting: number, pendingUpload: number, total: number, bytesTotal: number, bytesDone: number, error?: string }} Job */
 
 /** Items that really finished. A failed item is never counted as done. */
@@ -132,6 +132,8 @@ function watchUploads(store, startedAt, files, { intervalMs = 5000, maxMs = 6 * 
   let stopped = false;
   let timer = null;
   const t0 = Date.now();
+  /** Per item: the last time its uploaded percentage changed (iCloud reports booleans only, so "no change" is the stall signal). @type {Map<string, { pct: number, at: number }>} */
+  const moved = new Map();
   const stop = () => { stopped = true; if (timer) clearTimeout(timer); };
   const tick = async () => {
     if (stopped || !store.isCurrent(startedAt)) return;
@@ -149,7 +151,14 @@ function watchUploads(store, startedAt, files, { intervalMs = 5000, maxMs = 6 * 
       if (!st.size) continue;   // status unreadable: leave the items on "handed to iCloud"
       if (cur.every((x) => x.s && x.s.state === 'uploaded')) store.update(id, { status: 'uploaded', uploadedPct: 100 });
       else if (cur.every((x) => x.s && (x.s.state === 'uploaded' || x.s.state === 'unknown'))) continue;   // upload status unknown: stays on "handed to iCloud", never claimed as uploaded; nothing left to poll
-      else { open++; store.update(id, { status: 'uploading', uploadedPct: pct, ...(err ? { detail: err.s.error } : { detail: '' }) }); }
+      else {
+        open++;
+        const prev = moved.get(id);
+        if (!prev || prev.pct !== pct) moved.set(id, { pct, at: Date.now() });
+        const since = moved.get(id).at;
+        // never a fake 0%: with nothing uploaded yet the percentage stays unknown; `stalledMs` says how long nothing changed
+        store.update(id, { status: 'uploading', uploadedPct: pct > 0 ? pct : undefined, stalledMs: Date.now() - since, ...(err ? { detail: err.s.error } : { detail: '' }) });
+      }
     }
     if (!known || !open || Date.now() - t0 > maxMs) { store.settle(); onDone(); return; }
     timer = setTimeout(tick, intervalMs);

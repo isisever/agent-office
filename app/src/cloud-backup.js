@@ -64,6 +64,8 @@ function requireCloud(home) {
   let ok = false;
   try { ok = fs.statSync(cloudRoot(home)).isDirectory(); } catch {}
   if (!ok) throw new BackupError('icloud-off', 'iCloud Drive is not available. Turn on iCloud Drive in System Settings.');
+  // the folder can exist while iCloud Drive is signed out or blocked: detect that up front instead of waiting forever
+  try { fs.accessSync(cloudRoot(home), fs.constants.R_OK | fs.constants.W_OK); } catch { throw new BackupError('icloud-off', 'iCloud Drive is not accessible (signed out, paused or blocked). Check System Settings > Apple Account > iCloud.'); }
 }
 
 /** A copy of a settings object without secret values (recursive). */
