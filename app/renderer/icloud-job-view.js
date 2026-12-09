@@ -155,7 +155,7 @@ export function updateJobView(v, job, { h, t }) {
     const pct = itemPct(it);
     const advice = itemAdvice(it, t, job);
     r.el.className = `ic-item ic-${it.status}${isProblem(it) ? ' ic-problem' : ''}`;
-    r.el.title = it.error || it.detail || '';
+    r.el.title = it.error || (it.detail ? t(`icloud.stDetail_${it.detail}`) : '');
     r.name.textContent = it.name;
     r.meta.textContent = `${fmtBytes(it.bytes)} · ${itemStatusText(it, t)}`;
     r.bar.className = `ic-bar${pct === null ? ' ic-unknown' : ''}`;
