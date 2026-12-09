@@ -16,6 +16,17 @@ export function icloudSection({ h, t, api, modal }) {
   const chooseBtn = h('button', { class: 'sb-btn', onclick: async () => { const r = await api.chooseFolder?.(); if (r?.ok) await refresh(); else if (r?.code === 'folder-in-project') status.textContent = t('icloud.folderInProject'); } }, t('icloud.chooseFolder'));
   const defaultBtn = h('button', { class: 'sb-btn', onclick: async () => { await api.set({ folder: '' }); await refresh(); } }, t('icloud.useDefault'));
   const localBtn = h('button', { class: 'sb-btn', onclick: async () => { const r = await api.useLocal?.(); if (r?.ok) await refresh(); } }, t('icloud.useLocal'));
+  const gdBox = h('div', { class: 'ic-actions ic-gdrive' });
+  const gdNote = h('div', { class: 'sb-hint ic-gd-note' });
+  /** Google Drive options: one button per detected account, or the install hint. Detection is async and never blocks the section. */
+  const refreshGdrive = () => (api.gdrive ? api.gdrive() : Promise.resolve(null)).then((g) => {
+    if (!g?.ok) return;
+    const btns = g.installed
+      ? g.options.map((o) => h('button', { class: 'sb-btn', onclick: async () => { const r = await api.useGdrive(o.folder); if (r?.ok) await refresh(); } }, o.account ? t('icloud.useGdriveAccount', { account: o.account }) : t('icloud.useGdrive')))
+      : [h('span', { class: 'sb-hint' }, t('icloud.gdriveInstall')), h('a', { href: g.downloadUrl, class: 'sb-link', onclick: (ev) => { ev.preventDefault(); api.openGdriveDownload?.(); } }, g.downloadUrl)];
+    gdBox.replaceChildren(...btns);
+    gdNote.textContent = g.provider === 'gdrive' ? t('icloud.gdriveSyncing') : '';
+  }).catch(() => {});
   const jobBox = h('div', { class: 'ic-job' });
   // Stops waiting for iCloud downloads of a running restore (finished items stay restored); never blocks the UI
   const cancelBtn = h('button', { class: 'sb-btn', hidden: true, onclick: () => { cancelBtn.disabled = true; api.cancel?.(); } }, t('sidebar.cancel'));
@@ -44,6 +55,7 @@ export function icloudSection({ h, t, api, modal }) {
     where.textContent = s.location?.root ? t('icloud.backingUpTo', { path: s.location.root }) : (s.location?.code === 'icloud-off' ? t('icloud.off') : (s.location?.error || ''));
     defaultBtn.hidden = !s.folder;
     localBtn.hidden = s.location?.kind !== 'unavailable';
+    refreshGdrive();
   }).catch(() => {});
   const backupBtn = h('button', { class: 'sb-btn', onclick: async () => {
     backupBtn.disabled = true; status.textContent = t('icloud.working');
@@ -114,6 +126,8 @@ export function icloudSection({ h, t, api, modal }) {
     h('div', { class: 'ic-actions' }, backupBtn, restoreBtn, cancelBtn, status),
     where,
     h('div', { class: 'ic-actions' }, chooseBtn, localBtn, defaultBtn),
+    gdBox,
+    gdNote,
     jobBox,
     h('label', { class: 'sb-check ic-auto' }, auto, h('span', {}, t('icloud.auto'))),
     h('div', { class: 'sb-hint' }, t('icloud.signIn')));
