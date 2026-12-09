@@ -2138,3 +2138,17 @@ body.studio.studio-board .hq-orders { display: none; }
 .ic-advice { grid-column: 1 / -1; font-size: 12px; line-height: 1.4; color: #b4443f; }
 .ic-advice[hidden], .ic-problems[hidden] { display: none; }
 .sb-proj.dir-missing .sb-name { color: var(--warn, #d9822b); }
+
+/* iCloud restore dialog: one scrollable list, one row per project */
+.ic-rs-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.ic-rs-head { font-weight: 600; margin: 6px 0; }
+.ic-rs-banner { background: rgba(255, 190, 60, 0.14); border: 1px solid rgba(255, 190, 60, 0.4); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; font-size: 12px; }
+.ic-rs-list { max-height: 340px; overflow-y: auto; border: 1px solid rgba(128, 128, 128, 0.3); border-radius: 6px; }
+.ic-rs-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) 70px minmax(120px, 40%); align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid rgba(128, 128, 128, 0.15); cursor: pointer; }
+.ic-rs-row:last-child { border-bottom: 0; }
+.ic-rs-row.is-off { opacity: 0.75; cursor: default; }
+.ic-rs-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ic-rs-size { text-align: right; opacity: 0.7; font-size: 12px; }
+.ic-rs-status { font-size: 12px; opacity: 0.8; }
+.ic-rs-status.is-warn { color: #d9822b; opacity: 1; }
+.ic-rs-go:disabled { opacity: 0.5; }

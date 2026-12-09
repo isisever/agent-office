@@ -705,3 +705,16 @@ test('runBackup throws folder-in-project when the backup folder is inside a proj
     await assert.rejects(CB.backupNow({ home, folder, state: { accounts: [], projects: [{ id: 'a', name: 'A', dir: proj }] }, exec, machine: 'm1' }), (e) => e.code === 'folder-in-project');
   } finally { fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(proj, { recursive: true, force: true }); }
 });
+
+test('unchanged projects keep the previous upload flag and a pending one is tracked again', async () => {
+  const s = setup();
+  await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1' });
+  const d = path.join(dest(s.home));
+  const sidecar = path.join(d, 'upload-state.json');
+  // pretend the source Mac had not finished uploading p1 at the end of the first run
+  fs.writeFileSync(sidecar, JSON.stringify({ format: 1, at: 1, total: 2, uploaded: 1, complete: false, items: { p1: false, other: true } }));
+  const seen = [];
+  const r = await CB.backupNow({ home: s.home, state: s.state, exec, machine: 'm1', readUpload: async (paths) => { seen.push(...paths); return new Map(paths.map((p) => [p, { state: 'uploaded' }])); }, uploadPollMs: 20 });
+  assert.ok(r.written.has('p1'), 'a skipped item still flagged not-uploaded is tracked again');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(d, 'upload-state.json'), 'utf8')).items.other, true, 'unrelated flags survive the merge');
+});
