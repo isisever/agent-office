@@ -265,6 +265,7 @@
         "devices": "Devices & phone",
         "hq": "HQ & routines",
         "office": "Office",
+        "icloud": "iCloud backup",
         "about": "About & updates",
         "mail": "Mail accounts"
       },
@@ -2498,6 +2499,7 @@
       "hq": "HQ",
       "routines": "Reports and routines",
       "version": "Version",
+      "icloud": "iCloud backup",
       "templates": "Order templates",
       "away": "Away mode",
       "voiceConv": "Conversation mode",
@@ -2545,6 +2547,7 @@
       "mode": "Light or dark for the Office.",
       "bot": "The body colour of the office bots.",
       "version": "The running version of Agent Office.",
+      "icloud": "Back up projects, sessions and memory to iCloud Drive (yedek, backup), see the last backup, run it daily, and restore (geri yükle) from iCloud.",
       "economy": "Spend fewer tokens: 150K context, Sonnet agents, Savings Strict, no shared MCP, longer idle sleep. A project can override it.",
       "templates": "Saved HQ orders: rename or delete them. Use them from HQ's composer or ⌘K.",
       "away": "The screen goes black while your sessions keep running. Unlock from your phone, or with Touch ID or a PIN.",

@@ -55,7 +55,7 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
     return { label, description: t(`settings.desc.${s.key}`) };
   }
   /** The settings that can be shown (voice only when this build has it). */
-  const available = () => SETTINGS.filter((s) => !s.key.startsWith('voice') || ctlOf(s.key));
+  const available = () => SETTINGS.filter((s) => (!s.key.startsWith('voice') || ctlOf(s.key)) && (s.key !== 'icloud' || window.agentOffice?.icloud));
   const matches = () => filterSettings(available(), query, textOf);
 
   // ---- controls: each reads the Office control and drives it with its own event ----
@@ -264,6 +264,7 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
       case 'devices': return head(button(t('studio.set.open'), panel('#sb-devices')));
       case 'usage': return head(button(t('studio.set.open'), panel('#usage-panel')));   // the current project's usage
       case 'away': return awayRow({ el, t, variant: 'studio' }) || head(el('span', {}, t('away.unavailable')));
+      case 'icloud': return el('div', { class: 'st-set-block' }, head(null), sb()?.icloudSection?.() || notice(t('icloud.off')));
       case 'machines': return head(button(t('studio.set.open'), panel('#machines-panel')));
       case 'hq': return head(button(t('studio.set.open'), () => { close(); hooks.selectHq(); }));
       case 'routines': return head(button(t('studio.set.open'), () => { close(); hooks.openBoard(); }));
