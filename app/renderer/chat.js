@@ -1479,7 +1479,12 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     note(why && BUSY_WHY.includes(why) ? t(`chat.gui.busyWhy.${why}`)
       : t(`chat.why.${['not-running', 'permission', 'draft', 'locked', 'too-long'].includes(r) ? r : 'other'}`));
   }
-  const fitInput = () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 160)}px`; };
+  // the cap is the input's CSS max-height (160px in the Office, 10 lines in Studio), so each look sets its own
+  const fitInput = () => {
+    input.style.height = 'auto';
+    const max = parseFloat(getComputedStyle(input).maxHeight) || 160;
+    input.style.height = `${Math.min(input.scrollHeight + 2, max)}px`;
+  };
 
   // ---- "/" commands: the list loads on the first "/" (and again after 30 s), filters as the person types
   /** @type {{ name: string, description: string, source: string, ui?: boolean }[] | null} */

@@ -367,7 +367,9 @@ body.studio .chat-host.chat-in-agent > .chat-composer, body.studio .chat-host.ch
 body.studio .chat-composer .chat-form { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
 body.studio .chat-composer .chat-form[hidden] { display: none; }
 body.studio .chat-composer .chat-input {
-  min-height: 48px; max-height: 40vh; padding: 4px 2px; border: 0; border-radius: 0; outline: 0; background: none; box-shadow: none;
+  /* grows with the text up to 10 lines (fitInput in chat.js reads this max-height); flex: none so the column's
+     flex-basis does not pin it at min-height */
+  flex: none; min-height: 48px; max-height: calc(15px * 1.55 * 10 + 8px); padding: 4px 2px; border: 0; border-radius: 0; outline: 0; background: none; box-shadow: none;
   color: var(--st-text); font: 15px/1.55 var(--st-font);
 }
 body.studio .chat-composer .chat-input::placeholder { color: var(--st-faint); }
