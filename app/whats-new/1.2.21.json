@@ -1,0 +1,17 @@
+{
+  "version": "1.2.21",
+  "items": [
+    {
+      "id": "icloud-settings-page",
+      "experience": "both",
+      "title": {
+        "en": "iCloud backup in Settings",
+        "tr": "Ayarlarda iCloud yedeği"
+      },
+      "body": {
+        "en": "The iCloud backup controls are now in Settings → iCloud backup. The settings search finds them with \"yedek\", \"icloud\" or \"backup\".",
+        "tr": "iCloud yedekleme kontrolleri artık Ayarlar → iCloud yedeği bölümünde. Ayar aramasında \"yedek\", \"icloud\" veya \"backup\" yazınca bulunur."
+      }
+    }
+  ]
+}

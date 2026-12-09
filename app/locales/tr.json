@@ -265,6 +265,7 @@
         "devices": "Cihazlar ve telefon",
         "hq": "Merkez ve rutinler",
         "office": "Ofis",
+        "icloud": "iCloud yedeği",
         "about": "Hakkında ve güncellemeler",
         "mail": "Mail hesapları"
       },
@@ -2470,6 +2471,7 @@
       "hq": "Merkez",
       "routines": "Raporlar ve rutinler",
       "version": "Sürüm",
+      "icloud": "iCloud yedeği",
       "templates": "Emir şablonları",
       "away": "Uzak mod",
       "voiceConv": "Sohbet modu",
@@ -2517,6 +2519,7 @@
       "mode": "Ofis için açık ya da koyu.",
       "bot": "Ofis robotlarının gövde rengi.",
       "version": "Çalışan Agent Office sürümü.",
+      "icloud": "Projeleri, oturumları ve belleği iCloud Drive'a yedekle (backup), son yedeği gör, her gün otomatik çalıştır ve iCloud'dan geri yükle (restore).",
       "economy": "Daha az token: 150K bağlam, Sonnet ajanlar, Tasarruf Sıkı, paylaşılan MCP yok, daha uzun boşta uyku. Bir proje bunu değiştirebilir.",
       "templates": "Kayıtlı HQ emirleri: yeniden adlandır ya da sil. HQ yazma kutusundan veya ⌘K ile kullan.",
       "away": "Ekran kararır, oturumlar çalışmaya devam eder. Telefondan ya da Touch ID veya PIN ile açarsın.",

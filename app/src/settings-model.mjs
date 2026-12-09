@@ -11,6 +11,7 @@ export const SECTIONS = Object.freeze([
   { id: 'accounts', icon: 'user' },
   { id: 'mail', icon: 'mail' },
   { id: 'projects', icon: 'folder' },
+  { id: 'icloud', icon: 'cloud' },
   { id: 'team', icon: 'team' },
   { id: 'voice', icon: 'mic' },
   { id: 'mcp', icon: 'plug' },
@@ -87,6 +88,8 @@ export const SETTINGS = Object.freeze([
   { key: 'look', section: 'office', type: 'choice', office: 'look', officeOnly: true },
   { key: 'mode', section: 'office', type: 'choice', office: 'mode', officeOnly: true },
   { key: 'bot', section: 'office', type: 'color', office: 'bot', officeOnly: true },
+  // iCloud backup (renderer/icloud-backup.js; hidden where the bridge has no icloud API)
+  { key: 'icloud', section: 'icloud', type: 'custom', studioOnly: true },
   // About & updates
   { key: 'version', section: 'about', type: 'custom', studioOnly: true },
 ]);

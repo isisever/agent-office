@@ -7,8 +7,8 @@ import { studioKey } from '../src/studio-keys.mjs'
 
 const sidebarSrc = readFileSync(new URL('../renderer/sidebar.js', import.meta.url), 'utf8')
 
-test('sections: the thirteen Studio sections, unique, each with an icon and at least one setting', () => {
-  assert.deepEqual(SECTIONS.map((s) => s.id), ['general', 'sessions', 'accounts', 'mail', 'projects', 'team', 'voice', 'mcp', 'network', 'devices', 'hq', 'office', 'about'])
+test('sections: the fourteen Studio sections, unique, each with an icon and at least one setting', () => {
+  assert.deepEqual(SECTIONS.map((s) => s.id), ['general', 'sessions', 'accounts', 'mail', 'projects', 'icloud', 'team', 'voice', 'mcp', 'network', 'devices', 'hq', 'office', 'about'])
   for (const s of SECTIONS) {
     assert.ok(s.icon, s.id)
     assert.ok(settingsOf(s.id).length > 0, `${s.id} has no settings`)
@@ -91,6 +91,25 @@ test('every Studio nav id has a pane: settings, a label, and a renderer case for
   // the bridge is window.agentOffice (preload); window.api does not exist and made the Network pane throw
   assert.ok(!/\)\.api\.|window\.api\b/.test(studioSrc), 'studio-settings.js uses window.api')
   for (const m of studioSrc.matchAll(/agentOffice\.(\w+)\.(\w+)\(/g)) assert.ok(new RegExp(`\\b${m[1]}: \\{[\\s\\S]*?\\b${m[2]}:`).test(preloadSrc), `preload lacks ${m[1]}.${m[2]}`)
+})
+
+test('iCloud backup: a Studio section with a cloud icon, wired to the shared component, searchable in en and tr', () => {
+  const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
+  const sec = SECTIONS.find((s) => s.id === 'icloud')
+  assert.equal(sec?.icon, 'cloud')
+  assert.ok(SECTIONS.findIndex((s) => s.id === 'icloud') < SECTIONS.findIndex((s) => s.id === 'about'))
+  assert.ok(settingsOf('icloud').some((s) => s.key === 'icloud' && s.type === 'custom'))
+  assert.ok(read('../renderer/studio-icons.js').includes('cloud:'))
+  assert.ok(read('../renderer/studio-settings.js').includes("case 'icloud'"))
+  assert.ok(read('../renderer/sidebar.js').includes('icloudSection: () =>'))
+  for (const lang of ['en', 'tr']) {
+    const loc = JSON.parse(read(`../locales/${lang}.json`))
+    assert.ok(loc.studio.set.section.icloud, `${lang}: section label`)
+    const textOf = (s) => ({ label: loc.settings.label[s.key] || '', description: loc.settings.desc[s.key] || '' })
+    const all = settingsOf('icloud')
+    for (const q of ['icloud', 'yedek', 'backup', 'geri yükle', 'restore']) assert.ok(filterSettings(all, q, textOf).length, `${lang}: "${q}" finds nothing`)
+  }
+  assert.equal(JSON.parse(read('../locales/tr.json')).studio.set.section.icloud, 'iCloud yedeği')
 })
 
 test('mail section: wired from the model through the sidebar to the mail panel, texts in en and tr', () => {
