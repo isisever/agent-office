@@ -9,6 +9,7 @@ export function icloudSection({ h, t, api, modal }) {
   const errText = (r) => {
     if (r.code === 'icloud-off') { refresh(); return t('icloud.off'); }
     if (r.code === 'folder-in-project') return t('icloud.folderInProject');
+    if (r.code === 'restore-watching') return t('icloud.restoreWatching');
     return r.error || t('icloud.failed');
   };
   const when = (at) => (at ? new Date(at).toLocaleString() : t('icloud.never'));
@@ -28,14 +29,20 @@ export function icloudSection({ h, t, api, modal }) {
     gdNote.textContent = g.provider === 'gdrive' ? t('icloud.gdriveSyncing') : '';
   }).catch(() => {});
   const jobBox = h('div', { class: 'ic-job' });
+  const watchNote = h('div', { class: 'sb-hint ic-watch', hidden: true });
   // Stops waiting for iCloud downloads of a running restore (finished items stay restored); never blocks the UI
   const cancelBtn = h('button', { class: 'sb-btn', hidden: true, onclick: () => { cancelBtn.disabled = true; api.cancel?.(); } }, t('sidebar.cancel'));
   /** Renders the job (live item list with sizes, status and a bar per item, plus totals) and keeps the buttons in step with it. */
+  let lastWatching = null;
   const showJob = (job) => {
+    const watching = job && 'watching' in job ? (job.watching || null) : lastWatching;   // a restore waits for iCloud files between passes
+    lastWatching = watching;
+    if (job && !job.items) job = null;   // a watch-only update carries no job
     const running = !!job && job.running;
-    backupBtn.disabled = running; restoreBtn.disabled = running;
+    backupBtn.disabled = running; restoreBtn.disabled = running || !!watching;
+    watchNote.hidden = !watching; watchNote.textContent = watching ? t('icloud.watchingWait', { n: watching.count }) : '';
     backupBtn.textContent = running ? t('icloud.runningView') : t('icloud.backupNow');
-    cancelBtn.hidden = !(running && job.kind === 'restore'); cancelBtn.disabled = false;
+    cancelBtn.hidden = !((running && job.kind === 'restore') || watching); cancelBtn.disabled = false;
     status.hidden = running;   // the job summary below says the same thing in more detail
     if (!job) { jobBox.replaceChildren(); view = null; return; }
     if (!view) view = buildJobView(h);
@@ -44,7 +51,7 @@ export function icloudSection({ h, t, api, modal }) {
   };
   /** @type {ReturnType<typeof buildJobView> | null} */
   let view = null;
-  api.job?.().then((r) => showJob(r?.job || null)).catch(() => {});
+  api.job?.().then((r) => showJob(r?.job ? { ...r.job, watching: r.watching || null } : (r?.watching ? { watching: r.watching } : null))).catch(() => {});
   api.onJob?.(showJob);
   api.onRestoreDone?.((r) => { if (!status.isConnected) return; if (r?.ok) { const sm = r.summary; status.textContent = (sm ? t('icloud.sumRestore', { done: sm.restored + sm.exists, total: sm.expected }) : '') + (r.notUploaded && r.notUploaded.length ? ` ${t('icloud.notUploadedSource')}` : ''); } else if (r && r.code !== 'cancelled') status.textContent = errText(r); });
   api.onProgress?.((ev) => { if (!status.isConnected) return; status.textContent = ev.phase === 'downloading' ? t('icloud.downloading') : t('icloud.progress', { i: ev.i, n: ev.n, name: ev.name }); });
@@ -141,6 +148,7 @@ export function icloudSection({ h, t, api, modal }) {
     h('div', { class: 'ic-actions' }, chooseBtn, localBtn, defaultBtn),
     gdBox,
     gdNote,
+    watchNote,
     jobBox,
     h('label', { class: 'sb-check ic-auto' }, auto, h('span', {}, t('icloud.auto'))),
     h('div', { class: 'sb-hint' }, t('icloud.signIn')));

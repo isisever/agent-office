@@ -2736,6 +2736,8 @@
     "you": "Sen"
   },
   "icloud": {
+    "restoreWatching": "Önceki geri yükleme hâlâ iCloud'dan dosya bekliyor; önce onu iptal edin.",
+    "watchingWait": "{n} öğenin iCloud'dan inmesi bekleniyor",
     "backupNow": "Şimdi yedekle",
     "restore": "Yedekten geri yükle…",
     "last": "Son yedek: {time}",

@@ -26,7 +26,9 @@ const ITEM_WAIT_MS = 8000;
 const JOB = require('./cloud-job.js');
 let jobEmit = (_job) => {};
 /** The one backup or restore job (state shown in the UI). */
-const jobs = JOB.createJobStore({ emit: (j) => jobEmit(j) });
+/** True while a background watcher pass owns the job slot: its job updates stay hidden so the UI keeps a stable "waiting" state. */
+let quietPass = false;
+const jobs = JOB.createJobStore({ emit: (j) => { if (!quietPass) jobEmit(j); } });
 /** Sets the function that receives every job update (main sends it to the windows). @param {(job: any) => void} fn */
 const onJob = (fn) => { jobEmit = typeof fn === 'function' ? fn : () => {}; };
 const sizeOf = (f) => { try { return fs.statSync(f).size; } catch { return 0; } };
@@ -794,6 +796,7 @@ async function watchWaiting({ base, results, projects, accounts, token, endAt, p
       if (token.cancelled || Date.now() >= endAt) break;
       const ids = polled();
       if (!jobs.start('restore', ids.map((id) => ({ id, name: id }))).started) continue;   // slot busy: retry on the next poll
+      quietPass = true;   // the pass holds the slot but is not shown as a job
       try {
         const r = await runRestore({ ...base, ids, cancelToken: token, timeoutMs: Math.min(WATCH_PASS_MS, pollMs),
           pendingSessions: base.getPendingSessions ? base.getPendingSessions() : base.pendingSessions,   // the live list, not the one from when the watch began
@@ -806,11 +809,12 @@ async function watchWaiting({ base, results, projects, accounts, token, endAt, p
         lastError = msg(e);
         console.error('restore watch pass failed:', lastError);
         jobs.finish();
-      }
+      } finally { quietPass = false; }
     }
   } finally { activeTokens.delete(token); }
   const left = results.filter((x) => x.status === 'waiting-icloud');
-  if (!token.cancelled || !left.length) { watchInfo = null; if (onWatch) { try { onWatch(null); } catch {} } }
+  // The watcher is over (done, cancelled or deadline): always drop the watch state. A quit never cancels, so quit-resume still sees it set.
+  watchInfo = null; if (onWatch) { try { onWatch(null); } catch {} }
   const out = { results, projects, accounts, summary: restoreSummary(results, total), notUploaded: results.filter((x) => x.status === 'waiting-icloud' && x.detail === 'not-uploaded-source').map((x) => x.id), ...(left.length && lastError ? { error: lastError } : {}) };
   if (onDone) { try { onDone(out); } catch {} }
   return out;
@@ -824,6 +828,7 @@ async function watchWaiting({ base, results, projects, accounts, token, endAt, p
  * @param {Parameters<typeof runRestore>[0] & { onBatch?: (r: any) => void, onDone?: (r: any) => void, onWatch?: (w: any) => void, getPendingSessions?: () => any[], backgroundMs?: number, pollMs?: number }} o
  */
 async function restore(o) {
+  if (watchInfo) throw new BackupError('restore-watching', 'An earlier restore is still waiting for iCloud files; cancel it first.');
   const started = jobs.start('restore', (o.ids || []).map((id) => ({ id, name: id })));
   if (!started.started) throw new BackupError('busy', 'A backup or restore is already running.');
   const token = { cancelled: false };
@@ -872,4 +877,4 @@ function settleSessions(projects, results, pending) {
   return { projects: list, pending: next };
 }
 
-module.exports = { resumeWatch, watchInfo: () => watchInfo, projectHoldingBackup, icloudProbe, icloudProbeAsync, resolveBackupRootAsync, writeUploadState, readUploadState, sourceUploadState, resolveBackupRoot, localDefaultFolder, checkDiskSpace, inICloud, stopUploadWatch: () => { stopWatch(); stopWatch = () => {}; }, currentJob: () => jobs.current(), onJob, settleSessions, verifyArchive, restoreSummary, cancelWait, hasDataless, ensureDownloaded, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };
+module.exports = { resumeWatch, watchInfo: () => watchInfo, projectHoldingBackup, icloudProbe, icloudProbeAsync, resolveBackupRootAsync, writeUploadState, readUploadState, sourceUploadState, resolveBackupRoot, localDefaultFolder, checkDiskSpace, inICloud, stopUploadWatch: () => { stopWatch(); stopWatch = () => {}; }, currentJob: () => (quietPass ? null : jobs.current()), onJob, settleSessions, verifyArchive, restoreSummary, cancelWait, hasDataless, ensureDownloaded, backupNow, listBackups, restore, encodePath, machineName, scrub, BackupError, FORMAT, EXCLUDE_DIRS };

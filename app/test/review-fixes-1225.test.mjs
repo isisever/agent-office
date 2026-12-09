@@ -49,3 +49,62 @@ test('the restore machine selector opens on the machine whose list is shown', as
   const src = readFileSync(new URL('../renderer/icloud-backup.js', import.meta.url), 'utf8');
   assert.match(src, /const picker = h\('select'[\s\S]{0,400}?\n\s*picker\.value = current;/);
 });
+
+// --- restore watcher fixes (cancel state, second restore, UI state)
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+const req = createRequire(import.meta.url);
+const CB = req('../src/cloud-backup.js');
+
+function watchFixture() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rw1225-'));
+  const dir = path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs', 'Agent Office', 'backups', 'm1');
+  fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'rw1225src-'));
+  fs.writeFileSync(path.join(src, 'a.txt'), 'x');
+  const file = path.join(dir, 'files', 'p0.tar.gz');
+  execFileSync('/usr/bin/tar', ['-czf', file, '-C', src, '.']);
+  const fsize = fs.statSync(file).size;
+  fs.renameSync(file, path.join(dir, 'p0.hidden'));   // not downloaded yet: the restore waits
+  fs.writeFileSync(path.join(dir, 'backup.json'), JSON.stringify({ format: CB.FORMAT, machine: 'm1', at: 1, settings: {}, accounts: [], projects: [{ id: 'p0', name: 'P0', folderName: 'P0', dir: '/old/P0', hasFiles: true, complete: true, fsize }] }));
+  return { home };
+}
+const brctlExec = (c, a, o) => (c === 'brctl' ? Promise.resolve({ stdout: '' }) : new Promise((res, rej) => req('node:child_process').execFile(c, a, o, (e, stdout) => (e ? rej(e) : res({ stdout })))));
+
+test('cancelling a waiting restore clears the watch state even with items left', async () => {
+  const f = watchFixture();
+  const seen = [];
+  const run = await CB.restore({ home: f.home, machine: 'm1', ids: ['p0'], baseDir: fs.mkdtempSync(path.join(os.tmpdir(), 'rw1225b-')), exec: brctlExec, timeoutMs: 100, itemWaitMs: 20, pollMs: 30, backgroundMs: 60000, onWatch: (w) => seen.push(w) });
+  assert.ok(CB.watchInfo(), 'a watch is active while the item waits');
+  CB.cancelWait();
+  const r = await run.watchDone;
+  assert.equal(r.results[0].status, 'waiting-icloud');   // the item is still left
+  assert.equal(CB.watchInfo(), null);
+  assert.equal(seen.at(-1), null, 'onWatch(null) lets main drop restore-watch.json');
+});
+
+test('a new restore is refused while a watch is active, and the watch pass stays out of the job view', async () => {
+  const f = watchFixture();
+  const opts = { home: f.home, machine: 'm1', ids: ['p0'], baseDir: fs.mkdtempSync(path.join(os.tmpdir(), 'rw1225c-')), exec: brctlExec, timeoutMs: 100, itemWaitMs: 20, pollMs: 30, backgroundMs: 60000 };
+  const run = await CB.restore(opts);
+  await assert.rejects(CB.restore(opts), (e) => e.code === 'restore-watching');
+  await new Promise((r) => setTimeout(r, 150));   // several watcher passes
+  const j = CB.currentJob();
+  assert.ok(!j || !j.running, 'a watcher pass is not shown as a running job');
+  CB.cancelWait();
+  await run.watchDone;
+});
+
+test('main exposes watching in the job reply and events; the renderer shows cancel and the error', () => {
+  const main = rd('../main.js');
+  assert.match(main, /icloud:job', \(e\) => \(fromWin\(e\) \? \{ ok: true, job: CLOUD_BACKUP\.currentJob\(\), watching: restoreWatchView\(\)/);
+  assert.match(main, /send\('icloud:job', jobPayload\(/);
+  assert.match(main, /CLOUD_BACKUP\.watchInfo\(\)\) return \{ ok: false, code: 'restore-watching' \}/);
+  const ui = rd('../renderer/icloud-backup.js');
+  assert.match(ui, /cancelBtn\.hidden = !\(\(running && job\.kind === 'restore'\) \|\| watching\)/);
+  assert.match(ui, /restore-watching/);
+  for (const l of ['en', 'tr']) { const j = JSON.parse(readFileSync(new URL(`../locales/${l}.json`, import.meta.url), 'utf8')); assert.ok(j.icloud.restoreWatching && j.icloud.watchingWait); }
+});

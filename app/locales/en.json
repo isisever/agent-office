@@ -2764,6 +2764,8 @@
     "you": "You"
   },
   "icloud": {
+    "restoreWatching": "An earlier restore is still waiting for files from iCloud; cancel it first.",
+    "watchingWait": "Waiting for {n} items to download from iCloud",
     "backupNow": "Back up now",
     "restore": "Restore from backup…",
     "last": "Last backup: {time}",
