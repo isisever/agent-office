@@ -80,6 +80,7 @@ export function icloudSection({ h, t, api, modal }) {
 
   refresh();
   return h('div', { class: 'ic-section', 'data-settings-section': 'icloud' },
+    h('div', { class: 'ic-title' }, h('b', {}, t('icloud.title'))),
     h('div', { class: 'ic-actions' }, backupBtn, restoreBtn, status),
     jobBox,
     h('label', { class: 'sb-check' }, auto, ' ', t('icloud.auto')),
