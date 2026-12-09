@@ -7,7 +7,7 @@ const { execFile } = require('child_process');
 
 /** @typedef {'waiting'|'packing'|'skipped-unchanged'|'backed-up'|'uploading'|'uploaded'|'downloading'|'extracting'|'restored'|'waiting-icloud'|'failed'} ItemStatus */
 /** @typedef {{ id: string, name: string, status: ItemStatus, bytes: number, uploadedPct?: number, stalledMs?: number, downloadedPct?: number, error?: string, detail?: string }} JobItem */
-/** @typedef {{ kind: 'backup'|'restore', startedAt: number, running: boolean, phase: 'running'|'uploading'|'finished', items: JobItem[], done: number, failed: number, waiting: number, pendingUpload: number, upload?: { total: number, uploaded: number, stalledMs: number, ended?: boolean }, icloud?: boolean, total: number, bytesTotal: number, bytesDone: number, error?: string }} Job */
+/** @typedef {{ kind: 'backup'|'restore', startedAt: number, running: boolean, phase: 'running'|'uploading'|'finished', items: JobItem[], done: number, failed: number, waiting: number, pendingUpload: number, upload?: { total: number, uploaded: number, stalledMs: number, bytesTotal?: number, bytesUploaded?: number, etaMs?: number | null, ended?: boolean }, icloud?: boolean, total: number, bytesTotal: number, bytesDone: number, error?: string }} Job */
 
 /** Items that really finished. A failed item is never counted as done. */
 // 'backed-up' = the archive is written and checked locally: that is a finished backup, whatever iCloud does later.
@@ -74,7 +74,7 @@ function createJobStore({ emit = () => {}, now = Date.now } = {}) {
       if (error) job.error = error;
       push();
     },
-    /** Sets the iCloud upload counts (files, not bytes) of the finished backup. @param {{ total: number, uploaded: number, stalledMs: number } | null} u */
+    /** Sets the iCloud upload counts (files, not bytes) of the finished backup. @param {{ total: number, uploaded: number, stalledMs: number, bytesTotal?: number, bytesUploaded?: number, etaMs?: number | null } | null} u */
     setUpload(u) { if (job) { if (u) job.upload = u; else delete job.upload; push(); } },
     /** Records whether the backup location is inside iCloud Drive (the UI words advice differently otherwise). @param {{ icloud: boolean }} l */
     setLocation(l) { if (job) { job.icloud = l.icloud === true; push(); } },
@@ -133,7 +133,7 @@ function readUploadStatus(paths, { exec = null } = {}) {
  * Reports per-file upload counts on the job (`job.upload`), marks an item uploaded once all its archives are, and stops when
  * all are uploaded, the job was replaced, or `maxMs` passed. Returns a stop function.
  * @param {ReturnType<typeof createJobStore>} store @param {number} startedAt @param {Map<string, { path: string, size: number }[]>} files
- * @param {{ intervalMs?: number, maxMs?: number, read?: (paths: string[]) => Promise<Map<string, any>>, onDone?: () => void }} [o]
+ * @param {{ intervalMs?: number, maxMs?: number, read?: (paths: string[]) => Promise<Map<string, any>>, onDone?: () => void, onTick?: (st: Map<string, any>, files: Map<string, any>, sum: { total: number, uploaded: number }) => void }} [o]
  */
 function watchUploads(store, startedAt, files, { intervalMs = 5000, maxMs = 6 * 3600 * 1000, read = readUploadStatus, onDone = () => {}, onTick = () => {} } = {}) {
   let stopped = false;
