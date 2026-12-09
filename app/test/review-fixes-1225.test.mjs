@@ -41,7 +41,7 @@ test('staff rows get no Change folder item and projects:relink refuses staff pro
 test('Away mode row is stacked: label, status, controls', () => {
   const src = rd('../renderer/away-ui.js');
   assert.match(src, /flex-direction:column/);
-  assert.match(src, /label\), stateLine, el\('div', \{ class: 'st-set-actions' \}, enable\)/);
+  assert.match(src, /label\), el\('div', \{ class: 'st-set-desc' \}, t\('settings\.desc\.away'\)\), stateLine, el\('div', \{ class: 'st-set-actions' \}, enable\)/);
 });
 
 test('the restore machine selector opens on the machine whose list is shown', async () => {
@@ -90,8 +90,12 @@ test('a new restore is refused while a watch is active, and the watch pass stays
   const f = watchFixture();
   const opts = { home: f.home, machine: 'm1', ids: ['p0'], baseDir: fs.mkdtempSync(path.join(os.tmpdir(), 'rw1225c-')), exec: brctlExec, timeoutMs: 100, itemWaitMs: 20, pollMs: 30, backgroundMs: 60000 };
   const run = await CB.restore(opts);
+  const events = [];
+  CB.onJob((j) => events.push(j));
   await assert.rejects(CB.restore(opts), (e) => e.code === 'restore-watching');
   await new Promise((r) => setTimeout(r, 150));   // several watcher passes
+  CB.onJob(null);
+  assert.deepEqual(events.filter((j) => j && j.running), [], 'a watcher pass emits no running job event');
   const j = CB.currentJob();
   assert.ok(!j || !j.running, 'a watcher pass is not shown as a running job');
   CB.cancelWait();

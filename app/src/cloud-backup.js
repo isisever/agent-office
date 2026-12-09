@@ -795,8 +795,8 @@ async function watchWaiting({ base, results, projects, accounts, token, endAt, p
       await sleepUnless(pollMs, token);
       if (token.cancelled || Date.now() >= endAt) break;
       const ids = polled();
-      if (!jobs.start('restore', ids.map((id) => ({ id, name: id }))).started) continue;   // slot busy: retry on the next poll
-      quietPass = true;   // the pass holds the slot but is not shown as a job
+      quietPass = true;   // set before start(): start() emits at once, and the pass must not show as a job
+      if (!jobs.start('restore', ids.map((id) => ({ id, name: id }))).started) { quietPass = false; continue; }   // slot busy: retry on the next poll
       try {
         const r = await runRestore({ ...base, ids, cancelToken: token, timeoutMs: Math.min(WATCH_PASS_MS, pollMs),
           pendingSessions: base.getPendingSessions ? base.getPendingSessions() : base.pendingSessions,   // the live list, not the one from when the watch began
