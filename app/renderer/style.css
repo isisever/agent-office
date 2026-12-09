@@ -2097,9 +2097,20 @@ body.studio.studio-board .hq-orders { display: none; }
 #icloud-job { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; margin-left: 6px; border: 0; border-radius: 6px; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; -webkit-app-region: no-drag; flex: none; order: 9; }
 #icloud-job[hidden] { display: none; }
 #icloud-job:hover { background: rgba(127, 127, 127, .15); }
-.ic-job { margin: 6px 0; max-height: 260px; overflow: auto; }
-.ic-item { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 3px 0; font-size: 12px; }
-.ic-item .ic-bar { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: rgba(127, 127, 127, .25); overflow: hidden; }
+.ic-section { display: flex; flex-direction: column; align-items: stretch; gap: 12px; width: 100%; font-size: 13px; }
+.ic-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ic-actions .sb-hint { margin-left: 4px; }
+.ic-job { display: flex; flex-direction: column; gap: 6px; }
+.ic-job:empty { display: none; }
+.ic-sum { font-size: 13px; font-weight: 500; }
+.ic-bar { height: 4px; border-radius: 2px; background: rgba(127, 127, 127, .22); overflow: hidden; }
+.ic-bar.ic-total { height: 6px; border-radius: 3px; }
+.ic-list { max-height: 320px; overflow-y: auto; border: 1px solid rgba(127, 127, 127, .22); border-radius: 8px; }
+.ic-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 12px; padding: 8px 12px; font-size: 12px; }
+.ic-item + .ic-item { border-top: 1px solid rgba(127, 127, 127, .14); }
+.ic-item .ic-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ic-item .ic-meta { white-space: nowrap; text-align: right; }
+.ic-item .ic-bar { grid-column: 1 / -1; height: 3px; }
 .ic-fill { height: 100%; background: var(--accent); transition: width .3s; }
 .ic-failed .ic-fill { background: #d9534f; }
 .ic-unknown .ic-fill { opacity: .35; }
