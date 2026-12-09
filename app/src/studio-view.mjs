@@ -29,6 +29,7 @@ export function studioGroups(projects, { query = '', currentId = '', ordered = f
     if (q && !all && !running.length && !recent.length && !closed.length) continue;
     out.push({
       id: p.id, name: String(p.name || ''), group: cleanGroup(p.group), account: typeof p.account === 'string' ? p.account : '',
+      dir: typeof p.dir === 'string' ? p.dir : '', dirMissing: p.dirMissing === true,   // a project whose folder is gone gets its "Change folder…" row
       active: p.active === true, current: p.id === currentId, attention: p.attention || null, running, recent, closed,
     });
   }

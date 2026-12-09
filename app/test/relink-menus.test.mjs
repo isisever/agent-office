@@ -26,6 +26,16 @@ test('a missing folder shows a clickable warning', () => {
   assert.match(src, /g\.dirMissing && hooks\.changeFolder[\s\S]{0,200}t\('sidebar\.folderMissing'\)/);
   assert.match(rd('../src/studio.js'), /dirMissing: Boolean\(st\.dirMissing\)/);
 });
+test('a project with a missing folder keeps dirMissing through the real data path (listSessions -> studioGroups)', async () => {
+  const { listSessions } = await import('../src/studio.js');
+  const { studioGroups } = await import('../src/studio-view.mjs');
+  const projects = [{ id: 'a', name: 'Gone', dir: '/nonexistent/gone' }, { id: 'b', name: 'Here', dir: '/tmp' }];
+  const status = [{ id: 'a', dirMissing: true }, { id: 'b', dirMissing: false }];
+  const groups = studioGroups(listSessions({ projects, status, recent: [] }), {});
+  assert.equal(groups.find((g) => g.id === 'a').dirMissing, true);
+  assert.equal(groups.find((g) => g.id === 'a').dir, '/nonexistent/gone');
+  assert.equal(groups.find((g) => g.id === 'b').dirMissing, false);
+});
 test('the shared flow alerts relink errors and both locales have the new keys', () => {
   assert.match(rd('../renderer/app.js'), /async function changeFolder[\s\S]{0,300}alert\(t\(`sidebar\.folderErr\.\$\{r\.error\}`\)\)/);
   for (const l of ['en', 'tr']) {
