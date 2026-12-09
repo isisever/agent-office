@@ -673,14 +673,35 @@ test('create:false reads a chosen folder without creating it', () => {
   assert.ok(!fs.existsSync(folder));
 });
 
-test('a backup folder inside the project is not archived into the project archive', async () => {
+test('a backup folder inside a project is refused instead of archived into itself', async () => {
   const s = setup();
   const folder = path.join(s.proj, 'my-backups');
   fs.mkdirSync(folder);
-  const r = await CB.backupNow({ home: s.home, folder, state: s.state, exec, machine: 'm1' });
-  assert.deepEqual(r.problems, []);
-  const out = tmp();
-  execFileSync('/usr/bin/tar', ['-xzf', path.join(folder, 'm1', 'files', 'p1.tar.gz'), '-C', out]);
-  assert.ok(fs.existsSync(path.join(out, 'a.txt')));
-  assert.ok(!fs.existsSync(path.join(out, 'my-backups')), 'the backup root is left out of its own archive');
+  await assert.rejects(CB.backupNow({ home: s.home, folder, state: s.state, exec, machine: 'm1' }), (e) => e.code === 'folder-in-project');
+});
+
+test('projectHoldingBackup: refuses a backup folder equal to or inside a project, also through a symlink', () => {
+  const base = fs.realpathSync(tmp());
+  const proj = path.join(base, 'proj');
+  fs.mkdirSync(path.join(proj, 'sub'), { recursive: true });
+  const link = path.join(base, 'link');
+  fs.symlinkSync(proj, link);
+  const projects = [{ id: 'a', dir: proj }];
+  try {
+    assert.ok(CB.projectHoldingBackup(proj, projects));
+    assert.ok(CB.projectHoldingBackup(path.join(proj, 'sub'), projects));
+    assert.ok(CB.projectHoldingBackup(path.join(link, 'sub'), projects));
+    assert.ok(CB.projectHoldingBackup(path.join(proj, 'not-yet-created'), projects));
+    assert.strictEqual(CB.projectHoldingBackup(path.join(base, 'elsewhere'), projects), null);
+    assert.strictEqual(CB.projectHoldingBackup(path.join(base, 'proj2'), projects), null);
+    if (process.platform === 'darwin' || process.platform === 'win32') assert.ok(CB.projectHoldingBackup(path.join(base, 'PROJ', 'sub'), projects));
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+test('runBackup throws folder-in-project when the backup folder is inside a project', async () => {
+  const home = tmp(), proj = tmp();
+  try {
+    const folder = path.join(proj, 'backups');
+    await assert.rejects(CB.backupNow({ home, folder, state: { accounts: [], projects: [{ id: 'a', name: 'A', dir: proj }] }, exec, machine: 'm1' }), (e) => e.code === 'folder-in-project');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(proj, { recursive: true, force: true }); }
 });

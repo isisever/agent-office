@@ -2767,6 +2767,7 @@
     "sumFailed": "{failed} başarısız",
     "chooseFolder": "Klasör seç…",
     "useDefault": "iCloud Drive kullan",
+    "folderInProject": "Yedek klasörü bir proje klasörü ya da onun içinde olamaz. Projelerinin dışında bir klasör seç.",
     "useLocal": "Yerel klasör kullan",
     "upEnded": "iCloud yüklemesi doğrulanamadı: {done} / {total} dosya yüklendi. Sistem Ayarları'nda iCloud Drive'ı kontrol edin.",
     "adviceMissingArchive": "Arşiv yedek klasöründe yok. Onu oraya kopyalayın ya da eski Mac'te yeni bir yedek alın.",

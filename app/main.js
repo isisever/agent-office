@@ -7104,6 +7104,7 @@ ipcMain.handle('projects:relink', async (_e, id) => {
   if (PRL.hasRunningTerminal(terms.keys(), p.id)) return { ok: false, error: 'running' };
   const dir = await pickFolder();
   if (!dir) return { ok: false, canceled: true };
+  if (PRL.hasRunningTerminal(terms.keys(), p.id)) return { ok: false, error: 'running' };   // a terminal may have started while the picker was open
   const v = PRL.validateNewDir(state, p.id, dir);
   if (!v.ok) return { ok: false, error: v.error };
   const roots = [path.join(app.getPath('home'), '.claude'), ...state.accounts.map((a) => a.configDir).filter(Boolean)];
@@ -8892,6 +8893,7 @@ ipcMain.handle('icloud:chooseFolder', async (e) => {
   if (!fromWin(e)) return { ok: false };
   const pick = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: cloudBackupCfg().folder || app.getPath('documents') });
   if (pick.canceled || !pick.filePaths[0]) return { ok: false, code: 'cancelled' };
+  if (CLOUD_BACKUP.projectHoldingBackup(pick.filePaths[0], state.projects)) return { ok: false, code: 'folder-in-project' };
   cloudBackupSave({ folder: pick.filePaths[0] });
   return { ok: true, ...cloudBackupCfg(), location: cloudLocation() };
 });
