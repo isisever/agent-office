@@ -14,13 +14,19 @@ export function icloudSection({ h, t, api, modal }) {
     backupBtn.disabled = running; restoreBtn.disabled = running;
     backupBtn.textContent = running ? t('icloud.runningView') : t('icloud.backupNow');
     jobBox.replaceChildren();
+    status.hidden = running;   // the job summary below says the same thing in more detail
     if (!job) return;
-    jobBox.append(h('div', { class: 'sb-hint ic-sum' }, `${job.kind === 'restore' ? t('icloud.kindRestore') : t('icloud.kindBackup')}: ${summaryText(job, t)}`));
+    const total = job.bytesTotal || 0;
+    const overall = total ? Math.min(100, Math.round(((job.bytesDone || 0) / total) * 100)) : null;
+    jobBox.append(h('div', { class: 'ic-sum' }, `${job.kind === 'restore' ? t('icloud.kindRestore') : t('icloud.kindBackup')}: ${summaryText(job, t)}`),
+      h('div', { class: `ic-bar ic-total${overall === null ? ' ic-unknown' : ''}` }, h('div', { class: 'ic-fill', style: `width:${overall ?? 100}%` })));
     if (job.error) jobBox.append(h('div', { class: 'sb-hint' }, job.error));
+    const list = h('div', { class: 'ic-list' });
+    jobBox.append(list);
     for (const it of job.items) {
       const pct = itemPct(it);
       const bar = h('div', { class: `ic-bar${pct === null ? ' ic-unknown' : ''}` }, h('div', { class: 'ic-fill', style: `width:${pct ?? 100}%` }));
-      jobBox.append(h('div', { class: `ic-item ic-${it.status}`, title: it.error || it.detail || '' }, h('span', { class: 'ic-name' }, it.name), h('span', { class: 'sb-hint ic-meta' }, `${fmtBytes(it.bytes)} · ${itemStatusText(it, t)}${it.error ? ` (${it.error})` : ''}`), bar));
+      list.append(h('div', { class: `ic-item ic-${it.status}`, title: it.error || it.detail || '' }, h('span', { class: 'ic-name' }, it.name), h('span', { class: 'sb-hint ic-meta' }, `${fmtBytes(it.bytes)} · ${itemStatusText(it, t)}${it.error ? ` (${it.error})` : ''}`), bar));
     }
   };
   api.job?.().then((r) => showJob(r?.job || null)).catch(() => {});
@@ -73,10 +79,8 @@ export function icloudSection({ h, t, api, modal }) {
   }
 
   refresh();
-  return h('div', { class: 'sb-botcolor', 'data-settings-section': 'icloud' },
-    h('div', {}, h('b', {}, t('icloud.title'))),
-    h('div', {}, backupBtn, ' ', restoreBtn),
-    status,
+  return h('div', { class: 'ic-section', 'data-settings-section': 'icloud' },
+    h('div', { class: 'ic-actions' }, backupBtn, restoreBtn, status),
     jobBox,
     h('label', { class: 'sb-check' }, auto, ' ', t('icloud.auto')),
     h('div', { class: 'sb-hint' }, t('icloud.signIn')));
