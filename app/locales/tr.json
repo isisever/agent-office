@@ -2751,7 +2751,6 @@
     "s_copied": "geri yüklendi (dosyalar kopyalandı)",
     "downloading": "iCloud'dan indiriliyor…",
     "progress": "Proje {i}/{n}: {name}",
-    "problems": "{n} sorunlu",
     "notDownloaded": "Henüz indirilmedi",
     "s_incomplete": "eksik, atlandı",
     "runningView": "Çalışıyor — ilerlemeyi gör",
