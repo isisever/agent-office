@@ -1749,6 +1749,7 @@ export function mountSidebar(el, on) {
       const group = (/** @type {string} */ title, /** @type {Node[]} */ ...rows) => h('div', { class: 'st-pgroup' }, h('div', { class: 'st-pgroup-title' }, title), ...rows);
       const body = h('div', { class: 'st-set-project' },
         group(t('studio.set.pgAccount'), accountSelect(p), economySelect(p), contextCapSelect(p), backupSelect(p), limitModelSelect(p), delegatesControl(p)),
+        group(t('studio.set.pgFolder'), folderControl(p)),
         group(t('studio.set.pgBudget'), budgetControl(p)),
         group(t('studio.set.pgPermissions'), autoApproveToggle(p), skipPermissionsToggle(p), autoDevelopToggle(p)),
         group(t('studio.set.pgMcp'), shareMcpToggle(p)),

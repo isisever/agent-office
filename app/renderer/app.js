@@ -960,6 +960,13 @@ async function relinkFolder(projectId) {
   try { const r = await api.projects.relink?.(projectId); applyProjects(await api.projects.list()); return r; } catch (e) { console.error(e); return null; }
 }
 
+/** Every "Change folder…" entry point (menus, settings, warning): the relink flow, then the same error alert. */
+async function changeFolder(projectId) {
+  const r = await relinkFolder(projectId);
+  if (r && !r.ok && !r.canceled) alert(t(`sidebar.folderErr.${r.error}`));
+  return r;
+}
+
 /** Per-project backup account (v3.17): null (none) | 'auto' | an account id; nothing restarts. */
 async function setBackup(projectId, value) {
   try {
@@ -1597,6 +1604,7 @@ applyLanguage(initialLang);
 
 api.projects.onChange(applyProjects);
 api.projects.onRemoveStart?.((id) => { const p = projects.find((x) => x.id === String(id)); if (p) void removeProject(p); });
+api.projects.onRelinkStart?.((id) => { void changeFolder(String(id)); });
 api.projects.onRenameStart?.((id) => sidebar.startRename?.(String(id)));
 api.accounts.onChange?.(setAccounts);
 // Backup account at the usage limit (v3.17): main moved the project (its terminals start over in the same
@@ -1659,6 +1667,7 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   accounts: () => sidebar?.accountList?.() || [],
   setProjectAccount: (projectId, accountId) => { void setAccount(projectId, accountId); },   // v3.163 header account picker
   addProject: () => { void addProject(); },   // the Studio Projects heading menu: the same flow as Cmd/Ctrl+O
+  changeFolder: (projectId) => changeFolder(projectId),   // Studio project menu and missing-folder warning
   removeProject: async (projectId) => { const p = projects.find((x) => x.id === projectId); if (p) await removeProject(p); },   // confirm, then projects:remove (the list entry only; the folder is not touched)
   selectHq: () => { userSelect(); leaveBoard(); selectProject(HQ_ROW.id); },
   teamChats: teamChatsS,   // Phase 3c Studio's Team pin under HQ

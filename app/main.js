@@ -7166,6 +7166,7 @@ ipcMain.handle('projects:menu', (_e, id) => {
     },
     { type: 'separator' },
     showFolderItem(p),
+    { label: T('main.changeFolder'), click: () => send('projects:relinkStart', p.id) },
     { type: 'separator' },
     { label: T('main.deleteProject'), click: () => send('projects:removeStart', p.id) },   // the renderer confirms, then calls projects:remove
     { type: 'separator' },
