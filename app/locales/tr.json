@@ -1610,7 +1610,8 @@
       "changed": "aktarım sırasında klasörde dosya ya da commit değişti: yeniden devret",
       "subfolder": "klasör daha büyük bir git deposunun alt klasörü: devretmek için deponun üst klasörünü proje olarak ekle",
       "push-declined": "kod 200 MB'tan büyük ve uzak depoya gönderme reddedildi",
-      "push-failed": "kod 200 MB'tan büyük ve uzak depoya gönderme başarısız oldu"
+      "push-failed": "kod 200 MB'tan büyük ve uzak depoya gönderme başarısız oldu",
+      "already-running": "bu projenin o cihaza aktarımı zaten sürüyor"
     },
     "handoffOffer": "{device} sana {project} projesini devretmek istiyor",
     "handoffBranchOnly": "{project}: klasörde başka değişiklikler vardı, iş {branch} dalında",
@@ -2752,5 +2753,19 @@
     "problems": "{n} sorunlu",
     "notDownloaded": "Henüz indirilmedi",
     "s_incomplete": "eksik, atlandı"
+  },
+  "sync": {
+    "chipTitle": "Devam eden proje aktarımları",
+    "stat": "{total} içinden {done} · {left} kaldı · {files}/{filesTotal} dosya",
+    "speed": "{speed} · kalan süre {eta}",
+    "cancel": "İptal",
+    "done": "Bitti",
+    "failedWith": "Başarısız: {reason}",
+    "started": "{project}, {machine} cihazına taşınıyor…",
+    "doneToast": "{project}, {machine} cihazına taşındı",
+    "failedToast": "{project} taşınamadı ({machine}): {reason}",
+    "cancelledToast": "{project} taşıması iptal edildi",
+    "moving": "Taşınıyor… %{pct}",
+    "movingUnknown": "Taşınıyor…"
   }
 }

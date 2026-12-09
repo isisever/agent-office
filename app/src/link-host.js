@@ -10,6 +10,7 @@ const C = require('./link-core.js');
 const S = require('./sealed.js');
 const CHAT = require('./chat.js');
 const H = require('./handoff.js');
+const SJ = require('./sync-jobs.js');
 const { createLoginRelay } = require('./login-relay.js');
 const { ctlOpVoiceArgs } = require('./voice-log.js');   // the phone's voice flag and ctl-voice sender reach ctlOp (dropped here before 1.2.7)
 
@@ -442,8 +443,12 @@ function setupLink(d) {
     const why = H.refusal({ engine: info.engine, busy: info.busy, git: isGit, subfolder: isGit && !H.isRepoRoot(info.dir), online: l.conns.has(pub) });
     if (why) { hlog({ dir: 'out', device: dev.name, project: info.name, outcome: `refused:${why}` }); return { ok: false, reason: why }; }
     // no prompts (typed or remote) reach the project's tabs from the snapshot until the outcome is known
+    const jobKey = SJ.keyOf(pub, projectId);
+    const started = d.syncJobs?.start(jobKey, { project: info.name, machine: dev.name, direction: 'out' });
+    if (started?.existing) return { ok: false, reason: 'already-running' };
     d.handoff.lock(projectId, true);
     /** @type {any} */ let r;
+    let ticker = null;
     let snap = null;
     let pushed = false;
     try {
@@ -459,10 +464,19 @@ function setupLink(d) {
           const s = snap;
           // just before the data goes: still idle, and nothing changed in the folder since the snapshot
           const beforeSend = () => H.changedSince(s, info.dir) || (d.handoff?.describe(projectId)?.busy ? 'busy' : null);
-          r = await l.offerHandoff(pub, { name: info.name, dir: info.dir, git: { mode: code.mode, wip: snap.wip, base: snap.base, root: snap.root, branch: snap.branch, remote: snap.remote } }, { pack, bundle: code.bundle }, { beforeSend });
+          // real progress from the wire: bytes sent of the pack and the bundle, and which of the two parts is going
+          const onStart = (h) => {
+            d.syncJobs?.setCancel(jobKey, () => l.cancelHandoff(h.id));
+            const tick = () => d.syncJobs?.progress(jobKey, { phase: h.stage, bytesDone: h.sent, bytesTotal: h.total, filesDone: h.partsDone, filesTotal: h.partsTotal, currentFile: h.part || '' });
+            tick();
+            ticker = setInterval(tick, 250);
+          };
+          r = await l.offerHandoff(pub, { name: info.name, dir: info.dir, git: { mode: code.mode, wip: snap.wip, base: snap.base, root: snap.root, branch: snap.branch, remote: snap.remote } }, { pack, bundle: code.bundle }, { beforeSend, onStart });
         }
       }
     } catch (e) { r = { ok: false, reason: String(e.message) === 'too-large' ? 'too-large' : 'bad-data' }; }
+    if (ticker) clearInterval(ticker);
+    d.syncJobs?.finish(jobKey, { ok: Boolean(r.ok), error: r.ok ? '' : String(r.reason || 'failed') });
     hlog({ dir: 'out', device: dev.name, project: info.name, outcome: r.ok ? `done:${r.applied || ''}` : r.unknown ? `unknown:${r.reason}` : `failed:${r.reason}` });
     if (r.ok) {
       setOwner(info.dir, pub, dev.name, info.name);

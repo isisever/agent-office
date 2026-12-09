@@ -539,7 +539,7 @@ class Link extends EventEmitter {
    * all data was sent (timeout or connection lost while the receiver applies) is `unknown: true` with the id: the
    * receiver may still apply it and reports through 'handoff-late-result'.
    * @param {string} pub @param {{ name: string, dir: string, git: any }} offer @param {{ pack: Buffer, bundle?: Buffer | null }} parts
-   * @param {{ answerMs?: number, resultMs?: number, beforeSend?: () => Promise<string | null> | string | null }} [o]
+   * @param {{ answerMs?: number, resultMs?: number, beforeSend?: () => Promise<string | null> | string | null, onStart?: (h: any) => void }} [o]
    * @returns {Promise<{ ok: boolean, reason?: string, applied?: string, unknown?: boolean, id?: string }>}
    */
   offerHandoff(pub, offer, parts, { answerMs = 10 * 60 * 1000, resultMs = 60 * 60 * 1000, beforeSend, onStart } = {}) {
