@@ -209,8 +209,9 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Full test suite (informational for now; every file in app/test)
         continue-on-error: true
+        timeout-minutes: 15
         working-directory: app
-        run: node --test "test/*.test.*"
+        run: node --test --test-force-exit --test-timeout=120000 "test/*.test.*"
       - name: Build the installer
         working-directory: app
         env:
