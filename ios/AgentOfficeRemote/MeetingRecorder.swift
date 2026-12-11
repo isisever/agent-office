@@ -27,6 +27,12 @@ final class MeetingRecorder: ObservableObject {
   private let fileFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
   private var bgTask: UIBackgroundTaskIdentifier = .invalid
 
+  /// Duration in seconds of a readable audio file, nil when it cannot be opened (a chunk cut off by a crash has no moov atom).
+  nonisolated static func probeSeconds(_ url: URL) -> Double? {
+    guard let f = try? AVAudioFile(forReading: url), f.processingFormat.sampleRate > 0 else { return nil }
+    let s = Double(f.length) / f.processingFormat.sampleRate
+    return s > 0 ? s : nil
+  }
   static let settings: [String: Any] = [
     AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 32000,
   ]
@@ -39,7 +45,7 @@ final class MeetingRecorder: ObservableObject {
     try s.setActive(true)
     var m = LocalMeeting(mid: MeetingLogic.newMid(), title: title, createdAt: Int(Date().timeIntervalSince1970 * 1000))
     m.openChunk = nil
-    meeting = m; chunkIndex = 0; recordedFrames = 0; elapsed = 0
+    meeting = m; chunkIndex = 0; recordedFrames = 0; elapsed = 0; MeetingStore.liveMid = m.mid
     observe()
     try openNextChunkAndRun()
     state = .recording
@@ -59,6 +65,7 @@ final class MeetingRecorder: ObservableObject {
     stopEngine()
     timer?.invalidate(); timer = nil
     observers.forEach { NotificationCenter.default.removeObserver($0) }; observers = []
+    MeetingStore.liveMid = nil
     if var m = meeting { m.finished = true; m.openChunk = nil; m.durationMs = Int(Double(recordedFrames) / 16.0); MeetingStore.save(m); meeting = m }
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     state = .idle; level = 0

@@ -22,11 +22,19 @@ final class MeetingUploader {
 
   /// Returns true once the Mac confirmed the whole meeting (`meet-up-done`); the caller then deletes the files.
   func upload(_ m: inout LocalMeeting, progress: @escaping (Double) -> Void) async -> Bool {
+    MeetingStore.compact(&m)
     let chunks = MeetingStore.chunks(m.mid).filter { $0.index != m.openChunk }
+    // The Mac forgot a chunk we think it has (its meeting is gone): start over.
+    if let first = chunks.first(where: { m.chunksDone.contains($0.index) }), let sha = Self.sha256Hex(first.url),
+       let ack = await request(["t": "meet-up-begin", "id": rid(), "mid": m.mid, "title": m.title, "createdAt": m.createdAt,
+                                "chunk": first.index, "size": first.size, "sha256": sha, "ext": "m4a"]),
+       ack["ok"] as? Bool == true, MeetingLogic.macForgotChunk(have: ack["have"] as? Int, size: first.size) {
+      m.chunksDone = []; MeetingStore.save(m)
+    }
     let total = max(1, chunks.reduce(0) { $0 + $1.size })
     var sent = chunks.filter { m.chunksDone.contains($0.index) }.reduce(0) { $0 + $1.size }
     for c in chunks where !m.chunksDone.contains(c.index) {
-      guard c.size > 0, let sha = Self.sha256Hex(c.url) else { continue }
+      guard c.size > 0, let sha = Self.sha256Hex(c.url) else { if m.finished { return false }; continue }   // never skip into a gap of a finished meeting
       var confirmed = false
       for _ in 0..<2 where !confirmed {   // one retry after a checksum failure
         let begin: [String: Any] = ["t": "meet-up-begin", "id": rid(), "mid": m.mid, "title": m.title, "createdAt": m.createdAt,
@@ -53,7 +61,7 @@ final class MeetingUploader {
       MeetingStore.save(m)
     }
     guard m.finished else { return false }   // still recording: only the finished chunks went up
-    let done: [String: Any] = ["t": "meet-up-done", "id": rid(), "mid": m.mid, "chunks": chunks.count, "durationMs": m.durationMs]
+    let done: [String: Any] = ["t": "meet-up-done", "id": rid(), "mid": m.mid, "chunks": MeetingLogic.contiguousCount(chunks.map { $0.index }), "durationMs": m.durationMs]
     guard let ack = await request(done), ack["ok"] as? Bool == true else { return false }
     progress(1)
     return true
