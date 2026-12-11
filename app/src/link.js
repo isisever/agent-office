@@ -37,6 +37,9 @@ class Link extends EventEmitter {
     this.secrets = { ...(o.secrets || {}) };
     this.bootstrap = o.bootstrap;
     this.now = o.now || Date.now;
+    this.platform = o.platform || process.platform;   // cap 'meetings' is advertised on darwin only
+    this.meetings = null;                              // v3.2xx Meetings dep (see the MeetingsDep typedef); set by the constructor option or setMeetings
+    this.meetUnsub = null;
     this.teamOn = typeof o.teamOn === 'function' ? o.teamOn : () => false;   // cap 'team' is advertised and served only while this is true
     this.heartbeatMs = o.heartbeatMs || C.HEARTBEAT_MS;
     this.swarmFactory = o.swarmFactory || ((opts) => new (require('hyperswarm'))(opts));
@@ -116,6 +119,7 @@ class Link extends EventEmitter {
     this.devOut = new Map();     // device pub → [{ m, at }] late answers (acks, spoken replies) waiting for its next hello
     this.ctlConns = new Map();   // v3.121 phone controllers: pub → { conn, sentJson, statuses }
     this.awayOn = false;         // Away mode, pushed to phone controllers (setAway)
+    if (o.meetings) this.setMeetings(o.meetings);
     this.ctlHq = 'idle';         // the HQ status the controller view shows (setCtlHq)
     this.ctlSeq = 0;
   }
@@ -737,7 +741,65 @@ class Link extends EventEmitter {
   /** v3.210 did this phone say it speaks 'members' (the team picker rows and a session started as a member)? */
   members(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('members')); }
   /** The caps this desktop advertises: 'team' only while team mode is on (old phones see nothing new). */
-  helloCaps() { return this.teamOn() ? [...W.CTL_CAPS, 'team'] : W.CTL_CAPS; }
+  helloCaps() {
+    const base = this.teamOn() ? [...W.CTL_CAPS, 'team'] : W.CTL_CAPS;
+    return this.platform === 'darwin' ? [...base, 'meetings'] : base;   // v3.2xx: 'meetings' is not part of CTL_CAPS
+  }
+  /** v3.2xx did this phone say it speaks 'meetings' (record, upload, read-only view)? */
+  meetingsCap(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('meetings')); }
+  /**
+   * v3.2xx inject (or clear, with null) the Meetings dep. Shape:
+   * @typedef {object} MeetingsDep
+   * @property {() => Array<object>} list                       meetings:list rows, newest first
+   * @property {(mid: string, part: 'analysis' | 'transcript') => (any | null | Promise<any | null>)} readPart   the parsed transcript.json ({ segments }) or analysis.json; null when absent
+   * @property {{ begin: Function, data: Function, end: Function, done: Function, sweepIdle?: Function }} uploads   src/meetings/uploads.js
+   * @property {(cb: (row: object) => void) => (() => void)} onChanged   subscribe to list changes; returns the unsubscribe function
+   * @param {MeetingsDep | null} dep
+   */
+  setMeetings(dep) {
+    try { this.meetUnsub?.(); } catch { /* ignore */ }
+    this.meetUnsub = null;
+    this.meetings = dep || null;
+    if (dep && typeof dep.onChanged === 'function') this.meetUnsub = dep.onChanged((row) => this.meetChanged(row));
+  }
+  /** Pushes one changed list row to every phone that said 'meetings'. */
+  meetChanged(row) {
+    const line = W.validateCtl({ t: 'meet-changed', row });
+    if (!line) return;
+    for (const [pub, c] of this.ctlConns) if (!c.conn.destroyed && this.meetingsCap(pub)) this.write(c.conn, line);
+  }
+  /** v3.2xx the meet-* requests of a phone (cap 'meetings'). Upload data frames are not acked while they succeed. */
+  handleMeet(conn, d, m, onInvalid) {
+    if (!this.meetingsCap(d.pub)) return onInvalid();
+    const out = (x) => { if (!conn.destroyed) this.write(conn, x); };
+    const dep = this.meetings;
+    if (m.t === 'meet-list') {
+      if (m.items !== undefined) return onInvalid();
+      if (!this.queryLimiter.take(d.pub)) return out({ t: 'meet-list', id: m.id, items: [] });
+      let items = [];
+      try { items = dep ? dep.list() : []; } catch { items = []; }
+      return out(W.validateCtl({ t: 'meet-list', id: m.id, items: items.slice(0, W.MEET_LIST_MAX) }));
+    }
+    if (m.t === 'meet-get') {
+      if (!this.queryLimiter.take(d.pub) || !dep) return out({ t: 'meet-part', id: m.id, mid: m.mid, part: m.part, data: {}, last: true });
+      Promise.resolve().then(() => dep.readPart(m.mid, m.part)).then((doc) => {
+        const page = m.part === 'transcript' ? W.meetPageTranscript(m.mid, m.id, doc && doc.segments, m.cursor) : W.meetPageAnalysis(m.mid, m.id, doc, m.cursor);
+        out(W.validateCtl(page));
+      }).catch(() => out({ t: 'meet-part', id: m.id, mid: m.mid, part: m.part, data: {}, last: true }));
+      return;
+    }
+    if (m.t === 'meet-part' || m.t === 'meet-changed' || m.t === 'meet-up-ack') return onInvalid();   // desktop → phone only
+    const ack = (id, r) => out({ t: 'meet-up-ack', ...(id ? { id } : {}), mid: m.mid, ...(m.chunk ? { chunk: m.chunk } : {}), ok: Boolean(r.ok), ...(r.have !== undefined ? { have: r.have } : {}), ...(r.reason ? { reason: r.reason } : {}) });
+    if (!dep || !dep.uploads) return ack(m.id, { ok: false, reason: 'no-meetings' });
+    if (m.t === 'meet-up-begin' && !this.queryLimiter.take(d.pub)) return ack(m.id, { ok: false, reason: 'rate-limited' });   // never per data frame
+    let r;
+    try {
+      r = m.t === 'meet-up-begin' ? dep.uploads.begin(d.pub, m) : m.t === 'meet-up-data' ? dep.uploads.data(d.pub, m)
+        : m.t === 'meet-up-end' ? dep.uploads.end(d.pub, m) : dep.uploads.done(d.pub, m);
+    } catch { r = { ok: false, reason: 'failed' }; }
+    if (m.t === 'meet-up-data' && r.ok) return;
+    ack(m.id, r || { ok: false, reason: 'failed' });
+  }
   /** Did this phone announce 'team' (with ctl2) while team mode is on here? */
   team(pub) { return this.teamOn() && this.ctl2(pub) && Boolean(this.peers.get(pub)?.caps?.includes('team')); }
   /** A project id with ':' is refused (a project's main tab only), except a well-formed `team:<staffId>` for a team phone. */
@@ -1162,7 +1224,7 @@ class Link extends EventEmitter {
     if (raw?.t === 'ping') return;
     if (raw?.t === 'push-token' || raw?.t === 'push-off' || raw?.t === 'app-state') { const pm = W.validatePush(raw); return pm ? void this.emit('push', d.pub, pm) : onInvalid(); }   // phone push: the host decides (src/phone-push.js)
     if (raw?.t === 'hello') {   // only the caps a phone may have count: 'ctl' and 'sess' (it then gets sess-end)
-      const caps = Array.isArray(raw.caps) ? raw.caps.filter((c) => W.CTL_CAPS.includes(c) || c === 'team') : [];
+      const caps = Array.isArray(raw.caps) ? raw.caps.filter((c) => W.CTL_CAPS.includes(c) || c === 'team' || c === 'meetings') : [];
       const again = this.peers.has(d.pub);
       this.peers.set(d.pub, { v: Number(raw.v) || 0, app: '', caps });
       // v3.180: a repeat hello on the same connection is the phone's Office refresh: send the current view again (own 2 s pace, not queryLimiter)
@@ -1255,6 +1317,8 @@ class Link extends EventEmitter {
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       // the host replies 'ok' or a refusal reason; send is only queued into the session, answer and stop are done
       this.emit('ctl-op', { device: d, op, id: m.id, project: m.t === 'ctl-retry' ? m.task : m.project, ...arg, late: (reason) => ack('rejected', W.CTL_ACK_REASONS.includes(reason) ? reason : 'failed'), delivered: () => ack('done'), reply: (r) => (r === 'queued' ? ack('queued', undefined, true) : r === 'ok' ? ack(op === 'send' ? 'queued' : 'done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
+    } else if (m.t.startsWith('meet-')) {   // v3.2xx cap 'meetings'
+      this.handleMeet(conn, d, m, onInvalid);
     } else if (m.t === 'ctl-attach-begin' || m.t === 'ctl-attach-chunk' || m.t === 'ctl-attach-end' || m.t === 'ctl-attach-cancel') {   // cap 'attach'
       if (!this.ctl2(d.pub) || !this.attach(d.pub)) return onInvalid();
       const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op: 'attach', status, ...(reason ? { reason } : {}) }); };
@@ -1789,6 +1853,7 @@ class Link extends EventEmitter {
   }
 
   async destroy() {
+    try { this.meetUnsub?.(); } catch { /* ignore */ }
     clearInterval(this.sessSweep);
     clearInterval(this.offlineTimer);
     for (const key of [...this.sessOut.keys()]) this.endSess(key, null, 'offline');
