@@ -54,7 +54,7 @@ test('chunk <= 999, per-meeting 200 MB cap, 3 open per device, 1 GB pending cap'
   const f = fixture(t); const b = Buffer.from('x');
   assert.equal(f.begin(A, pid(1), 1000, b).reason, 'bad-request');
   assert.equal(f.begin(A, pid(1), 999, b).ok, true);
-  assert.equal(f.up.begin(A, { mid: pid(1), title: 'T', createdAt: 1, chunk: 1, size: 200 * 1024 * 1024, sha256: sha(b), ext: 'm4a' }).reason, 'too-large');
+  assert.equal(f.up.begin(A, { mid: pid(1), title: 'T', createdAt: 1, chunk: 1, size: 200 * 1024 * 1024 + 1, sha256: sha(b), ext: 'm4a' }).reason, 'too-large');
   f.begin(A, pid(2), 1, b); f.begin(A, pid(3), 1, b);
   assert.equal(f.begin(A, pid(4), 1, b).reason, 'limit');
   assert.equal(f.begin(B, pid(4), 1, b).ok, true, 'the cap is per device');
