@@ -1,0 +1,17 @@
+{
+  "version": "1.2.29",
+  "items": [
+    {
+      "id": "meeting-speakers",
+      "experience": "studio",
+      "title": {
+        "en": "Meetings now tell speakers apart",
+        "tr": "Toplantılar artık konuşmacıları ayırt ediyor"
+      },
+      "body": {
+        "en": "Computer meetings are split by speaker (Speaker 1, 2, 3...) on your device. Rename a speaker once and the name applies across the transcript, the summary and task owners. You can set the speaker count and re-run detection, and filter the transcript by All, Me or Others. Recordings are now stored as compressed audio, about 8x smaller, and existing meetings are converted automatically.",
+        "tr": "Bilgisayar toplantıları cihazınızda konuşmacıya göre ayrılır (Konuşmacı 1, 2, 3...). Bir konuşmacıyı bir kez yeniden adlandırın; ad döküm, özet ve görev sahiplerinde geçerli olur. Konuşmacı sayısını belirleyip tespiti yeniden çalıştırabilir, dökümü Tümü, Ben veya Diğerleri olarak süzebilirsiniz. Kayıtlar artık yaklaşık 8 kat daha küçük, sıkıştırılmış ses olarak saklanır; mevcut toplantılar otomatik dönüştürülür."
+      }
+    }
+  ]
+}
