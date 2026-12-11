@@ -250,7 +250,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     const m = detail.meta; const run = (fn) => () => { menuOpen = false; tick(async () => { await fn(); await refresh(); }); };
     const item = (label, fn, cls = '') => el('button', { class: `mt-menu-item ${cls}`, type: 'button', role: 'menuitem', onclick: fn }, label);
     return el('div', { class: 'mt-menu', role: 'menu' },
-      item(t('meetings.renameSpeakers'), () => { menuOpen = false; const me = prompt(t('meetings.speakerMe'), speakerName('mic')); if (me == null) return; const ot = (m.channels || []).includes('system') ? prompt(t('meetings.speakerOthers'), speakerName('system')) : null; tick(async () => { await api.setSpeakers(m.id, { me, ...(ot != null ? { others: ot } : {}) }); await refresh(); }); }),
+      item(t('meetings.renameSpeakers'), () => { menuOpen = false; const me = window.prompt(t('meetings.speakerMe'), speakerName('mic')); if (me == null) return; const ot = (m.channels || []).includes('system') ? window.prompt(t('meetings.speakerOthers'), speakerName('system')) : null; tick(async () => { await api.setSpeakers(m.id, { me, ...(ot != null ? { others: ot } : {}) }); await refresh(); }); }),
       item(t('meetings.reanalyze'), run(() => api.reanalyze(m.id))),
       item(t('meetings.retranscribe'), run(() => api.retranscribe(m.id))),
       item(t('meetings.exportMd'), run(() => api.exportMd(m.id))),
