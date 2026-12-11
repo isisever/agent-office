@@ -1,0 +1,125 @@
+'use strict';
+// Meetings pipeline (WP3): queued -> transcribing -> analyzing -> ready | failed, one meeting at a time.
+// Everything outside this file is injected (store/stt from WP1/WP2, the claude runner from main.js) so tests use fakes.
+const fs = require('fs');
+const path = require('path');
+const AC = require('./analysis-core.js');
+
+const ANALYSIS_TIMEOUT_MS = 300000;
+const ACTIVE = ['queued', 'transcribing', 'analyzing'];
+
+function writeFile0600(file, data) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, data, { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
+
+/**
+ * deps: { store, stt, runClaudeInput(account, args, input, { cwd, timeout }), account(), jsonSchemaArgs(schema),
+ *         runDir() -> absolute meetings-run/claude folder, settings() -> { analysisModel }, emit(meta), keepAwake?(), now? }
+ */
+function create(deps) {
+  const { store, stt } = deps;
+  const queue = [];
+  let current = null;
+  let draining = false;
+
+  const row = (m) => m && ({ id: m.id, title: m.title, createdAt: m.createdAt, durationMs: m.durationMs, source: m.source, state: m.state, progress: m.progress, error: m.error, channels: m.channels });
+  const patch = (id, p) => { const m = store.update(id, p); deps.emit?.(row(m)); return m; };
+  const log = (id, line) => { try { fs.appendFileSync(path.join(store.dirOf(id), 'pipeline.log'), `${new Date().toISOString()} ${line}\n`, { mode: 0o600 }); } catch { /* the log is best effort */ } };
+
+  function claudeArgs(promptFile, model) {
+    return ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands',
+      '--model', model, '--system-prompt-file', promptFile, ...deps.jsonSchemaArgs(AC.SCHEMA)];
+  }
+
+  function readTranscript(dir) {
+    try { return JSON.parse(fs.readFileSync(path.join(dir, 'transcript.json'), 'utf8')); } catch { return null; }
+  }
+
+  async function analyze(id, meta, dir, transcript) {
+    const input = AC.analysisInput(transcript, meta.speakers);
+    if (!input.ok) { patch(id, { state: 'failed', error: input.error, progress: undefined }); log(id, `analysis failed: ${input.error}`); return; }
+    patch(id, { state: 'analyzing', error: undefined, progress: 0 });
+    log(id, 'analyzing');
+    const promptFile = path.join(dir, 'analysis-system.md');
+    writeFile0600(promptFile, AC.systemPrompt({ lang: transcript.lang || meta.detectedLang || meta.lang, speakers: meta.speakers, title: meta.title, date: meta.createdAt ? new Date(meta.createdAt).toISOString().slice(0, 10) : '' }));
+    const cwd = deps.runDir();
+    fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
+    const model = String(deps.settings?.().analysisModel || 'sonnet');
+    const { err, stdout } = await deps.runClaudeInput(deps.account(), claudeArgs(promptFile, model), input.text, { cwd, timeout: ANALYSIS_TIMEOUT_MS });
+    if (err?.code === 127) { patch(id, { state: 'failed', error: 'no-claude' }); log(id, 'analysis failed: no-claude'); return; }
+    if (err?.code === 'ETIMEDOUT') { patch(id, { state: 'failed', error: 'timeout' }); log(id, 'analysis failed: timeout'); return; }
+    const analysis = AC.parseReply(stdout);
+    if (analysis.error) { patch(id, { state: 'failed', error: 'failed' }); log(id, 'analysis failed: no usable reply'); return; }
+    const fresh = store.get(id) || meta;
+    writeFile0600(path.join(dir, 'analysis.json'), JSON.stringify({ v: 1, ...analysis }, null, 2));
+    writeFile0600(path.join(dir, 'summary.md'), AC.renderSummary(analysis, fresh));
+    patch(id, { state: 'ready', error: undefined, progress: 1, detectedLang: analysis.language || fresh.detectedLang });
+    log(id, 'ready');
+  }
+
+  async function run(job) {
+    const { id } = job;
+    let meta = store.get(id);
+    if (!meta) return;
+    const dir = store.dirOf(id);
+    try {
+      let transcript = job.from === 'analyze' ? readTranscript(dir) : null;
+      if (!transcript) {
+        patch(id, { state: 'transcribing', error: undefined, progress: 0 });
+        log(id, 'transcribing');
+        meta = store.get(id) || meta;
+        await stt.transcribe(dir, { lang: meta.lang, prompt: meta.prompt, onProgress: (p) => { try { patch(id, { progress: Math.max(0, Math.min(1, Number(p) || 0)) }); } catch { /* meeting removed */ } } });
+        transcript = readTranscript(dir);
+        if (!transcript) throw Object.assign(new Error('no transcript'), { reason: 'stt-failed' });
+      }
+      meta = store.get(id) || meta;
+      await analyze(id, meta, dir, transcript);
+    } catch (err) {
+      const reason = typeof err?.reason === 'string' ? err.reason : err?.code === 'ENOENT' ? 'missing-audio' : 'stt-failed';
+      log(id, `failed: ${reason}`);
+      try { patch(id, { state: 'failed', error: reason }); } catch { /* removed meanwhile */ }
+    }
+  }
+
+  async function drain() {
+    if (draining) return;
+    draining = true;
+    try {
+      while (queue.length) {
+        const job = queue.shift();
+        current = job.id;
+        deps.keepAwake?.();
+        try { await run(job); } finally { current = null; deps.keepAwake?.(); }
+      }
+    } finally { draining = false; }
+  }
+
+  return {
+    /** from: 'transcribe' (default) runs STT then analysis; 'analyze' reuses transcript.json. */
+    enqueue(id, opts = {}) {
+      if (queue.some((j) => j.id === id) || current === id) return false;
+      const from = opts.from === 'analyze' ? 'analyze' : 'transcribe';
+      patch(id, { state: 'queued', error: undefined, progress: 0 });
+      queue.push({ id, from });
+      void drain();
+      return true;
+    },
+    status() { return { current, queued: queue.map((j) => j.id), busy: Boolean(current) || queue.length > 0 }; },
+    /** App start: queued/transcribing/analyzing meetings go back in the queue (analysis resumes from a finished transcript). */
+    requeueOnStart() {
+      const n = [];
+      for (const m of store.list()) {
+        if (!ACTIVE.includes(m.state)) continue;
+        const dir = store.dirOf(m.id);
+        const from = m.state === 'analyzing' && readTranscript(dir) ? 'analyze' : 'transcribe';
+        if (this.enqueue(m.id, { from })) n.push(m.id);
+      }
+      return n;
+    },
+    idle: () => (draining ? new Promise((r) => { const t = setInterval(() => { if (!draining) { clearInterval(t); r(); } }, 5); }) : Promise.resolve()),
+  };
+}
+
+module.exports = { create, ACTIVE, ANALYSIS_TIMEOUT_MS };
