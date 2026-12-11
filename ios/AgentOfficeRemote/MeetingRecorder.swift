@@ -33,7 +33,7 @@ final class MeetingRecorder: ObservableObject {
 
   func start(title: String) async throws {
     guard state == .idle else { return }
-    guard await AVAudioApplication.requestRecordPermission() else { throw NSError(domain: "Meeting", code: 1, userInfo: [NSLocalizedDescriptionKey: "Microphone access is off"]) }
+    guard await withCheckedContinuation({ (c: CheckedContinuation<Bool, Never>) in AVAudioSession.sharedInstance().requestRecordPermission { c.resume(returning: $0) } }) else { throw NSError(domain: "Meeting", code: 1, userInfo: [NSLocalizedDescriptionKey: "Microphone access is off"]) }
     let s = AVAudioSession.sharedInstance()
     try s.setCategory(.playAndRecord, mode: .default, options: [.allowBluetooth, .defaultToSpeaker, .mixWithOthers])
     try s.setActive(true)
