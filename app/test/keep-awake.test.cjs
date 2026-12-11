@@ -91,3 +91,11 @@ test('a connected link holds the block in working mode and releases it after the
   assert.equal(KA.shouldHold({ pref: 'off', busy, now: T0 }), false);
   assert.equal(KA.shouldHold({ pref: 'always', busy: 0, now: T0 }), true);
 });
+
+test('countBusy: a meeting being recorded counts as one, however it is counted', () => {
+  assert.equal(KA.countBusy({ meetings: 1 }), 1);
+  assert.equal(KA.countBusy({ meetings: 3 }), 1);
+  assert.equal(KA.countBusy({ meetings: 0 }), 0);
+  assert.equal(KA.countBusy({ working: 1, routines: 1, links: 2, meetings: 1 }), 4);
+  assert.equal(KA.shouldHold({ pref: 'working', busy: KA.countBusy({ meetings: 1 }), now: T0 }), true);
+});

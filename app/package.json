@@ -109,7 +109,8 @@
       "minimumSystemVersion": "12.0",
       "extendInfo": {
         "NSAppSleepDisabled": true,
-        "NSMicrophoneUsageDescription": "Agent Office uses the microphone only while you hold the talk key or the mic button, to turn your speech into text on this computer."
+        "NSMicrophoneUsageDescription": "Agent Office uses the microphone only while you hold the talk key or the mic button, or while you record a meeting, to turn your speech into text on this computer.",
+        "NSAudioCaptureUsageDescription": "Agent Office records the sound playing on this computer only while you record a meeting, so the other participants can be transcribed on this computer."
       }
     },
     "dmg": {
