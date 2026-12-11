@@ -5,10 +5,13 @@ const childProcess = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const fsp = require('node:fs/promises');
 
 const AFCONVERT = '/usr/bin/afconvert';
 const AFINFO = '/usr/bin/afinfo';
 const COMPRESS_CHANNELS = ['mic', 'system'];
+/** meeting directories being compressed right now */
+const COMPRESSING = new Set();
 
 /** Default runner: low CPU priority, no shell, resolves stdout, rejects on a non-zero exit. */
 function defaultRun(file, args) {
@@ -21,6 +24,30 @@ function defaultRun(file, args) {
 const encodeArgs = (src, dst) => ['-f', 'm4af', '-d', 'aac', '-b', '32000', '-c', '1', src, dst];
 /** m4a -> 16 kHz mono 16-bit little-endian WAV (what the STT slicer reads). */
 const decodeArgs = (src, dst) => ['-f', 'WAVE', '-d', 'LEI16@16000', '-c', '1', src, dst];
+
+const MAX_DURATION_DRIFT_S = 1;
+const DECODE_PREFIX = 'aom-dec-';
+
+/** Seconds of a canonical or extensible PCM WAV: data bytes / (rate * channels * bytes per sample); 0 when unreadable. */
+function wavSeconds(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size;
+    const head = Buffer.alloc(Math.min(size, 4096));
+    fs.readSync(fd, head, 0, head.length, 0);
+    if (head.length < 12 || head.toString('latin1', 0, 4) !== 'RIFF') return 0;
+    let off = 12, rate = 0, ch = 0, bits = 0;
+    while (off + 8 <= head.length) {
+      const id = head.toString('latin1', off, off + 4);
+      const len = head.readUInt32LE(off + 4);
+      if (id === 'fmt ' && off + 24 <= head.length) { ch = head.readUInt16LE(off + 10); rate = head.readUInt32LE(off + 12); bits = head.readUInt16LE(off + 22); }
+      else if (id === 'data') { const bytes = Math.min(len, size - (off + 8)); const bps = rate * ch * (bits / 8); return bps > 0 ? bytes / bps : 0; }
+      off += 8 + len + (len & 1);
+    }
+    return 0;
+  } catch { return 0; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch { /* ignore */ } }
+}
 
 /** Seconds from `afinfo` output ("estimated duration: 12.5 sec"); 0 when absent. */
 function parseDuration(text) {
@@ -46,6 +73,8 @@ async function compressChannel(dir, ch, opts = {}) {
     if (!(after > 0)) throw new Error('empty m4a');
     const dur = parseDuration(await run(AFINFO, [tmp]));
     if (!(dur > 0)) throw new Error('m4a has no duration');
+    const wavDur = wavSeconds(wavFile);
+    if (!(wavDur > 0) || Math.abs(dur - wavDur) > MAX_DURATION_DRIFT_S) throw new Error(`m4a duration ${dur}s differs from wav ${wavDur}s`);
     fs.renameSync(tmp, m4aFile);
     fs.rmSync(wavFile, { force: true });
     return { ok: true, before, after };
@@ -59,12 +88,17 @@ async function compressChannel(dir, ch, opts = {}) {
 async function compressMeeting(dir, opts = {}) {
   const log = opts.log || (() => {});
   const out = {};
-  for (const ch of COMPRESS_CHANNELS) {
-    const r = await compressChannel(dir, ch, opts);
-    out[ch] = r;
-    if (r.skipped) continue;
-    log(r.ok ? `audio ${ch}: wav ${r.before} -> m4a ${r.after} bytes` : `audio ${ch}: compression failed, wav kept (${r.reason})`);
-  }
+  // per-meeting lock: the pipeline's own compress step and the startup migration never work on one meeting at once
+  if (COMPRESSING.has(dir)) { for (const ch of COMPRESS_CHANNELS) out[ch] = { ok: true, skipped: true, reason: 'locked' }; return out; }
+  COMPRESSING.add(dir);
+  try {
+    for (const ch of COMPRESS_CHANNELS) {
+      const r = await compressChannel(dir, ch, opts);
+      out[ch] = r;
+      if (r.skipped) continue;
+      log(r.ok ? `audio ${ch}: wav ${r.before} -> m4a ${r.after} bytes` : `audio ${ch}: compression failed, wav kept (${r.reason})`);
+    }
+  } finally { COMPRESSING.delete(dir); }
   return out;
 }
 
@@ -72,25 +106,44 @@ async function compressMeeting(dir, opts = {}) {
  * afconvert writes WAVE_FORMAT_EXTENSIBLE with a 40-byte fmt chunk and an FLLR padding chunk; sherpa-onnx readWave rejects
  * that ("Failed to read"). Rewrites the file as a plain 44-byte-header PCM WAV (same samples).
  */
-function canonicalizeWav(file) {
-  const buf = fs.readFileSync(file);
-  if (buf.length < 12 || buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WAVE') return; // leave anything else untouched
-  let off = 12, fmt = null, data = null;
-  while (off + 8 <= buf.length) {
-    const id = buf.toString('latin1', off, off + 4);
-    const size = buf.readUInt32LE(off + 4);
-    const body = off + 8;
-    if (id === 'fmt ') fmt = buf.subarray(body, body + Math.min(size, 16));
-    else if (id === 'data') { data = buf.subarray(body, Math.min(body + size, buf.length)); break; }
-    off = body + size + (size & 1);
-  }
-  if (!fmt || fmt.length < 16 || !data) return;
-  const head = Buffer.alloc(44);
-  head.write('RIFF', 0, 'latin1'); head.writeUInt32LE(36 + data.length, 4); head.write('WAVE', 8, 'latin1');
-  head.write('fmt ', 12, 'latin1'); head.writeUInt32LE(16, 16);
-  fmt.copy(head, 20); head.writeUInt16LE(1, 20); // plain PCM tag instead of the extensible marker
-  head.write('data', 36, 'latin1'); head.writeUInt32LE(data.length, 40);
-  fs.writeFileSync(file, Buffer.concat([head, data]));
+async function canonicalizeWav(file) {
+  const fh = await fsp.open(file, 'r');
+  try {
+    const size = (await fh.stat()).size;
+    const buf = Buffer.alloc(Math.min(size, 4096));
+    await fh.read(buf, 0, buf.length, 0);
+    if (buf.length < 12 || buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WAVE') return; // leave anything else untouched
+    let off = 12, fmt = null, dataStart = -1, dataLen = 0;
+    while (off + 8 <= buf.length) {
+      const id = buf.toString('latin1', off, off + 4);
+      const len = buf.readUInt32LE(off + 4);
+      const body = off + 8;
+      if (id === 'fmt ') fmt = buf.subarray(body, body + Math.min(len, 16));
+      else if (id === 'data') { dataStart = body; dataLen = Math.min(len, size - body); break; }
+      off = body + len + (len & 1);
+    }
+    if (!fmt || fmt.length < 16 || dataStart < 0) return;
+    if (dataStart === 44 && buf.readUInt16LE(20) === 1 && buf.readUInt32LE(16) === 16) return; // already canonical
+    const head = Buffer.alloc(44);
+    head.write('RIFF', 0, 'latin1'); head.writeUInt32LE(36 + dataLen, 4); head.write('WAVE', 8, 'latin1');
+    head.write('fmt ', 12, 'latin1'); head.writeUInt32LE(16, 16);
+    fmt.copy(head, 20); head.writeUInt16LE(1, 20); // plain PCM tag instead of the extensible marker
+    head.write('data', 36, 'latin1'); head.writeUInt32LE(dataLen, 40);
+    const tmp = `${file}.canon.tmp`;
+    const out = await fsp.open(tmp, 'w');
+    try {
+      await out.write(head, 0, 44, 0);
+      const chunk = Buffer.alloc(1 << 20);
+      let pos = dataStart, written = 44, left = dataLen;
+      while (left > 0) {
+        const { bytesRead } = await fh.read(chunk, 0, Math.min(chunk.length, left), pos);
+        if (!bytesRead) break;
+        await out.write(chunk, 0, bytesRead, written);
+        pos += bytesRead; written += bytesRead; left -= bytesRead;
+      }
+    } finally { await out.close(); }
+    await fsp.rename(tmp, file);
+  } finally { await fh.close(); }
 }
 
 /**
@@ -109,17 +162,37 @@ async function ensureWav(dir, ch, opts = {}) {
     const file = path.join(tmpDir, `${ch}.wav`);
     await run(AFCONVERT, decodeArgs(m4aFile, file));
     if (!(fs.statSync(file).size > 44)) throw new Error('empty decode');
-    canonicalizeWav(file);
+    await canonicalizeWav(file);
     return { file, cleanup };
   } catch (e) { cleanup(); throw e; }
+}
+
+/** Removes `aom-dec-*` temp decode dirs older than maxAgeMs (default 1 h) that a crash left behind. Returns the removed names. */
+function sweepDecodeDirs({ tmpdir = os.tmpdir(), maxAgeMs = 3600000, now = Date.now() } = {}) {
+  const removed = [];
+  try {
+    for (const name of fs.readdirSync(tmpdir)) {
+      if (!name.startsWith(DECODE_PREFIX)) continue;
+      const full = path.join(tmpdir, name);
+      try {
+        if (now - fs.statSync(full).mtimeMs <= maxAgeMs) continue;
+        fs.rmSync(full, { recursive: true, force: true });
+        removed.push(name);
+      } catch { /* best effort */ }
+    }
+  } catch { /* unreadable tmpdir */ }
+  return removed;
 }
 
 /** One-time / startup migration: compresses every `ready` meeting sequentially. Returns the ids it changed. */
 async function migrateReady(store, opts = {}) {
   const changed = [];
-  for (const m of store.list()) {
-    if (m.state !== 'ready') continue;
+  for (const snap of store.list()) {
+    if (snap.state !== 'ready') continue;
     if (opts.shouldStop?.()) break;
+    // the list is a stale snapshot: re-read the meeting and skip it unless it is still ready and the pipeline is not on it
+    const m = store.get(snap.id);
+    if (!m || m.state !== 'ready' || opts.isBusy?.(m.id)) continue;
     let dir;
     try { dir = store.dirOf(m.id); } catch { continue; }
     const hasWav = COMPRESS_CHANNELS.some((ch) => fs.existsSync(path.join(dir, `${ch}.wav`)));
@@ -131,4 +204,4 @@ async function migrateReady(store, opts = {}) {
   return changed;
 }
 
-module.exports = { canonicalizeWav, AFCONVERT, AFINFO, COMPRESS_CHANNELS, encodeArgs, decodeArgs, parseDuration, compressChannel, compressMeeting, ensureWav, migrateReady };
+module.exports = { sweepDecodeDirs, wavSeconds, MAX_DURATION_DRIFT_S, canonicalizeWav, AFCONVERT, AFINFO, COMPRESS_CHANNELS, encodeArgs, decodeArgs, parseDuration, compressChannel, compressMeeting, ensureWav, migrateReady };

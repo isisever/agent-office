@@ -92,3 +92,21 @@ test('package gate: a missing sherpa native module fails, a complete one passes'
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
   assert.ok(pkg.build.asarUnpack.includes('node_modules/sherpa-onnx-*/**'));
 });
+
+test('a hung diarization worker is killed on the timeout and the run rejects (the pipeline treats that as non-fatal)', async () => {
+  const { EventEmitter } = require('node:events'); const os = require('node:os');
+  let killed = false; const child = Object.assign(new EventEmitter(), { stderr: null, send() {}, kill() { killed = true; setImmediate(() => child.emit('exit', null)); } });
+  const modelsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-dzm-'));
+  for (const m of Object.values(DZ.MODELS)) fs.closeSync(fs.openSync(path.join(modelsDir, m.file), 'w')), fs.truncateSync(path.join(modelsDir, m.file), m.size);
+  const wav = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ao-dz-')), 'x.wav'); fs.writeFileSync(wav, Buffer.alloc(100));
+  const d = DZ.createDiarizer({ userData: os.tmpdir(), deps: { modelsDir, fork: () => child, timeoutMs: 30, ensureWav: async () => ({ file: wav, cleanup() {} }) } });
+  await assert.rejects(d.run(os.tmpdir()), /timed out/);
+  assert.ok(killed);
+});
+test('worker timeout scales with audio duration (10 min floor, 1.5x)', () => {
+  const Dz = require('../src/meetings/diarize.js'); const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ao-dz-')), 'a.wav');
+  fs.writeFileSync(f, Buffer.alloc(44 + 32000 * 60)); assert.equal(Dz.workerTimeoutMs(f), 600000);
+  fs.writeFileSync(f, Buffer.alloc(44 + 32000 * 3600)); assert.equal(Dz.workerTimeoutMs(f), 5400000);
+  assert.equal(Dz.workerTimeoutMs(f, 25), 25);
+});

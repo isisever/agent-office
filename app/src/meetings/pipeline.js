@@ -40,7 +40,7 @@ function create(deps) {
   }
 
   async function analyze(id, meta, dir, transcript) {
-    const input = AC.analysisInput(transcript, AC.speakersOf(meta));
+    const input = AC.analysisInput(transcript, AC.speakersOf(meta), transcript.lang || meta.detectedLang || meta.lang);
     if (!input.ok) { patch(id, { state: 'failed', error: input.error, progress: undefined }); log(id, `analysis failed: ${input.error}`); return; }
     patch(id, { state: 'analyzing', error: undefined, progress: 0 });
     log(id, 'analyzing');
@@ -129,6 +129,8 @@ function create(deps) {
       void drain();
       return true;
     },
+    /** True while this meeting is queued or running (the audio migration must not touch it). */
+    isBusy(id) { return current === id || queue.some((j) => j.id === id); },
     status() { return { current, queued: queue.map((j) => j.id), busy: Boolean(current) || queue.length > 0 }; },
     /** App start: queued/transcribing/analyzing meetings go back in the queue (analysis resumes from a finished transcript). */
     requeueOnStart() {

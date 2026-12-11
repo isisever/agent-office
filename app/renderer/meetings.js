@@ -15,6 +15,23 @@ function el(tag, attrs = {}, ...kids) {
   return e;
 }
 
+/**
+ * Owner tokens of an analysis: the English defaults ("Me", "Others", "Speaker", "Speaker N") and the localized Turkish
+ * defaults ("Ben", "Diğerleri", "Konuşmacı", "Konuşmacı N") map to the current speaker names, so renaming after the
+ * analysis also updates the owners. Any other owner text (a real person's name) is shown as written.
+ * @param {string} owner @param {{ me: string, others: string, phone: string, spk: (n: number) => string }} names
+ */
+export function ownerLabel(owner, names) {
+  const text = String(owner ?? '').trim();
+  const m = /^(me|ben|others|diğerleri|speaker|konuşmacı)(?:\s+(\d+))?$/iu.exec(text);
+  if (!m) return text;
+  const word = m[1].toLowerCase();
+  if (m[2]) return /^(speaker|konuşmacı)$/u.test(word) ? names.spk(Number(m[2])) : text;
+  if (word === 'me' || word === 'ben') return names.me;
+  if (word === 'others' || word === 'diğerleri') return names.others;
+  return names.phone;
+}
+
 const pad2 = (n) => String(n).padStart(2, '0');
 /** 12:31 for seconds under an hour, 1:02:03 above. */
 export function clock(sec) {
@@ -171,6 +188,8 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   async function open(id) { sel = id; tab = 'summary'; find = ''; ch = 'mic'; filt = 'all'; note = ''; menuOpen = false; pickFor = null; await loadDetail(); render(); }
   function back() { sel = null; detail = null; render(); }
   const spkIds = () => [...new Set((detail?.transcript?.segments || []).filter((x) => x.ch === 'system' && x.spk > 0).map((x) => x.spk))].sort((a, b) => a - b);
+  /** Current names for the canonical owner tokens: the user's names when set, else the localized defaults. */
+  const ownerNames = () => ({ me: speakerName('mic'), others: speakerName('system'), phone: speakerName('phone'), spk: (n) => speakerName('system', n) });
   const speakerName = (c, spk) => { const sp = detail?.meta?.speakers || {}; if (c === 'system' && spk > 0) return detail?.meta?.speakerNames?.[spk] || t('meetings.speakerN', { n: spk }); return c === 'mic' ? sp.me || t('meetings.me') : c === 'system' ? sp.others || t('meetings.others') : sp.phone || t('meetings.speaker'); };
 
   let audio = null;
@@ -191,7 +210,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     const wrap = el('div', { class: 'mt-action' });
     wrap.append(el('input', { type: 'checkbox', class: 'mt-check', 'aria-label': a.text, checked: Boolean(a.done), onchange: (e) => { a.done = e.target.checked; render(); } }),
       el('div', { class: 'mt-action-body' }, el('div', { class: `mt-action-text${a.done ? ' done' : ''}` }, a.text),
-        el('div', { class: 'mt-action-meta' }, a.owner ? el('span', {}, `${t('meetings.owner')}: ${a.owner}`) : null, a.due ? el('span', {}, `${t('meetings.due')}: ${a.due}`) : null, Number.isFinite(a.at) ? stamp(a.at) : null)),
+        el('div', { class: 'mt-action-meta' }, a.owner ? el('span', {}, `${t('meetings.owner')}: ${ownerLabel(a.owner, ownerNames())}`) : null, a.due ? el('span', {}, `${t('meetings.due')}: ${a.due}`) : null, Number.isFinite(a.at) ? stamp(a.at) : null)),
       sent ? el('span', { class: 'mt-sent' }, t('meetings.sentTo', { project: sent.project }), sent.taskId && openBoardCard ? el('button', { class: 'mt-link', type: 'button', onclick: () => openBoardCard(sent.taskId) }, t('meetings.openCard')) : null)
         : el('button', { class: 'mt-btn', type: 'button', 'aria-expanded': String(pickFor === a.id), onclick: () => tick(async () => { pickFor = pickFor === a.id ? null : a.id; if (pickFor) pickList = (await projects()) || []; render(); }) }, t('meetings.sendToProject')));
     if (pickFor === a.id) {
@@ -271,8 +290,10 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     const nIns = spkIds().map((n) => [n, inp(speakerName('system', n))]);
     const countIn = el('input', { class: 'mt-input', id: 'mt-spk-count', type: 'number', min: '0', max: '12', placeholder: t('meetings.speakerAuto'), value: m.speakerCount ? String(m.speakerCount) : '' });
     const save = () => tick(async () => {
-      await api.setSpeakers(m.id, { me: meIn.value, ...(othersIn ? { others: othersIn.value } : {}) });
-      if (nIns.length) await api.setSpeakerNames(m.id, Object.fromEntries(nIns.map(([n, i]) => [n, i.value])));
+      // store only names the user changed: a field left at the localized default means no entry
+      const custom = (value, fallback) => (value.trim() && value.trim() !== fallback ? value : '');
+      await api.setSpeakers(m.id, { me: custom(meIn.value, t('meetings.me')), ...(othersIn ? { others: custom(othersIn.value, t('meetings.others')) } : {}) });
+      if (nIns.length) await api.setSpeakerNames(m.id, Object.fromEntries(nIns.map(([n, i]) => [n, custom(i.value, t('meetings.speakerN', { n }))])));
       spkOpen = false; await refresh();
     });
     const redo = () => tick(async () => { await api.rediarize(m.id, Number(countIn.value) || 0); spkOpen = false; await refresh(); });

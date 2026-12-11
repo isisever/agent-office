@@ -149,7 +149,11 @@ function register(deps) {
     const m = meta(id);
     if (!m || !map || typeof map !== 'object') return { ok: false, error: 'invalid' };
     const speakers = { ...m.speakers };
-    for (const k of ['me', 'others', 'phone']) if (typeof map[k] === 'string' && map[k].trim()) speakers[k] = map[k].replace(/\s+/g, ' ').trim().slice(0, 60);
+    for (const k of ['me', 'others', 'phone']) {
+      if (typeof map[k] !== 'string') continue;
+      const v = map[k].replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (v) speakers[k] = v; else delete speakers[k]; // empty = back to the localized default
+    }
     store.update(id, { speakers });
     return { ok: true, speakers };
   });
@@ -272,10 +276,12 @@ function register(deps) {
   if (deps.protocol && store) deps.protocol.handle('ao-meet', protocolHandler(store));
 
   /** @type {any} */ (sttIpc).register(deps);
+  for (const ev of ['before-quit', 'will-quit']) deps.app.on?.(ev, DZ.killWorkers);
+  AU.sweepDecodeDirs();
   /** Background, sequential, low priority: compress the WAVs of meetings that were `ready` before compression existed. */
   function startAudioMigration() {
     const t = setTimeout(() => {
-      AU.migrateReady(store, { shouldStop: () => Boolean(captureHost?.isBusy?.()) })
+      AU.migrateReady(store, { shouldStop: () => Boolean(captureHost?.isBusy?.()), isBusy: (id) => pipeline.isBusy(id) })
         .catch((e) => console.error('meetings audio migration:', e?.message));
     }, 30000);
     t.unref?.();

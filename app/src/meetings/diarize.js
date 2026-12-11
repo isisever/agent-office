@@ -92,6 +92,18 @@ function cleanCount(v) {
  *   deps (tests): { getStream, extract(archive, member, dest), worker(wavPath, { modelDir, numSpeakers }) -> raw turns, modelsDir }
  * `run` resolves to normalized turns [{ start, end, spk }], or null when the models cannot be fetched or there is no system.wav.
  */
+/** Live diarization worker processes, so app quit can kill them. */
+const LIVE_WORKERS = new Set();
+function killWorkers() { for (const c of [...LIVE_WORKERS]) { try { c.kill('SIGKILL'); } catch { /* already gone */ } } LIVE_WORKERS.clear(); }
+
+/** Generous worker timeout: max(10 min, 1.5x audio duration); the duration comes from the 16 kHz mono 16-bit WAV size. */
+function workerTimeoutMs(wav, override) {
+  if (Number.isFinite(override) && override > 0) return override;
+  let seconds = 0;
+  try { seconds = Math.max(0, fs.statSync(wav).size - 44) / 32000; } catch { /* unknown size: use the floor */ }
+  return Math.max(10 * 60000, Math.round(seconds * 1.5 * 1000));
+}
+
 function createDiarizer({ userData, deps = /** @type {any} */ ({}) }) {
   const modelsDir = deps.modelsDir || path.join(userData, 'meetings-models');
   const fileOf = (k) => path.join(modelsDir, MODELS[k].file);
@@ -140,21 +152,29 @@ function createDiarizer({ userData, deps = /** @type {any} */ ({}) }) {
   }
 
   const worker = deps.worker || ((wav, opts) => new Promise((resolve, reject) => {
-    const child = childProcess.fork(__filename, ['--worker'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'json' });
-    let result = null; let errText = '';
+    const forkFn = deps.fork || childProcess.fork;
+    const child = forkFn(__filename, ['--worker'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'json' });
+    LIVE_WORKERS.add(child);
+    let result = null; let errText = ''; let timedOut = false; let settled = false;
+    const timer = setTimeout(() => { timedOut = true; try { child.kill('SIGKILL'); } catch { /* already gone */ } }, workerTimeoutMs(wav, deps.timeoutMs));
+    const done = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); LIVE_WORKERS.delete(child); fn(v); };
     child.stderr?.on('data', (d) => { errText = (errText + d).slice(-500); });
     child.on('message', (m) => { result = m; });
-    child.on('error', reject);
-    child.on('exit', (code) => (result?.ok ? resolve(result.turns) : reject(new Error(result?.error || errText.trim() || `worker exit ${code}`))));
+    child.on('error', (e) => done(reject, e));
+    child.on('exit', (code) => {
+      if (timedOut) return done(reject, new Error('diarization worker timed out'));
+      done(...(result?.ok ? [resolve, result.turns] : [reject, new Error(result?.error || errText.trim() || `worker exit ${code}`)]));
+    });
     child.send({ wav, segmentation: opts.segmentation, embedding: opts.embedding, numSpeakers: opts.numSpeakers, threshold: AUTO_THRESHOLD });
   }));
 
   async function run(dir, opts = {}) {
+    // Download first so a temp WAV decoded from the m4a does not have to survive a long model download.
+    await download(opts.onProgress);
     // system.wav may already be compressed to m4a: ensureWav decodes a temp WAV when needed.
     const audio = await (deps.ensureWav || AU.ensureWav)(dir, 'system', { run: deps.audioRun });
     if (!audio) return null;
     try {
-      await download(opts.onProgress);
       const numSpeakers = cleanCount(opts.numSpeakers);
       const raw = await worker(audio.file, { segmentation: fileOf('segmentation'), embedding: fileOf('embedding'), numSpeakers: numSpeakers || -1 });
       return normalizeTurns(raw, { merge: !numSpeakers });
@@ -184,4 +204,4 @@ if (require.main === module && process.argv[2] === '--worker') {
   });
 }
 
-module.exports = { createDiarizer, assignSpeakers, normalizeTurns, speakersIn, cleanCount, MODELS, AUTO_THRESHOLD, MAX_SPEAKERS };
+module.exports = { killWorkers, workerTimeoutMs, createDiarizer, assignSpeakers, normalizeTurns, speakersIn, cleanCount, MODELS, AUTO_THRESHOLD, MAX_SPEAKERS };

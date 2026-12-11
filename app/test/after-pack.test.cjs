@@ -48,3 +48,16 @@ test('the real renderer: every reference resolves in the source tree and the nod
 test('the hook is wired into the build', () => {
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(APP, 'package.json'), 'utf8')).build.afterPack, './scripts/after-pack.cjs');
 });
+
+test('the sherpa native check runs on darwin only (linux and win builds strip those packages)', async () => {
+  const afterPack = require('../scripts/after-pack.cjs');
+  for (const [platform, expectFail] of [['darwin', true], ['linux', false], ['win32', false]]) {
+    const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ao-ap-'));
+    const resources = platform === 'darwin' ? path.join(out, 'Agent Office.app', 'Contents', 'Resources') : path.join(out, 'resources');
+    fs.mkdirSync(resources, { recursive: true }); fs.writeFileSync(path.join(resources, 'app.asar'), '');
+    const appDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ao-app-')); fs.writeFileSync(path.join(appDir, 'package.json'), '{"dependencies":{}}');
+    const asar = { listPackage: () => [], extractFile: () => Buffer.alloc(0) };
+    const run = afterPack({ appOutDir: out, electronPlatformName: platform, arch: 3, packager: { appInfo: { productFilename: 'Agent Office' } } }, { appDir, asar });
+    if (expectFail) await assert.rejects(run, /native module/); else await run;
+  }
+});

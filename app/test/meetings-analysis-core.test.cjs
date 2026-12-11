@@ -77,3 +77,17 @@ test('Q&A input keeps the last 5 answers', () => {
   assert.match(input, /Question: what\?$/);
   assert.equal(AC.parseAnswer(JSON.stringify({ type: 'result', result: ' yes [01:05] ' })), 'yes [01:05]');
 });
+
+test('owner tokens: defaults are localized in the prompt and map back to the current speaker names', () => {
+  const AC = require('../src/meetings/analysis-core.js');
+  const tr = AC.transcriptText({ segments: [{ ch: 'mic', start: 0, text: 'a' }, { ch: 'system', spk: 2, start: 1, text: 'b' }] }, AC.speakersOf({}), 'tr');
+  assert.match(tr, /Ben: a/); assert.match(tr, /Konuşmacı 2: b/);
+  assert.match(AC.transcriptText({ segments: [{ ch: 'mic', start: 0, text: 'a' }] }, AC.speakersOf({}), 'en'), /Me: a/);
+  assert.match(AC.transcriptText({ segments: [{ ch: 'mic', start: 0, text: 'a' }] }, AC.speakersOf({ speakers: { me: 'Ada' } }), 'tr'), /Ada: a/);
+  const sp = AC.speakersOf({ speakers: { me: 'Ada' }, speakerNames: { 2: 'Bob' } });
+  assert.equal(AC.ownerLabel('Me', sp), 'Ada'); assert.equal(AC.ownerLabel('Ben', sp), 'Ada');
+  assert.equal(AC.ownerLabel('Speaker 2', sp), 'Bob'); assert.equal(AC.ownerLabel('Konuşmacı 2', sp), 'Bob');
+  assert.equal(AC.ownerLabel('Speaker 3', sp), 'Speaker 3'); assert.equal(AC.ownerLabel('Others', sp), 'Others');
+  assert.equal(AC.ownerLabel('Diğerleri', AC.speakersOf({ speakers: { others: 'Team' } })), 'Team');
+  assert.equal(AC.ownerLabel('Zeynep', sp), 'Zeynep');
+});
