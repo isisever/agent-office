@@ -18,7 +18,7 @@ const tr = JSON.parse(read('../locales/tr.json'))
 
 /** The Office's panels: the sidebar's sections and the floating panels next to the office canvas. */
 const OFFICE_PANELS = [
-  '#sb-panel-team', '#sb-panel-projects', '#sb-panel-accounts', '#sb-panel-mcp', '#sb-panel-mail',   // sidebar.js panel(id, …)
+  '#sb-panel-team', '#sb-panel-projects', '#sb-panel-accounts', '#sb-panel-mcp', '#sb-panel-mail', '#sb-panel-meetings',   // sidebar.js panel(id, …)
   '#sb-devices',                                                                                        // devices.js
   '#usage-panel', '#machines-panel',                                                                    // index.html <aside>, studio.js FLOATS
 ]
@@ -42,6 +42,7 @@ test('the list of Office panels is complete', () => {
 
 test('every Office panel has a way in from Studio: a ⌘K command or a Studio Settings row', () => {
   for (const id of OFFICE_PANELS) {
+    if (id === '#sb-panel-meetings') { assert.match(studioSrc, /openBoard\('meetings'\)/); continue }   // Studio shows Meetings as a sidebar row and a board page
     const sels = [id, ...(ALIASES[id] || [])]
     const way = sels.some((sel) => studioCommandsSrc.includes(`panel('${sel}')`) || settingsSrc.includes(`panel('${sel}')`)
       || settingsSrc.includes(`showPanel('${sel}')`))

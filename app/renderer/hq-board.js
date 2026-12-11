@@ -28,6 +28,7 @@ function el(tag, attrs = {}, ...kids) {
 
 // engine names on a remote row's status line (brand names, not translated)
 import { mountRemoteView } from './remote-view.js';
+import { mountMeetings } from './meetings.js';
 import { remoteGroup } from '../src/studio-remote.mjs';
 import { remoteOpenArgs, OPEN_REMOTE_EVENT } from '../src/studio-remote-chat.mjs';
 import { micButton } from './voice.js';
@@ -99,6 +100,8 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
   // --- v3.47 Routines: list under the HQ row; the editor and history replace the Board while one is open
   /** @type {any} */ let rv = { routines: [], cfg: { quiet: null, dailyCap: 48 }, runs: [], next: {}, problems: {}, held: [], projects: [], remotes: [] };
   /** @type {string | null} */ let rtSel = null;
+  let mtPage = false;   // Studio: the board area shows the Meetings page (macOS only)
+  let mtView = null;
   let rtPage = false;   // Studio: the board area shows the routines list
   let rtTab = 'edit'; let rtOpen = true; let rtBuilt = ''; let rtNote = ''; let boardFilter = ''; let summaryOf = ''; let summaryText = '';
   const friendly = (ms) => {
@@ -138,6 +141,14 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
   function renderRoutinesPage() {
     rtBuilt = '';
     board.replaceChildren(el('div', { class: 'hq-board-head' }, t('routines.title')), el('div', { class: 'rt-list rt-page' }, ...routineRows(rv.routines || [])));
+  }
+  /** Meetings (macOS): the list, record bar and detail live in meetings.js; the view is kept so playback survives a re-render. */
+  function renderMeetingsPage() {
+    if (!mtView) {
+      mtView = mountMeetings({ api: api.meetings, t, projects: () => (api.projects?.list?.() || Promise.resolve([])).then((r) => (r?.projects || r || []).filter((p) => !p.remote && !p.staffOwner).map((p) => ({ id: p.id, name: p.name }))),
+        openBoardCard: () => { rtPage = false; mtPage = false; bv?.setTab('board'); render(); } });
+    }
+    board.replaceChildren(mtView.el);
   }
   function field(label, input, cls = '') { return el('label', { class: cls }, label, input); }
   function buildEditor(r) {
@@ -346,6 +357,7 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
   function renderBoard() {
     adRefresh();
     if (rtSel && renderRoutine()) return;
+    if (mtPage && api.meetings) { renderMeetingsPage(); return; }
     if (rtPage && api.routines) { renderRoutinesPage(); return; }
     rtBuilt = '';
     if (bv) {
@@ -608,6 +620,6 @@ export function mountHq({ sidebar, office, api, t, onSelect, isMac, link, openCh
     /** v3.131 the board at a tab ('board' or 'reports'): routines' editor closes, the Office view switches to the board. */
     /** v3.135 opens an order's card on the board (the Orders strip). */
     openOrder,
-    showBoard(tab = 'board') { rtSel = null; rtPage = tab === 'routines'; showOffice = false; bv?.setTab(tab); render(); },
-    setSelected(on) { selected = Boolean(on); if (!selected) { rtSel = null; rtPage = false; } if (selected) api.hq.open?.().then((v) => { if (v) { view = v; render(); } }).catch(() => {}); render(); } };
+    showBoard(tab = 'board') { rtSel = null; rtPage = tab === 'routines'; mtPage = tab === 'meetings'; showOffice = false; bv?.setTab(tab); render(); },
+    setSelected(on) { selected = Boolean(on); if (!selected) { rtSel = null; rtPage = false; mtPage = false; } if (selected) api.hq.open?.().then((v) => { if (v) { view = v; render(); } }).catch(() => {}); render(); } };
 }
