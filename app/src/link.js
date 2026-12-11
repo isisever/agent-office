@@ -781,7 +781,7 @@ class Link extends EventEmitter {
       return out(W.validateCtl({ t: 'meet-list', id: m.id, items: items.slice(0, W.MEET_LIST_MAX) }));
     }
     if (m.t === 'meet-get') {
-      if (!this.queryLimiter.take(d.pub) || !dep) return out({ t: 'meet-part', id: m.id, mid: m.mid, part: m.part, data: {}, last: true });
+      if (!dep) return out({ t: 'meet-part', id: m.id, mid: m.mid, part: m.part, data: {}, last: true });
       Promise.resolve().then(() => dep.readPart(m.mid, m.part)).then((doc) => {
         const page = m.part === 'transcript' ? W.meetPageTranscript(m.mid, m.id, doc && doc.segments, m.cursor) : W.meetPageAnalysis(m.mid, m.id, doc, m.cursor);
         out(W.validateCtl(page));
