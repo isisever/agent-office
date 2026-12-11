@@ -70,6 +70,7 @@ function createStt({ userData, binary, emit = () => {}, uiLang = () => 'tr', dep
   const downloads = new Map();
   const verified = new Set();
   let server = null; let startingProc = null; let generation = 0; let starting = null; let idleTimer = null; let binaryState = null;
+  /** @type {Promise<any>} */
   let chain = Promise.resolve();
 
   function modelStatus() {
@@ -82,7 +83,7 @@ function createStt({ userData, binary, emit = () => {}, uiLang = () => 'tr', dep
   }
 
   /** Downloads model `id` ('vad' for the VAD model); resumes a `.part` file with a Range request. */
-  function download(id, onProgress = () => {}) {
+  function download(id, /** @type {(p: { got: number, total: number }) => void} */ onProgress = () => {}) {
     const m = entry(id);
     if (!m) return Promise.reject(new Error('model'));
     if (present(id)) return Promise.resolve(fileOf(id));
@@ -99,7 +100,7 @@ function createStt({ userData, binary, emit = () => {}, uiLang = () => 'tr', dep
       if (res.status !== 200 && res.status !== 206) { res.stream.resume(); throw new Error(`download: HTTP ${res.status}`); }
       const resumed = res.status === 206 && have > 0;
       const hash = crypto.createHash('sha256');
-      if (resumed) await new Promise((resolve, reject) => fs.createReadStream(part).on('data', (d) => hash.update(d)).on('error', reject).on('end', resolve));
+      if (resumed) await new Promise((resolve, reject) => fs.createReadStream(part).on('data', (d) => hash.update(d)).on('error', reject).on('end', () => resolve(undefined)));
       else have = 0;
       const out = fs.createWriteStream(part, { flags: resumed ? 'a' : 'w', mode: 0o600 });
       let got = have; let shown = -1;

@@ -55,6 +55,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   let askBusy = false;
   let note = '';
   let menuOpen = false;
+  let spkOpen = false;
   const timers = [];
 
   const tick = (fn) => { try { const r = fn(); if (r?.catch) r.catch(() => {}); } catch { /* ignore */ } };
@@ -98,9 +99,10 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     }
     const title = el('input', { class: 'mt-input', id: 'mt-title', placeholder: defaultTitle(), 'aria-label': t('meetings.titleLabel') });
     const prompt = el('input', { class: 'mt-input', id: 'mt-prompt', maxlength: '200', value: settings?.prompt || '', placeholder: t('meetings.promptHint'), 'aria-label': t('meetings.promptLabel') });
+    const countStart = el('input', { class: 'mt-input', id: 'mt-start-count', type: 'number', min: '0', max: '12', placeholder: t('meetings.speakerAuto'), 'aria-label': t('meetings.speakerCount') });
     const begin = async () => {
       startError = '';
-      const r = await api.start({ title: title.value.trim() || defaultTitle(), prompt: prompt.value.trim().slice(0, 200) }).catch(() => ({ ok: false, error: 'no-capture' }));
+      const r = await api.start({ title: title.value.trim() || defaultTitle(), prompt: prompt.value.trim().slice(0, 200), speakerCount: Number(countStart.value) || 0 }).catch(() => ({ ok: false, error: 'no-capture' }));
       if (r?.ok) { showStart = false; sel = null; detail = null; } else startError = t(`meetings.startError.${r?.error || 'no-capture'}`);
       await refresh();
     };
@@ -109,6 +111,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
         ? el('div', { class: 'mt-start' },
           el('label', { class: 'mt-field' }, t('meetings.titleLabel'), title),
           el('label', { class: 'mt-field' }, t('meetings.promptLabel'), prompt),
+          el('label', { class: 'mt-field' }, t('meetings.speakerCount'), countStart),
           el('div', { class: 'mt-row' }, el('button', { class: 'mt-btn mt-primary', type: 'button', onclick: begin }, icon('mic', 14), t('meetings.startRecording')),
             el('button', { class: 'mt-btn', type: 'button', onclick: () => { showStart = false; render(); } }, t('meetings.cancel'))))
         : el('div', { class: 'mt-row' },
@@ -251,14 +254,34 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     const m = detail.meta; const run = (fn) => () => { menuOpen = false; tick(async () => { await fn(); await refresh(); }); };
     const item = (label, fn, cls = '') => el('button', { class: `mt-menu-item ${cls}`, type: 'button', role: 'menuitem', onclick: fn }, label);
     return el('div', { class: 'mt-menu', role: 'menu' },
-      item(t('meetings.renameSpeakers'), () => { menuOpen = false; const me = window.prompt(t('meetings.speakerMe'), speakerName('mic')); if (me == null) return; const ot = (m.channels || []).includes('system') ? window.prompt(t('meetings.speakerOthers'), speakerName('system')) : null; tick(async () => { await api.setSpeakers(m.id, { me, ...(ot != null ? { others: ot } : {}) }); await refresh(); }); }),
-      ...(spkIds().length ? [item(t('meetings.renameSpeakerN', { label: '1-' + spkIds().length }), () => { menuOpen = false; tick(async () => { const names = {}; for (const n of spkIds()) { const v = window.prompt(t('meetings.renameSpeakerN', { label: t('meetings.speakerN', { n }) }), speakerName('system', n)); if (v == null) return; names[n] = v; } await api.setSpeakerNames(m.id, names); await refresh(); }); })] : []),
-      ...((m.channels || []).includes('system') ? [item(t('meetings.rediarize'), () => { menuOpen = false; const v = window.prompt(t('meetings.rediarizePrompt'), m.speakerCount ? String(m.speakerCount) : ''); if (v == null) return; tick(async () => { await api.rediarize(m.id, Number(v) || 0); await refresh(); }); })] : []),
+      item(t('meetings.renameSpeakers'), () => { menuOpen = false; spkOpen = true; render(); }),
       item(t('meetings.reanalyze'), run(() => api.reanalyze(m.id))),
       item(t('meetings.retranscribe'), run(() => api.retranscribe(m.id))),
       item(t('meetings.exportMd'), run(() => api.exportMd(m.id))),
       m.source !== 'phone' ? item(t('meetings.reveal'), run(() => api.reveal(m.id))) : null,
       item(t('meetings.delete'), () => { menuOpen = false; if (confirm(t('meetings.deleteConfirm', { title: m.title }))) tick(async () => { await api.remove(m.id); sel = null; detail = null; await refresh(); }); }, 'danger'));
+  }
+  /** Inline speaker panel (Electron has no window.prompt): rename Me / Others / each detected speaker, and re-run detection with an optional count. */
+  function speakersPanel() {
+    const m = detail.meta; const hasSys = (m.channels || []).includes('system');
+    const inp = (value) => el('input', { class: 'mt-input', value });
+    const meIn = inp(speakerName('mic'));
+    const othersIn = hasSys ? inp(speakerName('system')) : null;
+    const nIns = spkIds().map((n) => [n, inp(speakerName('system', n))]);
+    const countIn = el('input', { class: 'mt-input', id: 'mt-spk-count', type: 'number', min: '0', max: '12', placeholder: t('meetings.speakerAuto'), value: m.speakerCount ? String(m.speakerCount) : '' });
+    const save = () => tick(async () => {
+      await api.setSpeakers(m.id, { me: meIn.value, ...(othersIn ? { others: othersIn.value } : {}) });
+      if (nIns.length) await api.setSpeakerNames(m.id, Object.fromEntries(nIns.map(([n, i]) => [n, i.value])));
+      spkOpen = false; await refresh();
+    });
+    const redo = () => tick(async () => { await api.rediarize(m.id, Number(countIn.value) || 0); spkOpen = false; await refresh(); });
+    return el('div', { class: 'mt-start', id: 'mt-spk-panel' },
+      el('label', { class: 'mt-field' }, t('meetings.speakerMe'), meIn),
+      othersIn ? el('label', { class: 'mt-field' }, t('meetings.speakerOthers'), othersIn) : null,
+      ...nIns.map(([n, i]) => el('label', { class: 'mt-field' }, t('meetings.renameSpeakerN', { label: t('meetings.speakerN', { n }) }), i)),
+      el('div', { class: 'mt-row' }, el('button', { class: 'mt-btn mt-primary', type: 'button', onclick: save }, t('meetings.speakersSave')), el('button', { class: 'mt-btn', type: 'button', onclick: () => { spkOpen = false; render(); } }, t('meetings.cancel'))),
+      hasSys ? el('label', { class: 'mt-field' }, t('meetings.speakerCount'), countIn) : null,
+      hasSys ? el('div', { class: 'mt-row' }, el('button', { class: 'mt-btn', id: 'mt-rediarize', type: 'button', onclick: redo }, t('meetings.rediarize'))) : null);
   }
   function renderDetail() {
     if (!detail) return [el('button', { class: 'mt-btn mt-quiet', type: 'button', onclick: back }, t('meetings.back')), el('div', { class: 'mt-empty' }, t('meetings.gone'))];
@@ -274,6 +297,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
         m.durationMs ? ` · ${clock(m.durationMs / 1000)}` : '', ` · ${t(`meetings.source.${m.source}`)}`, lang ? ` · ${lang.toUpperCase()}` : '', ' ', chip(m)),
       m.state === 'failed' && m.error ? el('div', { class: 'mt-warn' }, t(`meetings.error.${m.error}`), ' ', el('button', { class: 'mt-link', type: 'button', onclick: () => tick(async () => { await api.reanalyze(m.id); await refresh(); }) }, t('meetings.rerun'))) : null,
       note ? el('div', { class: 'mt-warn' }, note) : null,
+      spkOpen ? speakersPanel() : null,
       el('div', { class: 'mt-tabs', role: 'tablist' }, ...['summary', 'transcript', 'ask'].map((k) => el('button', { class: `mt-tab${tab === k ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; render(); } }, t(`meetings.tab.${k}`)))),
       tab === 'summary' ? summaryTab() : tab === 'transcript' ? transcriptTab() : askTab(),
     ];

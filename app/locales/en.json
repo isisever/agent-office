@@ -2976,6 +2976,8 @@
     "renameSpeakerN": "Name for {label}",
     "rediarize": "Detect speakers again",
     "rediarizePrompt": "How many people spoke on the other side? Leave empty to detect automatically.",
+    "speakersSave": "Save names",
+    "speakerAuto": "Auto",
     "speakerCount": "Speakers on the other side (optional)",
     "speakerMe": "Name for Me",
     "speakerOthers": "Name for Others",
