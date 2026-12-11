@@ -280,7 +280,10 @@ function createStt({ userData, binary, emit = () => {}, uiLang = () => 'tr', dep
   /** phone/*.m4a → phone.wav (afconvert per chunk, then the PCM joined under one header). */
   async function convertPhone(dir) {
     const pdir = path.join(dir, 'phone');
-    const chunks = fs.readdirSync(pdir).filter((f) => /\.m4a$/i.test(f)).sort();
+    let declared = 0;
+    try { declared = Number(JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')).chunks) || 0; } catch { /* no meta: take every chunk */ }
+    const chunks = fs.readdirSync(pdir).filter((f) => /\.m4a$/i.test(f)).sort()
+      .filter((f) => { const n = f.match(/^chunk-(\d+)\.m4a$/i); return !declared || !n || Number(n[1]) <= declared; });
     if (!chunks.length) throw new Error('no-audio');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aom-ph-'));
     try {

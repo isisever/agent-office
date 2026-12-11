@@ -200,12 +200,24 @@ function register(deps) {
     const item = analysis?.action_items?.find((x) => x.id === itemId);
     if (!item) return { ok: false, reason: 'unknown-item' };
     if (m.sentItems?.[itemId]) return { ok: true, taskId: m.sentItems[itemId].taskId, status: m.sentItems[itemId].status };
+    const key = `${id}|${itemId}`;
+    const pending = sendingItems.get(key);
+    if (pending) return pending;   // a double-click joins the dispatch already in flight
+    const run = dispatchItem(id, itemId, proj, item, m);
+    sendingItems.set(key, run);
+    try { return await run; } finally { sendingItems.delete(key); }
+  });
+  /** @type {Map<string, Promise<any>>} */
+  const sendingItems = new Map();
+  async function dispatchItem(id, itemId, proj, item, m) {
     const r = await deps.hqDispatch({ project: proj, title: item.text.slice(0, 80), task: AC.taskText(item, m), type: 'feature' }, { approved: true, consentGiven: true });
     const status = r?.status;
     if (!r || status === 'rejected' || !r.id) return { ok: false, reason: status || 'failed' };
-    store.update(id, { sentItems: { ...(m.sentItems || {}), [itemId]: { project: proj, taskId: r.id, status, at: Date.now() } } });
+    // re-read: another item may have been sent while this dispatch awaited
+    const cur = meta(id) || m;
+    store.update(id, { sentItems: { ...(cur.sentItems || {}), [itemId]: { project: proj, taskId: r.id, status, at: Date.now() } } });
     return { ok: true, taskId: r.id, status };
-  });
+  }
 
   const rerun = (from) => (id) => {
     const m = meta(id);

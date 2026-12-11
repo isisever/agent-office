@@ -117,7 +117,14 @@ function createUploads(o) {
     if (meta.state !== 'uploading') return { ok: true };              // repeated done: already queued or further along
     const dir = phoneDir(m.mid);
     for (let n = 1; n <= m.chunks; n++) if (!(sizeOf(path.join(dir, chunkName(n))) > 0)) return fail('missing');
-    store.update(m.mid, { state: 'queued', durationMs: m.durationMs, endedAt: now() });
+    // drop stray chunks above the declared count (a retried upload must not duplicate the tail)
+    try {
+      for (const f of fs.readdirSync(dir)) {
+        const n = /^chunk-(\d+)\.m4a(\.part)?$/.exec(f);
+        if (n && Number(n[1]) > m.chunks) fs.rmSync(path.join(dir, f), { force: true });
+      }
+    } catch { /* nothing to prune */ }
+    store.update(m.mid, { chunks: m.chunks, state: 'queued', durationMs: m.durationMs, endedAt: now() });
     for (const k of [...open.keys()]) if (k.startsWith(`${pub}|${m.mid}|`)) open.delete(k);
     try { o.onDone?.(m.mid); } catch { /* the pipeline must not fail the phone's done */ }
     return { ok: true };
@@ -125,7 +132,8 @@ function createUploads(o) {
 
   /** Is a chunk upload session of this meeting open right now? */
   function hasOpen(mid) {
-    for (const k of open.keys()) if (k.includes(`|${mid}|`)) return true;
+    // a probe begin with no data and no end must not pin the meeting: count only sessions that got bytes or were active recently
+    for (const [k, up] of open) if (k.includes(`|${mid}|`) && (sizeOf(up.part) > 0 || now() - up.at < 120000)) return true;
     return false;
   }
 

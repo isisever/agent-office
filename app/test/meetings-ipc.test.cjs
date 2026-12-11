@@ -86,3 +86,12 @@ test('remove deletes a stranded upload (uploading, no open session)', async () =
   assert.deepEqual(await s.call('meetings:remove', PID), { ok: true });
   assert.equal(s.store.get(PID), null);
 });
+
+test('two concurrent sends of one item dispatch once; different items both keep their sentItems', async () => {
+  const s = setup({ id: 't1', status: 'held' });
+  fs.writeFileSync(path.join(s.store.dirOf(ID), 'analysis.json'), JSON.stringify({ action_items: [{ id: 'a1', text: 'One', owner: 'Ann', at: 1 }, { id: 'a2', text: 'Two', owner: 'Bo', at: 2 }] }));
+  const [r1, r2, r3] = await Promise.all([s.call('meetings:sendItem', ID, 'a1', 'Proj'), s.call('meetings:sendItem', ID, 'a1', 'Proj'), s.call('meetings:sendItem', ID, 'a2', 'Proj')]);
+  assert.equal(r1.ok && r2.ok && r3.ok, true);
+  assert.equal(s.calls.length, 2);
+  assert.deepEqual(Object.keys(s.store.get(ID).sentItems).sort(), ['a1', 'a2']);
+});

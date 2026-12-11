@@ -9538,4 +9538,5 @@ app.on('activate', () => {
 app.on('window-all-closed', () => { exitLog.log('window-all-closed'); killAll(); app.quit(); });
 app.on('child-process-gone', (_e, d) => exitLog.log('child-process-gone', { type: d?.type, reason: d?.reason, exitCode: d?.exitCode, name: d?.name }));
 app.on('will-quit', () => { away.onAppExit(); });   // a quit that got past the guard: lock for real
+app.on('will-quit', () => { try { meetingsMods.stt?.stop?.(); } catch { /* best effort */ } });
 app.on('before-quit', (e) => { if (away.blockQuit(e)) return; exitLog.log('before-quit', { installing, updateReady: updateReady || '' }); appQuitting = true; for (const end of [...modelProbes.values()]) end(); killAll(); vpnCodeAdapters.killAll(); voice?.stop(); });

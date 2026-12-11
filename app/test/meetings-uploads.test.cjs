@@ -99,3 +99,20 @@ test('done calls onDone with the meeting id; begin keeps the phone createdAt', (
   assert.deepEqual(seen, [m]);
   assert.equal(up.hasOpen(m), false);
 });
+
+test('done prunes chunks above the declared count; a probe begin without bytes goes stale', (t) => {
+  const clock = { t: 1_000_000 };
+  const f = fixture(t, undefined, clock);
+  const m = pid(8);
+  const body = Buffer.from('one');
+  assert.equal(f.begin(A, m, 1, body).ok, true);
+  assert.equal(f.up.hasOpen(m), true);
+  clock.t += 121000;
+  assert.equal(f.up.hasOpen(m), false);   // probe: no bytes, idle for over 2 minutes
+  assert.equal(data(f.up, A, m, 1, 0, body).ok, true);
+  assert.equal(f.up.end(A, { mid: m, chunk: 1 }).ok, true);
+  const dir = path.join(f.root, m, 'phone');
+  fs.writeFileSync(path.join(dir, 'chunk-0002.m4a'), 'stray');
+  assert.equal(f.up.done(A, { mid: m, chunks: 1, durationMs: 5 }).ok, true);
+  assert.deepEqual(fs.readdirSync(dir), ['chunk-0001.m4a']);
+});

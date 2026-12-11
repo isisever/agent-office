@@ -128,3 +128,13 @@ test('transcribe without the model reports model-missing', async () => {
   const stt = createStt({ userData: ud, binary: '/bin/echo', deps: { probeBinary: async () => 'ok' } });
   await assert.rejects(stt.transcribe(dir, { lang: 'tr' }), /model-missing/);
 });
+
+test('convertPhone reads only the declared chunks', async () => {
+  const ud = tmp(); const dir = path.join(ud, 'm'); fs.mkdirSync(path.join(dir, 'phone'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ chunks: 1 }));
+  fs.writeFileSync(path.join(dir, 'phone', 'chunk-0001.m4a'), 'a'); fs.writeFileSync(path.join(dir, 'phone', 'chunk-0002.m4a'), 'b');
+  let n = 0;
+  const execFile = async (file, args) => { n++; const pcm = Buffer.alloc(3200, 1); fs.writeFileSync(args[args.length - 1], Buffer.concat([VC.wavHeader(pcm.length), pcm])); };
+  await createStt({ userData: ud, binary: '/nope', deps: { execFile } }).convertPhone(dir);
+  assert.equal(n, 1);
+});
