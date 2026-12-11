@@ -150,7 +150,7 @@ const ATT = require('./src/attached.js');   // v3.121 the files a person attache
 // Test and screenshot launches: Chromium's mock keychain keeps safeStorage away from the real login keychain.
 if (process.env.AO_MOCK_KEYCHAIN === '1') app.commandLine.appendSwitch('use-mock-keychain');
 // Meetings: the ao-meet:// audio scheme must be registered before `ready` (no loopback feature flags: the spike needed none)
-protocol.registerSchemesAsPrivileged([{ scheme: 'ao-meet', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
+if (process.platform === 'darwin') protocol.registerSchemesAsPrivileged([{ scheme: 'ao-meet', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
 if (!app.isPackaged && process.env.AGENT_OFFICE_USER_DATA) {
   app.setPath('userData', path.resolve(process.env.AGENT_OFFICE_USER_DATA));
   // Electron's home ignores $HOME on macOS: follow it, so a throwaway HOME also keeps the instance off ~/.claude
@@ -8560,7 +8560,7 @@ async function createWindow() {
   win.once('ready-to-show', () => win.show());
   win.on('focus', onFocus);
   if (IS_WIN) win.on('focus', () => win?.flashFrame(false));
-  win.on('closed', () => { killAll(); asleep.clear(); clearInterval(poll); clearInterval(usagePoll); clearInterval(sleepPoll); clearInterval(turnPoll); isLoaded = false; win = null; voice?.stop(); });
+  win.on('closed', () => { killAll(); asleep.clear(); clearInterval(poll); clearInterval(usagePoll); clearInterval(sleepPoll); clearInterval(turnPoll); isLoaded = false; win = null; voice?.stop(); try { meetingsMods.stt?.stop?.(); } catch { /* best effort */ } });
 
   // The folder from the command line is added/activated; if there are no projects, ask for a folder.
   const arg = argProject();
@@ -8885,10 +8885,16 @@ function meetingsBusy() { try { return Boolean(meetingsMods.captureHost?.isBusy?
 {
   const tryRequire = (rel) => { try { return require(rel); } catch (e) { if (e?.code === 'MODULE_NOT_FOUND' && String(e.message).includes('/meetings/')) return null; throw e; } };
   const MS = tryRequire('./src/meetings/store.js');
-  const MT = tryRequire('./src/meetings/stt.js');
+  const MTmod = process.platform === 'darwin' ? tryRequire('./src/meetings/stt.js') : null;   // Meetings are macOS-only
   const MI = require('./src/meetings/ipc.js');
-  const store = MS;
+  const store = process.platform === 'darwin' ? MS : null;
   meetingsMods.store = store;
+  const MT = MTmod && store ? MTmod.createStt({
+    userData: app.getPath('userData'),
+    binary: VC.binaryPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appDir: __dirname, platform: process.platform, arch: process.arch }),
+    emit: (payload) => send('meetings:model:progress', payload),
+    uiLang,
+  }) : null;
   meetingsMods.stt = MT;
   const lazyProtocol = { handle: (scheme, h) => { void app.whenReady().then(() => protocol.handle(scheme, h)); } };
   if (store && MT) {

@@ -82,3 +82,11 @@ test('recoverAll: recording/paused become queued with repaired WAVs; empty ones 
   assert.deepEqual(s.recoverAll(), []);
   w.finalize();
 });
+
+test('create tolerates a leftover folder without meta.json (EEXIST after a crash) but not one with a meta', () => {
+  const s = mk();
+  const id = 'm-20261211-100000-ab12';
+  fs.mkdirSync(s.dirOf(id), { recursive: true });
+  assert.equal(s.create({ id }).id, id);
+  assert.throws(() => s.create({ id }), /EEXIST/);
+});

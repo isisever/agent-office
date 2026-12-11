@@ -44,7 +44,10 @@ function createStore(root) {
     const source = o.source === 'phone' ? 'phone' : 'mac';
     const id = o.id ?? (source === 'phone' ? `p-${crypto.randomUUID()}` : newMacId(new Date(now)));
     const dir = dirOf(id);
-    fs.mkdirSync(dir, { mode: 0o700 });
+    try { fs.mkdirSync(dir, { mode: 0o700 }); } catch (e) {
+      // a crash can leave a folder without meta.json: reuse it; a folder WITH a meta is a real clash
+      if (/** @type {any} */ (e)?.code !== 'EEXIST' || fs.existsSync(metaFile(id))) throw e;
+    }
     fs.chmodSync(dir, 0o700);
     /** @type {any} */
     const meta = {

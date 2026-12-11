@@ -147,7 +147,7 @@ function createCaptureHost(deps) {
 
   async function stop() {
     const r = rec;
-    if (!r) return { ok: false, error: 'not-recording' };
+    if (!r || !r.started) return { ok: false, error: 'not-recording' };   // a stop while start() still awaits must not tear the recording down
     if (r.paused) { r.pausedMs += now() - r.pauseAt; r.pauses[r.pauses.length - 1][1] = now(); r.paused = false; }
     const endedAt = now();
     const durationMs = elapsedMs();

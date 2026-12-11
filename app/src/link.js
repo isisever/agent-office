@@ -770,7 +770,7 @@ class Link extends EventEmitter {
   }
   /** v3.216 the meet-* requests of a phone (cap 'meetings'). Upload data frames are not acked while they succeed. */
   handleMeet(conn, d, m, onInvalid) {
-    if (!this.meetingsCap(d.pub)) return onInvalid();
+    if (this.platform !== 'darwin' || !this.meetingsCap(d.pub)) return onInvalid();   // Meetings are macOS-only
     const out = (x) => { if (!conn.destroyed) this.write(conn, x); };
     const dep = this.meetings;
     if (m.t === 'meet-list') {

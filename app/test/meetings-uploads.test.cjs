@@ -83,3 +83,19 @@ test('idle partial uploads are removed after 24 h', (t) => {
   assert.deepEqual(g.sweepIdle(), [m]);
   assert.equal(f.metas.size, 0);
 });
+
+test('done calls onDone with the meeting id; begin keeps the phone createdAt', (t) => {
+  const f = fixture(t);
+  const seen = [];
+  const up = createUploads({ store: f.store, now: () => f.clock.t, onDone: (mid) => seen.push(mid) });
+  const m = pid(7);
+  const body = Buffer.from('chunk-one');
+  assert.equal(up.begin(A, { mid: m, title: 'T', createdAt: 42, chunk: 1, size: body.length, sha256: sha(body), ext: 'm4a' }).ok, true);
+  assert.equal(up.hasOpen(m), true);
+  assert.equal(f.metas.get(m).now, 42);
+  assert.equal(up.data(A, { mid: m, chunk: 1, off: 0, data: body.toString('base64') }).ok, true);
+  assert.equal(up.end(A, { mid: m, chunk: 1 }).ok, true);
+  assert.equal(up.done(A, { mid: m, chunks: 1, durationMs: 5 }).ok, true);
+  assert.deepEqual(seen, [m]);
+  assert.equal(up.hasOpen(m), false);
+});

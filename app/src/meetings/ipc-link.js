@@ -16,7 +16,7 @@ const SWEEP_MS = 60 * 60 * 1000;
 function register(/** @type {any} */ deps = {}) {
   const { store } = deps;
   if (!store) return { dep: null, attach: () => false, dispose() {} };
-  const uploads = createUploads({ store, now: deps.now });
+  const uploads = createUploads({ store, now: deps.now, onDone: (mid) => { try { deps.pipeline?.enqueue(mid); } catch { /* stays queued: requeueOnStart picks it up */ } } });
   const rowOf = deps.toRow || ((meta) => meta);
   const readJson = (mid, name) => {
     try { return JSON.parse(fs.readFileSync(path.join(store.dirOf(mid), name), 'utf8')); } catch { return null; }
@@ -36,7 +36,7 @@ function register(/** @type {any} */ deps = {}) {
   attach();
   const timer = (deps.setTimer || setInterval)(() => { try { uploads.sweepIdle(); } catch { /* retry next hour */ } }, SWEEP_MS);
   timer?.unref?.();
-  return { dep, attach, dispose() { clearInterval(timer); } };
+  return { dep, attach, uploadsOpen: (mid) => uploads.hasOpen(mid), dispose() { clearInterval(timer); } };
 }
 
 module.exports = { register };

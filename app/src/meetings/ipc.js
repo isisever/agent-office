@@ -150,7 +150,8 @@ function register(deps) {
   handle('meetings:remove', (id) => {
     const m = meta(id);
     if (!m) return { ok: false, error: 'unknown' };
-    if (busyMeeting(m)) return { ok: false, error: 'busy' };
+    const stranded = m.state === 'uploading' && !linkApi?.uploadsOpen?.(id);
+    if (busyMeeting(m) && !stranded) return { ok: false, error: 'busy' };
     store.remove(id);
     send('meetings:changed', { id, removed: true });
     return { ok: true };
@@ -198,6 +199,7 @@ function register(deps) {
     const analysis = readJson(path.join(store.dirOf(id), 'analysis.json'));
     const item = analysis?.action_items?.find((x) => x.id === itemId);
     if (!item) return { ok: false, reason: 'unknown-item' };
+    if (m.sentItems?.[itemId]) return { ok: true, taskId: m.sentItems[itemId].taskId, status: m.sentItems[itemId].status };
     const r = await deps.hqDispatch({ project: proj, title: item.text.slice(0, 80), task: AC.taskText(item, m), type: 'feature' }, { approved: true, consentGiven: true });
     const status = r?.status;
     if (!r || status === 'rejected' || !r.id) return { ok: false, reason: status || 'failed' };

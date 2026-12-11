@@ -70,3 +70,19 @@ test('audioUrl only for known meetings and channels', async () => {
   assert.equal(await s.call('meetings:audioUrl', ID, 'mic'), `ao-meet://${ID}/mic`);
   assert.equal(await s.call('meetings:audioUrl', ID, '../x'), null);
 });
+
+test('sendItem twice returns the first dispatch and does not dispatch again', async () => {
+  const s = setup({ id: 't1', status: 'held' });
+  await s.call('meetings:sendItem', ID, 'a1', 'Proj');
+  const r = await s.call('meetings:sendItem', ID, 'a1', 'Proj');
+  assert.deepEqual(r, { ok: true, taskId: 't1', status: 'held' });
+  assert.equal(s.calls.length, 1);
+});
+
+test('remove deletes a stranded upload (uploading, no open session)', async () => {
+  const s = setup({ id: 't1', status: 'held' });
+  const PID = 'p-00000000-1234-1234-1234-123456789abc';
+  s.store.add({ id: PID, state: 'uploading', createdAt: 1 });
+  assert.deepEqual(await s.call('meetings:remove', PID), { ok: true });
+  assert.equal(s.store.get(PID), null);
+});

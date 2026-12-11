@@ -39,7 +39,7 @@ function channel(lines, seconds) {
   });
   return Buffer.concat([wavHeader(pcm.length), pcm]);
 }
-const meta = (channels) => JSON.stringify({ v: 1, id: 'm-20260101-000000-fix1', source: 'mac', channels, lang: 'auto', prompt: '' }, null, 2);
+const meta = (channels, phone = false) => JSON.stringify({ v: 1, id: phone ? 'p-00000000-0000-4000-8000-0000000000f2' : 'm-20260101-000000-a1b2', source: phone ? 'phone' : 'mac', channels, lang: 'auto', prompt: '' }, null, 2);
 
 const sample = path.join(out, 'sample');
 fs.mkdirSync(sample, { recursive: true });
@@ -57,6 +57,6 @@ fs.mkdirSync(phone, { recursive: true });
 const pw = path.join(tmp, 'phone.wav');
 fs.writeFileSync(pw, channel([[0.5, 'Yelda', 'Bu kısa bir telefon kaydıdır.']], 4));
 execFileSync('afconvert', ['-f', 'm4af', '-d', 'aac', '-b', '32000', '-c', '1', pw, path.join(phone, 'chunk-0001.m4a')]);
-fs.writeFileSync(path.join(out, 'sample-phone', 'meta.json'), meta(['phone']));
+fs.writeFileSync(path.join(out, 'sample-phone', 'meta.json'), meta(['phone'], true));
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('fixtures written to', out);

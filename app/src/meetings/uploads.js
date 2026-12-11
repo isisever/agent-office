@@ -30,7 +30,7 @@ const LIMITS = Object.freeze({
 const chunkName = (n) => `chunk-${String(n).padStart(4, '0')}.m4a`;
 const fail = (reason, extra = {}) => ({ ok: false, reason, ...extra });
 
-/** @param {{ store: MeetingStore, now?: () => number, limits?: Partial<typeof LIMITS> }} o */
+/** @param {{ store: MeetingStore, onDone?: (mid: string) => void, now?: () => number, limits?: Partial<typeof LIMITS> }} o */
 function createUploads(o) {
   const { store } = o;
   const now = o.now || Date.now;
@@ -65,7 +65,7 @@ function createUploads(o) {
     const have0 = dir ? Math.max(0, sizeOf(final), sizeOf(part)) : 0;
     if (pending - have0 + m.size > L.maxPendingBytes) return fail('limit');
     if (!meta) {
-      meta = store.create({ id: m.mid, title: m.title, createdAt: m.createdAt, startedAt: m.createdAt, source: 'phone', state: 'uploading', channels: ['phone'], device: pub, lang: 'auto', prompt: '' });
+      meta = store.create({ id: m.mid, title: m.title, now: m.createdAt, source: 'phone', state: 'uploading', channels: ['phone'], device: pub, lang: 'auto', prompt: '' });
     }
     const pdir = phoneDir(m.mid);
     fs.mkdirSync(pdir, { recursive: true, mode: 0o700 });
@@ -119,7 +119,14 @@ function createUploads(o) {
     for (let n = 1; n <= m.chunks; n++) if (!(sizeOf(path.join(dir, chunkName(n))) > 0)) return fail('missing');
     store.update(m.mid, { state: 'queued', durationMs: m.durationMs, endedAt: now() });
     for (const k of [...open.keys()]) if (k.startsWith(`${pub}|${m.mid}|`)) open.delete(k);
+    try { o.onDone?.(m.mid); } catch { /* the pipeline must not fail the phone's done */ }
     return { ok: true };
+  }
+
+  /** Is a chunk upload session of this meeting open right now? */
+  function hasOpen(mid) {
+    for (const k of open.keys()) if (k.includes(`|${mid}|`)) return true;
+    return false;
   }
 
   /** Removes partial uploads that saw no activity for `idleMs`; returns the removed meeting ids. */
@@ -138,7 +145,7 @@ function createUploads(o) {
     return removed;
   }
 
-  return { begin, data, end, done, sweepIdle, LIMITS: L };
+  return { begin, data, end, done, sweepIdle, hasOpen, LIMITS: L };
 }
 
 module.exports = { createUploads, LIMITS, chunkName };
