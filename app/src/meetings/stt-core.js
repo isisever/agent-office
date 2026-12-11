@@ -117,7 +117,7 @@ const SILENCE_PHRASES = [
   'altyazı mk', 'altyazı m k', 'altyazı', 'izlediğiniz için teşekkürler', 'izlediğiniz için teşekkür ederim', 'abone olmayı unutmayın',
   'thank you for watching', 'thanks for watching', 'thank you', 'please subscribe', 'subtitles by the amaraorg community', 'blank_audio', 'blank audio', 'music', 'müzik', 'silence', 'bye',
 ];
-const norm = (t) => String(t).toLocaleLowerCase('tr').replace(/[\[\]()]/g, ' ').replace(/[^\p{L}\p{N}\s_]/gu, '').replace(/\s+/g, ' ').trim();
+const norm = (t) => String(t).toLowerCase().replace(/[[\]()]/g, ' ').replace(/[^\p{L}\p{N}\s_]/gu, '').replace(/\s+/g, ' ').trim();
 
 /** Drops silence phrases and any segment that repeats the previous one verbatim 3 or more times in a row. */
 function filterHallucinations(segments) {
