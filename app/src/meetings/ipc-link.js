@@ -11,11 +11,11 @@ const SWEEP_MS = 60 * 60 * 1000;
  * @param {{ store: any, linkHost?: any, link?: any, onChanged?: (cb: (row: object) => void) => (() => void), toRow?: (meta: any) => object, setTimer?: Function, now?: () => number }} deps
  *   store: WP1 store ({ list, get, update, remove, create, dirOf }); linkHost: LH.setupLink() result (`linkHost.link()` is the Link);
  *   onChanged: subscribe to list changes (WP3 pipeline/store events); toRow: meta -> meetings:list row (default: identity of the allow-listed fields)
- * @returns {{ dep: object, attach: (link?: any) => boolean, dispose: () => void }}
+ * @returns {{ dep: object, attach: (link?: any) => boolean, uploadsOpen: (mid: string) => boolean, dispose: () => void }}
  */
 function register(/** @type {any} */ deps = {}) {
   const { store } = deps;
-  if (!store) return { dep: null, attach: () => false, dispose() {} };
+  if (!store) return { dep: null, attach: () => false, uploadsOpen: () => false, dispose() {} };
   const uploads = createUploads({ store, now: deps.now, onDone: (mid) => { try { deps.pipeline?.enqueue(mid); } catch { /* stays queued: requeueOnStart picks it up */ } } });
   const rowOf = deps.toRow || ((meta) => meta);
   const readJson = (mid, name) => {
