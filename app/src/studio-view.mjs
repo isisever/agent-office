@@ -49,6 +49,17 @@ export function currentProjectId(projects, picked = '') {
 }
 
 /**
+ * The project the start screen's picker shows: the person's own choice while it is still a project, else the fallback
+ * (the current project), else the first project. The active project in the sidebar never overwrites a choice.
+ * @param {any[]} projects @param {string} choice @param {string} fallback
+ */
+export function startProjectValue(projects, choice, fallback) {
+  const list = Array.isArray(projects) ? projects : [];
+  const has = (/** @type {string} */ id) => !!id && list.some((p) => p.id === id);
+  return has(choice) ? choice : has(fallback) ? fallback : (list[0]?.id || '');
+}
+
+/**
  * The palette's rows for a query: every word of the query must be in the row's label or keywords. A label that starts
  * with the query comes first, then one with a word starting with it, then the rest; ties keep their order (commands,
  * then sessions, then projects, as given). An empty query lists everything in order.
