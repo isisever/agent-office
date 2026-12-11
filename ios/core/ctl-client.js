@@ -25,6 +25,7 @@ class CtlClient {
     this.hqWaits = new Map();
     this.peerCaps = null;   // null until the desktop's hello arrives on the current connection
     this.capWaits = [];
+    this.meetWaits = new Map();   // meeting requests waiting for the frame with their id
   }
   makeSwarm() {
     const swarm = new this.o.Hyperswarm({ keyPair: this.o.keyPair, ...(this.o.bootstrap ? { bootstrap: this.o.bootstrap } : {}),
@@ -226,6 +227,11 @@ class CtlClient {
       this.onEvent({ t: 'peer-caps', caps: this.peerCaps });   // the phone shows features by cap (sess-older)
       return;
     }   // what this desktop understands (ctl2 = project screen, send, answer, stop)
+    if (typeof raw?.t === 'string' && raw.t.startsWith('meet-')) {   // meetings frames (cap 'meetings'): answers by id, pushes as events
+      const w = raw.id && this.meetWaits.get(raw.id);
+      if (w) { this.meetWaits.delete(raw.id); return w(raw); }
+      return this.onEvent(raw);
+    }
     if (raw?.t === 'sess-items' || raw?.t === 'sess-end' || raw?.t === 'sess-older-items') return this.onEvent(raw);   // the HQ session (hqSession)
     const m = W.validateCtl(raw);   // ctl2 answers: the Swift side parses them defensively
     if (!m) return;   // ping and hello are not used here
@@ -253,12 +259,58 @@ class CtlClient {
     const waits = [...this.hqWaits];
     this.hqWaits.clear();
     for (const [id, resolve] of waits) resolve({ id, status: 'rejected', reason: 'offline' });
+    for (const [id, w] of [...this.meetWaits]) { this.meetWaits.delete(id); w({ id, ok: false, reason: 'offline' }); }
   }
   /** Reads the HQ session: sess-items / sess-end arrive as events. keep() every minute or so; close() ends it. */
   hqSession(id = `s${Date.now().toString(36)}`) {
     this.write({ t: 'sess-open', id, project: 'hq' });
     return { id, keep: () => this.write({ t: 'sess-keep', id }), close: () => this.write({ t: 'sess-close', id }) };
   }
+  // --- Meetings (phone) ---
+  /** Sends a meet-* request and waits for the frame with its id; offline or no answer in timeoutMs -> { ok: false, reason }. */
+  meetAsk(m, timeoutMs = 20000) {
+    const id = m.id || `mt${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+    return new Promise((resolve) => {
+      if (!this.conn || this.conn.destroyed) return resolve({ id, ok: false, reason: 'offline' });
+      const timer = setTimeout(() => { this.meetWaits.delete(id); resolve({ id, ok: false, reason: 'timeout' }); }, timeoutMs);
+      this.meetWaits.set(id, (f) => { clearTimeout(timer); resolve(f); });
+      this.write({ ...m, id });
+    });
+  }
+  meetList() { return this.meetAsk({ t: 'meet-list' }); }
+  /** One page of a meeting part ('analysis' | 'transcript'); pass the previous answer's `next` as cursor. */
+  meetGet(mid, part, cursor) { return this.meetAsk({ t: 'meet-get', mid, part, ...(cursor !== undefined ? { cursor } : {}) }); }
+  /** Reads every page of a part: resolves with the concatenated data array (transcript) or the pages (analysis). */
+  async meetGetAll(mid, part) {
+    const pages = []; let cursor = 0;
+    for (let guard = 0; guard < 1000; guard++) {
+      const f = await this.meetGet(mid, part, cursor);
+      if (!f || f.t !== 'meet-part') return { ok: false, pages };
+      pages.push(f.data);
+      if (f.last || f.next === undefined || f.next === null) return { ok: true, pages };
+      cursor = f.next;
+    }
+    return { ok: false, pages };
+  }
+  /**
+   * Uploads one chunk with resume: begin -> data from the Mac's `have` -> end. `read(off, len)` returns a Buffer/Uint8Array.
+   * Resolves { ok, reason? }. The caller sends meet-up-done after the last chunk.
+   */
+  async meetUpload({ mid, title, createdAt, chunk, size, sha256, read, frameBytes = 32768 }) {
+    const begin = await this.meetAsk({ t: 'meet-up-begin', mid, title, createdAt, chunk, size, sha256, ext: 'm4a' });
+    if (!begin || begin.ok !== true) return { ok: false, reason: begin?.reason || 'begin' };
+    let off = Number.isInteger(begin.have) && begin.have >= 0 && begin.have <= size ? begin.have : 0;
+    while (off < size) {
+      const n = Math.min(frameBytes, size - off);
+      const buf = await read(off, n);
+      this.write({ t: 'meet-up-data', mid, chunk, off, data: Buffer.from(buf).toString('base64') });
+      off += n;
+    }
+    const end = await this.meetAsk({ t: 'meet-up-end', mid, chunk });
+    return end?.ok === true ? { ok: true } : { ok: false, reason: end?.reason || 'end' };
+  }
+  meetDone(mid, chunks, durationMs) { return this.meetAsk({ t: 'meet-up-done', mid, chunks, durationMs }); }
+
   destroy() { this.stopRecovery(); this.cancelPair('destroyed'); this.failWaits(); try { this.conn?.destroy(); } catch {} return this.swarm.destroy(); }
 }
 

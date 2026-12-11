@@ -358,6 +358,9 @@ final class WorkletModel: ObservableObject {
   var toolResults: [String: Bool] { streams["hq"]?.toolResults ?? [:] }
   var sessionEnded: String? { streams["hq"]?.ended }
   var isOnline: Bool { state == "online" }
+  @Published private(set) var meetingsSupported = false   // the desktop advertised cap 'meetings': the Meetings section of Reports is shown
+  var onMeetingFrame: (([String: Any]) -> Void)?
+  func sendRawFrame(_ message: [String: Any]) { send(message) }
   var hasPairing: Bool { paired != nil }
 
   // MARK: lifecycle
@@ -981,6 +984,7 @@ final class WorkletModel: ObservableObject {
 
   private func handleRecv(_ msg: [String: Any]) {
     guard let t = msg["t"] as? String else { return }
+    if t.hasPrefix("meet-") { onMeetingFrame?(msg); return }
     switch t {
     case "ctl-view":
       guard let view = msg["view"] as? [String: Any] else { return }
@@ -1077,6 +1081,7 @@ final class WorkletModel: ObservableObject {
       st.olderLoading = false
       streams[key] = st
     case "peer-caps":
+      meetingsSupported = (msg["caps"] as? [String] ?? []).contains("meetings")
       olderSupported = (msg["caps"] as? [String] ?? []).contains("sess-older")
       closeSupported = (msg["caps"] as? [String] ?? []).contains("sess-close-op")
       stopSupported = (msg["caps"] as? [String] ?? []).contains("stop-ops")
