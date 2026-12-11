@@ -51,6 +51,8 @@ jobs:
         run: node app/test/office.test.mjs
       - name: Office pictures (visual regression)
         run: node app/test/visual.test.mjs
+      - name: Package check (afterPack hook)
+        run: node --test app/test/after-pack.test.cjs
       - name: Windows builder config (signing envs)
         run: node --test app/test/win-builder-config.test.cjs
       - name: Device link (two devices pair on a local DHT testnet)
