@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "id": "m-20260101-000000-fix1",
+  "source": "mac",
+  "channels": [
+    "mic",
+    "system"
+  ],
+  "lang": "auto",
+  "prompt": ""
+}
