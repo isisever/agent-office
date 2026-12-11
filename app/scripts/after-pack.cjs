@@ -40,6 +40,32 @@ function missingFromPackage({ files, read, dependencies }) {
   return [...new Set(missing)];
 }
 
+/** The platform package sherpa-onnx-node loads its native addon from (diarization), e.g. sherpa-onnx-darwin-arm64. */
+const sherpaPackage = (platform, arch) => `sherpa-onnx-${platform === 'win32' ? 'win' : platform}-${arch}`;
+
+/**
+ * Native files that must sit in app.asar.unpacked for diarization (a native addon cannot load from inside the asar).
+ * @param {{ unpacked: string[], platform: string, arch: string }} input unpacked: posix paths below app.asar.unpacked, leading slash
+ * @returns {string[]}
+ */
+function missingNative({ unpacked, platform, arch }) {
+  const have = new Set(unpacked);
+  const pkg = sherpaPackage(platform, arch);
+  const missing = [];
+  if (!have.has(`/node_modules/${pkg}/sherpa-onnx.node`)) missing.push(`native module node_modules/${pkg}/sherpa-onnx.node (app.asar.unpacked)`);
+  if (![...have].some((f) => f.startsWith(`/node_modules/${pkg}/`) && /\.(dylib|so|dll)(\.|$)/.test(f))) missing.push(`native library for ${pkg} (onnxruntime, app.asar.unpacked)`);
+  return missing;
+}
+
+function listFiles(root, rel = '') {
+  const out = [];
+  for (const e of fs.existsSync(path.join(root, rel)) ? fs.readdirSync(path.join(root, rel), { withFileTypes: true }) : []) {
+    const r = `${rel}/${e.name}`;
+    if (e.isDirectory()) out.push(...listFiles(root, r)); else out.push(r);
+  }
+  return out;
+}
+
 /** @param {{ appOutDir: string, electronPlatformName: string, packager: any }} context */
 module.exports = async function afterPack(context, { appDir = path.join(__dirname, '..'), asar = require('@electron/asar') } = {}) {
   const resources = context.electronPlatformName === 'darwin'
@@ -51,8 +77,12 @@ module.exports = async function afterPack(context, { appDir = path.join(__dirnam
   const read = (file) => asar.extractFile(archive, file.slice(1)).toString('utf8');
   const dependencies = Object.keys(JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8')).dependencies || {});
   const missing = missingFromPackage({ files, read, dependencies });
+  const arch = ['ia32', 'x64', 'armv7l', 'arm64', 'universal'][context.arch];
+  missing.push(...missingNative({ unpacked: listFiles(`${archive}.unpacked`), platform: context.electronPlatformName, arch }));
   if (missing.length) throw new Error(`package check: app.asar is incomplete, the app would open an empty window. Missing:\n  ${missing.join('\n  ')}`);
   console.log(`package check: app.asar complete (${files.length} entries, ${dependencies.length} dependencies)`);
 };
 module.exports.missingFromPackage = missingFromPackage;
 module.exports.refsOf = refsOf;
+module.exports.missingNative = missingNative;
+module.exports.sherpaPackage = sherpaPackage;

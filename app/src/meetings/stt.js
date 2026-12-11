@@ -385,4 +385,4 @@ function createStt({ userData, binary, emit = () => {}, uiLang = () => 'tr', dep
   return { transcribe, modelStatus, download, remove, stop: stopServer, convertPhone, _state: () => ({ server, downloads: downloads.size }) };
 }
 
-module.exports = { createStt, afconvertArgs, AFCONVERT };
+module.exports = { createStt, afconvertArgs, AFCONVERT, getStream };

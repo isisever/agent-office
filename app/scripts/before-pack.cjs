@@ -9,8 +9,30 @@ const { buildRdInput } = require('./rd-input-build.cjs');
 /** electron-builder's Arch enum (builder-util): ia32 = 0, x64 = 1, armv7l = 2, arm64 = 3, universal = 4 */
 const ARCH = ['ia32', 'x64', 'armv7l', 'arm64', 'universal'];
 
+/**
+ * npm installs only the sherpa-onnx platform package of the host, but one host packs both mac arches. Fetches the
+ * package for the arch being packed (exact version of sherpa-onnx-node) into node_modules when it is missing.
+ */
+function ensureSherpa({ appDir, platform, arch }) {
+  const { execFileSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const name = `sherpa-onnx-${platform === 'win32' ? 'win' : platform}-${arch}`;
+  const dest = path.join(appDir, 'node_modules', name);
+  if (!fs.existsSync(path.join(appDir, 'node_modules', 'sherpa-onnx-node', 'package.json'))) return;
+  if (fs.existsSync(path.join(dest, 'sherpa-onnx.node'))) return;
+  const version = JSON.parse(fs.readFileSync(path.join(appDir, 'node_modules', 'sherpa-onnx-node', 'package.json'), 'utf8')).version;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-sherpa-'));
+  try {
+    const file = execFileSync('npm', ['pack', `${name}@${version}`, '--silent', '--pack-destination', tmp], { cwd: tmp, encoding: 'utf8' }).trim().split('\n').pop();
+    fs.mkdirSync(dest, { recursive: true });
+    execFileSync('tar', ['-xzf', path.join(tmp, file), '-C', dest, '--strip-components=1']);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  if (!fs.existsSync(path.join(dest, 'sherpa-onnx.node'))) throw new Error(`${name} has no sherpa-onnx.node after install`);
+}
+
 /** @param {{ electronPlatformName: string, arch: number }} context */
-module.exports = async function beforePack(context, { appDir = path.join(__dirname, '..'), ensure = NP.ensurePatched, buildRd = buildRdInput } = {}) {
+module.exports = async function beforePack(context, { appDir = path.join(__dirname, '..'), ensure = NP.ensurePatched, buildRd = buildRdInput, sherpa = ensureSherpa } = {}) {
   const platform = context.electronPlatformName;
   const arch = ARCH[context.arch];
   // Remote desktop input addon, built for the arch being packed. Skipped (with a warning) when this host cannot build
@@ -22,6 +44,7 @@ module.exports = async function beforePack(context, { appDir = path.join(__dirna
       console.warn(`rd-input: ${r.reason} (remote control input will be unavailable in this package)`);
     }
   }
+  if (arch && arch !== 'universal') sherpa({ appDir, platform, arch });
   if (platform !== 'darwin' && platform !== 'linux') return;
   if (!arch || arch === 'universal') throw new Error(`node-pty patch: cannot pack ${platform} arch ${context.arch}`);
   ensure({ appDir, platform, arch });
