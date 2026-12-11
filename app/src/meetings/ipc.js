@@ -226,8 +226,8 @@ function register(deps) {
 
   capture.register(deps);
   sttIpc.register(deps);
-  link.register({ ...deps, pipeline });
-  pipeline.requeueOnStart();
+  link.register(Object.create(deps, { pipeline: { value: pipeline } }));
+  void Promise.resolve(deps.ready).then(() => { try { store.recoverAll?.(); } catch (e) { console.error('meetings recover:', e?.message); } pipeline.requeueOnStart(); });
   return { pipeline, busy: () => Boolean(captureHost?.isBusy?.()) || pipeline.status().busy };
 }
 

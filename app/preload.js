@@ -256,7 +256,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     retranscribe: (id) => ipcRenderer.invoke('meetings:retranscribe', id),
     reveal: (id) => ipcRenderer.invoke('meetings:reveal', id),               // Show in Finder
     audioUrl: (id, ch) => ipcRenderer.invoke('meetings:audioUrl', id, ch),   // ch 'mic' | 'system' | 'phone' → 'ao-meet://<id>/<ch>'
-    watchLevels: (on) => ipcRenderer.send('meetings:watchLevels', Boolean(on)),   // gates the 10 Hz level events
+    watchLevels: (on) => ipcRenderer.invoke('meetings:watchLevels', Boolean(on)),   // gates the 10 Hz level events
     model: {
       status: () => ipcRenderer.invoke('meetings:model:status'),             // { models: { [id]: { present, size, downloading?, got? } }, vad: { present } }
       download: (id) => ipcRenderer.invoke('meetings:model:download', id),

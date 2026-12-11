@@ -34,7 +34,7 @@ function mmss(sec) {
   return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${String(m).padStart(2, '0')}:${r}`;
 }
 
-const oneLine = (v, n) => String(v ?? '').replace(/[\r\n  ]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+const oneLine = (v, n) => String(v ?? '').replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 
 function speakerName(speakers, ch) {
   const sp = speakers && typeof speakers === 'object' ? speakers : {};
