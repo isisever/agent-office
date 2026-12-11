@@ -147,6 +147,8 @@ const STU = require('./src/studio.js');   // v3.120 Studio experience
 const WN = require('./src/whats-new.js');   // v3.123 What's new after an update
 const ATT = require('./src/attached.js');   // v3.121 the files a person attached in a chat composer
 // dev only: a throwaway profile (two instances side by side for the device link, v3.28); never in the packaged app
+// Test and screenshot launches: Chromium's mock keychain keeps safeStorage away from the real login keychain.
+if (process.env.AO_MOCK_KEYCHAIN === '1') app.commandLine.appendSwitch('use-mock-keychain');
 if (!app.isPackaged && process.env.AGENT_OFFICE_USER_DATA) {
   app.setPath('userData', path.resolve(process.env.AGENT_OFFICE_USER_DATA));
   // Electron's home ignores $HOME on macOS: follow it, so a throwaway HOME also keeps the instance off ~/.claude

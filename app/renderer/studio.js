@@ -5,7 +5,7 @@
 // the Office is as it was: panes, tabs and sessions are never touched here.
 // Every text from main (project, session, device and account names) is put in with textContent.
 
-import { studioGroups, currentProjectId, filterPalette, expandProject, sessionNames, canCloseSession, parseGroupKeys, groupKey, toggleKey } from '../src/studio-view.mjs';
+import { studioGroups, currentProjectId, startProjectValue, filterPalette, expandProject, sessionNames, canCloseSession, parseGroupKeys, groupKey, toggleKey } from '../src/studio-view.mjs';
 import { showAccountTags, projectRowView, projectHeadState, sessionRowState, newlyNeedingYou, escClearsFilter, projectClickTarget, recentPage, RECENT_PAGE, canRemoveRow } from '../src/studio-projects.mjs';
 import { trackNeedsFade } from '../src/project-groups.mjs';
 import { GROUP_COLORS, groupCss } from '../src/project-groups.mjs';
@@ -116,7 +116,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   // v3.120 Studio UX start screen: a centered composer with the project, its account, branch or new worktree, model
   // and permission mode; sending starts the session with those choices (tabs:add, then chat:setting, then the prompt)
   const startText = /** @type {HTMLTextAreaElement} */ (el('textarea', { class: 'st-start-input', rows: '3' }));
-  const startProject = /** @type {HTMLSelectElement} */ (el('select', { class: 'st-start-pick', onchange: () => { picked = startProject.value; startModeTouched = false; startMode.value = ''; draw(); } }));
+  const startProject = /** @type {HTMLSelectElement} */ (el('select', { class: 'st-start-pick', onchange: () => { picked = startProject.value; startChoice = picked; hooks.selectProject(picked); startModeTouched = false; startMode.value = ''; draw(); } }));
   const startAccount = el('span', { class: 'st-start-account' });
   const startWorktree = /** @type {HTMLInputElement} */ (el('input', { type: 'checkbox' }));
   const startWtLabel = el('span', {});
@@ -173,6 +173,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   });
   const startModeUi = modePicker(startMode);
   let fullAccessDefault = false;   // prefs.fullAccessDefault: the start screen preselects Full access
+  let startChoice = '';   // the project chosen in the start screen's own picker: it sticks until sent or a new start screen opens, the sidebar's active project never overwrites it
   let startModeTouched = false;    // the person picked a mode themselves: the default no longer applies
   startMode.addEventListener('change', () => { startModeTouched = true; });
   const start = el('div', { id: 'studio-start', hidden: true }, greeting, startForm, startNote);
@@ -283,6 +284,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   /** ⌘N, + New session (and ⌘⇧N with a new worktree): the start screen for the current project. */
   function newSession(/** @type {{ worktree?: boolean, projectId?: string }} */ o = {}) {
     if (o.projectId) picked = o.projectId;
+    startChoice = '';
     if (!currentId()) return;
     expandProject(closed, currentId()); saveClosed();   // v3.140 a collapsed project opens so its sessions stay listed
     teamPage.close();
@@ -321,7 +323,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       try { r = await hooks.startDesk(who.projectId, who.staffId, text, images); } catch (e) { console.error(e); }
       startBusy = false;
       startSend.disabled = false;
-      if (r.ok) { startKeeper.clear(); startText.value = ''; startNote.textContent = ''; starting = false; startModeTouched = false; startMode.value = ''; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
+      if (r.ok) { startKeeper.clear(); startText.value = ''; startNote.textContent = ''; starting = false; startChoice = ''; startModeTouched = false; startMode.value = ''; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
       // the prompt was not sent: it stays in the box, and the note names why
       if (!startText.value.trim()) startText.value = text;
       const f = r.failed;
@@ -337,7 +339,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     try { r = await hooks.startSession(id, { ...plan, reuseN }, text, images); } catch (e) { console.error(e); }
     startBusy = false;
     startSend.disabled = false;
-    if (r.ok) { startTab = null; startKeeper.clear(); startText.value = ''; startNote.textContent = ''; starting = false; startModeTouched = false; startMode.value = ''; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
+    if (r.ok) { startTab = null; startKeeper.clear(); startText.value = ''; startNote.textContent = ''; starting = false; startChoice = ''; startModeTouched = false; startMode.value = ''; picked = id; expandProject(closed, id); saveClosed(); refresh(); return; }
     startTab = r.n ? { projectId: id, tabMode: plan.tabMode, n: r.n } : null;
     // the prompt was not sent: it stays in the box, and the note names the step that failed and why
     if (!startText.value.trim()) startText.value = text;
@@ -1116,7 +1118,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const keep = startProject.value || cur?.id || '';
     // the start pickers are redrawn on every refresh: syncSelect leaves an open (focused) one alone, or it would close
     syncSelect(startProject, view.projects.map((/** @type {any} */ p) => ({ value: p.id, label: p.name })),
-      view.projects.some((/** @type {any} */ p) => p.id === (cur?.id || keep)) ? (cur?.id || keep) : (view.projects[0]?.id || ''));
+      startProjectValue(view.projects, startChoice, cur?.id || keep));
     setProp(startProject, 'title', t('studio.project'));
     const proj = view.projects.find((/** @type {any} */ p) => p.id === startProject.value);
     startAccount.replaceChildren(el('span', { class: 'st-badge', title: t('studio.account') }, proj?.account || '—'),
