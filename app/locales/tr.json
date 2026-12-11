@@ -2947,7 +2947,6 @@
     "speakerN": "Konuşmacı {n}",
     "renameSpeakerN": "{label} için ad",
     "rediarize": "Konuşmacıları yeniden ayrıştır",
-    "rediarizePrompt": "Karşı tarafta kaç kişi konuştu? Otomatik bulması için boş bırakın.",
     "speakersSave": "Adları kaydet",
     "speakerAuto": "Otomatik",
     "speakerCount": "Karşı taraftaki konuşmacı sayısı (isteğe bağlı)",
