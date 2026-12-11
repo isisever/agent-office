@@ -60,7 +60,7 @@ test('summary and Markdown export snapshot', () => {
     '## Aksiyonlar', '', '- [01:05] Raporu hazırla (Sorumlu: Ahmet) (Tarih: cuma)', '', '## Açık sorular', '', '- [01:10] Bütçe?', '', '## Konular', '', 'rapor', '',
   ].join('\n'));
   const md = AC.exportMarkdown({ meta, analysis: a, transcript });
-  assert.match(md, /## Transkript\n\n- \[00:03\] Me: Toplantıya/);
+  assert.match(md, /## Transkript\n\n- \[00:03\] Ben: Toplantıya/);
   assert.doesNotMatch(md, /bleed copy/);
 });
 
@@ -76,4 +76,33 @@ test('Q&A input keeps the last 5 answers', () => {
   assert.match(input, /Q: q3\nA: a3/);
   assert.match(input, /Question: what\?$/);
   assert.equal(AC.parseAnswer(JSON.stringify({ type: 'result', result: ' yes [01:05] ' })), 'yes [01:05]');
+});
+
+test('owner tokens: defaults are localized in the prompt and map back to the current speaker names', () => {
+  const AC = require('../src/meetings/analysis-core.js');
+  const tr = AC.transcriptText({ segments: [{ ch: 'mic', start: 0, text: 'a' }, { ch: 'system', spk: 2, start: 1, text: 'b' }] }, AC.speakersOf({}), 'tr');
+  assert.match(tr, /Ben: a/); assert.match(tr, /Konuşmacı 2: b/);
+  assert.match(AC.transcriptText({ segments: [{ ch: 'mic', start: 0, text: 'a' }] }, AC.speakersOf({}), 'en'), /Me: a/);
+  assert.match(AC.transcriptText({ segments: [{ ch: 'mic', start: 0, text: 'a' }] }, AC.speakersOf({ speakers: { me: 'Ada' } }), 'tr'), /Ada: a/);
+  const sp = AC.speakersOf({ speakers: { me: 'Ada' }, speakerNames: { 2: 'Bob' } });
+  assert.equal(AC.ownerLabel('Me', sp), 'Ada'); assert.equal(AC.ownerLabel('Ben', sp), 'Ada');
+  assert.equal(AC.ownerLabel('Speaker 2', sp), 'Bob'); assert.equal(AC.ownerLabel('Konuşmacı 2', sp), 'Bob');
+  assert.equal(AC.ownerLabel('Speaker 3', sp), 'Speaker 3'); assert.equal(AC.ownerLabel('Others', sp), 'Others');
+  assert.equal(AC.ownerLabel('Diğerleri', AC.speakersOf({ speakers: { others: 'Team' } })), 'Team');
+  assert.equal(AC.ownerLabel('Zeynep', sp), 'Zeynep');
+});
+
+test('owner labels, export and task text use the analysis language; stored English defaults count as unset', () => {
+  const meta = { title: 'T', createdAt: Date.UTC(2026, 11, 11), detectedLang: 'tr', speakers: { me: 'Me', others: 'Others', phone: 'Speaker' } };
+  const sp = AC.speakersOf(meta);
+  assert.equal(sp.me, undefined);
+  assert.equal(AC.ownerLabel('Ben', sp, 'tr'), 'Ben');
+  assert.equal(AC.ownerLabel('Me', sp, 'tr'), 'Ben');
+  assert.equal(AC.ownerLabel('Diğerleri', sp, 'tr'), 'Diğerleri');
+  assert.equal(AC.ownerLabel('Me', sp, 'en'), 'Me');
+  assert.equal(AC.ownerLabel('Me', AC.speakersOf({ speakers: { me: 'Ada' } }), 'tr'), 'Ada');
+  assert.match(AC.taskText({ text: 'x', owner: 'Me' }, meta), /Owner: Ben\./);
+  assert.match(AC.taskText({ text: 'x', owner: 'Me' }, { ...meta, speakers: { me: 'Ada' } }), /Owner: Ada\./);
+  const a = { summary: 's', language: 'tr', action_items: [{ id: 'a1', text: 'Yap', at: 1, owner: 'Me' }] };
+  assert.match(AC.exportMarkdown({ meta, analysis: a, transcript: null }), /Sorumlu: Ben/);
 });

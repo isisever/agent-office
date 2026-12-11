@@ -74,3 +74,22 @@ test('repair: missing file is not ok, header-only file is empty', () => {
   assert.deepEqual([r.ok, r.dataBytes], [true, 0]);
   assert.equal(fs.statSync(f).size, 44);
 });
+
+test('parsePcm16: walks chunks (extensible fmt + filler), converts Int16 to Float32', () => {
+  const pcm = Buffer.alloc(8); [0, 16384, -32768, 32767].forEach((v, i) => pcm.writeInt16LE(v, i * 2));
+  const fmt = Buffer.alloc(40); fmt.writeUInt16LE(0xfffe, 0); fmt.writeUInt16LE(1, 2); fmt.writeUInt32LE(16000, 4); fmt.writeUInt16LE(16, 14); fmt.writeUInt16LE(22, 16); fmt.writeUInt16LE(1, 24);
+  const chunk = (id, b) => { const h = Buffer.alloc(8); h.write(id, 0, 'ascii'); h.writeUInt32LE(b.length, 4); return Buffer.concat([h, b]); };
+  const body = Buffer.concat([Buffer.from('WAVE'), chunk('fmt ', fmt), chunk('FLLR', Buffer.alloc(4)), chunk('data', pcm)]);
+  const riff = Buffer.concat([Buffer.from('RIFF'), Buffer.from(new Uint32Array([body.length]).buffer), body]);
+  const r = wav.parsePcm16(riff);
+  assert.equal(r.sampleRate, 16000);
+  assert.ok(r.samples instanceof Float32Array);
+  assert.deepEqual(Array.from(r.samples), [0, 0.5, -1, 32767 / 32768]);
+});
+
+test('parsePcm16: canonical writer output round-trips; garbage is rejected', () => {
+  const pcm = Buffer.alloc(4); pcm.writeInt16LE(-16384, 0); pcm.writeInt16LE(8192, 2);
+  const r = wav.parsePcm16(Buffer.concat([wav.header(4), pcm]));
+  assert.deepEqual(Array.from(r.samples), [-0.5, 0.25]);
+  assert.throws(() => wav.parsePcm16(Buffer.from('nope nope nope nope')));
+});

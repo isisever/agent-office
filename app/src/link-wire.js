@@ -312,7 +312,7 @@ const MEET_PAGE_BUDGET = 48 * 1024;   // encoded bytes of one meet-part frame (u
 const MEET_LIST_MAX = 100;
 const MEET_CHUNK_MAX = 999;
 const MEET_RAW_CHUNK = 32 * 1024;     // raw bytes per meet-up-data frame
-const MEET_STATES = ['recording', 'paused', 'uploading', 'queued', 'transcribing', 'analyzing', 'ready', 'failed'];
+const MEET_STATES = ['recording', 'paused', 'uploading', 'queued', 'transcribing', 'diarizing', 'analyzing', 'ready', 'failed'];
 const MEET_SOURCES = ['mac', 'phone'];
 const MEET_UP_REASONS = ['bad-request', 'forbidden', 'limit', 'too-large', 'offset', 'checksum', 'missing', 'no-meetings', 'rate-limited', 'failed'];
 const isMeetId = (v) => typeof v === 'string' && MEET_ID_RE.test(v);

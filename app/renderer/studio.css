@@ -2196,8 +2196,8 @@ body.studio #studio-sidebar .st-folder-missing:hover { text-decoration: underlin
 .mt-segbtn { font: inherit; background: none; border: 0; padding: 5px 12px; color: var(--muted); cursor: pointer; }
 .mt-segbtn.on { background: var(--accent); color: var(--accent-fg, #fff); }
 .mt-segs { display: flex; flex-direction: column; }
-.mt-seg-row { display: grid; grid-template-columns: 52px 64px 1fr; gap: 8px; padding: 5px 0; line-height: 1.45; }
-.mt-who { font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.mt-seg-row { display: grid; grid-template-columns: 52px 112px 1fr; gap: 8px; padding: 5px 0; line-height: 1.45; }
+.mt-who { font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .mt-ch-system .mt-who { color: var(--accent); }
 .mt-qa { display: grid; gap: 12px; }
 .mt-q { font-weight: 600; margin-bottom: 2px; }

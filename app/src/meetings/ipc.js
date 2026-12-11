@@ -10,6 +10,8 @@ const sttIpc = require('./ipc-stt.js');
 const link = require('./ipc-link.js');
 const AC = require('./analysis-core.js');
 const PL = require('./pipeline.js');
+const DZ = require('./diarize.js');
+const AU = require('./audio.js');
 
 const CHANNELS = ['mic', 'system', 'phone'];
 const DEFAULT_SETTINGS = { lang: 'auto', analysisModel: 'sonnet' };
@@ -37,10 +39,12 @@ function resolveAudio(rawUrl, rangeHeader, store) {
   if (!CHANNELS.includes(ch)) return { status: 404 };
   let dir;
   try { dir = store.dirOf(id); } catch { return { status: 404 }; }
-  const file = path.join(dir, `${ch}.wav`);
+  let file = path.join(dir, `${ch}.wav`);
+  let mime = 'audio/wav';
+  if (!fs.existsSync(file)) { file = path.join(dir, `${ch}.m4a`); mime = 'audio/mp4'; }
   let size;
   try { const st = fs.statSync(file); if (!st.isFile()) return { status: 404 }; size = st.size; } catch { return { status: 404 }; }
-  const base = { 'Content-Type': 'audio/wav', 'Accept-Ranges': 'bytes' };
+  const base = { 'Content-Type': mime, 'Accept-Ranges': 'bytes' };
   if (!rangeHeader) return { status: 200, headers: { ...base, 'Content-Length': String(size) }, file, start: 0, end: size - 1 };
   const m = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
   if (!m || (m[1] === '' && m[2] === '') || size === 0) return { status: 416, headers: { 'Content-Range': `bytes */${size}` } };
@@ -87,6 +91,7 @@ function register(deps) {
   const changedListeners = new Set();
   const pipeline = PL.create({
     store, stt,
+    diarize: deps.diarize === undefined ? DZ.createDiarizer({ userData }) : deps.diarize,
     runClaudeInput: deps.runClaudeInput,
     account,
     jsonSchemaArgs: (s) => deps.OS.jsonSchemaArgs(s),
@@ -121,6 +126,7 @@ function register(deps) {
     if (!captureHost) return { ok: false, error: 'no-capture' };
     const o = opts && typeof opts === 'object' ? opts : {};
     const r = await captureHost.start({ title: str(o.title, 200).trim(), prompt: str(o.prompt, 1000), lang: settings().lang });
+    if (r && r.ok !== false && typeof r.id === 'string' && DZ.cleanCount(o.speakerCount)) { try { store.update(r.id, { speakerCount: DZ.cleanCount(o.speakerCount) }); } catch { /* meeting gone */ } }
     return r && typeof r === 'object' ? r : { ok: false, error: 'no-capture' };
   });
   handle('meetings:stop', async () => {
@@ -143,9 +149,34 @@ function register(deps) {
     const m = meta(id);
     if (!m || !map || typeof map !== 'object') return { ok: false, error: 'invalid' };
     const speakers = { ...m.speakers };
-    for (const k of ['me', 'others', 'phone']) if (typeof map[k] === 'string' && map[k].trim()) speakers[k] = map[k].replace(/\s+/g, ' ').trim().slice(0, 60);
+    for (const k of ['me', 'others', 'phone']) {
+      if (typeof map[k] !== 'string') continue;
+      const v = map[k].replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (v) speakers[k] = v; else delete speakers[k]; // empty = back to the localized default
+    }
     store.update(id, { speakers });
     return { ok: true, speakers };
+  });
+  handle('meetings:setSpeakerNames', (id, map) => {
+    const m = meta(id);
+    if (!m || !map || typeof map !== 'object') return { ok: false, error: 'invalid' };
+    const speakerNames = { ...m.speakerNames };
+    for (const [k, v] of Object.entries(map)) {
+      const n = Number(k);
+      if (!Number.isInteger(n) || n < 1 || n > DZ.MAX_SPEAKERS || typeof v !== 'string') continue;
+      const name = v.replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (name) speakerNames[n] = name; else delete speakerNames[n];
+    }
+    store.update(id, { speakerNames });
+    return { ok: true, speakerNames };
+  });
+  /** `speakerCount` blank/0 = auto. Re-runs diarization and the analysis of an already transcribed meeting. */
+  handle('meetings:rediarize', (id, count) => {
+    const m = meta(id);
+    if (!m) return { ok: false, error: 'unknown' };
+    if (busyMeeting(m)) return { ok: false, error: 'busy' };
+    store.update(id, { speakerCount: DZ.cleanCount(count) ?? undefined });
+    return { ok: pipeline.enqueue(id, { from: 'diarize' }) };
   });
   handle('meetings:remove', (id) => {
     const m = meta(id);
@@ -175,7 +206,7 @@ function register(deps) {
     const dir = store.dirOf(id);
     const transcript = readJson(path.join(dir, 'transcript.json'));
     if (!transcript) return { ok: false, error: 'no-transcript' };
-    const input = AC.analysisInput(transcript, m.speakers);
+    const input = AC.analysisInput(transcript, AC.speakersOf(m));
     if (!input.ok) return { ok: false, error: input.error };
     const qa = readQa(dir);
     const promptFile = path.join(dir, 'qa-system.md');
@@ -183,7 +214,7 @@ function register(deps) {
     const cwd = path.join(userData, 'meetings-run', 'claude');
     fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const args = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--model', settings().analysisModel, '--system-prompt-file', promptFile];
-    const { err, stdout } = await deps.runClaudeInput(account(), args, AC.qaInput(transcript, m.speakers, qa, question), { cwd, timeout: 300000 });
+    const { err, stdout } = await deps.runClaudeInput(account(), args, AC.qaInput(transcript, AC.speakersOf(m), qa, question), { cwd, timeout: 300000 });
     if (err?.code === 127) return { ok: false, error: 'no-claude' };
     if (err?.code === 'ETIMEDOUT') return { ok: false, error: 'timeout' };
     const a = AC.parseAnswer(stdout);
@@ -245,8 +276,19 @@ function register(deps) {
   if (deps.protocol && store) deps.protocol.handle('ao-meet', protocolHandler(store));
 
   /** @type {any} */ (sttIpc).register(deps);
+  // only will-quit: before-quit can still be cancelled (away mode), and killing the workers then would lose speakers
+  deps.app.on?.('will-quit', DZ.killWorkers);
+  AU.sweepDecodeDirs();
+  /** Background, sequential, low priority: compress the WAVs of meetings that were `ready` before compression existed. */
+  function startAudioMigration() {
+    const t = setTimeout(() => {
+      AU.migrateReady(store, { shouldStop: () => Boolean(captureHost?.isBusy?.()), isBusy: (id) => pipeline.isBusy(id) })
+        .catch((e) => console.error('meetings audio migration:', e?.message));
+    }, 30000);
+    t.unref?.();
+  }
   const linkApi = /** @type {any} */ (link).register(Object.create(deps, { pipeline: { value: pipeline }, onChanged: { value: (/** @type {(row: object) => void} */ cb) => { changedListeners.add(cb); return () => changedListeners.delete(cb); } } }));
-  void Promise.resolve(deps.ready).then(() => { try { store.recoverAll?.(); } catch (e) { console.error('meetings recover:', e?.message); } pipeline.requeueOnStart(); });
+  void Promise.resolve(deps.ready).then(() => { try { store.recoverAll?.(); } catch (e) { console.error('meetings recover:', e?.message); } pipeline.requeueOnStart(); startAudioMigration(); });
   return { pipeline, attachLink: (/** @type {any} */ l) => Boolean(linkApi?.attach?.(l)), busy: () => Boolean(captureHost?.isBusy?.()) || pipeline.status().busy };
 }
 

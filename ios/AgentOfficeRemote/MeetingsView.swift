@@ -57,7 +57,7 @@ struct MeetingsView: View {
           Text("\(MeetingLogic.timer(Double(r.durationMs) / 1000)) · \(r.source)").font(.caption).foregroundColor(Theme.muted)
         }
         Spacer()
-        Text(r.state).font(.caption2).padding(.horizontal, 8).padding(.vertical, 3)
+        Text(MeetingStateLabel.text(r.state)).font(.caption2).padding(.horizontal, 8).padding(.vertical, 3)
           .background(Theme.cardHi, in: Capsule()).foregroundColor(Theme.muted)
       }
     }
@@ -131,4 +131,14 @@ struct MeetingDetail: View {
       ForEach(lines, id: \.self) { Text($0).font(.callout).foregroundColor(Theme.text) }
     }
   }
+}
+
+/// Display labels for meeting states the Mac reports; unknown states are shown as they arrive.
+enum MeetingStateLabel {
+  static let labels: [String: String] = [
+    "recording": "Recording", "paused": "Paused", "uploading": "Uploading", "queued": "Queued",
+    "transcribing": "Transcribing", "diarizing": "Identifying speakers", "analyzing": "Analyzing",
+    "ready": "Ready", "failed": "Failed",
+  ]
+  static func text(_ state: String) -> String { labels[state] ?? state }
 }

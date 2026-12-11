@@ -85,4 +85,36 @@ function repair(file) {
   } finally { fs.closeSync(fd); }
 }
 
-module.exports = { HEADER_BYTES, SAMPLE_RATE, BYTES_PER_SECOND, header, createWriter, repair };
+// Parse a 16-bit PCM WAV in plain JS (no native readWave: Electron's V8 memory cage rejects external buffers).
+// Walks the RIFF chunks, so extensible / padded headers work. Multi-channel input is averaged to mono.
+function parsePcm16(buf) {
+  if (buf.length < 12 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') throw new Error('not a RIFF/WAVE file');
+  let fmt = null; let off = 12;
+  while (off + 8 <= buf.length) {
+    const id = buf.toString('ascii', off, off + 4);
+    const size = buf.readUInt32LE(off + 4);
+    const body = off + 8;
+    if (id === 'fmt ') {
+      fmt = { tag: buf.readUInt16LE(body), channels: buf.readUInt16LE(body + 2), sampleRate: buf.readUInt32LE(body + 4), bits: buf.readUInt16LE(body + 14) };
+      if (fmt.tag === 0xfffe && size >= 26) fmt.tag = buf.readUInt16LE(body + 24);
+    } else if (id === 'data') {
+      if (!fmt) throw new Error('data chunk before fmt chunk');
+      if (fmt.tag !== 1 || fmt.bits !== 16 || fmt.channels < 1) throw new Error('unsupported WAV format (need 16-bit PCM)');
+      const avail = Math.min(size, buf.length - body);
+      const frames = Math.floor(avail / (2 * fmt.channels));
+      const samples = new Float32Array(frames);
+      for (let i = 0; i < frames; i++) {
+        let sum = 0;
+        for (let c = 0; c < fmt.channels; c++) sum += buf.readInt16LE(body + (i * fmt.channels + c) * 2);
+        samples[i] = sum / fmt.channels / 32768;
+      }
+      return { sampleRate: fmt.sampleRate, channels: fmt.channels, samples };
+    }
+    off = body + size + (size & 1);
+  }
+  throw new Error('no data chunk');
+}
+
+function readWavSamples(file) { return parsePcm16(require('node:fs').readFileSync(file)); }
+
+module.exports = { parsePcm16, readWavSamples, HEADER_BYTES, SAMPLE_RATE, BYTES_PER_SECOND, header, createWriter, repair };

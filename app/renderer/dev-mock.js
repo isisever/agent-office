@@ -1090,6 +1090,8 @@ if (q.has('meetings') || q.has('recording')) {
     get: (id) => { const m = metas.find((x) => x.id === id); return Promise.resolve(m ? structuredClone({ meta: m, transcript: m.state === 'ready' ? transcript : null, analysis: m.state === 'ready' ? analysis : null, qa: m.state === 'ready' ? [{ q: 'Who owns the release notes?', a: 'Ayse owns them, due on the 15th [20:10].', at: now }] : [] }) : null); },
     start: () => Promise.resolve({ ok: true, id: 'm-live' }), stop: () => Promise.resolve(), pause: () => Promise.resolve(), resume: () => Promise.resolve(),
     rename: (id, title) => { const m = metas.find((x) => x.id === id); if (m) m.title = title; return Promise.resolve({ ok: true }); },
+    setSpeakerNames: (id, map) => { const m = /** @type {any} */ (metas.find((x) => x.id === id)); if (m) { const next = { ...m.speakerNames }; for (const [k, v] of Object.entries(map || {})) { const name = String(v ?? '').replace(/\s+/g, ' ').trim(); if (name) next[k] = name; else delete next[k]; } m.speakerNames = next; } return Promise.resolve({ ok: true }); },
+    rediarize: () => Promise.resolve({ ok: true }),
     setSpeakers: (id, map) => { const m = metas.find((x) => x.id === id); if (m) Object.assign(m.speakers, map); return Promise.resolve({ ok: true }); },
     remove: (id) => { const i = metas.findIndex((x) => x.id === id); if (i >= 0) metas.splice(i, 1); return Promise.resolve({ ok: true }); },
     exportMd: () => Promise.resolve({ ok: true }), ask: (id, qq) => Promise.resolve({ ok: true, a: `Mock answer to "${qq}" [00:12].` }),

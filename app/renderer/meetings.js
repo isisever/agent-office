@@ -15,6 +15,23 @@ function el(tag, attrs = {}, ...kids) {
   return e;
 }
 
+/**
+ * Owner tokens of an analysis: the English defaults ("Me", "Others", "Speaker", "Speaker N") and the localized Turkish
+ * defaults ("Ben", "Diğerleri", "Konuşmacı", "Konuşmacı N") map to the current speaker names, so renaming after the
+ * analysis also updates the owners. Any other owner text (a real person's name) is shown as written.
+ * @param {string} owner @param {{ me: string, others: string, phone: string, spk: (n: number) => string }} names
+ */
+export function ownerLabel(owner, names) {
+  const text = String(owner ?? '').trim();
+  const m = /^(me|ben|others|diğerleri|speaker|konuşmacı)(?:\s+(\d+))?$/iu.exec(text);
+  if (!m) return text;
+  const word = m[1].toLowerCase();
+  if (m[2]) return /^(speaker|konuşmacı)$/u.test(word) ? names.spk(Number(m[2])) : text;
+  if (word === 'me' || word === 'ben') return names.me;
+  if (word === 'others' || word === 'diğerleri') return names.others;
+  return names.phone;
+}
+
 const pad2 = (n) => String(n).padStart(2, '0');
 /** 12:31 for seconds under an hour, 1:02:03 above. */
 export function clock(sec) {
@@ -28,7 +45,7 @@ export const timer = (ms) => { const s = Math.max(0, Math.floor((ms || 0) / 1000
 export const meterFill = (db) => (Number.isFinite(db) ? Math.min(1, Math.max(0, (db + 60) / 60)) : 0);
 const defaultTitle = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 const GB = (n) => `${(n / 1e9).toFixed(1)} GB`;
-const ACTIVE = new Set(['recording', 'paused', 'uploading', 'queued', 'transcribing', 'analyzing']);
+const ACTIVE = new Set(['recording', 'paused', 'uploading', 'queued', 'transcribing', 'diarizing', 'analyzing']);
 
 /**
  * The Meetings view.
@@ -49,12 +66,14 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   let showStart = false;
   let showSettings = false;
   let find = '';
-  let ch = 'mic';
+  let ch = 'mic';            // channel the audio player uses
+  let filt = 'all';          // transcript filter: 'all' | 'mic' | 'system'
   let pickFor = null;        // action item id whose project picker is open
   let pickList = [];
   let askBusy = false;
   let note = '';
   let menuOpen = false;
+  let spkOpen = false;
   const timers = [];
 
   const tick = (fn) => { try { const r = fn(); if (r?.catch) r.catch(() => {}); } catch { /* ignore */ } };
@@ -98,9 +117,10 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     }
     const title = el('input', { class: 'mt-input', id: 'mt-title', placeholder: defaultTitle(), 'aria-label': t('meetings.titleLabel') });
     const prompt = el('input', { class: 'mt-input', id: 'mt-prompt', maxlength: '200', value: settings?.prompt || '', placeholder: t('meetings.promptHint'), 'aria-label': t('meetings.promptLabel') });
+    const countStart = el('input', { class: 'mt-input', id: 'mt-start-count', type: 'number', min: '0', max: '12', placeholder: t('meetings.speakerAuto'), 'aria-label': t('meetings.speakerCount') });
     const begin = async () => {
       startError = '';
-      const r = await api.start({ title: title.value.trim() || defaultTitle(), prompt: prompt.value.trim().slice(0, 200) }).catch(() => ({ ok: false, error: 'no-capture' }));
+      const r = await api.start({ title: title.value.trim() || defaultTitle(), prompt: prompt.value.trim().slice(0, 200), speakerCount: Number(countStart.value) || 0 }).catch(() => ({ ok: false, error: 'no-capture' }));
       if (r?.ok) { showStart = false; sel = null; detail = null; } else startError = t(`meetings.startError.${r?.error || 'no-capture'}`);
       await refresh();
     };
@@ -109,6 +129,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
         ? el('div', { class: 'mt-start' },
           el('label', { class: 'mt-field' }, t('meetings.titleLabel'), title),
           el('label', { class: 'mt-field' }, t('meetings.promptLabel'), prompt),
+          el('label', { class: 'mt-field' }, t('meetings.speakerCount'), countStart),
           el('div', { class: 'mt-row' }, el('button', { class: 'mt-btn mt-primary', type: 'button', onclick: begin }, icon('mic', 14), t('meetings.startRecording')),
             el('button', { class: 'mt-btn', type: 'button', onclick: () => { showStart = false; render(); } }, t('meetings.cancel'))))
         : el('div', { class: 'mt-row' },
@@ -164,9 +185,12 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   }
 
   // ---- detail
-  async function open(id) { sel = id; tab = 'summary'; find = ''; ch = 'mic'; note = ''; menuOpen = false; pickFor = null; await loadDetail(); render(); }
+  async function open(id) { sel = id; tab = 'summary'; find = ''; ch = 'mic'; filt = 'all'; note = ''; menuOpen = false; pickFor = null; await loadDetail(); render(); }
   function back() { sel = null; detail = null; render(); }
-  const speakerName = (c) => { const sp = detail?.meta?.speakers || {}; return c === 'mic' ? sp.me || t('meetings.me') : c === 'system' ? sp.others || t('meetings.others') : sp.phone || t('meetings.speaker'); };
+  const spkIds = () => [...new Set((detail?.transcript?.segments || []).filter((x) => x.ch === 'system' && x.spk > 0).map((x) => x.spk))].sort((a, b) => a - b);
+  /** Current names for the canonical owner tokens: the user's names when set, else the localized defaults. */
+  const ownerNames = () => ({ me: speakerName('mic'), others: speakerName('system'), phone: speakerName('phone'), spk: (n) => speakerName('system', n) });
+  const speakerName = (c, spk) => { const sp = { ...(detail?.meta?.speakers || {}) }; if (sp.me === 'Me') delete sp.me; if (sp.others === 'Others') delete sp.others; if (sp.phone === 'Speaker') delete sp.phone /* pre-fix builds stored the English defaults */; if (c === 'system' && spk > 0) return detail?.meta?.speakerNames?.[spk] || t('meetings.speakerN', { n: spk }); return c === 'mic' ? sp.me || t('meetings.me') : c === 'system' ? sp.others || t('meetings.others') : sp.phone || t('meetings.speaker'); };
 
   let audio = null;
   async function playAt(sec, channel) {
@@ -186,7 +210,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     const wrap = el('div', { class: 'mt-action' });
     wrap.append(el('input', { type: 'checkbox', class: 'mt-check', 'aria-label': a.text, checked: Boolean(a.done), onchange: (e) => { a.done = e.target.checked; render(); } }),
       el('div', { class: 'mt-action-body' }, el('div', { class: `mt-action-text${a.done ? ' done' : ''}` }, a.text),
-        el('div', { class: 'mt-action-meta' }, a.owner ? el('span', {}, `${t('meetings.owner')}: ${a.owner}`) : null, a.due ? el('span', {}, `${t('meetings.due')}: ${a.due}`) : null, Number.isFinite(a.at) ? stamp(a.at) : null)),
+        el('div', { class: 'mt-action-meta' }, a.owner ? el('span', {}, `${t('meetings.owner')}: ${ownerLabel(a.owner, ownerNames())}`) : null, a.due ? el('span', {}, `${t('meetings.due')}: ${a.due}`) : null, Number.isFinite(a.at) ? stamp(a.at) : null)),
       sent ? el('span', { class: 'mt-sent' }, t('meetings.sentTo', { project: sent.project }), sent.taskId && openBoardCard ? el('button', { class: 'mt-link', type: 'button', onclick: () => openBoardCard(sent.taskId) }, t('meetings.openCard')) : null)
         : el('button', { class: 'mt-btn', type: 'button', 'aria-expanded': String(pickFor === a.id), onclick: () => tick(async () => { pickFor = pickFor === a.id ? null : a.id; if (pickFor) pickList = (await projects()) || []; render(); }) }, t('meetings.sendToProject')));
     if (pickFor === a.id) {
@@ -210,11 +234,11 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
       a.open_questions?.length ? section(t('meetings.questions'), el('ul', { class: 'mt-ul' }, ...a.open_questions.map((d) => el('li', {}, d.text, ' ', Number.isFinite(d.at) ? stamp(d.at) : null)))) : null);
   }
   function chanButton(c) {
-    const pick = () => { ch = c; if (audio) { const at = audio.currentTime; tick(() => playAt(at, c)); } render(); };
-    return el('button', { class: `mt-segbtn${ch === c ? ' on' : ''}`, type: 'button', 'aria-pressed': String(ch === c), onclick: pick }, c === 'mic' ? t('meetings.me') : t('meetings.others'));
+    const pick = () => { filt = c; if (c !== 'all') { ch = c; if (audio) { const at = audio.currentTime; tick(() => playAt(at, c)); } } render(); };
+    return el('button', { class: `mt-segbtn${filt === c ? ' on' : ''}`, type: 'button', 'aria-pressed': String(filt === c), onclick: pick }, c === 'all' ? t('meetings.all') : c === 'mic' ? t('meetings.me') : t('meetings.others'));
   }
   function transcriptTab() {
-    const segs = (detail.transcript?.segments || []).filter((s) => !s.dup);
+    const segs = (detail.transcript?.segments || []).filter((s) => !s.dup && (filt === 'all' || s.ch === filt));
     const q = find.trim().toLowerCase();
     const shown = q ? segs.filter((s) => s.text.toLowerCase().includes(q)) : segs;
     const both = (detail.meta.channels || []).length > 1;
@@ -222,8 +246,8 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
       el('div', { class: 'mt-row' },
         el('input', { class: 'mt-input mt-grow', type: 'search', id: 'mt-find', value: find, placeholder: t('meetings.search'), 'aria-label': t('meetings.search'),
           oninput: (e) => { find = e.target.value; const pos = e.target.selectionStart; render(); const n = root.querySelector('#mt-find'); n?.focus(); n?.setSelectionRange(pos, pos); } }),
-        both ? el('div', { class: 'mt-seg', role: 'group', 'aria-label': t('meetings.channel') }, ...['mic', 'system'].map(chanButton)) : null),
-      el('div', { class: 'mt-segs' }, shown.length ? shown.map((s) => el('div', { class: `mt-seg-row mt-ch-${s.ch}` }, stamp(s.start), el('span', { class: 'mt-who' }, speakerName(s.ch)), el('span', { class: 'mt-text' }, s.text)))
+        both ? el('div', { class: 'mt-seg', role: 'group', 'aria-label': t('meetings.channel') }, ...['all', 'mic', 'system'].map(chanButton)) : null),
+      el('div', { class: 'mt-segs' }, shown.length ? shown.map((s) => el('div', { class: `mt-seg-row mt-ch-${s.ch}` }, stamp(s.start), el('span', { class: 'mt-who' }, speakerName(s.ch, s.spk)), el('span', { class: 'mt-text' }, s.text)))
         : el('div', { class: 'mt-empty' }, t('meetings.noTranscript'))));
   }
   function askTab() {
@@ -250,12 +274,36 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     const m = detail.meta; const run = (fn) => () => { menuOpen = false; tick(async () => { await fn(); await refresh(); }); };
     const item = (label, fn, cls = '') => el('button', { class: `mt-menu-item ${cls}`, type: 'button', role: 'menuitem', onclick: fn }, label);
     return el('div', { class: 'mt-menu', role: 'menu' },
-      item(t('meetings.renameSpeakers'), () => { menuOpen = false; const me = window.prompt(t('meetings.speakerMe'), speakerName('mic')); if (me == null) return; const ot = (m.channels || []).includes('system') ? window.prompt(t('meetings.speakerOthers'), speakerName('system')) : null; tick(async () => { await api.setSpeakers(m.id, { me, ...(ot != null ? { others: ot } : {}) }); await refresh(); }); }),
+      item(t('meetings.renameSpeakers'), () => { menuOpen = false; spkOpen = true; render(); }),
       item(t('meetings.reanalyze'), run(() => api.reanalyze(m.id))),
       item(t('meetings.retranscribe'), run(() => api.retranscribe(m.id))),
       item(t('meetings.exportMd'), run(() => api.exportMd(m.id))),
       m.source !== 'phone' ? item(t('meetings.reveal'), run(() => api.reveal(m.id))) : null,
       item(t('meetings.delete'), () => { menuOpen = false; if (confirm(t('meetings.deleteConfirm', { title: m.title }))) tick(async () => { await api.remove(m.id); sel = null; detail = null; await refresh(); }); }, 'danger'));
+  }
+  /** Inline speaker panel (Electron has no window.prompt): rename Me / Others / each detected speaker, and re-run detection with an optional count. */
+  function speakersPanel() {
+    const m = detail.meta; const hasSys = (m.channels || []).includes('system');
+    const inp = (value) => el('input', { class: 'mt-input', value });
+    const meIn = inp(speakerName('mic'));
+    const othersIn = hasSys ? inp(speakerName('system')) : null;
+    const nIns = spkIds().map((n) => [n, inp(speakerName('system', n))]);
+    const countIn = el('input', { class: 'mt-input', id: 'mt-spk-count', type: 'number', min: '0', max: '12', placeholder: t('meetings.speakerAuto'), value: m.speakerCount ? String(m.speakerCount) : '' });
+    const save = () => tick(async () => {
+      // store only names the user changed: a field left at the localized default means no entry
+      const custom = (value, fallback) => (value.trim() && value.trim() !== fallback ? value : '');
+      await api.setSpeakers(m.id, { me: custom(meIn.value, t('meetings.me')), ...(othersIn ? { others: custom(othersIn.value, t('meetings.others')) } : {}) });
+      if (nIns.length) await api.setSpeakerNames(m.id, Object.fromEntries(nIns.map(([n, i]) => [n, custom(i.value, t('meetings.speakerN', { n }))])));
+      spkOpen = false; await refresh();
+    });
+    const redo = () => tick(async () => { await api.rediarize(m.id, Number(countIn.value) || 0); spkOpen = false; await refresh(); });
+    return el('div', { class: 'mt-start', id: 'mt-spk-panel' },
+      el('label', { class: 'mt-field' }, t('meetings.speakerMe'), meIn),
+      othersIn ? el('label', { class: 'mt-field' }, t('meetings.speakerOthers'), othersIn) : null,
+      ...nIns.map(([n, i]) => el('label', { class: 'mt-field' }, t('meetings.renameSpeakerN', { label: t('meetings.speakerN', { n }) }), i)),
+      el('div', { class: 'mt-row' }, el('button', { class: 'mt-btn mt-primary', type: 'button', onclick: save }, t('meetings.speakersSave')), el('button', { class: 'mt-btn', type: 'button', onclick: () => { spkOpen = false; render(); } }, t('meetings.cancel'))),
+      hasSys ? el('label', { class: 'mt-field' }, t('meetings.speakerCount'), countIn) : null,
+      hasSys ? el('div', { class: 'mt-row' }, el('button', { class: 'mt-btn', id: 'mt-rediarize', type: 'button', onclick: redo }, t('meetings.rediarize'))) : null);
   }
   function renderDetail() {
     if (!detail) return [el('button', { class: 'mt-btn mt-quiet', type: 'button', onclick: back }, t('meetings.back')), el('div', { class: 'mt-empty' }, t('meetings.gone'))];
@@ -271,6 +319,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
         m.durationMs ? ` · ${clock(m.durationMs / 1000)}` : '', ` · ${t(`meetings.source.${m.source}`)}`, lang ? ` · ${lang.toUpperCase()}` : '', ' ', chip(m)),
       m.state === 'failed' && m.error ? el('div', { class: 'mt-warn' }, t(`meetings.error.${m.error}`), ' ', el('button', { class: 'mt-link', type: 'button', onclick: () => tick(async () => { await api.reanalyze(m.id); await refresh(); }) }, t('meetings.rerun'))) : null,
       note ? el('div', { class: 'mt-warn' }, note) : null,
+      spkOpen ? speakersPanel() : null,
       el('div', { class: 'mt-tabs', role: 'tablist' }, ...['summary', 'transcript', 'ask'].map((k) => el('button', { class: `mt-tab${tab === k ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; render(); } }, t(`meetings.tab.${k}`)))),
       tab === 'summary' ? summaryTab() : tab === 'transcript' ? transcriptTab() : askTab(),
     ];

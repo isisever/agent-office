@@ -29,7 +29,8 @@
     "electron-updater": "^6.8.9",
     "hyperswarm": "4.17.2",
     "jsqr": "^1.4.0",
-    "node-pty": "^1.1.0"
+    "node-pty": "^1.1.0",
+    "sherpa-onnx-node": "2.0.4"
   },
   "devDependencies": {
     "electron": "^44.7.0",
@@ -61,14 +62,16 @@
       "!node_modules/node-pty/build/Release/obj.target/**",
       "!node_modules/node-pty/.agent-office-swallow.json",
       "!node_modules/node-addon-api/**",
-      "!node_modules/{udx-native,sodium-native}/prebuilds/{android,ios,linux,win32}-*/**"
+      "!node_modules/{udx-native,sodium-native}/prebuilds/{android,ios,linux,win32}-*/**",
+      "!node_modules/sherpa-onnx-{linux,win}-*/**"
     ],
     "asarUnpack": [
       "src/cmd-mod/**",
       "native/rd-input/**",
       "node_modules/node-pty/**",
       "node_modules/sodium-native/**",
-      "node_modules/udx-native/**"
+      "node_modules/udx-native/**",
+      "node_modules/sherpa-onnx-*/**"
     ],
     "npmRebuild": false,
     "beforePack": "./scripts/before-pack.cjs",
