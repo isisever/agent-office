@@ -7,7 +7,7 @@ const rd = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
 test('Studio Routines row opens the routines page, not the plain board', () => {
   assert.match(rd('../renderer/studio.js'), /openBoard\('routines'\) \}, icon\('clock'\)/);
-  assert.match(rd('../renderer/app.js'), /tab === 'reports' \|\| tab === 'routines' \? tab : 'board'/);
+  assert.match(rd('../renderer/app.js'), /tab === 'reports' \|\| tab === 'routines' \|\| tab === 'meetings' \? tab : 'board'/);
 });
 
 test('hq-board renders the shared routine rows (with New routine) on a routines page', () => {

@@ -361,7 +361,8 @@
       "offlineReadOnly": "{machine} çevrim dışı, son bilinen içerik gösteriliyor (salt okunur)",
       "readOnly": "Bu oturum buradan yönetilemez (salt okunur)",
       "sendFailed": "Mesaj diğer makineye gönderilemedi"
-    }
+    },
+    "meetings": "Toplantılar"
   },
   "app": {
     "appTitle": "AGENT OFİS",
@@ -419,7 +420,14 @@
     "budgetClose": "×"
   },
   "sidebar": {
-    "folderErr": { "missing": "Bu klasör yok.", "notDir": "Bu bir klasör değil.", "sameDir": "Burası zaten projenin klasörü.", "used": "Başka bir proje bu klasörü kullanıyor.", "invalid": "Klasör değiştirilemedi.", "running": "Klasörü değiştirmeden önce bu projenin terminallerini durdurun." },
+    "folderErr": {
+      "missing": "Bu klasör yok.",
+      "notDir": "Bu bir klasör değil.",
+      "sameDir": "Burası zaten projenin klasörü.",
+      "used": "Başka bir proje bu klasörü kullanıyor.",
+      "invalid": "Klasör değiştirilemedi.",
+      "running": "Klasörü değiştirmeden önce bu projenin terminallerini durdurun."
+    },
     "folderMissing": "Klasör bulunamadı — Klasörü değiştir…",
     "changeFolder": "Klasörü değiştir…",
     "experience": "Deneyim",
@@ -2836,5 +2844,112 @@
     "cancelledToast": "{project} taşıması iptal edildi",
     "moving": "Taşınıyor… %{pct}",
     "movingUnknown": "Taşınıyor…"
+  },
+  "meetings": {
+    "title": "Toplantılar",
+    "record": "Kaydet",
+    "recordHint": "Mikrofonu ve bilgisayarın sesini kaydeder.",
+    "startRecording": "Kaydı başlat",
+    "cancel": "Vazgeç",
+    "titleLabel": "Başlık",
+    "promptLabel": "İsimler ve terimler (dökümü iyileştirir)",
+    "promptHint": "İsimler, ürünler, jargon",
+    "pause": "Duraklat",
+    "resume": "Sürdür",
+    "stop": "Durdur",
+    "me": "Ben",
+    "others": "Diğerleri",
+    "speaker": "Konuşmacı",
+    "rec": "KAYIT",
+    "recTitle": "Kayıt var: Toplantılar'ı aç",
+    "warnMicOnly": "Yalnız mikrofon kaydediliyor: bilgisayarın sesi başlatılamadı.",
+    "warnDenied": "Diğerlerinden ses yok: Sistem Sesi iznini kontrol edin.",
+    "warnSilent": "Diğerlerinden ses yok: Sistem Sesi iznini kontrol edin.",
+    "empty": "Henüz toplantı yok. Başlatmak için Kaydet'e basın.",
+    "waitingModel": "Konuşma modeli bekleniyor; dökümün başlaması için indirin.",
+    "settings": "Ayarlar",
+    "back": "Geri",
+    "gone": "Bu toplantı artık yok.",
+    "state": {
+      "recording": "Kayıtta",
+      "paused": "Duraklatıldı",
+      "uploading": "Yükleniyor",
+      "queued": "Sırada",
+      "transcribing": "Yazıya dökülüyor",
+      "transcribingPct": "Yazıya dökülüyor %{pct}",
+      "analyzing": "Çözümleniyor",
+      "ready": "Hazır",
+      "failed": "Başarısız"
+    },
+    "source": {
+      "mac": "Mac",
+      "phone": "iPhone"
+    },
+    "lang": {
+      "auto": "Otomatik",
+      "tr": "Türkçe",
+      "en": "İngilizce"
+    },
+    "error": {
+      "too-long": "Yaklaşık 3 saatten uzun toplantılar bu sürümde çözümlenmez.",
+      "no-claude": "Çözümleme için Claude kullanılamıyor.",
+      "timeout": "Çözümleme zaman aşımına uğradı.",
+      "failed": "Çözümleme başarısız oldu."
+    },
+    "startError": {
+      "busy": "Zaten bir kayıt sürüyor.",
+      "mic-denied": "Mikrofon izni reddedildi. Sistem Ayarları'ndan izin verin.",
+      "no-capture": "Kayıt başlatılamadı."
+    },
+    "model": {
+      "missing": "Toplantı modeli kurulu değil, {size}",
+      "download": "Modeli indir",
+      "downloading": "Toplantı modeli indiriliyor: %{pct}"
+    },
+    "set": {
+      "model": "Konuşma modeli",
+      "deleteModel": "Modeli sil",
+      "deleteModelConfirm": "İndirilen konuşma modeli silinsin mi?",
+      "lang": "Dil",
+      "prompt": "Varsayılan isimler ve terimler",
+      "analysis": "Çözümleme modeli"
+    },
+    "tab": {
+      "summary": "Özet",
+      "transcript": "Döküm",
+      "ask": "Sor"
+    },
+    "summary": "Özet",
+    "decisions": "Kararlar",
+    "actions": "Yapılacaklar",
+    "questions": "Açık sorular",
+    "owner": "Sorumlu",
+    "due": "Tarih",
+    "noSummary": "Henüz özet yok.",
+    "analysisFailed": "Çözümleme başarısız oldu. Menüden yeniden çalıştırın.",
+    "noTranscript": "Döküm parçası yok.",
+    "search": "Dökümde ara",
+    "channel": "Ses kanalı",
+    "play": "Buradan oynat",
+    "sendToProject": "Projeye gönder…",
+    "pickProject": "Bir proje seçin",
+    "noProjects": "Yerel proje yok.",
+    "sentTo": "{project} projesine gönderildi",
+    "openCard": "Kartı aç",
+    "sendFailed": "Gönderilemedi: {reason}",
+    "ask": "Sor",
+    "askHint": "Bu toplantı hakkında sorun",
+    "asking": "Düşünüyor…",
+    "askFailed": "Cevap alınamadı.",
+    "rerun": "Yeniden çalıştır",
+    "renameSpeakers": "Konuşmacıları yeniden adlandır",
+    "speakerMe": "Ben için ad",
+    "speakerOthers": "Diğerleri için ad",
+    "reanalyze": "Çözümlemeyi yeniden çalıştır",
+    "retranscribe": "Yeniden yazıya dök",
+    "exportMd": "Markdown olarak dışa aktar",
+    "reveal": "Finder'da göster",
+    "delete": "Sil",
+    "deleteConfirm": "\"{title}\" toplantısı ve sesi silinsin mi?"
   }
 }

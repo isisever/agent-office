@@ -361,7 +361,8 @@
       "offlineReadOnly": "{machine} is offline, showing its last known content (read-only)",
       "readOnly": "This session cannot be controlled from here (read-only)",
       "sendFailed": "Could not send the message to the other machine"
-    }
+    },
+    "meetings": "Meetings"
   },
   "app": {
     "appTitle": "AGENT OFFICE",
@@ -419,7 +420,14 @@
     "budgetClose": "×"
   },
   "sidebar": {
-    "folderErr": { "missing": "That folder does not exist.", "notDir": "That is not a folder.", "sameDir": "That is already the project's folder.", "used": "Another project already uses that folder.", "invalid": "Could not change the folder.", "running": "Stop this project's terminals before changing its folder." },
+    "folderErr": {
+      "missing": "That folder does not exist.",
+      "notDir": "That is not a folder.",
+      "sameDir": "That is already the project's folder.",
+      "used": "Another project already uses that folder.",
+      "invalid": "Could not change the folder.",
+      "running": "Stop this project's terminals before changing its folder."
+    },
     "folderMissing": "Folder not found — Change folder…",
     "changeFolder": "Change folder…",
     "experience": "Experience",
@@ -2864,5 +2872,112 @@
     "cancelledToast": "Moving {project} cancelled",
     "moving": "Moving… {pct}%",
     "movingUnknown": "Moving…"
+  },
+  "meetings": {
+    "title": "Meetings",
+    "record": "Record",
+    "recordHint": "Records your microphone and the computer's audio.",
+    "startRecording": "Start recording",
+    "cancel": "Cancel",
+    "titleLabel": "Title",
+    "promptLabel": "Names and terms (helps the transcript)",
+    "promptHint": "Names, products, jargon",
+    "pause": "Pause",
+    "resume": "Resume",
+    "stop": "Stop",
+    "me": "Me",
+    "others": "Others",
+    "speaker": "Speaker",
+    "rec": "REC",
+    "recTitle": "Recording: open Meetings",
+    "warnMicOnly": "Recording the microphone only: the computer's audio could not start.",
+    "warnDenied": "No sound from Others: check the System Audio permission.",
+    "warnSilent": "No sound from Others: check the System Audio permission.",
+    "empty": "No meetings yet. Press Record to start one.",
+    "waitingModel": "Waiting for the speech model; download it to start transcribing.",
+    "settings": "Settings",
+    "back": "Back",
+    "gone": "This meeting no longer exists.",
+    "state": {
+      "recording": "Recording",
+      "paused": "Paused",
+      "uploading": "Uploading",
+      "queued": "Queued",
+      "transcribing": "Transcribing",
+      "transcribingPct": "Transcribing {pct}%",
+      "analyzing": "Analyzing",
+      "ready": "Ready",
+      "failed": "Failed"
+    },
+    "source": {
+      "mac": "Mac",
+      "phone": "iPhone"
+    },
+    "lang": {
+      "auto": "Automatic",
+      "tr": "Turkish",
+      "en": "English"
+    },
+    "error": {
+      "too-long": "Meetings longer than about 3 hours are not analyzed in this version.",
+      "no-claude": "Claude is not available for analysis.",
+      "timeout": "The analysis timed out.",
+      "failed": "The analysis failed."
+    },
+    "startError": {
+      "busy": "A recording is already running.",
+      "mic-denied": "Microphone access was denied. Allow it in System Settings.",
+      "no-capture": "Recording could not start."
+    },
+    "model": {
+      "missing": "Meeting model not installed, {size}",
+      "download": "Download model",
+      "downloading": "Downloading the meeting model: {pct}%"
+    },
+    "set": {
+      "model": "Speech model",
+      "deleteModel": "Delete model",
+      "deleteModelConfirm": "Delete the downloaded speech model?",
+      "lang": "Language",
+      "prompt": "Default names and terms",
+      "analysis": "Analysis model"
+    },
+    "tab": {
+      "summary": "Summary",
+      "transcript": "Transcript",
+      "ask": "Ask"
+    },
+    "summary": "Summary",
+    "decisions": "Decisions",
+    "actions": "Action items",
+    "questions": "Open questions",
+    "owner": "Owner",
+    "due": "Due",
+    "noSummary": "No summary yet.",
+    "analysisFailed": "The analysis failed. Re-run it from the menu.",
+    "noTranscript": "No transcript segments.",
+    "search": "Search the transcript",
+    "channel": "Audio channel",
+    "play": "Play from here",
+    "sendToProject": "Send to project…",
+    "pickProject": "Choose a project",
+    "noProjects": "No local projects.",
+    "sentTo": "Sent to {project}",
+    "openCard": "Open card",
+    "sendFailed": "Could not send: {reason}",
+    "ask": "Ask",
+    "askHint": "Ask about this meeting",
+    "asking": "Thinking…",
+    "askFailed": "The answer failed.",
+    "rerun": "Re-run",
+    "renameSpeakers": "Rename speakers",
+    "speakerMe": "Name for Me",
+    "speakerOthers": "Name for Others",
+    "reanalyze": "Re-run analysis",
+    "retranscribe": "Re-transcribe",
+    "exportMd": "Export Markdown",
+    "reveal": "Show in Finder",
+    "delete": "Delete",
+    "deleteConfirm": "Delete the meeting \"{title}\" and its audio?"
   }
 }

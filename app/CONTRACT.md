@@ -4466,3 +4466,17 @@ Input seam: `src/rd-input-stub.js` exports `onInputEvent(evt)` (`move|button|whe
 ## Phone account quota (`ctl-accounts-state`, cap `ctl2`, desktop to phone)
 
 `{ t, at, accounts: [{ id, label, state: in|out|checking|error, engine?, fiveHour?: { pct, left, resetsAt? }, week?: same, limitedUntil?, updatedAt? }] }`, at most 12 rows. Sent on hello and whenever the account list changes. A window whose `resetsAt` has passed counts as 0 % used (the shaper does it on the desktop; the phone re-checks it on every redraw). A repeat hello (the phone's refresh) resends the message. Read-only; built by `src/phone-accounts.js` from an allow-list, so no token, e-mail, folder or header can cross.
+
+## Meetings phone link (v3.216, cap `meetings`)
+
+The desktop advertises `meetings` in its hello through `helloCaps()` on darwin only (it is not part of `CTL_CAPS`); the phone must say `meetings` in its own hello, otherwise every `meet-*` frame is dropped. Older phones and desktops never see these frames. Every frame is at most 64 KB encoded (`W.encode` drops larger ones). Ids are strict: `^m-\d{8}-\d{6}-[0-9a-f]{4}$` (desktop recording) or `^p-[0-9a-f-]{36}$` (phone recording); uploads accept only the `p-` form.
+
+Phone to desktop (requests carry `id`):
+- `{ t:'meet-list', id }` -> `{ t:'meet-list', id, items: [row] }`, at most 100 rows (`{ id, title, createdAt?, startedAt?, endedAt?, durationMs?, source?, state, progress?, error?, lang?, detectedLang? }`). Rate limited with `queryLimiter`.
+- `{ t:'meet-get', id, mid, part:'analysis'|'transcript', cursor? }` -> `{ t:'meet-part', id, mid, part, data, next?, last }`. Pages are filled by encoded byte budget (at most 48 KB, measured with `utf8Len`); nothing is truncated. Transcript: `data = { segments: [...] }`, `next` = segment index. Analysis: the object is flattened into entries (scalar fields once, array elements one by one), `next` = entry index; the phone concatenates array slices by key.
+- Upload (resumable, disk-backed, keyed by device pub + mid): `meet-up-begin { id, mid, title, createdAt, chunk, size, sha256, ext:'m4a' }` -> `meet-up-ack { id, mid, chunk, ok, have?, reason? }` (`have` = bytes already stored); `meet-up-data { mid, chunk, off, data }` (base64, at most 32 KB raw; acked only on failure, `reason:'offset'` carries `have`); `meet-up-end { id, mid, chunk }` -> ack after the size and sha256 check (`reason:'checksum'`, chunk deleted); `meet-up-done { id, mid, chunks, durationMs }` -> ack, the meeting becomes `queued`.
+- Limits: `off` must equal the stored size (sequential only), chunk 1..999, 200 MB per meeting, 3 open uploads per device, 1 GB pending in total, 24 h idle removal. Only `meet-up-begin` is rate limited. Ack reasons: `bad-request forbidden limit too-large offset checksum missing no-meetings rate-limited failed`.
+
+Desktop to phone push: `{ t:'meet-changed', row }` on list changes. No remote start/stop, no ask, no send-item in this version.
+
+Desktop wiring: `Link` takes a `meetings` option or `setMeetings(dep)` (`{ list, readPart, uploads, onChanged }`); `src/meetings/ipc-link.js` builds it from the meetings store.

@@ -3,6 +3,7 @@
 // (so an open <select> or a name being typed is not disrupted by 500 ms data). A language change redraws everything.
 import { hasText, locale, onLang, t } from './i18n.js';
 import { modLabel, platform } from './platform.js';
+import { mountMeetings } from './meetings.js';
 import { voiceSettingsRows, voiceControls } from './voice.js';
 import { conversationControls } from './voice-conversation.js';
 import { applyDraft } from '../src/draft-apply.mjs';
@@ -239,6 +240,8 @@ export function mountSidebar(el, on) {
   let mcpKey = null;
   // v3.85 the MAIL panel (renderer/mail.js): accounts and the outbox of drafts waiting for the person
   const mail = on.mail ? createMail({ h, t, api: on.mail, openModal, closeModal }) : null;
+  // Meetings (macOS only): record bar, list and detail from renderer/meetings.js
+  const meetingsView = on.meetings ? mountMeetings({ api: on.meetings, t, projects: () => (on.meetingsProjects?.() || Promise.resolve([])) }) : null;
   function panel(id, head, body, cls = '') {
     let open = true;
     try { open = localStorage.getItem(`ao.panel.${id}`) !== '0'; } catch {}
@@ -251,6 +254,7 @@ export function mountSidebar(el, on) {
     panel('projects', [projHead], h('div', { class: 'sb-top', id: 'sb-top' }, projList, addProjectBtn, resumeAllBtn, resumeNote)),
     panel('accounts', [acctHead], h('div', { class: 'sb-panel-body' }, acctList), 'sb-accounts'),
     panel('mcp', [mcpHead], h('div', { class: 'sb-panel-body' }, mcpNote, mcpList, mcpLiveNote, mcpLive, addMcpBtn), 'sb-mcp-panel'),
+    ...(meetingsView ? [panel('meetings', [h('span', {}, t('meetings.title'), h('span', { class: 'st-recdot', 'aria-hidden': 'true' }))], meetingsView.el, 'sb-meetings-panel')] : []),
     ...(mail ? [panel('mail', [mail.head], mail.body, 'sb-mail-panel')] : []),
   );
   el.querySelector('#sb-panel-mcp')?.addEventListener('toggle', () => renderMcp(true)); // re-read Claude Code's files

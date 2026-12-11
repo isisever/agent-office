@@ -43,7 +43,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSCameraUsageDescription: Scans the pairing QR code shown in Agent Office on your Mac.
-        NSMicrophoneUsageDescription: Lets you dictate messages by voice.
+        NSMicrophoneUsageDescription: Lets you dictate messages by voice and record meetings, which are sent to your Mac for transcription.
+        UIBackgroundModes: [audio]
         NSSpeechRecognitionUsageDescription: Turns your speech into text for the message you are writing.
         CFBundleLocalizations: [en, tr]
         CFBundleDevelopmentRegion: en

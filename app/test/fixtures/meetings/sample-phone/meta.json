@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "id": "p-00000000-0000-4000-8000-0000000000f2",
+  "source": "phone",
+  "channels": [
+    "phone"
+  ],
+  "lang": "auto",
+  "prompt": ""
+}

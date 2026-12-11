@@ -1,5 +1,5 @@
 // Agent Office shell: window, projects, accounts, one claude pty per project (several with tabs), and office data.
-const { app, BrowserWindow, ipcMain, dialog, clipboard, Menu, Notification, nativeImage, nativeTheme, safeStorage, powerMonitor, powerSaveBlocker, screen, systemPreferences, shell: eShell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, clipboard, Menu, Notification, nativeImage, nativeTheme, safeStorage, powerMonitor, powerSaveBlocker, screen, systemPreferences, shell: eShell, protocol, session, desktopCapturer } = require('electron');
 const { execFile, spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -149,6 +149,8 @@ const ATT = require('./src/attached.js');   // v3.121 the files a person attache
 // dev only: a throwaway profile (two instances side by side for the device link, v3.28); never in the packaged app
 // Test and screenshot launches: Chromium's mock keychain keeps safeStorage away from the real login keychain.
 if (process.env.AO_MOCK_KEYCHAIN === '1') app.commandLine.appendSwitch('use-mock-keychain');
+// Meetings: the ao-meet:// audio scheme must be registered before `ready` (no loopback feature flags: the spike needed none)
+if (process.platform === 'darwin') protocol.registerSchemesAsPrivileged([{ scheme: 'ao-meet', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
 if (!app.isPackaged && process.env.AGENT_OFFICE_USER_DATA) {
   app.setPath('userData', path.resolve(process.env.AGENT_OFFICE_USER_DATA));
   // Electron's home ignores $HOME on macOS: follow it, so a throwaway HOME also keeps the instance off ~/.claude
@@ -213,6 +215,7 @@ const loadState = () => SF.readState(statePath()).raw;
 // Unknown keys are kept; the old `lastProject` is dropped after migration.
 // v3.44 a state.json that is there but could not be read at start (EACCES, EBUSY, EIO) is never saved over this run
 let stateWritable = true;
+const meetingsMods = /** @type {any} */ ({ store: null, stt: null, pipeline: null, captureHost: null });   // filled by the Meetings block; read lazily by setupLink
 function saveState() {
   if (!stateWritable) return;
   keepTermTabs();
@@ -641,7 +644,7 @@ function checkTurns() {
   }
   setMarks(next);
   if (busyChanged) broadcast();
-  syncKeepAwake(KA.countBusy({ working, routines: routineRunsBusy(), links: (() => { try { return linkHost?.link()?.conns?.size || 0; } catch { return 0; } })() }));
+  syncKeepAwake(KA.countBusy(/** @type {any} */ ({ working, routines: routineRunsBusy(), meetings: meetingsBusy(), links: (() => { try { return linkHost?.link()?.conns?.size || 0; } catch { return 0; } })() })));
   checkMcp();
   checkSelfReload();
   guiSwitchIdle();   // v3.108 a tab left in the other mode by a chat view change moves once it is idle
@@ -4310,6 +4313,7 @@ function startLink() {
   machineTimer.unref?.();
   const rdApp = require('./src/rd-app.js').create({ electron: require('electron'), T, userData: app.getPath('userData'), getLink: () => linkHost?.link() });
   linkHost = LH.setupLink({
+    onLink: (l) => { try { meetingsMods.attachLink?.(l); } catch { /* Meetings not wired */ } },   // Meetings dep follows every rebuilt Link
     ensureFirewall: () => winFirewall.ensure(),   // Windows: one elevated netsh add when the P2P rule is missing (src/win-firewall.js)
     rd: rdApp,
     syncJobs,
@@ -8556,7 +8560,7 @@ async function createWindow() {
   win.once('ready-to-show', () => win.show());
   win.on('focus', onFocus);
   if (IS_WIN) win.on('focus', () => win?.flashFrame(false));
-  win.on('closed', () => { killAll(); asleep.clear(); clearInterval(poll); clearInterval(usagePoll); clearInterval(sleepPoll); clearInterval(turnPoll); isLoaded = false; win = null; voice?.stop(); });
+  win.on('closed', () => { killAll(); asleep.clear(); clearInterval(poll); clearInterval(usagePoll); clearInterval(sleepPoll); clearInterval(turnPoll); isLoaded = false; win = null; voice?.stop(); try { meetingsMods.stt?.stop?.(); } catch { /* best effort */ } });
 
   // The folder from the command line is added/activated; if there are no projects, ask for a folder.
   const arg = argProject();
@@ -8835,6 +8839,8 @@ function voiceApi() {
 }
 /** voice:* is accepted only from the app's own window (contract v3.119). */
 const fromWin = (e) => Boolean(win && !win.isDestroyed() && e?.sender === win.webContents);
+/** Meetings: the capture channels (meet-cap:*) accept only the hidden capture window, never the renderer */
+const captureGuard = (e) => { const wc = meetingsMods.captureHost?.captureWebContents?.() || null; return Boolean(wc && !wc.isDestroyed() && e?.sender === wc); };
 ipcMain.handle('voice:settings', async (e) => (fromWin(e) ? { ...voiceSettings(), status: await voiceApi().status() } : null));
 ipcMain.handle('voice:setSettings', async (e, p) => {
   if (!fromWin(e)) return null;
@@ -8873,6 +8879,35 @@ ipcMain.handle('voice:downloadModel', async (e, id) => {
   if (!fromWin(e) || !Object.hasOwn(VC.MODELS, id)) return { ok: false, error: 'model' };
   try { await voiceApi().ensureModel(id); return { ok: true }; } catch (err) { return { ok: false, error: String(err?.message) === 'checksum' ? 'checksum' : 'failed' }; }
 });
+
+// --- Meetings (contract v3.216): record, transcribe (src/meetings/stt*.js) and analyze with Claude (src/meetings/analysis-core.js)
+function meetingsBusy() { try { return Boolean(meetingsMods.captureHost?.isBusy?.()) || Boolean(meetingsMods.pipeline?.status().busy); } catch { return false; } }
+{
+  const tryRequire = (rel) => { try { return require(rel); } catch (e) { if (e?.code === 'MODULE_NOT_FOUND' && String(e.message).includes('/meetings/')) return null; throw e; } };
+  const MS = tryRequire('./src/meetings/store.js');
+  const MTmod = process.platform === 'darwin' ? tryRequire('./src/meetings/stt.js') : null;   // Meetings are macOS-only
+  const MI = require('./src/meetings/ipc.js');
+  const store = process.platform === 'darwin' ? MS : null;
+  meetingsMods.store = store;
+  const MT = MTmod && store ? MTmod.createStt({
+    userData: app.getPath('userData'),
+    binary: VC.binaryPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appDir: __dirname, platform: process.platform, arch: process.arch }),
+    emit: (payload) => send('meetings:model:progress', payload),
+    uiLang,
+  }) : null;
+  meetingsMods.stt = MT;
+  const lazyProtocol = { handle: (scheme, h) => { void app.whenReady().then(() => protocol.handle(scheme, h)); } };
+  if (store && MT) {
+    const api = MI.register({
+      app, ipcMain, send, fromWin, captureGuard, getState: () => state, commit, runClaudeInput, A, OS, hqDispatch, linkHost: { link: () => linkHost?.link() }, KA, protocol: lazyProtocol,
+      dialog, shell: eShell, store, stt: MT, BrowserWindow, session, desktopCapturer, systemPreferences, userDataDir: app.getPath('userData'), ready: app.whenReady(), syncKeepAwake: () => syncKeepAwake(),
+    });
+    meetingsMods.pipeline = api.pipeline;
+    meetingsMods.captureHost = require('./src/meetings/ipc-capture.js').getHost();
+    meetingsMods.attachLink = api.attachLink;
+    try { meetingsMods.attachLink(/** @type {any} */ (linkHost)?.link()); } catch { /* the Link is not built yet: setupLink's onLink attaches it */ }
+  }
+}
 
 ipcMain.handle('prefs:get', () => prefs());
 
@@ -9503,4 +9538,5 @@ app.on('activate', () => {
 app.on('window-all-closed', () => { exitLog.log('window-all-closed'); killAll(); app.quit(); });
 app.on('child-process-gone', (_e, d) => exitLog.log('child-process-gone', { type: d?.type, reason: d?.reason, exitCode: d?.exitCode, name: d?.name }));
 app.on('will-quit', () => { away.onAppExit(); });   // a quit that got past the guard: lock for real
+app.on('will-quit', () => { try { meetingsMods.stt?.stop?.(); } catch { /* best effort */ } });
 app.on('before-quit', (e) => { if (away.blockQuit(e)) return; exitLog.log('before-quit', { installing, updateReady: updateReady || '' }); appQuitting = true; for (const end of [...modelProbes.values()]) end(); killAll(); vpnCodeAdapters.killAll(); voice?.stop(); });
