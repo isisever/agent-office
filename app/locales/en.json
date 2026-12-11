@@ -2887,6 +2887,7 @@
     "stop": "Stop",
     "me": "Me",
     "others": "Others",
+    "all": "All",
     "speaker": "Speaker",
     "rec": "REC",
     "recTitle": "Recording: open Meetings",

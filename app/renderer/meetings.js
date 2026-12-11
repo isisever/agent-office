@@ -49,7 +49,8 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   let showStart = false;
   let showSettings = false;
   let find = '';
-  let ch = 'mic';
+  let ch = 'mic';            // channel the audio player uses
+  let filt = 'all';          // transcript filter: 'all' | 'mic' | 'system'
   let pickFor = null;        // action item id whose project picker is open
   let pickList = [];
   let askBusy = false;
@@ -167,7 +168,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   }
 
   // ---- detail
-  async function open(id) { sel = id; tab = 'summary'; find = ''; ch = 'mic'; note = ''; menuOpen = false; pickFor = null; await loadDetail(); render(); }
+  async function open(id) { sel = id; tab = 'summary'; find = ''; ch = 'mic'; filt = 'all'; note = ''; menuOpen = false; pickFor = null; await loadDetail(); render(); }
   function back() { sel = null; detail = null; render(); }
   const spkIds = () => [...new Set((detail?.transcript?.segments || []).filter((x) => x.ch === 'system' && x.spk > 0).map((x) => x.spk))].sort((a, b) => a - b);
   const speakerName = (c, spk) => { const sp = detail?.meta?.speakers || {}; if (c === 'system' && spk > 0) return detail?.meta?.speakerNames?.[spk] || t('meetings.speakerN', { n: spk }); return c === 'mic' ? sp.me || t('meetings.me') : c === 'system' ? sp.others || t('meetings.others') : sp.phone || t('meetings.speaker'); };
@@ -214,11 +215,11 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
       a.open_questions?.length ? section(t('meetings.questions'), el('ul', { class: 'mt-ul' }, ...a.open_questions.map((d) => el('li', {}, d.text, ' ', Number.isFinite(d.at) ? stamp(d.at) : null)))) : null);
   }
   function chanButton(c) {
-    const pick = () => { ch = c; if (audio) { const at = audio.currentTime; tick(() => playAt(at, c)); } render(); };
-    return el('button', { class: `mt-segbtn${ch === c ? ' on' : ''}`, type: 'button', 'aria-pressed': String(ch === c), onclick: pick }, c === 'mic' ? t('meetings.me') : t('meetings.others'));
+    const pick = () => { filt = c; if (c !== 'all') { ch = c; if (audio) { const at = audio.currentTime; tick(() => playAt(at, c)); } } render(); };
+    return el('button', { class: `mt-segbtn${filt === c ? ' on' : ''}`, type: 'button', 'aria-pressed': String(filt === c), onclick: pick }, c === 'all' ? t('meetings.all') : c === 'mic' ? t('meetings.me') : t('meetings.others'));
   }
   function transcriptTab() {
-    const segs = (detail.transcript?.segments || []).filter((s) => !s.dup);
+    const segs = (detail.transcript?.segments || []).filter((s) => !s.dup && (filt === 'all' || s.ch === filt));
     const q = find.trim().toLowerCase();
     const shown = q ? segs.filter((s) => s.text.toLowerCase().includes(q)) : segs;
     const both = (detail.meta.channels || []).length > 1;
@@ -226,7 +227,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
       el('div', { class: 'mt-row' },
         el('input', { class: 'mt-input mt-grow', type: 'search', id: 'mt-find', value: find, placeholder: t('meetings.search'), 'aria-label': t('meetings.search'),
           oninput: (e) => { find = e.target.value; const pos = e.target.selectionStart; render(); const n = root.querySelector('#mt-find'); n?.focus(); n?.setSelectionRange(pos, pos); } }),
-        both ? el('div', { class: 'mt-seg', role: 'group', 'aria-label': t('meetings.channel') }, ...['mic', 'system'].map(chanButton)) : null),
+        both ? el('div', { class: 'mt-seg', role: 'group', 'aria-label': t('meetings.channel') }, ...['all', 'mic', 'system'].map(chanButton)) : null),
       el('div', { class: 'mt-segs' }, shown.length ? shown.map((s) => el('div', { class: `mt-seg-row mt-ch-${s.ch}` }, stamp(s.start), el('span', { class: 'mt-who' }, speakerName(s.ch, s.spk)), el('span', { class: 'mt-text' }, s.text)))
         : el('div', { class: 'mt-empty' }, t('meetings.noTranscript'))));
   }
