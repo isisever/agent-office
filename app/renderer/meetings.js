@@ -174,7 +174,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     const want = channel || (meta.channels || []).includes(ch) ? ch : (meta.channels || [])[0];
     if (want) ch = want;
     const url = await api.audioUrl(meta.id, ch);
-    if (!audio) audio = new Audio();
+    if (!audio) audio = new window.Audio();
     if (audio.dataset.src !== url) { audio.src = url; audio.dataset.src = url; }
     const go = () => { audio.currentTime = sec; tick(() => audio.play()); };
     if (audio.readyState >= 1) go(); else audio.addEventListener('loadedmetadata', go, { once: true });
@@ -209,6 +209,10 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
       a.action_items?.length ? section(t('meetings.actions'), el('div', {}, ...a.action_items.map(actionRow))) : null,
       a.open_questions?.length ? section(t('meetings.questions'), el('ul', { class: 'mt-ul' }, ...a.open_questions.map((d) => el('li', {}, d.text, ' ', Number.isFinite(d.at) ? stamp(d.at) : null)))) : null);
   }
+  function chanButton(c) {
+    const pick = () => { ch = c; if (audio) { const at = audio.currentTime; tick(() => playAt(at, c)); } render(); };
+    return el('button', { class: `mt-segbtn${ch === c ? ' on' : ''}`, type: 'button', 'aria-pressed': String(ch === c), onclick: pick }, c === 'mic' ? t('meetings.me') : t('meetings.others'));
+  }
   function transcriptTab() {
     const segs = (detail.transcript?.segments || []).filter((s) => !s.dup);
     const q = find.trim().toLowerCase();
@@ -218,8 +222,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
       el('div', { class: 'mt-row' },
         el('input', { class: 'mt-input mt-grow', type: 'search', id: 'mt-find', value: find, placeholder: t('meetings.search'), 'aria-label': t('meetings.search'),
           oninput: (e) => { find = e.target.value; const pos = e.target.selectionStart; render(); const n = root.querySelector('#mt-find'); n?.focus(); n?.setSelectionRange(pos, pos); } }),
-        both ? el('div', { class: 'mt-seg', role: 'group', 'aria-label': t('meetings.channel') },
-          ...['mic', 'system'].map((c) => el('button', { class: `mt-segbtn${ch === c ? ' on' : ''}`, type: 'button', 'aria-pressed': String(ch === c), onclick: () => { ch = c; if (audio) { const at = audio.currentTime; tick(() => playAt(at, c)); } render(); } }, c === 'mic' ? t('meetings.me') : t('meetings.others'))) : null),
+        both ? el('div', { class: 'mt-seg', role: 'group', 'aria-label': t('meetings.channel') }, ...['mic', 'system'].map(chanButton)) : null),
       el('div', { class: 'mt-segs' }, shown.length ? shown.map((s) => el('div', { class: `mt-seg-row mt-ch-${s.ch}` }, stamp(s.start), el('span', { class: 'mt-who' }, speakerName(s.ch)), el('span', { class: 'mt-text' }, s.text)))
         : el('div', { class: 'mt-empty' }, t('meetings.noTranscript'))));
   }
