@@ -1,6 +1,6 @@
 'use strict';
 // Meetings phone link (WP5a): wires the disk-backed upload store and the read-only views into the Link as its `meetings` dep.
-// Frames: meet-list, meet-get, meet-up-begin/data/end/done and the meet-changed push (see CONTRACT v3.2xx).
+// Frames: meet-list, meet-get, meet-up-begin/data/end/done and the meet-changed push (see CONTRACT v3.216).
 const fs = require('fs');
 const path = require('path');
 const { createUploads } = require('./uploads.js');
@@ -13,7 +13,7 @@ const SWEEP_MS = 60 * 60 * 1000;
  *   onChanged: subscribe to list changes (WP3 pipeline/store events); toRow: meta -> meetings:list row (default: identity of the allow-listed fields)
  * @returns {{ dep: object, attach: (link?: any) => boolean, dispose: () => void }}
  */
-function register(deps = {}) {
+function register(/** @type {any} */ deps = {}) {
   const { store } = deps;
   if (!store) return { dep: null, attach: () => false, dispose() {} };
   const uploads = createUploads({ store, now: deps.now });

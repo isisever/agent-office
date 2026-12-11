@@ -4467,7 +4467,7 @@ Input seam: `src/rd-input-stub.js` exports `onInputEvent(evt)` (`move|button|whe
 
 `{ t, at, accounts: [{ id, label, state: in|out|checking|error, engine?, fiveHour?: { pct, left, resetsAt? }, week?: same, limitedUntil?, updatedAt? }] }`, at most 12 rows. Sent on hello and whenever the account list changes. A window whose `resetsAt` has passed counts as 0 % used (the shaper does it on the desktop; the phone re-checks it on every redraw). A repeat hello (the phone's refresh) resends the message. Read-only; built by `src/phone-accounts.js` from an allow-list, so no token, e-mail, folder or header can cross.
 
-## Meetings phone link (v3.2xx, cap `meetings`)
+## Meetings phone link (v3.216, cap `meetings`)
 
 The desktop advertises `meetings` in its hello through `helloCaps()` on darwin only (it is not part of `CTL_CAPS`); the phone must say `meetings` in its own hello, otherwise every `meet-*` frame is dropped. Older phones and desktops never see these frames. Every frame is at most 64 KB encoded (`W.encode` drops larger ones). Ids are strict: `^m-\d{8}-\d{6}-[0-9a-f]{4}$` (desktop recording) or `^p-[0-9a-f-]{36}$` (phone recording); uploads accept only the `p-` form.
 

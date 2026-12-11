@@ -1,5 +1,5 @@
 // Agent Office shell: window, projects, accounts, one claude pty per project (several with tabs), and office data.
-const { app, BrowserWindow, ipcMain, dialog, clipboard, Menu, Notification, nativeImage, nativeTheme, safeStorage, powerMonitor, powerSaveBlocker, screen, systemPreferences, shell: eShell, protocol } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, clipboard, Menu, Notification, nativeImage, nativeTheme, safeStorage, powerMonitor, powerSaveBlocker, screen, systemPreferences, shell: eShell, protocol, session, desktopCapturer } = require('electron');
 const { execFile, spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -4313,6 +4313,7 @@ function startLink() {
   machineTimer.unref?.();
   const rdApp = require('./src/rd-app.js').create({ electron: require('electron'), T, userData: app.getPath('userData'), getLink: () => linkHost?.link() });
   linkHost = LH.setupLink({
+    onLink: (l) => { try { meetingsMods.attachLink?.(l); } catch { /* Meetings not wired */ } },   // Meetings dep follows every rebuilt Link
     ensureFirewall: () => winFirewall.ensure(),   // Windows: one elevated netsh add when the P2P rule is missing (src/win-firewall.js)
     rd: rdApp,
     syncJobs,
@@ -8839,7 +8840,7 @@ function voiceApi() {
 /** voice:* is accepted only from the app's own window (contract v3.119). */
 const fromWin = (e) => Boolean(win && !win.isDestroyed() && e?.sender === win.webContents);
 /** Meetings: the capture channels (meet-cap:*) accept only the hidden capture window, never the renderer */
-const captureGuard = (e) => { const w = meetingsMods.captureHost?.window?.() || null; return Boolean(w && !w.isDestroyed() && e?.sender === w.webContents); };
+const captureGuard = (e) => { const wc = meetingsMods.captureHost?.captureWebContents?.() || null; return Boolean(wc && !wc.isDestroyed() && e?.sender === wc); };
 ipcMain.handle('voice:settings', async (e) => (fromWin(e) ? { ...voiceSettings(), status: await voiceApi().status() } : null));
 ipcMain.handle('voice:setSettings', async (e, p) => {
   if (!fromWin(e)) return null;
@@ -8879,25 +8880,26 @@ ipcMain.handle('voice:downloadModel', async (e, id) => {
   try { await voiceApi().ensureModel(id); return { ok: true }; } catch (err) { return { ok: false, error: String(err?.message) === 'checksum' ? 'checksum' : 'failed' }; }
 });
 
-// --- Meetings (contract v3.2xx): record, transcribe (src/meetings/stt*.js) and analyze with Claude (src/meetings/analysis-core.js)
+// --- Meetings (contract v3.216): record, transcribe (src/meetings/stt*.js) and analyze with Claude (src/meetings/analysis-core.js)
 function meetingsBusy() { try { return Boolean(meetingsMods.captureHost?.isBusy?.()) || Boolean(meetingsMods.pipeline?.status().busy); } catch { return false; } }
 {
   const tryRequire = (rel) => { try { return require(rel); } catch (e) { if (e?.code === 'MODULE_NOT_FOUND' && String(e.message).includes('/meetings/')) return null; throw e; } };
   const MS = tryRequire('./src/meetings/store.js');
   const MT = tryRequire('./src/meetings/stt.js');
-  const MC = tryRequire('./src/meetings/capture-host.js');
   const MI = require('./src/meetings/ipc.js');
   const store = MS;
   meetingsMods.store = store;
   meetingsMods.stt = MT;
-  meetingsMods.captureHost = MC;   // WP1's captureHost API: start, stop, pause, resume, state, onState, isBusy
   const lazyProtocol = { handle: (scheme, h) => { void app.whenReady().then(() => protocol.handle(scheme, h)); } };
   if (store && MT) {
     const api = MI.register({
       app, ipcMain, send, fromWin, captureGuard, getState: () => state, commit, runClaudeInput, A, OS, hqDispatch, linkHost: { link: () => linkHost?.link() }, KA, protocol: lazyProtocol,
-      dialog, shell: eShell, store, stt: MT, captureHost: meetingsMods.captureHost, ready: app.whenReady(), syncKeepAwake: () => syncKeepAwake(),
+      dialog, shell: eShell, store, stt: MT, BrowserWindow, session, desktopCapturer, systemPreferences, userDataDir: app.getPath('userData'), ready: app.whenReady(), syncKeepAwake: () => syncKeepAwake(),
     });
     meetingsMods.pipeline = api.pipeline;
+    meetingsMods.captureHost = require('./src/meetings/ipc-capture.js').getHost();
+    meetingsMods.attachLink = api.attachLink;
+    try { meetingsMods.attachLink(/** @type {any} */ (linkHost)?.link()); } catch { /* the Link is not built yet: setupLink's onLink attaches it */ }
   }
 }
 

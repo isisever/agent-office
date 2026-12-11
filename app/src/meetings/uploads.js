@@ -1,5 +1,5 @@
 'use strict';
-// Disk-backed resumable upload of phone recordings (Meetings, link frames meet-up-*; see CONTRACT v3.2xx).
+// Disk-backed resumable upload of phone recordings (Meetings, link frames meet-up-*; see CONTRACT v3.216).
 // Uploads are keyed by device pub + meeting id, so another paired phone can never write into someone else's meeting.
 // All file work is synchronous on purpose: data frames of one connection arrive back to back and the `off === stored`
 // check must not interleave with a write.

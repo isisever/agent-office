@@ -2,7 +2,7 @@
 // deps = { ipcMain, fromWin, stt, emit? } where `stt` is createStt(...) from ./stt.js.
 'use strict';
 
-function register({ ipcMain, fromWin = () => true, stt, emit = () => {} }) {
+function register({ ipcMain, fromWin = (/** @type {any} */ _e) => true, stt, emit = (/** @type {any} */ _p) => {} }) {
   const guard = (e) => { try { return Boolean(fromWin(e)); } catch { return false; } };
   ipcMain.handle('meetings:model:status', (e) => (guard(e) ? stt.modelStatus() : { models: {}, vad: { present: false } }));
   ipcMain.handle('meetings:model:download', async (e, id) => {

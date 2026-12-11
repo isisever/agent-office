@@ -74,12 +74,17 @@ function readQa(dir) {
  * → { pipeline, busy() } so main.js can feed `meetingsBusy()` and requeue at start.
  */
 function register(deps) {
-  const { ipcMain, store, stt, captureHost, fromWin } = deps;
+  const { ipcMain, store, stt, fromWin } = deps;
   const userData = deps.app.getPath('userData');
+  // the capture host is created here (ipc-capture.js wires its meet-cap:* channels) unless a test hands one in
+  const captureHost = deps.captureHost && typeof deps.captureHost.start === 'function' ? deps.captureHost : deps.BrowserWindow ? /** @type {any} */ (capture).register({ ...deps, userDataDir: deps.userDataDir || userData }) : null;
+  deps.captureHost = captureHost;
   const settings = () => cleanSettings(deps.getState?.()?.meetings, DEFAULT_SETTINGS);
   const account = () => deps.A.accountOf(deps.getState(), null);
   const send = (ch, payload) => { try { deps.send(ch, payload); } catch { /* window gone */ } };
 
+  /** @type {Set<(row: object) => void>} */
+  const changedListeners = new Set();
   const pipeline = PL.create({
     store, stt,
     runClaudeInput: deps.runClaudeInput,
@@ -87,7 +92,7 @@ function register(deps) {
     jsonSchemaArgs: (s) => deps.OS.jsonSchemaArgs(s),
     runDir: () => path.join(userData, 'meetings-run', 'claude'),
     settings,
-    emit: (row) => send('meetings:changed', row),
+    emit: (row) => { send('meetings:changed', row); for (const cb of [...changedListeners]) { try { cb(row); } catch { /* a listener must not break the pipeline */ } } },
     keepAwake: () => deps.syncKeepAwake?.(),
   });
 
@@ -214,7 +219,7 @@ function register(deps) {
     return { ok: true };
   });
   handle('meetings:audioUrl', (id, ch) => (meta(id) && CHANNELS.includes(ch) ? `ao-meet://${id}/${ch}` : null));
-  handle('meetings:watchLevels', (on) => { watching = on === true; return { ok: true }; });
+  handle('meetings:watchLevels', (on) => { watching = on === true; captureHost?.watchLevels?.(watching); return { ok: true }; });
   handle('meetings:settings', () => settings());
   handle('meetings:setSettings', (p) => {
     const next = cleanSettings(p, settings());
@@ -222,14 +227,13 @@ function register(deps) {
     return next;
   });
 
-  captureHost?.onState?.((s) => { send('meetings:state', s); deps.syncKeepAwake?.(); });
+  captureHost?.onState?.(() => { deps.syncKeepAwake?.(); });   // the host itself sends meetings:state to the window
   if (deps.protocol && store) deps.protocol.handle('ao-meet', protocolHandler(store));
 
-  /** @type {any} */ (capture).register(deps);
   /** @type {any} */ (sttIpc).register(deps);
-  /** @type {any} */ (link).register(Object.create(deps, { pipeline: { value: pipeline } }));
+  const linkApi = /** @type {any} */ (link).register(Object.create(deps, { pipeline: { value: pipeline }, onChanged: { value: (/** @type {(row: object) => void} */ cb) => { changedListeners.add(cb); return () => changedListeners.delete(cb); } } }));
   void Promise.resolve(deps.ready).then(() => { try { store.recoverAll?.(); } catch (e) { console.error('meetings recover:', e?.message); } pipeline.requeueOnStart(); });
-  return { pipeline, busy: () => Boolean(captureHost?.isBusy?.()) || pipeline.status().busy };
+  return { pipeline, attachLink: (/** @type {any} */ l) => Boolean(linkApi?.attach?.(l)), busy: () => Boolean(captureHost?.isBusy?.()) || pipeline.status().busy };
 }
 
 module.exports = { register, resolveAudio, cleanSettings, CHANNELS };

@@ -256,6 +256,7 @@ function setupLink(d) {
       // a handoff whose outcome is still unknown keeps its project locked across restarts
       for (const v of Object.values(readOwners())) if (v?.owner === 'unknown' && v.projectId) d.handoff?.lock(v.projectId, true);
       if (link.devices.length) link.ensureSwarm();
+      try { d.onLink?.(link); } catch (e) { console.error('link onLink:', e?.message); }   // Meetings re-attaches its dep to every rebuilt Link
     } catch (e) {
       fail('start', e);   // no-op when a step above already set its state
       link = null;

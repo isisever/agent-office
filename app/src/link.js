@@ -38,7 +38,7 @@ class Link extends EventEmitter {
     this.bootstrap = o.bootstrap;
     this.now = o.now || Date.now;
     this.platform = o.platform || process.platform;   // cap 'meetings' is advertised on darwin only
-    this.meetings = null;                              // v3.2xx Meetings dep (see the MeetingsDep typedef); set by the constructor option or setMeetings
+    this.meetings = null;                              // v3.216 Meetings dep (see the MeetingsDep typedef); set by the constructor option or setMeetings
     this.meetUnsub = null;
     this.teamOn = typeof o.teamOn === 'function' ? o.teamOn : () => false;   // cap 'team' is advertised and served only while this is true
     this.heartbeatMs = o.heartbeatMs || C.HEARTBEAT_MS;
@@ -743,12 +743,12 @@ class Link extends EventEmitter {
   /** The caps this desktop advertises: 'team' only while team mode is on (old phones see nothing new). */
   helloCaps() {
     const base = this.teamOn() ? [...W.CTL_CAPS, 'team'] : W.CTL_CAPS;
-    return this.platform === 'darwin' ? [...base, 'meetings'] : base;   // v3.2xx: 'meetings' is not part of CTL_CAPS
+    return this.platform === 'darwin' ? [...base, 'meetings'] : base;   // v3.216: 'meetings' is not part of CTL_CAPS
   }
-  /** v3.2xx did this phone say it speaks 'meetings' (record, upload, read-only view)? */
+  /** v3.216 did this phone say it speaks 'meetings' (record, upload, read-only view)? */
   meetingsCap(pub) { return Boolean(this.peers.get(pub)?.caps?.includes('meetings')); }
   /**
-   * v3.2xx inject (or clear, with null) the Meetings dep. Shape:
+   * v3.216 inject (or clear, with null) the Meetings dep. Shape:
    * @typedef {object} MeetingsDep
    * @property {() => Array<object>} list                       meetings:list rows, newest first
    * @property {(mid: string, part: 'analysis' | 'transcript') => (any | null | Promise<any | null>)} readPart   the parsed transcript.json ({ segments }) or analysis.json; null when absent
@@ -768,7 +768,7 @@ class Link extends EventEmitter {
     if (!line) return;
     for (const [pub, c] of this.ctlConns) if (!c.conn.destroyed && this.meetingsCap(pub)) this.write(c.conn, line);
   }
-  /** v3.2xx the meet-* requests of a phone (cap 'meetings'). Upload data frames are not acked while they succeed. */
+  /** v3.216 the meet-* requests of a phone (cap 'meetings'). Upload data frames are not acked while they succeed. */
   handleMeet(conn, d, m, onInvalid) {
     if (!this.meetingsCap(d.pub)) return onInvalid();
     const out = (x) => { if (!conn.destroyed) this.write(conn, x); };
@@ -1317,7 +1317,7 @@ class Link extends EventEmitter {
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       // the host replies 'ok' or a refusal reason; send is only queued into the session, answer and stop are done
       this.emit('ctl-op', { device: d, op, id: m.id, project: m.t === 'ctl-retry' ? m.task : m.project, ...arg, late: (reason) => ack('rejected', W.CTL_ACK_REASONS.includes(reason) ? reason : 'failed'), delivered: () => ack('done'), reply: (r) => (r === 'queued' ? ack('queued', undefined, true) : r === 'ok' ? ack(op === 'send' ? 'queued' : 'done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
-    } else if (m.t.startsWith('meet-')) {   // v3.2xx cap 'meetings'
+    } else if (m.t.startsWith('meet-')) {   // v3.216 cap 'meetings'
       this.handleMeet(conn, d, m, onInvalid);
     } else if (m.t === 'ctl-attach-begin' || m.t === 'ctl-attach-chunk' || m.t === 'ctl-attach-end' || m.t === 'ctl-attach-cancel') {   // cap 'attach'
       if (!this.ctl2(d.pub) || !this.attach(d.pub)) return onInvalid();

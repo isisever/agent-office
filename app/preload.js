@@ -238,7 +238,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     onReady: listen('update:ready'),                    // downloaded version number
     install: () => ipcRenderer.send('update:install'),
   },
-  // Meetings (contract v3.2xx): record, transcribe and analyze meetings. Shape frozen in the Meetings spec section 2.6.
+  // Meetings (contract v3.216): record, transcribe and analyze meetings. Shape frozen in the Meetings spec section 2.6.
   meetings: {
     list: () => ipcRenderer.invoke('meetings:list'),                         // [{ id, title, createdAt, durationMs, source, state, progress, error, channels }]
     get: (id) => ipcRenderer.invoke('meetings:get', id),                     // { meta, transcript, analysis, qa } | null
