@@ -170,7 +170,8 @@ if (require.main === module && process.argv[2] === '--worker') {
     let reply;
     try {
       const sherpa = require('sherpa-onnx-node');
-      const wave = sherpa.readWave(req.wav);
+      // Not sherpa.readWave: it returns an external buffer, which Electron's V8 memory cage forbids.
+      const wave = require('./wav.js').readWavSamples(req.wav);
       const sd = new sherpa.OfflineSpeakerDiarization({
         segmentation: { pyannote: { model: req.segmentation }, numThreads: Math.min(4, Math.max(1, os.cpus().length - 2)) },
         embedding: { model: req.embedding, numThreads: Math.min(4, Math.max(1, os.cpus().length - 2)) },
