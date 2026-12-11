@@ -1,0 +1,17 @@
+{
+  "version": "1.2.26",
+  "items": [
+    {
+      "id": "new-session-project-sticks",
+      "experience": "studio",
+      "title": {
+        "en": "Your project choice sticks",
+        "tr": "Proje seçiminiz yerinde kalıyor"
+      },
+      "body": {
+        "en": "The project you pick on the new-session screen stays selected while you type, and the sidebar follows your choice.",
+        "tr": "Yeni oturum ekranında seçtiğiniz proje yazarken yerinde kalıyor ve kenar çubuğu seçiminizi izliyor."
+      }
+    }
+  ]
+}
