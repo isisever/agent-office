@@ -21,3 +21,9 @@ declare const sampleRate: number;
 
 // WebCodecs / insertable streams pieces the remote desktop windows use (not in the TS dom lib yet)
 declare class MediaStreamTrackProcessor { constructor(init: { track: MediaStreamTrack }); readable: ReadableStream<any>; }
+
+// Meetings bridge (preload `meetings`, Meetings spec 2.6; macOS only in Phase 1). The bridge itself stays `any`; these name the row and state shapes.
+/** A row of meetings.list() and the payload of meetings.onChange. */
+interface MeetingRow { id: string, title: string, createdAt: number, durationMs: number, source: 'mac' | 'phone', state: string, progress?: number, error?: string, channels: string[] }
+/** The payload of meetings.onState. */
+interface MeetingState { recording: boolean, id?: string, elapsedMs?: number, paused?: boolean, system?: 'ok' | 'denied' | 'silent' | 'off', channels?: string[] }

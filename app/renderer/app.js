@@ -14,6 +14,7 @@ import { modLabel, isModKey, keyOf, isMac, platform as osPlatform } from './plat
 import { mountStudio } from './studio.js';
 import { icon } from './studio-icons.js';
 import { mountKeepAwake } from './keep-awake-button.js';
+import { mountRecPill } from './meetings.js';
 import { mountIcloudChip } from './icloud-chip.js';
 import { mountSyncProgress } from './sync-progress.js';
 import { mountQuotaMenu } from './quota-menu.js';
@@ -1147,6 +1148,8 @@ sidebar = mountSidebar($('sidebar'), {
     wizard: (req) => api.roles.wizard(req).catch(() => ({ ok: false, error: 'failed' })),
     tools: () => (api.mcp?.apps ? api.mcp.apps().then((r) => r?.servers || []).catch(() => []) : Promise.resolve([])),
   },
+  meetingsProjects: () => api.projects.list().then((r) => (r?.projects || r || []).filter((p) => !p.remote && !p.staffOwner).map((p) => ({ id: p.id, name: p.name }))).catch(() => []),
+  meetings: isMac && api.meetings ? api.meetings : null,   // Meetings panel (renderer/meetings.js), macOS only in Phase 1
   mail: api.mail || null,   // v3.85 the MAIL panel talks to main directly (renderer/mail.js)
   setFallback: (on) => api.prefs?.set({ fallback: on }).then((p) => sidebar.setFallback(p?.fallback)).catch((e) => console.error(e)),
   setSleep: (minutes) => api.prefs?.set({ sleepMinutes: minutes }).then((p) => sidebar.setSleep(p?.sleepMinutes)).catch((e) => console.error(e)),
@@ -1671,7 +1674,7 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   removeProject: async (projectId) => { const p = projects.find((x) => x.id === projectId); if (p) await removeProject(p); },   // confirm, then projects:remove (the list entry only; the folder is not touched)
   selectHq: () => { userSelect(); leaveBoard(); selectProject(HQ_ROW.id); },
   teamChats: teamChatsS,   // Phase 3c Studio's Team pin under HQ
-  openBoard: (tab) => { userSelect(); selectProject(HQ_ROW.id); document.body.classList.add('studio-board'); hqUi?.showBoard(tab === 'reports' || tab === 'routines' ? tab : 'board'); },   // v3.131 the board (renderer/board-view.js): Board, Reports; Routines
+  openBoard: (tab) => { userSelect(); selectProject(HQ_ROW.id); document.body.classList.add('studio-board'); hqUi?.showBoard(tab === 'reports' || tab === 'routines' || tab === 'meetings' ? tab : 'board'); },   // v3.131 the board (renderer/board-view.js): Board, Reports; Routines
   openOfficeSettings: () => sidebar?.openSettings(),
   sidebar: () => sidebar,
   showPanel: (sel) => Boolean(studio?.showPanel(sel)),
@@ -1706,6 +1709,8 @@ studio = mountStudio({ api, t, modLabel, hooks: {
 } });
 syncProgress = mountSyncProgress({ button: $('sync-progress'), api, t, onChange: () => machines?.render() });
 mountKeepAwake({ button: $('keep-awake'), t, control: () => sidebar?.settingControl('keepAwake') || null });
+// Meetings is macOS only in Phase 1: the REC pill opens the Meetings page (Studio board area or the Office panel)
+if (isMac && api.meetings) mountRecPill({ button: $('rec-pill'), api: api.meetings, t, open: () => { if (studio?.isOn()) studio.openBoard('meetings'); else { const p = document.getElementById('sb-panel-meetings'); if (p) { p.open = true; p.scrollIntoView?.({ block: 'nearest' }); } } } });
 mountIcloudChip({ button: $('icloud-job'), t, api: api.icloud, open: () => (studio?.isOn() ? studio.openSettings('icloud') : sidebar?.openSettings()) });
 // account quotas in the title bar: the same account list as the accounts panel (usage included)
 quotaMenu = mountQuotaMenu({

@@ -1,0 +1,313 @@
+// Meetings (desktop UI, macOS only in Phase 1): the list page with the record bar, the detail page (Summary / Transcript /
+// Ask) and the title-bar REC pill. It talks only to window.agentOffice.meetings (the frozen shape of the Meetings spec 2.6).
+// Every text from a meeting (title, transcript, summary) is put in with textContent: meeting text is data, never markup.
+
+import { icon } from './studio-icons.js';
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(typeof k === 'string' ? document.createTextNode(k) : k);
+  return e;
+}
+
+const pad2 = (n) => String(n).padStart(2, '0');
+/** 12:31 for seconds under an hour, 1:02:03 above. */
+export function clock(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(s / 3600);
+  return `${h ? `${h}:` : ''}${pad2(Math.floor((s % 3600) / 60))}:${pad2(s % 60)}`;
+}
+/** Timer text for a running recording: always hh:mm:ss. */
+export const timer = (ms) => { const s = Math.max(0, Math.floor((ms || 0) / 1000)); return `${pad2(Math.floor(s / 3600))}:${pad2(Math.floor((s % 3600) / 60))}:${pad2(s % 60)}`; };
+/** dBFS (-60..0) as a 0..1 meter fill. */
+export const meterFill = (db) => (Number.isFinite(db) ? Math.min(1, Math.max(0, (db + 60) / 60)) : 0);
+const defaultTitle = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const GB = (n) => `${(n / 1e9).toFixed(1)} GB`;
+const ACTIVE = new Set(['recording', 'paused', 'uploading', 'queued', 'transcribing', 'analyzing']);
+
+/**
+ * The Meetings view.
+ * @param {{ api: any, t: (k: string, v?: any) => string, projects: () => Promise<{ id: string, name: string }[]>,
+ *   openBoardCard?: (taskId: string) => void }} o
+ */
+export function mountMeetings({ api, t, projects, openBoardCard }) {
+  const root = el('div', { class: 'mt-root' });
+  let list = [];
+  let sel = null;            // open meeting id
+  let detail = null;         // { meta, transcript, analysis, qa }
+  let tab = 'summary';
+  let models = null;         // meetings.model.status()
+  let settings = null;
+  let rec = { recording: false };
+  let level = { mic: -90, system: -90 };
+  let startError = '';
+  let showStart = false;
+  let showSettings = false;
+  let find = '';
+  let ch = 'mic';
+  let pickFor = null;        // action item id whose project picker is open
+  let pickList = [];
+  let askBusy = false;
+  let note = '';
+  let menuOpen = false;
+  const timers = [];
+
+  const tick = (fn) => { try { const r = fn(); if (r?.catch) r.catch(() => {}); } catch { /* ignore */ } };
+  async function loadList() { list = (await api.list()) || []; }
+  async function loadModels() { models = await api.model?.status?.().catch(() => null); }
+  async function loadDetail() { detail = sel ? await api.get(sel).catch(() => null) : null; }
+  async function refresh() {
+    await Promise.all([loadList(), loadModels(), api.settings?.().then((s) => { settings = s || settings; }).catch(() => {})]);
+    if (sel) await loadDetail();
+    render();
+  }
+
+  const stateLabel = (m) => {
+    const pct = Number.isFinite(m.progress) ? Math.round(m.progress * 100) : null;
+    if (m.state === 'transcribing' && pct != null) return t('meetings.state.transcribingPct', { pct });
+    return t(`meetings.state.${m.state}`);
+  };
+  const chip = (m) => el('span', { class: `mt-chip mt-${m.state}`, title: m.error ? t(`meetings.error.${m.error}`) : '' }, stateLabel(m));
+  const modelId = () => settings?.model || Object.keys(models?.models || {})[0] || 'large-v3';
+  const modelPresent = () => Boolean(models?.models?.[modelId()]?.present);
+
+  // ---- record bar
+  function levelBar(label, db, off) {
+    return el('div', { class: `mt-meter${off ? ' off' : ''}` }, el('span', { class: 'mt-meter-label' }, label),
+      el('span', { class: 'mt-meter-track' }, el('span', { class: 'mt-meter-fill', style: `width:${Math.round(meterFill(db) * 100)}%` })));
+  }
+  function recordBar() {
+    if (rec.recording) {
+      const sysWarn = rec.system === 'denied' || rec.system === 'silent' || rec.system === 'off';
+      const warnKey = rec.system === 'off' ? 'meetings.warnMicOnly' : rec.system === 'denied' ? 'meetings.warnDenied' : 'meetings.warnSilent';
+      return el('div', { class: 'mt-recbar' },
+        el('div', { class: 'mt-recbar-top' },
+          el('span', { class: `mt-recdot${rec.paused ? ' paused' : ''}` }),
+          el('span', { class: 'mt-timer', id: 'mt-timer' }, timer(rec.elapsedMs)),
+          el('span', { class: 'mt-recname' }, list.find((m) => m.id === rec.id)?.title || ''),
+          el('span', { class: 'mt-spacer' }),
+          el('button', { class: 'mt-btn', type: 'button', onclick: () => tick(() => (rec.paused ? api.resume() : api.pause())) }, t(rec.paused ? 'meetings.resume' : 'meetings.pause')),
+          el('button', { class: 'mt-btn mt-stop', type: 'button', onclick: () => tick(() => api.stop()) }, t('meetings.stop'))),
+        el('div', { class: 'mt-meters' }, levelBar(t('meetings.me'), level.mic, false), levelBar(t('meetings.others'), level.system, rec.system === 'off')),
+        sysWarn ? el('div', { class: 'mt-warn' }, t(warnKey)) : null);
+    }
+    const title = el('input', { class: 'mt-input', id: 'mt-title', placeholder: defaultTitle(), 'aria-label': t('meetings.titleLabel') });
+    const prompt = el('input', { class: 'mt-input', id: 'mt-prompt', maxlength: '200', value: settings?.prompt || '', placeholder: t('meetings.promptHint'), 'aria-label': t('meetings.promptLabel') });
+    const begin = async () => {
+      startError = '';
+      const r = await api.start({ title: title.value.trim() || defaultTitle(), prompt: prompt.value.trim().slice(0, 200) }).catch(() => ({ ok: false, error: 'no-capture' }));
+      if (r?.ok) { showStart = false; sel = null; detail = null; } else startError = t(`meetings.startError.${r?.error || 'no-capture'}`);
+      await refresh();
+    };
+    return el('div', { class: 'mt-recbar idle' },
+      showStart
+        ? el('div', { class: 'mt-start' },
+          el('label', { class: 'mt-field' }, t('meetings.titleLabel'), title),
+          el('label', { class: 'mt-field' }, t('meetings.promptLabel'), prompt),
+          el('div', { class: 'mt-row' }, el('button', { class: 'mt-btn mt-primary', type: 'button', onclick: begin }, icon('mic', 14), t('meetings.startRecording')),
+            el('button', { class: 'mt-btn', type: 'button', onclick: () => { showStart = false; render(); } }, t('meetings.cancel'))))
+        : el('div', { class: 'mt-row' },
+          el('button', { class: 'mt-btn mt-primary mt-big', id: 'mt-record', type: 'button', onclick: () => { showStart = true; render(); } }, icon('mic', 16), t('meetings.record')),
+          el('span', { class: 'mt-hint' }, t('meetings.recordHint'))),
+      startError ? el('div', { class: 'mt-warn' }, startError) : null);
+  }
+
+  function modelBar() {
+    const id = modelId();
+    const m = models?.models?.[id];
+    if (!m || m.present) return null;
+    const pct = m.downloading && m.size ? Math.round(((m.got || 0) / m.size) * 100) : null;
+    return el('div', { class: 'mt-model' },
+      el('span', {}, m.downloading ? t('meetings.model.downloading', { pct: pct ?? 0 }) : t('meetings.model.missing', { size: GB(m.size || 3.1e9) })),
+      m.downloading ? el('span', { class: 'mt-meter-track mt-grow' }, el('span', { class: 'mt-meter-fill', style: `width:${pct ?? 0}%` }))
+        : el('button', { class: 'mt-btn', type: 'button', onclick: () => tick(async () => { await api.model.download(id); await refresh(); }) }, icon('download', 14), t('meetings.model.download')));
+  }
+
+  // ---- list
+  function row(m) {
+    const d = new Date(m.createdAt);
+    return el('div', { class: 'mt-item', role: 'button', tabindex: '0', onclick: () => open(m.id), onkeydown: (e) => { if (e.key === 'Enter') open(m.id); } },
+      el('span', { class: 'mt-src', title: t(`meetings.source.${m.source}`) }, icon(m.source === 'phone' ? 'phone' : 'laptop', 14)),
+      el('span', { class: 'mt-item-main' }, el('span', { class: 'mt-item-title' }, m.title || defaultTitle()),
+        el('span', { class: 'mt-item-sub' }, `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${pad2(d.getHours())}:${pad2(d.getMinutes())}${m.durationMs ? ` · ${clock(m.durationMs / 1000)}` : ''}`)),
+      chip(m));
+  }
+  function renderList() {
+    const warnModel = !modelPresent() && list.some((m) => m.state === 'queued');
+    return [
+      el('div', { class: 'mt-head' }, el('h2', { class: 'mt-h' }, t('meetings.title')),
+        el('button', { class: 'mt-btn mt-quiet', type: 'button', 'aria-expanded': String(showSettings), onclick: () => { showSettings = !showSettings; render(); } }, icon('gear', 14), t('meetings.settings'))),
+      showSettings ? settingsBox() : null,
+      recordBar(), modelBar(),
+      warnModel ? el('div', { class: 'mt-hint' }, t('meetings.waitingModel')) : null,
+      list.length ? el('div', { class: 'mt-list' }, ...list.map(row)) : el('div', { class: 'mt-empty' }, t('meetings.empty')),
+    ];
+  }
+
+  function settingsBox() {
+    const s = settings || {};
+    const save = (patch) => tick(async () => { settings = (await api.setSettings(patch)) || { ...s, ...patch }; render(); });
+    const sel2 = (key, opts, labelFor) => el('select', { class: 'mt-input', onchange: (e) => save({ [key]: e.target.value }) },
+      ...opts.map((o) => el('option', { value: o, selected: (s[key] || opts[0]) === o }, labelFor(o))));
+    const ids = Object.keys(models?.models || {});
+    return el('div', { class: 'mt-settings' },
+      ids.length > 1 ? el('label', { class: 'mt-field' }, t('meetings.set.model'), sel2('model', ids, (x) => x)) : null,
+      models?.models?.[modelId()]?.present ? el('button', { class: 'mt-btn', type: 'button', onclick: () => { if (confirm(t('meetings.set.deleteModelConfirm'))) tick(async () => { await api.model.remove(modelId()); await refresh(); }); } }, t('meetings.set.deleteModel')) : null,
+      el('label', { class: 'mt-field' }, t('meetings.set.lang'), sel2('lang', ['auto', 'tr', 'en'], (x) => t(`meetings.lang.${x}`))),
+      el('label', { class: 'mt-field' }, t('meetings.set.prompt'), el('input', { class: 'mt-input', maxlength: '200', value: s.prompt || '', onchange: (e) => save({ prompt: e.target.value.slice(0, 200) }) })),
+      el('label', { class: 'mt-field' }, t('meetings.set.analysis'), sel2('analysisModel', ['sonnet', 'opus'], (x) => x)));
+  }
+
+  // ---- detail
+  async function open(id) { sel = id; tab = 'summary'; find = ''; ch = 'mic'; note = ''; menuOpen = false; pickFor = null; await loadDetail(); render(); }
+  function back() { sel = null; detail = null; render(); }
+  const speakerName = (c) => { const sp = detail?.meta?.speakers || {}; return c === 'mic' ? sp.me || t('meetings.me') : c === 'system' ? sp.others || t('meetings.others') : sp.phone || t('meetings.speaker'); };
+
+  let audio = null;
+  async function playAt(sec, channel) {
+    const meta = detail?.meta; if (!meta) return;
+    const want = channel || (meta.channels || []).includes(ch) ? ch : (meta.channels || [])[0];
+    if (want) ch = want;
+    const url = await api.audioUrl(meta.id, ch);
+    if (!audio) audio = new Audio();
+    if (audio.dataset.src !== url) { audio.src = url; audio.dataset.src = url; }
+    const go = () => { audio.currentTime = sec; tick(() => audio.play()); };
+    if (audio.readyState >= 1) go(); else audio.addEventListener('loadedmetadata', go, { once: true });
+  }
+  const stamp = (sec) => el('button', { class: 'mt-stamp', type: 'button', title: t('meetings.play'), onclick: () => tick(() => playAt(sec)) }, clock(sec));
+
+  function actionRow(a) {
+    const meta = detail.meta; const sent = meta.sentItems?.[a.id];
+    const wrap = el('div', { class: 'mt-action' });
+    wrap.append(el('input', { type: 'checkbox', class: 'mt-check', 'aria-label': a.text, checked: Boolean(a.done), onchange: (e) => { a.done = e.target.checked; render(); } }),
+      el('div', { class: 'mt-action-body' }, el('div', { class: `mt-action-text${a.done ? ' done' : ''}` }, a.text),
+        el('div', { class: 'mt-action-meta' }, a.owner ? el('span', {}, `${t('meetings.owner')}: ${a.owner}`) : null, a.due ? el('span', {}, `${t('meetings.due')}: ${a.due}`) : null, Number.isFinite(a.at) ? stamp(a.at) : null)),
+      sent ? el('span', { class: 'mt-sent' }, t('meetings.sentTo', { project: sent.project }), sent.taskId && openBoardCard ? el('button', { class: 'mt-link', type: 'button', onclick: () => openBoardCard(sent.taskId) }, t('meetings.openCard')) : null)
+        : el('button', { class: 'mt-btn', type: 'button', 'aria-expanded': String(pickFor === a.id), onclick: () => tick(async () => { pickFor = pickFor === a.id ? null : a.id; if (pickFor) pickList = (await projects()) || []; render(); }) }, t('meetings.sendToProject')));
+    if (pickFor === a.id) {
+      wrap.append(el('div', { class: 'mt-picker', role: 'listbox', 'aria-label': t('meetings.pickProject') },
+        pickList.length ? pickList.map((p) => el('button', { class: 'mt-pick', type: 'button', role: 'option', onclick: () => tick(async () => {
+          const r = await api.sendItem(meta.id, a.id, p.id);
+          pickFor = null; note = r?.ok ? '' : t('meetings.sendFailed', { reason: r?.reason || 'failed' });
+          await loadDetail(); render();
+        }) }, icon('board', 14), p.name)) : el('span', { class: 'mt-hint' }, t('meetings.noProjects'))));
+    }
+    return wrap;
+  }
+  const section = (title, body) => (body ? el('section', { class: 'mt-sec' }, el('h3', { class: 'mt-h3' }, title), body) : null);
+  function summaryTab() {
+    const a = detail.analysis;
+    if (!a) return el('div', { class: 'mt-empty' }, detail.meta.state === 'failed' ? t('meetings.analysisFailed') : t('meetings.noSummary'));
+    return el('div', { class: 'mt-tabbody' },
+      section(t('meetings.summary'), el('div', { class: 'mt-summary' }, ...String(a.summary || '').split(/\n{2,}/).map((p) => el('p', {}, p)))),
+      a.decisions?.length ? section(t('meetings.decisions'), el('ul', { class: 'mt-ul' }, ...a.decisions.map((d) => el('li', {}, d.text, ' ', Number.isFinite(d.at) ? stamp(d.at) : null)))) : null,
+      a.action_items?.length ? section(t('meetings.actions'), el('div', {}, ...a.action_items.map(actionRow))) : null,
+      a.open_questions?.length ? section(t('meetings.questions'), el('ul', { class: 'mt-ul' }, ...a.open_questions.map((d) => el('li', {}, d.text, ' ', Number.isFinite(d.at) ? stamp(d.at) : null)))) : null);
+  }
+  function transcriptTab() {
+    const segs = (detail.transcript?.segments || []).filter((s) => !s.dup);
+    const q = find.trim().toLowerCase();
+    const shown = q ? segs.filter((s) => s.text.toLowerCase().includes(q)) : segs;
+    const both = (detail.meta.channels || []).length > 1;
+    return el('div', { class: 'mt-tabbody' },
+      el('div', { class: 'mt-row' },
+        el('input', { class: 'mt-input mt-grow', type: 'search', id: 'mt-find', value: find, placeholder: t('meetings.search'), 'aria-label': t('meetings.search'),
+          oninput: (e) => { find = e.target.value; const pos = e.target.selectionStart; render(); const n = root.querySelector('#mt-find'); n?.focus(); n?.setSelectionRange(pos, pos); } }),
+        both ? el('div', { class: 'mt-seg', role: 'group', 'aria-label': t('meetings.channel') },
+          ...['mic', 'system'].map((c) => el('button', { class: `mt-segbtn${ch === c ? ' on' : ''}`, type: 'button', 'aria-pressed': String(ch === c), onclick: () => { ch = c; if (audio) { const at = audio.currentTime; tick(() => playAt(at, c)); } render(); } }, c === 'mic' ? t('meetings.me') : t('meetings.others'))) : null),
+      el('div', { class: 'mt-segs' }, shown.length ? shown.map((s) => el('div', { class: `mt-seg-row mt-ch-${s.ch}` }, stamp(s.start), el('span', { class: 'mt-who' }, speakerName(s.ch)), el('span', { class: 'mt-text' }, s.text)))
+        : el('div', { class: 'mt-empty' }, t('meetings.noTranscript'))));
+  }
+  function askTab() {
+    const input = el('input', { class: 'mt-input mt-grow', id: 'mt-ask', placeholder: t('meetings.askHint'), 'aria-label': t('meetings.askHint') });
+    const go = () => tick(async () => {
+      const q = input.value.trim(); if (!q || askBusy) return;
+      askBusy = true; render();
+      const r = await api.ask(detail.meta.id, q).catch(() => ({ ok: false }));
+      detail.qa = [...(detail.qa || []), { q, a: r?.ok ? r.a : t('meetings.askFailed'), at: Date.now() }];
+      askBusy = false; render();
+    });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    const cite = (text) => String(text).split(/(\[\d{1,2}:\d{2}(?::\d{2})?\])/).map((p) => {
+      const m = /^\[(\d{1,2}):(\d{2})(?::(\d{2}))?\]$/.exec(p);
+      if (!m) return p;
+      const sec = m[3] != null ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) : (+m[1]) * 60 + (+m[2]);
+      return el('button', { class: 'mt-stamp', type: 'button', onclick: () => tick(() => playAt(sec)) }, m[0].slice(1, -1));
+    });
+    return el('div', { class: 'mt-tabbody' }, el('div', { class: 'mt-qa' }, ...(detail.qa || []).map((x) => el('div', { class: 'mt-qa-item' }, el('div', { class: 'mt-q' }, x.q), el('div', { class: 'mt-a' }, ...cite(x.a))))),
+      askBusy ? el('div', { class: 'mt-hint' }, t('meetings.asking')) : null,
+      el('div', { class: 'mt-row' }, input, el('button', { class: 'mt-btn mt-primary', type: 'button', disabled: askBusy, onclick: go }, t('meetings.ask'))));
+  }
+  function detailMenu() {
+    const m = detail.meta; const run = (fn) => () => { menuOpen = false; tick(async () => { await fn(); await refresh(); }); };
+    const item = (label, fn, cls = '') => el('button', { class: `mt-menu-item ${cls}`, type: 'button', role: 'menuitem', onclick: fn }, label);
+    return el('div', { class: 'mt-menu', role: 'menu' },
+      item(t('meetings.renameSpeakers'), () => { menuOpen = false; const me = prompt(t('meetings.speakerMe'), speakerName('mic')); if (me == null) return; const ot = (m.channels || []).includes('system') ? prompt(t('meetings.speakerOthers'), speakerName('system')) : null; tick(async () => { await api.setSpeakers(m.id, { me, ...(ot != null ? { others: ot } : {}) }); await refresh(); }); }),
+      item(t('meetings.reanalyze'), run(() => api.reanalyze(m.id))),
+      item(t('meetings.retranscribe'), run(() => api.retranscribe(m.id))),
+      item(t('meetings.exportMd'), run(() => api.exportMd(m.id))),
+      m.source !== 'phone' ? item(t('meetings.reveal'), run(() => api.reveal(m.id))) : null,
+      item(t('meetings.delete'), () => { menuOpen = false; if (confirm(t('meetings.deleteConfirm', { title: m.title }))) tick(async () => { await api.remove(m.id); sel = null; detail = null; await refresh(); }); }, 'danger'));
+  }
+  function renderDetail() {
+    if (!detail) return [el('button', { class: 'mt-btn mt-quiet', type: 'button', onclick: back }, t('meetings.back')), el('div', { class: 'mt-empty' }, t('meetings.gone'))];
+    const m = detail.meta; const d = new Date(m.createdAt);
+    const titleIn = el('input', { class: 'mt-title-in', value: m.title || '', 'aria-label': t('meetings.titleLabel'),
+      onchange: (e) => tick(async () => { await api.rename(m.id, e.target.value.trim() || m.title); await refresh(); }) });
+    const lang = m.detectedLang || (m.lang !== 'auto' ? m.lang : '');
+    return [
+      el('div', { class: 'mt-head' }, el('button', { class: 'mt-btn mt-quiet', type: 'button', onclick: back }, `‹ ${t('meetings.back')}`), el('span', { class: 'mt-spacer' }),
+        el('div', { class: 'mt-menu-wrap' }, el('button', { class: 'mt-btn', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': String(menuOpen), onclick: () => { menuOpen = !menuOpen; render(); } }, '⋯'), menuOpen ? detailMenu() : null)),
+      titleIn,
+      el('div', { class: 'mt-meta' }, `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`,
+        m.durationMs ? ` · ${clock(m.durationMs / 1000)}` : '', ` · ${t(`meetings.source.${m.source}`)}`, lang ? ` · ${lang.toUpperCase()}` : '', ' ', chip(m)),
+      m.state === 'failed' && m.error ? el('div', { class: 'mt-warn' }, t(`meetings.error.${m.error}`), ' ', el('button', { class: 'mt-link', type: 'button', onclick: () => tick(async () => { await api.reanalyze(m.id); await refresh(); }) }, t('meetings.rerun'))) : null,
+      note ? el('div', { class: 'mt-warn' }, note) : null,
+      el('div', { class: 'mt-tabs', role: 'tablist' }, ...['summary', 'transcript', 'ask'].map((k) => el('button', { class: `mt-tab${tab === k ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; render(); } }, t(`meetings.tab.${k}`)))),
+      tab === 'summary' ? summaryTab() : tab === 'transcript' ? transcriptTab() : askTab(),
+    ];
+  }
+
+  function render() {
+    const keep = root.querySelector('.mt-scroll')?.scrollTop || 0;
+    root.replaceChildren(el('div', { class: 'mt-scroll' }, ...(sel ? renderDetail() : renderList())));
+    const sc = root.querySelector('.mt-scroll'); if (sc) sc.scrollTop = keep;
+  }
+
+  // live updates: the list row, the recording state and (only while this view is visible) the level meters
+  const off = [];
+  off.push(api.onChange?.(() => tick(async () => { await loadList(); if (sel) await loadDetail(); render(); })));
+  off.push(api.onState?.((s) => { const was = rec.recording; rec = s || { recording: false }; if (rec.recording !== was) { level = { mic: -90, system: -90 }; tick(() => api.watchLevels?.(rec.recording)); render(); } else if (rec.recording) { const n = root.querySelector('#mt-timer'); if (n) n.textContent = timer(rec.elapsedMs); else render(); } }));
+  off.push(api.onLevel?.((l) => { level = l || level; root.querySelectorAll('.mt-meter-fill').forEach((n, i) => { if (i < 2 && rec.recording) n.style.width = `${Math.round(meterFill(i ? level.system : level.mic) * 100)}%`; }); }));
+  timers.push(setInterval(() => { if (list.some((m) => ACTIVE.has(m.state) && m.state !== 'recording') && !sel) tick(async () => { await loadModels(); }); }, 5000));
+  tick(refresh);
+
+  return { el: root, refresh, destroy() { off.forEach((f) => { if (typeof f === 'function') f(); }); timers.forEach(clearInterval); tick(() => api.watchLevels?.(false)); audio?.pause(); } };
+}
+
+/**
+ * The title-bar REC pill: red `REC 12:31` while a recording runs (from every view); a click opens Meetings. It also sets
+ * body.meeting-recording, which pulses the dot on the sidebar row.
+ * @param {{ button: HTMLElement | null, api: any, t: (k: string, v?: any) => string, open: () => void }} o
+ */
+export function mountRecPill({ button, api, t, open }) {
+  if (!button || !api?.onState) return null;
+  const label = document.createElement('span');
+  button.replaceChildren(el('span', { class: 'rec-dot' }), label);
+  button.addEventListener('click', () => open());
+  const apply = (s) => {
+    const on = Boolean(s?.recording);
+    button.hidden = !on;
+    document.body.classList.toggle('meeting-recording', on);
+    button.classList.toggle('paused', on && Boolean(s.paused));
+    label.textContent = on ? `${t('meetings.rec')} ${clock((s.elapsedMs || 0) / 1000)}` : '';
+    button.title = on ? t('meetings.recTitle') : '';
+  };
+  api.onState(apply);
+  return { apply };
+}

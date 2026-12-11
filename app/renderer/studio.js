@@ -1074,6 +1074,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       // the Office's Mail panel (accounts, outbox); showPanel does nothing when mail is off
       el('div', { class: 'st-row st-pin', title: t('studio.mailTitle'), onclick: () => hooks.showPanel('#sb-panel-mail') }, icon('mail'), el('span', { class: 'st-title' }, t('studio.mail'))),
       el('div', { class: 'st-row st-pin', onclick: () => openBoard('routines') }, icon('clock'), el('span', { class: 'st-title' }, t('studio.routines'))),
+      ...(hooks.isMac && globalThis.agentOffice?.meetings ? [el('div', { class: 'st-row st-pin', onclick: () => openBoard('meetings') }, icon('mic'), el('span', { class: 'st-title' }, t('studio.meetings')), el('span', { class: 'st-recdot', 'aria-hidden': 'true' }))] : []),
       el('div', { class: 'st-row st-pin', title: `${modLabel}K`, onclick: () => openPalette() }, icon('command'), el('span', { class: 'st-title' }, t('studio.commands')), el('span', { class: 'st-key' }, `${modLabel}K`)));
     lists.replaceChildren(...projectsList(studioGroups(view.projects, { query, currentId: rview?.active() || wview?.active() ? '' : currentId(), ordered: true })));
     if (revealScroll) { const row = lists.querySelector(`[data-project-id="${attrEsc(revealScroll)}"]`); if (row) { revealScroll = ''; /** @type {any} */ (row).scrollIntoView?.({ block: 'nearest' }); } }
