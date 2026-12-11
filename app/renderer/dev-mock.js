@@ -1131,3 +1131,14 @@ if (q.has('staff') && projects.length >= 3) {
     mockDesks.set(id, { id, projectId: p.id, n: 7 + pi, staffId: sid, state: st });
   }
 }
+
+// ?studio: a minimal Studio API so mountStudio() runs in the browser mock (the real one is main's studio:* IPC).
+if (q.has('studio') && !window.agentOffice.studio) {
+  const mkProject = (/** @type {string} */ id, /** @type {string} */ name, /** @type {boolean} */ active) => ({ id, name, group: '', account: 'Default', dir: `/Users/me/Projects/${name}`, dirMissing: false, engine: 'claude', home: '', active, attention: null, running: [], recent: [], closed: [] });
+  window.agentOffice.studio = {
+    sessions: () => Promise.resolve({ experience: experienceSetting, user: { name: 'You', email: 'you@example.com', account: 'Default' }, projects: [mkProject('p1', 'agent-office', true), mkProject('p2', 'shop-api', false)] }),
+    setSessionPin: () => Promise.resolve({ ok: true }), renameSession: () => Promise.resolve({ ok: true, name: '' }),
+    stopTasks: () => Promise.resolve({ ok: true, stopped: 0 }), runningCount: () => Promise.resolve(0),
+    workerRead: () => Promise.resolve({ gone: true }), open: () => Promise.resolve({ ok: true }),
+  };
+}
