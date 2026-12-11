@@ -305,6 +305,79 @@ const cleanAccountRow = (r) => ({ id: r.id, label: r.label, state: r.state, ...(
   ...(r.fiveHour ? { fiveHour: cleanWin(r.fiveHour) } : {}), ...(r.week ? { week: cleanWin(r.week) } : {}),
   ...(r.limitedUntil !== undefined ? { limitedUntil: r.limitedUntil } : {}), ...(r.updatedAt !== undefined ? { updatedAt: r.updatedAt } : {}) });
 
+// --- v3.2xx Meetings (cap 'meetings', advertised by helloCaps() on darwin only; not part of CTL_CAPS)
+const MEET_ID_RE = /^(?:m-\d{8}-\d{6}-[0-9a-f]{4}|p-[0-9a-f-]{36})$/;
+const MEET_PHONE_ID_RE = /^p-[0-9a-f-]{36}$/;
+const MEET_PAGE_BUDGET = 48 * 1024;   // encoded bytes of one meet-part frame (utf8Len of the JSON line)
+const MEET_LIST_MAX = 100;
+const MEET_CHUNK_MAX = 999;
+const MEET_RAW_CHUNK = 32 * 1024;     // raw bytes per meet-up-data frame
+const MEET_STATES = ['recording', 'paused', 'uploading', 'queued', 'transcribing', 'analyzing', 'ready', 'failed'];
+const MEET_SOURCES = ['mac', 'phone'];
+const MEET_UP_REASONS = ['bad-request', 'forbidden', 'limit', 'too-large', 'offset', 'checksum', 'missing', 'no-meetings', 'rate-limited', 'failed'];
+const isMeetId = (v) => typeof v === 'string' && MEET_ID_RE.test(v);
+const isMeetPhoneId = (v) => typeof v === 'string' && MEET_PHONE_ID_RE.test(v);
+
+/** Allow-listed fields of one meetings:list row (anything else is dropped). */
+function cleanMeetRow(r) {
+  if (!r || typeof r !== 'object' || !isMeetId(r.id)) return null;
+  const o = { id: r.id, title: cleanLine(r.title, 200) };
+  for (const k of ['createdAt', 'startedAt', 'endedAt', 'durationMs']) if (Number.isFinite(r[k]) && r[k] >= 0) o[k] = Math.floor(r[k]);
+  if (MEET_SOURCES.includes(r.source)) o.source = r.source;
+  o.state = MEET_STATES.includes(r.state) ? r.state : 'failed';
+  if (typeof r.progress === 'number' && r.progress >= 0 && r.progress <= 1) o.progress = r.progress;
+  if (typeof r.error === 'string' && r.error) o.error = cleanLine(r.error, 200);
+  if (typeof r.lang === 'string') o.lang = cleanLine(r.lang, 16);
+  if (typeof r.detectedLang === 'string') o.detectedLang = cleanLine(r.detectedLang, 16);
+  return o;
+}
+
+/** Transcript page: whole segments from `cursor` while the frame stays within `budget` encoded bytes. */
+function meetPageTranscript(mid, id, segments, cursor, budget = MEET_PAGE_BUDGET) {
+  const list = Array.isArray(segments) ? segments : [];
+  const start = Number.isInteger(cursor) && cursor >= 0 ? cursor : 0;
+  const frame = (items, next) => ({ t: 'meet-part', id, mid, part: 'transcript', data: { segments: items }, ...(next !== undefined ? { next } : {}), last: next === undefined });
+  const sizeOf = (items, next) => utf8Len(JSON.stringify(frame(items, next))) + 1;
+  const base = sizeOf([], 99999999);
+  const take = [];
+  let used = base;
+  let i = start;
+  for (; i < list.length; i++) {
+    const add = utf8Len(JSON.stringify(list[i])) + 1;   // + the comma
+    if (take.length > 0 && used + add > budget) break;
+    take.push(list[i]); used += add;
+  }
+  return frame(take, i < list.length ? i : undefined);
+}
+
+/**
+ * Analysis page. The analysis object is flattened into entries (every scalar field once, every array element once, in key order)
+ * and `cursor` is the index of the first entry of the page; arrays arrive as slices, the phone concatenates them by key.
+ */
+function meetPageAnalysis(mid, id, analysis, cursor, budget = MEET_PAGE_BUDGET) {
+  const entries = [];
+  for (const [k, v] of Object.entries(analysis && typeof analysis === 'object' ? analysis : {})) {
+    if (Array.isArray(v)) { if (v.length === 0) entries.push([k, []]); else for (const el of v) entries.push([k, el, true]); } else entries.push([k, v]);
+  }
+  const start = Number.isInteger(cursor) && cursor >= 0 ? cursor : 0;
+  const build = (n) => {
+    const data = {};
+    for (const [k, v, inArr] of entries.slice(start, start + n)) { if (inArr) (data[k] = data[k] || []).push(v); else data[k] = v; }
+    return data;
+  };
+  const frame = (n) => ({ t: 'meet-part', id, mid, part: 'analysis', data: build(n), ...(start + n < entries.length ? { next: start + n } : {}), last: start + n >= entries.length });
+  const cost = (e) => utf8Len(JSON.stringify(e[1])) + utf8Len(e[0]) + 6;   // value, key, quotes, colon, comma
+  let used = utf8Len(JSON.stringify(frame(0))) + 16;
+  let n = 0;
+  while (start + n < entries.length) {
+    const add = cost(entries[start + n]);
+    if (n > 0 && used + add > budget) break;
+    used += add; n++;
+  }
+  while (n > 1 && utf8Len(JSON.stringify(frame(n))) + 1 > budget) n--;   // the estimate was a little low: the exact size decides
+  return frame(n);
+}
+
 function validateCtl(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
   switch (m.t) {
@@ -363,6 +436,37 @@ function validateCtl(m) {
     case 'ctl-send':        // phone → desktop
       return isId(m.id) && isId(m.project) && typeof m.text === 'string' && m.text.length <= MAX_COMMAND * 4 && (m.attachments === undefined || (Array.isArray(m.attachments) && m.attachments.length > 0 && m.attachments.length <= 3 && m.attachments.every(isId))) ? { t: 'ctl-send', id: m.id, project: m.project, text: m.text, ...(m.fresh === true ? { fresh: true } : {}), ...(isId(m.member) ? { member: m.member } : {}), ...(isId(m.sid) ? { sid: m.sid } : {}), ...(m.voice === true ? { voice: true, ...(isId(m.vturn) ? { vturn: m.vturn } : {}) } : {}), ...(m.attachments !== undefined ? { attachments: m.attachments } : {}) } : null;
     // --- cap 'attach': a phone uploads a file in frames, then a ctl-send names it by id (answered by ctl-acks with op 'attach')
+    case 'meet-list': {   // phone → desktop request, or the desktop's reply (with items)
+      if (!isId(m.id)) return null;
+      if (m.items === undefined) return { t: 'meet-list', id: m.id };
+      if (!Array.isArray(m.items)) return null;
+      return { t: 'meet-list', id: m.id, items: m.items.slice(0, MEET_LIST_MAX).map(cleanMeetRow).filter(Boolean) };
+    }
+    case 'meet-get':
+      return isId(m.id) && isMeetId(m.mid) && (m.part === 'analysis' || m.part === 'transcript') && (m.cursor === undefined || isInt(m.cursor))
+        ? { t: 'meet-get', id: m.id, mid: m.mid, part: m.part, ...(m.cursor !== undefined ? { cursor: m.cursor } : {}) } : null;
+    case 'meet-part':   // desktop → phone (built by meetPage*; the data is checked only for shape and size)
+      return isId(m.id) && isMeetId(m.mid) && (m.part === 'analysis' || m.part === 'transcript') && m.data && typeof m.data === 'object' && typeof m.last === 'boolean' && (m.next === undefined || isInt(m.next))
+        ? { t: 'meet-part', id: m.id, mid: m.mid, part: m.part, data: m.data, ...(m.next !== undefined ? { next: m.next } : {}), last: m.last } : null;
+    case 'meet-changed': {
+      const row = cleanMeetRow(m.row);
+      return row ? { t: 'meet-changed', row } : null;
+    }
+    case 'meet-up-begin':
+      return isId(m.id) && isMeetPhoneId(m.mid) && typeof m.title === 'string' && isInt(m.createdAt) && isInt(m.chunk) && m.chunk >= 1 && m.chunk <= MEET_CHUNK_MAX
+        && isInt(m.size) && m.size >= 1 && typeof m.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(m.sha256) && m.ext === 'm4a'
+        ? { t: 'meet-up-begin', id: m.id, mid: m.mid, title: cleanLine(m.title, 200), createdAt: m.createdAt, chunk: m.chunk, size: m.size, sha256: m.sha256.toLowerCase(), ext: 'm4a' } : null;
+    case 'meet-up-data':
+      return isMeetPhoneId(m.mid) && isInt(m.chunk) && m.chunk >= 1 && m.chunk <= MEET_CHUNK_MAX && isInt(m.off) && typeof m.data === 'string' && m.data.length >= 1 && m.data.length <= 44 * 1024 && /^[A-Za-z0-9+/]*={0,2}$/.test(m.data)
+        ? { t: 'meet-up-data', mid: m.mid, chunk: m.chunk, off: m.off, data: m.data, ...(isId(m.id) ? { id: m.id } : {}) } : null;
+    case 'meet-up-end':
+      return isId(m.id) && isMeetPhoneId(m.mid) && isInt(m.chunk) && m.chunk >= 1 && m.chunk <= MEET_CHUNK_MAX ? { t: 'meet-up-end', id: m.id, mid: m.mid, chunk: m.chunk } : null;
+    case 'meet-up-done':
+      return isId(m.id) && isMeetPhoneId(m.mid) && isInt(m.chunks) && m.chunks >= 1 && m.chunks <= MEET_CHUNK_MAX && isInt(m.durationMs)
+        ? { t: 'meet-up-done', id: m.id, mid: m.mid, chunks: m.chunks, durationMs: m.durationMs } : null;
+    case 'meet-up-ack':   // desktop → phone: begin/end/done answers, and a refused data frame
+      return typeof m.ok === 'boolean' && (m.id === undefined || isId(m.id)) && isMeetPhoneId(m.mid) && (m.reason === undefined || MEET_UP_REASONS.includes(m.reason)) && (m.have === undefined || isInt(m.have))
+        ? { t: 'meet-up-ack', ...(m.id !== undefined ? { id: m.id } : {}), mid: m.mid, ...(isInt(m.chunk) ? { chunk: m.chunk } : {}), ok: m.ok, ...(m.have !== undefined ? { have: m.have } : {}), ...(m.reason ? { reason: m.reason } : {}) } : null;
     case 'ctl-attach-begin':
       return isId(m.id) && typeof m.name === 'string' && m.name.length > 0 && m.name.length <= 1024 && isInt(m.size) && typeof m.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(m.sha256)
         ? { t: 'ctl-attach-begin', id: m.id, name: m.name, size: m.size, sha256: m.sha256 } : null;
@@ -483,6 +587,7 @@ function parsePairUrl(text) {
 
 module.exports = {
   PAIR_TTL_MS, MAX_FRAME, MAX_COMMAND, MAX_NAME, CODE_WORDS, WORDS, PAIR_SALT, SCRYPT, KINDS,
+  MEET_ID_RE, MEET_PHONE_ID_RE, MEET_PAGE_BUDGET, MEET_LIST_MAX, MEET_CHUNK_MAX, MEET_RAW_CHUNK, MEET_UP_REASONS, isMeetId, isMeetPhoneId, cleanMeetRow, meetPageTranscript, meetPageAnalysis,
   buildCtlAsk, ctlAnswersOf, CTL_ASK_QUESTIONS, CTL_STATUS, CTL_CAPS, CTL_SESSIONS, CTL_ASK_OPTIONS, CTL_ASK_KINDS, CTL_ACK, CTL_ACK_OPS, CTL_ACK_REASONS, CTL_PROJ_ERRORS, CTL_HQ_STATUS, CTL_REASONS, CTL_PROJECTS, CTL_REPORTS, CTL_REPORT_TEXT, CTL_BOARD, CTL_BOARD_STATES, CTL_BOARD_ACTIONS,
   ESCAPES, CONTROLS, cleanLine, deviceName, isStr, isInt, isId, hex, isHex, toHex, fromHex, utf8Len, normalizeCode,
   LineReader, encode, validatePair, validateCtl, validatePush, cleanCtlView, createWire, pairUrl, parsePairUrl,
