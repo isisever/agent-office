@@ -29,7 +29,7 @@ struct MeetingsView: View {
         NavigationLink { MeetingDetail(model: model, row: r) } label: { row(r) }.buttonStyle(.plain)
       }
     }
-    .task { model.transport = link; link.onMeetingFrame = { [weak model] f in Task { @MainActor in model?.handle(f) } }; await model.refresh(); await model.pump() }
+    .task { MeetingsModel.probeSeconds = MeetingRecorder.probeSeconds; model.transport = link; link.onMeetingFrame = { [weak model] f in Task { @MainActor in model?.handle(f) } }; await model.refresh(); await model.pump() }
     .onChange(of: link.state) { _ in Task { await model.refresh(); await model.pump() } }
     .onAppear { recorder.onChunkFinished = { Task { await model.pump() } } }
     .sheet(isPresented: $showRecord) { RecordSheet(recorder: recorder, model: model, link: link) }

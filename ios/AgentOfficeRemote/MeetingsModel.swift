@@ -33,6 +33,14 @@ enum MeetingLogic {
     while off < size { let n = min(frameBytes, size - off); out.append((off, n)); off += n }
     return out
   }
+  /// Highest N such that chunks 1...N are all present: the Mac's `meet-up-done` check needs chunk-0001..N with no gaps.
+  static func contiguousCount(_ indexes: [Int]) -> Int {
+    let set = Set(indexes); var n = 0
+    while set.contains(n + 1) { n += 1 }
+    return n
+  }
+  /// `meet-up-begin` answered have 0 for a chunk we think the Mac confirmed: the Mac forgot the meeting, so re-send everything.
+  static func macForgotChunk(have: Int?, size: Int) -> Bool { size > 0 && (have ?? 0) == 0 }
   static func progress(sentBytes: Int, totalBytes: Int) -> Double {
     totalBytes <= 0 ? 0 : min(1, max(0, Double(sentBytes) / Double(totalBytes)))
   }
@@ -103,6 +111,49 @@ enum MeetingStore {
       return (i, u, size)
     }.sorted { $0.0 < $1.0 }
   }
+
+  /// The meeting being recorded right now in this process (set by the recorder); crash recovery never touches it.
+  static var liveMid: String?
+  private static var recovered = false
+
+  /// Drops empty chunks of a finished meeting and renumbers the rest so chunk-0001..N has no gaps.
+  /// Chunks the Mac already confirmed keep their number; if a confirmed chunk sits behind a gap nothing is renumbered
+  /// (the uploader then only reports the contiguous prefix).
+  static func compact(_ m: inout LocalMeeting) {
+    guard m.finished else { return }
+    let fm = FileManager.default
+    for c in chunks(m.mid) where c.index != m.openChunk && (c.size == 0 || !readable(c.url)) { try? fm.removeItem(at: c.url) }
+    let left = chunks(m.mid).map { $0.index }
+    guard let gap = (0..<left.count).first(where: { left[$0] != $0 + 1 }) else { return }
+    if m.chunksDone.contains(where: { $0 > gap + 1 }) { return }
+    for (i, old) in left.enumerated() where old != i + 1 {
+      try? fm.moveItem(at: dir(m.mid).appendingPathComponent(MeetingLogic.chunkName(old)), to: dir(m.mid).appendingPathComponent(MeetingLogic.chunkName(i + 1)))
+    }
+    m.chunksDone = m.chunksDone.filter { $0 <= gap }
+    save(m)
+  }
+  private static func readable(_ url: URL) -> Bool {
+    guard let h = try? FileHandle(forReadingFrom: url) else { return false }
+    defer { try? h.close() }
+    return ((try? h.read(upToCount: 1)) ?? nil)?.isEmpty == false
+  }
+
+  /// Once per launch: a meeting with an open chunk and no live recorder crashed mid-recording. Keep the open chunk when
+  /// `probe` says it is a readable audio file (returns its seconds), drop it otherwise, then mark the meeting finished.
+  static func recoverCrashed(probe: (URL) -> Double?) {
+    guard !recovered else { return }
+    recovered = true
+    for var m in load() where m.openChunk != nil && m.mid != liveMid {
+      if let k = m.openChunk {
+        let u = dir(m.mid).appendingPathComponent(MeetingLogic.chunkName(k))
+        if !((try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? Int) ?? 0 > 0) || (probe(u) ?? 0) <= 0 { try? FileManager.default.removeItem(at: u) }
+      }
+      m.openChunk = nil; m.finished = true
+      let secs = chunks(m.mid).reduce(0.0) { $0 + (probe($1.url) ?? 0) }
+      m.durationMs = max(m.durationMs, Int(secs * 1000))
+      if chunks(m.mid).isEmpty { remove(m.mid) } else { compact(&m); save(m) }
+    }
+  }
   static func remove(_ mid: String) { if MeetingLogic.isPhoneMid(mid) { try? FileManager.default.removeItem(at: dir(mid)) } }
 }
 
@@ -142,11 +193,14 @@ final class MeetingsModel: ObservableObject {
   private var currentMid = ""
   private var counter = 0
 
+  /// Set by the app to read an m4a's duration; the default treats any non-empty file as one second of audio.
+  static var probeSeconds: (URL) -> Double? = { _ in 1 }
   static var mock: Bool { UserDefaults.standard.bool(forKey: "uiMeetingsMock") }
 
   func nextId() -> String { counter += 1; return "mt\(Int(Date().timeIntervalSince1970 * 1000))x\(counter)" }
 
   func reloadPending() {
+    MeetingStore.recoverCrashed(probe: MeetingsModel.probeSeconds)
     pending = MeetingStore.load().filter { $0.finished || !$0.chunksDone.isEmpty || $0.openChunk != nil }
     if Self.mock && pending.isEmpty {
       pending = [LocalMeeting(mid: "p-00000000-0000-0000-0000-000000000001", title: "Weekly sync (phone)",
