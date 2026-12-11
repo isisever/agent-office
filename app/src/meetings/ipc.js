@@ -214,7 +214,7 @@ function register(deps) {
     const cwd = path.join(userData, 'meetings-run', 'claude');
     fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const args = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--model', settings().analysisModel, '--system-prompt-file', promptFile];
-    const { err, stdout } = await deps.runClaudeInput(account(), args, AC.qaInput(transcript, AC.speakersOf(m), qa, question), { cwd, timeout: 300000 });
+    const { err, stdout } = await deps.runClaudeInput(account(), args, AC.qaInput(transcript, AC.speakersOf(m), qa, question, m.detectedLang || readJson(path.join(dir, 'analysis.json'))?.language), { cwd, timeout: 300000 });
     if (err?.code === 127) return { ok: false, error: 'no-claude' };
     if (err?.code === 'ETIMEDOUT') return { ok: false, error: 'timeout' };
     const a = AC.parseAnswer(stdout);

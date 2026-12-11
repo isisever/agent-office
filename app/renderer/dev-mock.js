@@ -1092,7 +1092,7 @@ if (q.has('meetings') || q.has('recording')) {
     rename: (id, title) => { const m = metas.find((x) => x.id === id); if (m) m.title = title; return Promise.resolve({ ok: true }); },
     setSpeakerNames: (id, map) => { const m = /** @type {any} */ (metas.find((x) => x.id === id)); if (m) { const next = { ...m.speakerNames }; for (const [k, v] of Object.entries(map || {})) { const name = String(v ?? '').replace(/\s+/g, ' ').trim(); if (name) next[k] = name; else delete next[k]; } m.speakerNames = next; } return Promise.resolve({ ok: true }); },
     rediarize: () => Promise.resolve({ ok: true }),
-    setSpeakers: (id, map) => { const m = metas.find((x) => x.id === id); if (m) Object.assign(m.speakers, map); return Promise.resolve({ ok: true }); },
+    setSpeakers: (id, map) => { const m = metas.find((x) => x.id === id); if (m) for (const [k, v] of Object.entries(map || {})) { if (String(v ?? '').trim()) m.speakers[k] = v; else delete m.speakers[k]; } return Promise.resolve({ ok: true }); },
     remove: (id) => { const i = metas.findIndex((x) => x.id === id); if (i >= 0) metas.splice(i, 1); return Promise.resolve({ ok: true }); },
     exportMd: () => Promise.resolve({ ok: true }), ask: (id, qq) => Promise.resolve({ ok: true, a: `Mock answer to "${qq}" [00:12].` }),
     sendItem: (id, itemId, project) => { const m = metas.find((x) => x.id === id); if (m) m.sentItems[itemId] = { project, taskId: 't-mock', status: 'queued', at: Date.now() }; return Promise.resolve({ ok: true, taskId: 't-mock', status: 'queued' }); },

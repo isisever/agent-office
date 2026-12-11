@@ -190,7 +190,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   const spkIds = () => [...new Set((detail?.transcript?.segments || []).filter((x) => x.ch === 'system' && x.spk > 0).map((x) => x.spk))].sort((a, b) => a - b);
   /** Current names for the canonical owner tokens: the user's names when set, else the localized defaults. */
   const ownerNames = () => ({ me: speakerName('mic'), others: speakerName('system'), phone: speakerName('phone'), spk: (n) => speakerName('system', n) });
-  const speakerName = (c, spk) => { const sp = { ...(detail?.meta?.speakers || {}) }; if (sp.me === 'Me') delete sp.me; if (sp.others === 'Others') delete sp.others; if (sp.phone === 'Speaker') delete sp.phone /* pre-fix builds stored the English defaults */; if (c === 'system' && spk > 0) return detail?.meta?.speakerNames?.[spk] || t('meetings.speakerN', { n: spk }); return c === 'mic' ? sp.me || t('meetings.me') : c === 'system' ? sp.others || t('meetings.others') : sp.phone || t('meetings.speaker'); };
+  const speakerName = (c, spk) => { const sp = { ...(detail?.meta?.speakers || {}) }; if (sp.me === 'Me') delete sp.me; if (sp.others === 'Others') delete sp.others; if (sp.phone === 'Speaker') delete sp.phone /* legacy meetings stored the English defaults; new ones store {} */; if (c === 'system' && spk > 0) return detail?.meta?.speakerNames?.[spk] || t('meetings.speakerN', { n: spk }); return c === 'mic' ? sp.me || t('meetings.me') : c === 'system' ? sp.others || t('meetings.others') : sp.phone || t('meetings.speaker'); };
 
   let audio = null;
   async function playAt(sec, channel) {

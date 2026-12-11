@@ -54,7 +54,7 @@ function createStore(root) {
       v: 1, id, title: String(o.title || '').slice(0, 200), createdAt: now, startedAt: now, endedAt: null, durationMs: 0, source,
       state: source === 'phone' ? 'uploading' : 'recording', lang: o.lang || 'auto', prompt: String(o.prompt || '').slice(0, 2000),
       channels: o.channels || (source === 'phone' ? ['phone'] : ['mic', 'system']),
-      speakers: { me: 'Me', others: 'Others', phone: 'Speaker' }, sentItems: {},
+      speakers: {}, sentItems: {},
     };
     if (o.device) meta.device = o.device;
     writeMeta(id, meta);
