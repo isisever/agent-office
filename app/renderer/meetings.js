@@ -84,17 +84,17 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   function recordBar() {
     if (rec.recording) {
       const sysWarn = rec.system === 'denied' || rec.system === 'silent' || rec.system === 'off';
-      const warnKey = rec.system === 'off' ? 'meetings.warnMicOnly' : rec.system === 'denied' ? 'meetings.warnDenied' : 'meetings.warnSilent';
+      const warnText = rec.system === 'off' ? t('meetings.warnMicOnly') : rec.system === 'denied' ? t('meetings.warnDenied') : t('meetings.warnSilent');
       return el('div', { class: 'mt-recbar' },
         el('div', { class: 'mt-recbar-top' },
           el('span', { class: `mt-recdot${rec.paused ? ' paused' : ''}` }),
           el('span', { class: 'mt-timer', id: 'mt-timer' }, timer(rec.elapsedMs)),
           el('span', { class: 'mt-recname' }, list.find((m) => m.id === rec.id)?.title || ''),
           el('span', { class: 'mt-spacer' }),
-          el('button', { class: 'mt-btn', type: 'button', onclick: () => tick(() => (rec.paused ? api.resume() : api.pause())) }, t(rec.paused ? 'meetings.resume' : 'meetings.pause')),
+          el('button', { class: 'mt-btn', type: 'button', onclick: () => tick(() => (rec.paused ? api.resume() : api.pause())) }, rec.paused ? t('meetings.resume') : t('meetings.pause')),
           el('button', { class: 'mt-btn mt-stop', type: 'button', onclick: () => tick(() => api.stop()) }, t('meetings.stop'))),
         el('div', { class: 'mt-meters' }, levelBar(t('meetings.me'), level.mic, false), levelBar(t('meetings.others'), level.system, rec.system === 'off')),
-        sysWarn ? el('div', { class: 'mt-warn' }, t(warnKey)) : null);
+        sysWarn ? el('div', { class: 'mt-warn' }, warnText) : null);
     }
     const title = el('input', { class: 'mt-input', id: 'mt-title', placeholder: defaultTitle(), 'aria-label': t('meetings.titleLabel') });
     const prompt = el('input', { class: 'mt-input', id: 'mt-prompt', maxlength: '200', value: settings?.prompt || '', placeholder: t('meetings.promptHint'), 'aria-label': t('meetings.promptLabel') });
