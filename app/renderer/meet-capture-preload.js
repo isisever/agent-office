@@ -2,7 +2,7 @@
 'use strict';
 // Preload of the hidden capture window: a narrow bridge to main. Main only accepts these channels from this window.
 // @ts-ignore sandboxed preload: `require` is injected; the renderer type check has no Node types
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer } = /** @type {any} */ (require)('electron');
 
 contextBridge.exposeInMainWorld('meetCap', {
   pcm: (/** @type {string} */ ch, /** @type {ArrayBuffer} */ buf) => ipcRenderer.send('meet-cap:pcm', ch, buf),
