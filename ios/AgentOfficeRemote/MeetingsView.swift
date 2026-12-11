@@ -10,6 +10,7 @@ struct MeetingsView: View {
   @StateObject private var model = MeetingsModel()
   @StateObject private var recorder = MeetingRecorder()
   @State private var showRecord = UserDefaults.standard.bool(forKey: "uiMeetingsRecordSheet")
+  @State private var autoDetail = UserDefaults.standard.bool(forKey: "uiMeetingsDetail")   // demo/screenshot hook: open the first meeting
 
   var body: some View {
     LazyVStack(spacing: Space.m) {
@@ -23,7 +24,8 @@ struct MeetingsView: View {
       if model.items.isEmpty && model.pending.isEmpty {
         EmptyState(icon: "waveform", title: "No meetings yet", detail: "Meetings recorded on your Mac or here will appear.")
       }
-      ForEach(model.items) { r in
+      ForEach(Array(model.items.enumerated()), id: \.element.id) { i, r in
+        if i == 0 && autoDetail { NavigationLink("", isActive: $autoDetail) { MeetingDetail(model: model, row: r) }.frame(width: 0, height: 0).hidden() }
         NavigationLink { MeetingDetail(model: model, row: r) } label: { row(r) }.buttonStyle(.plain)
       }
     }
