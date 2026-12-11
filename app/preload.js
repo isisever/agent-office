@@ -238,6 +238,36 @@ contextBridge.exposeInMainWorld('agentOffice', {
     onReady: listen('update:ready'),                    // downloaded version number
     install: () => ipcRenderer.send('update:install'),
   },
+  // Meetings (contract v3.2xx): record, transcribe and analyze meetings. Shape frozen in the Meetings spec section 2.6.
+  meetings: {
+    list: () => ipcRenderer.invoke('meetings:list'),                         // [{ id, title, createdAt, durationMs, source, state, progress, error, channels }]
+    get: (id) => ipcRenderer.invoke('meetings:get', id),                     // { meta, transcript, analysis, qa } | null
+    start: (opts) => ipcRenderer.invoke('meetings:start', opts),             // { title, prompt } → { ok, id } | { ok: false, error: 'busy' | 'mic-denied' | 'no-capture' }
+    stop: () => ipcRenderer.invoke('meetings:stop'),
+    pause: () => ipcRenderer.invoke('meetings:pause'),
+    resume: () => ipcRenderer.invoke('meetings:resume'),
+    rename: (id, title) => ipcRenderer.invoke('meetings:rename', id, title),
+    setSpeakers: (id, map) => ipcRenderer.invoke('meetings:setSpeakers', id, map),
+    remove: (id) => ipcRenderer.invoke('meetings:remove', id),
+    exportMd: (id) => ipcRenderer.invoke('meetings:exportMd', id),           // main shows the save dialog
+    ask: (id, q) => ipcRenderer.invoke('meetings:ask', id, q),               // → { ok, a } | { ok: false, error }
+    sendItem: (id, itemId, project) => ipcRenderer.invoke('meetings:sendItem', id, itemId, project),   // → { ok, taskId, status } | { ok: false, reason }
+    reanalyze: (id) => ipcRenderer.invoke('meetings:reanalyze', id),
+    retranscribe: (id) => ipcRenderer.invoke('meetings:retranscribe', id),
+    reveal: (id) => ipcRenderer.invoke('meetings:reveal', id),               // Show in Finder
+    audioUrl: (id, ch) => ipcRenderer.invoke('meetings:audioUrl', id, ch),   // ch 'mic' | 'system' | 'phone' → 'ao-meet://<id>/<ch>'
+    watchLevels: (on) => ipcRenderer.send('meetings:watchLevels', Boolean(on)),   // gates the 10 Hz level events
+    model: {
+      status: () => ipcRenderer.invoke('meetings:model:status'),             // { models: { [id]: { present, size, downloading?, got? } }, vad: { present } }
+      download: (id) => ipcRenderer.invoke('meetings:model:download', id),
+      remove: (id) => ipcRenderer.invoke('meetings:model:remove', id),
+    },
+    settings: () => ipcRenderer.invoke('meetings:settings'),
+    setSettings: (p) => ipcRenderer.invoke('meetings:setSettings', p),
+    onChange: listen('meetings:changed'),                                    // a list row
+    onLevel: listen('meetings:level'),                                       // { mic, system } dBFS, 10 Hz, only while watchLevels(true)
+    onState: listen('meetings:state'),                                       // { recording, id, elapsedMs, paused, system, channels }
+  },
   // contract v3.119 voice input: PCM16 16 kHz mono chunks go to main, stay in memory, are never written to disk
   voice: {
     settings: () => ipcRenderer.invoke('voice:settings'),          // { enabled, language: 'auto' | 'tr' | 'en', model, sendAfter, shortcut, status: { enabled, binary, models: { [id]: { present, size } } } }
