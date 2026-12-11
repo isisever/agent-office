@@ -1100,6 +1100,13 @@ if (q.has('meetings') || q.has('recording')) {
     settings: () => Promise.resolve({ ...settings }), setSettings: (p) => { settings = { ...settings, ...p }; return Promise.resolve({ ...settings }); },
     onChange: sub('change'), onState: (fn) => { const off = sub('state')(fn); setTimeout(() => fn(rec), 0); return off; }, onLevel: sub('level'),
   };
+  // The Studio Meetings page is rendered by mountHq() (hq-board.js), which is skipped when window.agentOffice.hq is missing;
+  // without this the board area is never created and the Meetings row leaves the main pane blank.
+  if (!window.agentOffice.hq) {
+    const hv = { board: { tasks: [], requests: [] }, settings: { enabled: true }, running: false, stopped: false, remotes: [] };
+    const hok = () => Promise.resolve(structuredClone(hv));
+    window.agentOffice.hq = { get: hok, open: hok, setSettings: hok, cancel: hok, resume: hok, onBoard: () => () => {}, remoteOp: () => Promise.resolve({ ok: true }), openFolder: () => {} };
+  }
 }
 // ?routines: the routine list and editor (v3.47), with the staff a project routine may name (v3.83 amendment)
 if (q.has('routines')) {

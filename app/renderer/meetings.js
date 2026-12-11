@@ -125,7 +125,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     return el('div', { class: 'mt-model' },
       el('span', {}, m.downloading ? t('meetings.model.downloading', { pct: pct ?? 0 }) : t('meetings.model.missing', { size: GB(m.size || 3.1e9) })),
       m.downloading ? el('span', { class: 'mt-meter-track mt-grow' }, el('span', { class: 'mt-meter-fill', style: `width:${pct ?? 0}%` }))
-        : el('button', { class: 'mt-btn', type: 'button', onclick: () => tick(async () => { await api.model.download(id); await refresh(); }) }, icon('download', 14), t('meetings.model.download')));
+        : el('button', { class: 'mt-btn', type: 'button', onclick: () => tick(async () => { await api.model.download(id); await refresh(); }) }, icon('down', 14), t('meetings.model.download')));
   }
 
   // ---- list

@@ -25,3 +25,10 @@ test('CSP allows ao-meet media and nothing broader; sidebar panel and REC pill e
   assert.match(rd('../renderer/sidebar.js'), /panel\('meetings'/);
   assert.match(rd('../renderer/app.js'), /isMac && api\.meetings\) mountRecPill/);
 });
+
+test('the browser mock defines window.agentOffice.hq for ?meetings so mountHq builds the board area', () => {
+  const mock = rd('../renderer/dev-mock.js');
+  const block = mock.slice(mock.indexOf("if (q.has('meetings') || q.has('recording'))"));
+  assert.match(block, /if \(!window\.agentOffice\.hq\)/);
+  assert.match(rd('../renderer/hq-board.js'), /if \(!api\?\.hq \|\| !sidebar\) return null;/);
+});
