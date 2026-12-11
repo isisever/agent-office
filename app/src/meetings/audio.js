@@ -69,6 +69,31 @@ async function compressMeeting(dir, opts = {}) {
 }
 
 /**
+ * afconvert writes WAVE_FORMAT_EXTENSIBLE with a 40-byte fmt chunk and an FLLR padding chunk; sherpa-onnx readWave rejects
+ * that ("Failed to read"). Rewrites the file as a plain 44-byte-header PCM WAV (same samples).
+ */
+function canonicalizeWav(file) {
+  const buf = fs.readFileSync(file);
+  if (buf.length < 12 || buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WAVE') throw new Error('not a WAV');
+  let off = 12, fmt = null, data = null;
+  while (off + 8 <= buf.length) {
+    const id = buf.toString('latin1', off, off + 4);
+    const size = buf.readUInt32LE(off + 4);
+    const body = off + 8;
+    if (id === 'fmt ') fmt = buf.subarray(body, body + Math.min(size, 16));
+    else if (id === 'data') { data = buf.subarray(body, Math.min(body + size, buf.length)); break; }
+    off = body + size + (size & 1);
+  }
+  if (!fmt || fmt.length < 16 || !data) throw new Error('WAV has no fmt/data chunk');
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0, 'latin1'); head.writeUInt32LE(36 + data.length, 4); head.write('WAVE', 8, 'latin1');
+  head.write('fmt ', 12, 'latin1'); head.writeUInt32LE(16, 16);
+  fmt.copy(head, 20); head.writeUInt16LE(1, 20); // plain PCM tag instead of the extensible marker
+  head.write('data', 36, 'latin1'); head.writeUInt32LE(data.length, 40);
+  fs.writeFileSync(file, Buffer.concat([head, data]));
+}
+
+/**
  * Returns { file, cleanup } with a PCM WAV for the channel: the original `<ch>.wav` when it still exists, otherwise a temp
  * decode of `<ch>.m4a` (cleanup() deletes it). Returns null when the channel has no audio at all.
  */
@@ -84,6 +109,7 @@ async function ensureWav(dir, ch, opts = {}) {
     const file = path.join(tmpDir, `${ch}.wav`);
     await run(AFCONVERT, decodeArgs(m4aFile, file));
     if (!(fs.statSync(file).size > 44)) throw new Error('empty decode');
+    canonicalizeWav(file);
     return { file, cleanup };
   } catch (e) { cleanup(); throw e; }
 }
@@ -105,4 +131,4 @@ async function migrateReady(store, opts = {}) {
   return changed;
 }
 
-module.exports = { AFCONVERT, AFINFO, COMPRESS_CHANNELS, encodeArgs, decodeArgs, parseDuration, compressChannel, compressMeeting, ensureWav, migrateReady };
+module.exports = { canonicalizeWav, AFCONVERT, AFINFO, COMPRESS_CHANNELS, encodeArgs, decodeArgs, parseDuration, compressChannel, compressMeeting, ensureWav, migrateReady };
