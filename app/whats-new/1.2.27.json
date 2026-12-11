@@ -1,0 +1,17 @@
+{
+  "version": "1.2.27",
+  "items": [
+    {
+      "id": "meetings",
+      "experience": "studio",
+      "title": {
+        "en": "Meetings: record, transcribe, summarize",
+        "tr": "Toplantılar: kaydet, yazıya dök, özetle"
+      },
+      "body": {
+        "en": "Record meetings on your Mac (microphone plus system audio) or on your iPhone. Transcription runs locally on your device, then Claude writes a summary, decisions and action items, and you can send the action items to a project. The one-time speech model download is 3.1 GB.",
+        "tr": "Toplantıları Mac'inizde (mikrofon ve sistem sesi) ya da iPhone'unuzda kaydedin. Yazıya dökme cihazınızda yerel olarak çalışır; ardından Claude özet, kararlar ve yapılacak işleri çıkarır ve yapılacak işleri bir projeye gönderebilirsiniz. Konuşma modelinin tek seferlik indirmesi 3,1 GB'tır."
+      }
+    }
+  ]
+}
