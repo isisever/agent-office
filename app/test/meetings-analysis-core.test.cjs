@@ -30,7 +30,7 @@ test('transcript text drops dup segments and uses speaker names', () => {
 });
 
 test('too-long and empty transcripts are refused', () => {
-  const long = { segments: [{ ch: 'mic', start: 0, end: 1, text: 'x'.repeat(AC.MAX_TRANSCRIPT_CHARS + 10) }] };
+  const long = { segments: Array.from({ length: 120 }, (_, i) => ({ ch: 'mic', start: i, end: i + 1, text: 'x'.repeat(4000) })) };
   assert.equal(AC.analysisInput(long, {}).error, 'too-long');
   assert.equal(AC.analysisInput({ segments: [] }, {}).error, 'empty');
   assert.equal(AC.analysisInput(transcript, {}).ok, true);
