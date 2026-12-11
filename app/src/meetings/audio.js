@@ -11,7 +11,9 @@ const AFCONVERT = '/usr/bin/afconvert';
 const AFINFO = '/usr/bin/afinfo';
 const COMPRESS_CHANNELS = ['mic', 'system'];
 /** meeting directories being compressed right now */
-const COMPRESSING = new Set();
+/** dir -> promise of the running compression; ensureWav waits on it so a reader never gets a WAV that is about to be deleted. */
+const COMPRESSING = new Map();
+const isCompressing = (dir) => COMPRESSING.has(dir);
 
 /** Default runner: low CPU priority, no shell, resolves stdout, rejects on a non-zero exit. */
 function defaultRun(file, args) {
@@ -90,15 +92,16 @@ async function compressMeeting(dir, opts = {}) {
   const out = {};
   // per-meeting lock: the pipeline's own compress step and the startup migration never work on one meeting at once
   if (COMPRESSING.has(dir)) { for (const ch of COMPRESS_CHANNELS) out[ch] = { ok: true, skipped: true, reason: 'locked' }; return out; }
-  COMPRESSING.add(dir);
-  try {
+  const work = (async () => {
     for (const ch of COMPRESS_CHANNELS) {
       const r = await compressChannel(dir, ch, opts);
       out[ch] = r;
       if (r.skipped) continue;
       log(r.ok ? `audio ${ch}: wav ${r.before} -> m4a ${r.after} bytes` : `audio ${ch}: compression failed, wav kept (${r.reason})`);
     }
-  } finally { COMPRESSING.delete(dir); }
+  })();
+  COMPRESSING.set(dir, work.catch(() => {}));
+  try { await work; } finally { COMPRESSING.delete(dir); }
   return out;
 }
 
@@ -151,6 +154,8 @@ async function canonicalizeWav(file) {
  * decode of `<ch>.m4a` (cleanup() deletes it). Returns null when the channel has no audio at all.
  */
 async function ensureWav(dir, ch, opts = {}) {
+  // a running compression may delete <ch>.wav any moment: wait for it, then use whatever it left (WAV or m4a)
+  while (COMPRESSING.has(dir)) await COMPRESSING.get(dir);
   const wavFile = path.join(dir, `${ch}.wav`);
   if (fs.existsSync(wavFile)) return { file: wavFile, cleanup() {} };
   const m4aFile = path.join(dir, `${ch}.m4a`);
@@ -204,4 +209,4 @@ async function migrateReady(store, opts = {}) {
   return changed;
 }
 
-module.exports = { sweepDecodeDirs, wavSeconds, MAX_DURATION_DRIFT_S, canonicalizeWav, AFCONVERT, AFINFO, COMPRESS_CHANNELS, encodeArgs, decodeArgs, parseDuration, compressChannel, compressMeeting, ensureWav, migrateReady };
+module.exports = { sweepDecodeDirs, wavSeconds, MAX_DURATION_DRIFT_S, canonicalizeWav, AFCONVERT, AFINFO, COMPRESS_CHANNELS, encodeArgs, decodeArgs, parseDuration, compressChannel, compressMeeting, isCompressing, ensureWav, migrateReady };

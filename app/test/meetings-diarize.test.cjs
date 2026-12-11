@@ -63,7 +63,7 @@ for (const [name, diarize] of [['throws', { run: async () => { throw new Error('
     assert.equal(store.get(ID).state, 'ready');
     const t = JSON.parse(fs.readFileSync(path.join(store.dirOf(ID), 'transcript.json'), 'utf8'));
     assert.ok(t.segments.every((s) => s.spk === undefined));
-    assert.match(setup.input, /Others: Selam/);
+    assert.match(setup.input, /Diğerleri: Selam/);
   });
 }
 

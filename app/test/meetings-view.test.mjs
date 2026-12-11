@@ -50,3 +50,7 @@ test('ownerLabel maps the default owner tokens to the current names and leaves r
   assert.equal(ownerLabel('Me 2', names), 'Me 2');
   assert.equal(ownerLabel('Zeynep', names), 'Zeynep');
 });
+
+test('the renderer treats stored English default speaker names as unset', () => {
+  assert.match(view, /sp\.me === 'Me'\) delete sp\.me/);
+});

@@ -276,7 +276,8 @@ function register(deps) {
   if (deps.protocol && store) deps.protocol.handle('ao-meet', protocolHandler(store));
 
   /** @type {any} */ (sttIpc).register(deps);
-  for (const ev of ['before-quit', 'will-quit']) deps.app.on?.(ev, DZ.killWorkers);
+  // only will-quit: before-quit can still be cancelled (away mode), and killing the workers then would lose speakers
+  deps.app.on?.('will-quit', DZ.killWorkers);
   AU.sweepDecodeDirs();
   /** Background, sequential, low priority: compress the WAVs of meetings that were `ready` before compression existed. */
   function startAudioMigration() {

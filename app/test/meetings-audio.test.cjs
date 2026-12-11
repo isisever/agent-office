@@ -162,3 +162,19 @@ test('canonicalizeWav rewrites an extensible-header WAV into a 44-byte header as
   const out = fs.readFileSync(f);
   assert.equal(out.length, 52); assert.equal(out.readUInt16LE(20), 1); assert.deepEqual([...out.subarray(44)], [...data]);
 });
+
+test('ensureWav waits for a running compression and then decodes the m4a it left', async () => {
+  const d = mk(); let release; const gate = new Promise((r) => { release = r; });
+  const slow = async (file, args) => { await gate; return fakeRun().run(file, args); };
+  const comp = AU.compressMeeting(d, { run: slow });
+  assert.equal(AU.isCompressing(d), true);
+  let got = null;
+  const pending = AU.ensureWav(d, 'mic', { run: fakeRun().run }).then((r) => { got = r; return r; });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(got, null);
+  release(); await comp;
+  const w = await pending;
+  assert.equal(AU.isCompressing(d), false);
+  assert.ok(w && fs.existsSync(w.file));
+  w.cleanup();
+});
