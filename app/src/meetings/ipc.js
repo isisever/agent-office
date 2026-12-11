@@ -1,14 +1,234 @@
 'use strict';
 // Meetings IPC (WP3). Requires and calls the capture (WP1), STT (WP2) and link (WP5) registrars and owns the
-// renderer-facing `meetings:*` handlers. Filled in by the following commits.
+// renderer-facing `meetings:*` handlers (main window only) plus the `ao-meet://` audio protocol.
+// `meetings:model:*` belong to ipc-stt.js (WP2), the `meet-cap:*` capture channels to ipc-capture.js (WP1).
+const fs = require('fs');
+const path = require('path');
 const capture = require('./ipc-capture.js');
-const stt = require('./ipc-stt.js');
+const sttIpc = require('./ipc-stt.js');
 const link = require('./ipc-link.js');
+const AC = require('./analysis-core.js');
+const PL = require('./pipeline.js');
 
-function register(deps) {
-  capture.register(deps);
-  stt.register(deps);
-  link.register(deps);
+const CHANNELS = ['mic', 'system', 'phone'];
+const DEFAULT_SETTINGS = { lang: 'auto', analysisModel: 'sonnet' };
+const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}$/;
+
+function cleanSettings(raw, prev = DEFAULT_SETTINGS) {
+  const p = raw && typeof raw === 'object' ? raw : {};
+  return {
+    lang: ['auto', 'tr', 'en'].includes(p.lang) ? p.lang : prev.lang,
+    analysisModel: typeof p.analysisModel === 'string' && MODEL_RE.test(p.analysisModel) ? p.analysisModel : prev.analysisModel,
+  };
 }
 
-module.exports = { register };
+/**
+ * Resolves `ao-meet://<id>/<ch>` with an optional Range header to { status, headers, file?, start?, end? }.
+ * Nothing but `<id>/mic|system|phone` WAV files of a valid meeting id is ever served.
+ */
+function resolveAudio(rawUrl, rangeHeader, store) {
+  let u;
+  try { u = new URL(rawUrl); } catch { return { status: 400 }; }
+  if (u.protocol !== 'ao-meet:' || u.username || u.password || u.search || u.hash) return { status: 400 };
+  const id = u.hostname;
+  const ch = u.pathname.replace(/^\//, '');
+  if (!CHANNELS.includes(ch)) return { status: 404 };
+  let dir;
+  try { dir = store.dirOf(id); } catch { return { status: 404 }; }
+  const file = path.join(dir, `${ch}.wav`);
+  let size;
+  try { const st = fs.statSync(file); if (!st.isFile()) return { status: 404 }; size = st.size; } catch { return { status: 404 }; }
+  const base = { 'Content-Type': 'audio/wav', 'Accept-Ranges': 'bytes' };
+  if (!rangeHeader) return { status: 200, headers: { ...base, 'Content-Length': String(size) }, file, start: 0, end: size - 1 };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
+  if (!m || (m[1] === '' && m[2] === '') || size === 0) return { status: 416, headers: { 'Content-Range': `bytes */${size}` } };
+  let start;
+  let end;
+  if (m[1] === '') { const n = Number(m[2]); start = Math.max(0, size - n); end = size - 1; } else { start = Number(m[1]); end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1); }
+  if (!(start <= end) || start >= size) return { status: 416, headers: { 'Content-Range': `bytes */${size}` } };
+  return { status: 206, headers: { ...base, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${size}` }, file, start, end };
+}
+
+/** protocol.handle('ao-meet') → web Response (streamed from disk). */
+function protocolHandler(store) {
+  return (request) => {
+    const r = resolveAudio(request.url, request.headers.get('range'), store);
+    if (!r.file) return new Response(null, { status: r.status, headers: r.headers });
+    const { Readable } = require('stream');
+    const body = Readable.toWeb(fs.createReadStream(r.file, { start: r.start, end: r.end }));
+    return new Response(/** @type {any} */ (body), { status: r.status, headers: r.headers });
+  };
+}
+
+const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+
+function readQa(dir) {
+  try { return fs.readFileSync(path.join(dir, 'qa.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; }
+}
+
+/**
+ * deps: { app, ipcMain, send, fromWin, getState, commit, runClaudeInput, A, OS, hqDispatch, linkHost, KA, protocol,
+ *         dialog, shell, store, stt, captureHost, levels? } (main.js builds them; tests pass fakes).
+ * → { pipeline, busy() } so main.js can feed `meetingsBusy()` and requeue at start.
+ */
+function register(deps) {
+  const { ipcMain, store, stt, captureHost, fromWin } = deps;
+  const userData = deps.app.getPath('userData');
+  const settings = () => cleanSettings(deps.getState?.()?.meetings, DEFAULT_SETTINGS);
+  const account = () => deps.A.accountOf(deps.getState(), null);
+  const send = (ch, payload) => { try { deps.send(ch, payload); } catch { /* window gone */ } };
+
+  const pipeline = PL.create({
+    store, stt,
+    runClaudeInput: deps.runClaudeInput,
+    account,
+    jsonSchemaArgs: (s) => deps.OS.jsonSchemaArgs(s),
+    runDir: () => path.join(userData, 'meetings-run', 'claude'),
+    settings,
+    emit: (row) => send('meetings:changed', row),
+    keepAwake: () => deps.syncKeepAwake?.(),
+  });
+
+  let watching = false;
+  const levels = { watching: () => watching, emit: (l) => { if (watching) send('meetings:level', l); } };
+  deps.levels = levels;   // read by ipc-capture.js (WP1): the 10 Hz level events are sent only while the view is watching
+
+  const handle = (ch, fn) => ipcMain.handle(ch, async (e, ...a) => {
+    if (!fromWin(e)) return null;
+    try { return await fn(...a); } catch (err) { console.error(`${ch}:`, err?.message); return { ok: false, error: 'failed' }; }
+  });
+  const meta = (id) => { try { return typeof id === 'string' ? store.get(id) : null; } catch { return null; } };
+  const busyMeeting = (m) => PL.ACTIVE.includes(m.state) || m.state === 'recording' || m.state === 'paused' || m.state === 'uploading';
+
+  handle('meetings:list', () => store.list().map((m) => ({ id: m.id, title: m.title, createdAt: m.createdAt, durationMs: m.durationMs, source: m.source, state: m.state, progress: m.progress, error: m.error, channels: m.channels }))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)));
+
+  handle('meetings:get', (id) => {
+    const m = meta(id);
+    if (!m) return null;
+    const dir = store.dirOf(id);
+    return { meta: m, transcript: readJson(path.join(dir, 'transcript.json')), analysis: readJson(path.join(dir, 'analysis.json')), qa: readQa(dir) };
+  });
+
+  handle('meetings:start', async (opts) => {
+    if (!captureHost) return { ok: false, error: 'no-capture' };
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const r = await captureHost.start({ title: str(o.title, 200).trim(), prompt: str(o.prompt, 1000), lang: settings().lang });
+    return r && typeof r === 'object' ? r : { ok: false, error: 'no-capture' };
+  });
+  handle('meetings:stop', async () => {
+    const id = captureHost?.state?.()?.id;
+    const r = await captureHost?.stop();
+    const m = id ? meta(id) : null;
+    if (m && m.state === 'queued') pipeline.enqueue(id);
+    return r ?? { ok: false, error: 'no-capture' };
+  });
+  handle('meetings:pause', () => captureHost?.pause());
+  handle('meetings:resume', () => captureHost?.resume());
+
+  handle('meetings:rename', (id, title) => {
+    const t = str(title, 200).replace(/\s+/g, ' ').trim();
+    if (!meta(id) || !t) return { ok: false, error: 'invalid' };
+    store.update(id, { title: t });
+    return { ok: true };
+  });
+  handle('meetings:setSpeakers', (id, map) => {
+    const m = meta(id);
+    if (!m || !map || typeof map !== 'object') return { ok: false, error: 'invalid' };
+    const speakers = { ...m.speakers };
+    for (const k of ['me', 'others', 'phone']) if (typeof map[k] === 'string' && map[k].trim()) speakers[k] = map[k].replace(/\s+/g, ' ').trim().slice(0, 60);
+    store.update(id, { speakers });
+    return { ok: true, speakers };
+  });
+  handle('meetings:remove', (id) => {
+    const m = meta(id);
+    if (!m) return { ok: false, error: 'unknown' };
+    if (busyMeeting(m)) return { ok: false, error: 'busy' };
+    store.remove(id);
+    send('meetings:changed', { id, removed: true });
+    return { ok: true };
+  });
+  handle('meetings:exportMd', async (id) => {
+    const m = meta(id);
+    if (!m) return { ok: false, error: 'unknown' };
+    const dir = store.dirOf(id);
+    const md = AC.exportMarkdown({ meta: m, analysis: readJson(path.join(dir, 'analysis.json')), transcript: readJson(path.join(dir, 'transcript.json')) });
+    const safe = (m.title || 'meeting').replace(/[^\p{L}\p{N} _.-]+/gu, '').trim().slice(0, 80) || 'meeting';
+    const r = await deps.dialog.showSaveDialog({ defaultPath: `${safe}.md`, filters: [{ name: 'Markdown', extensions: ['md'] }] });
+    if (r.canceled || !r.filePath) return { ok: false, error: 'canceled' };
+    fs.writeFileSync(r.filePath, md);
+    return { ok: true, path: r.filePath };
+  });
+
+  handle('meetings:ask', async (id, q) => {
+    const m = meta(id);
+    const question = str(q, 2000).trim();
+    if (!m || !question) return { ok: false, error: 'invalid' };
+    const dir = store.dirOf(id);
+    const transcript = readJson(path.join(dir, 'transcript.json'));
+    if (!transcript) return { ok: false, error: 'no-transcript' };
+    const input = AC.analysisInput(transcript, m.speakers);
+    if (!input.ok) return { ok: false, error: input.error };
+    const qa = readQa(dir);
+    const promptFile = path.join(dir, 'qa-system.md');
+    fs.writeFileSync(promptFile, AC.QA_SYSTEM, { mode: 0o600 });
+    const cwd = path.join(userData, 'meetings-run', 'claude');
+    fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
+    const args = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--model', settings().analysisModel, '--system-prompt-file', promptFile];
+    const { err, stdout } = await deps.runClaudeInput(account(), args, AC.qaInput(transcript, m.speakers, qa, question), { cwd, timeout: 300000 });
+    if (err?.code === 127) return { ok: false, error: 'no-claude' };
+    if (err?.code === 'ETIMEDOUT') return { ok: false, error: 'timeout' };
+    const a = AC.parseAnswer(stdout);
+    if (!a) return { ok: false, error: 'failed' };
+    fs.appendFileSync(path.join(dir, 'qa.jsonl'), `${JSON.stringify({ q: question, a, at: Date.now() })}\n`, { mode: 0o600 });
+    return { ok: true, a };
+  });
+
+  handle('meetings:sendItem', async (id, itemId, project) => {
+    const m = meta(id);
+    const proj = str(project, 200).trim();
+    if (!m || typeof itemId !== 'string' || !proj) return { ok: false, reason: 'invalid' };
+    const analysis = readJson(path.join(store.dirOf(id), 'analysis.json'));
+    const item = analysis?.action_items?.find((x) => x.id === itemId);
+    if (!item) return { ok: false, reason: 'unknown-item' };
+    const r = await deps.hqDispatch({ project: proj, title: item.text.slice(0, 80), task: AC.taskText(item, m), type: 'feature' }, { approved: true, consentGiven: true });
+    const status = r?.status;
+    if (!r || status === 'rejected' || !r.id) return { ok: false, reason: status || 'failed' };
+    store.update(id, { sentItems: { ...(m.sentItems || {}), [itemId]: { project: proj, taskId: r.id, status, at: Date.now() } } });
+    return { ok: true, taskId: r.id, status };
+  });
+
+  const rerun = (from) => (id) => {
+    const m = meta(id);
+    if (!m) return { ok: false, error: 'unknown' };
+    if (busyMeeting(m)) return { ok: false, error: 'busy' };
+    return { ok: pipeline.enqueue(id, { from }) };
+  };
+  handle('meetings:reanalyze', rerun('analyze'));
+  handle('meetings:retranscribe', rerun('transcribe'));
+  handle('meetings:reveal', (id) => {
+    if (!meta(id)) return { ok: false, error: 'unknown' };
+    deps.shell.showItemInFolder(store.dirOf(id));
+    return { ok: true };
+  });
+  handle('meetings:audioUrl', (id, ch) => (meta(id) && CHANNELS.includes(ch) ? `ao-meet://${id}/${ch}` : null));
+  handle('meetings:watchLevels', (on) => { watching = on === true; return { ok: true }; });
+  handle('meetings:settings', () => settings());
+  handle('meetings:setSettings', (p) => {
+    const next = cleanSettings(p, settings());
+    deps.commit({ ...deps.getState(), meetings: next });
+    return next;
+  });
+
+  captureHost?.onState?.((s) => { send('meetings:state', s); deps.syncKeepAwake?.(); });
+  if (deps.protocol && store) deps.protocol.handle('ao-meet', protocolHandler(store));
+
+  capture.register(deps);
+  sttIpc.register(deps);
+  link.register({ ...deps, pipeline });
+  pipeline.requeueOnStart();
+  return { pipeline, busy: () => Boolean(captureHost?.isBusy?.()) || pipeline.status().busy };
+}
+
+module.exports = { register, resolveAudio, cleanSettings, CHANNELS };
