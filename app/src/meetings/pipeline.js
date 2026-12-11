@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const AC = require('./analysis-core.js');
 const DZ = require('./diarize.js');
+const AU = require('./audio.js');
 
 const ANALYSIS_TIMEOUT_MS = 300000;
 const ACTIVE = ['queued', 'transcribing', 'diarizing', 'analyzing'];
@@ -97,6 +98,7 @@ function create(deps) {
       meta = store.get(id) || meta;
       if (fresh || job.from === 'diarize') { transcript = await diarizeStep(id, meta, dir, transcript); meta = store.get(id) || meta; }
       await analyze(id, meta, dir, transcript);
+      if (store.get(id)?.state === 'ready') await AU.compressMeeting(dir, { run: deps.audioRun, log: (line) => log(id, line) }).catch((e) => log(id, `audio compression error: ${e?.message}`));
     } catch (err) {
       const reason = typeof err?.reason === 'string' ? err.reason : err?.code === 'ENOENT' ? 'missing-audio' : 'stt-failed';
       log(id, `failed: ${reason}`);

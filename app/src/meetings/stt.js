@@ -14,6 +14,7 @@ const VC = require('../voice-core.js');
 const { renameRetry } = require('../sealed.js');
 const { freePort, probeBinary, httpRequest } = require('../voice.js');
 const C = require('./stt-core.js');
+const AU = require('./audio.js');
 
 const AFCONVERT = '/usr/bin/afconvert';
 /** afconvert argument list (no shell): WAVE, 16-bit little-endian PCM at 16 kHz, one channel. */
@@ -311,12 +312,25 @@ function createStt({ userData, binary, emit = () => {}, uiLang = () => 'tr', dep
     if (channels.includes('phone') || (!meta.channels && fs.existsSync(path.join(dir, 'phone')))) {
       if (fs.existsSync(path.join(dir, 'phone'))) await convertPhone(dir);
     }
-    channels = channels.filter((c) => fs.existsSync(path.join(dir, `${c}.wav`)));
+    // Compressed meetings only keep <ch>.m4a: decode to a temp WAV for this run (deleted in the finally below).
+    const decoded = [];
+    const files = {};
+    try {
+      for (const c of channels.slice()) {
+        const w = await AU.ensureWav(dir, c, { run: runFile });
+        if (!w) { channels = channels.filter((x) => x !== c); continue; }
+        files[c] = w.file; decoded.push(w);
+      }
+      return await runWith(dir, opts, meta, channels, files);
+    } finally { for (const w of decoded) w.cleanup(); }
+  }
+
+  async function runWith(dir, opts, meta, channels, files) {
     if (!channels.length) throw new Error('no-audio');
     const modelId = opts.model && entry(opts.model) ? opts.model : (present(C.DEFAULT_MODEL) ? C.DEFAULT_MODEL : present(C.FAST_MODEL) ? C.FAST_MODEL : C.DEFAULT_MODEL);
     const setting = C.LANGS.includes(opts.lang) ? opts.lang : (C.LANGS.includes(meta.lang) ? meta.lang : 'auto');
     const prompt = C.sanitizePrompt(opts.prompt != null ? opts.prompt : meta.prompt);
-    const open = channels.map((ch) => ({ ch, ...openChannel(path.join(dir, `${ch}.wav`)) }));
+    const open = channels.map((ch) => ({ ch, ...openChannel(files[ch]) }));
     clearTimeout(idleTimer); idleTimer = null;
     try {
       const total = open.reduce((a, c) => a + c.durationSec, 0);

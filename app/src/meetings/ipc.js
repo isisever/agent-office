@@ -11,6 +11,7 @@ const link = require('./ipc-link.js');
 const AC = require('./analysis-core.js');
 const PL = require('./pipeline.js');
 const DZ = require('./diarize.js');
+const AU = require('./audio.js');
 
 const CHANNELS = ['mic', 'system', 'phone'];
 const DEFAULT_SETTINGS = { lang: 'auto', analysisModel: 'sonnet' };
@@ -38,10 +39,12 @@ function resolveAudio(rawUrl, rangeHeader, store) {
   if (!CHANNELS.includes(ch)) return { status: 404 };
   let dir;
   try { dir = store.dirOf(id); } catch { return { status: 404 }; }
-  const file = path.join(dir, `${ch}.wav`);
+  let file = path.join(dir, `${ch}.wav`);
+  let mime = 'audio/wav';
+  if (!fs.existsSync(file)) { file = path.join(dir, `${ch}.m4a`); mime = 'audio/mp4'; }
   let size;
   try { const st = fs.statSync(file); if (!st.isFile()) return { status: 404 }; size = st.size; } catch { return { status: 404 }; }
-  const base = { 'Content-Type': 'audio/wav', 'Accept-Ranges': 'bytes' };
+  const base = { 'Content-Type': mime, 'Accept-Ranges': 'bytes' };
   if (!rangeHeader) return { status: 200, headers: { ...base, 'Content-Length': String(size) }, file, start: 0, end: size - 1 };
   const m = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
   if (!m || (m[1] === '' && m[2] === '') || size === 0) return { status: 416, headers: { 'Content-Range': `bytes */${size}` } };
@@ -269,8 +272,16 @@ function register(deps) {
   if (deps.protocol && store) deps.protocol.handle('ao-meet', protocolHandler(store));
 
   /** @type {any} */ (sttIpc).register(deps);
+  /** Background, sequential, low priority: compress the WAVs of meetings that were `ready` before compression existed. */
+  function startAudioMigration() {
+    const t = setTimeout(() => {
+      AU.migrateReady(store, { shouldStop: () => Boolean(captureHost?.isBusy?.()) })
+        .catch((e) => console.error('meetings audio migration:', e?.message));
+    }, 30000);
+    t.unref?.();
+  }
   const linkApi = /** @type {any} */ (link).register(Object.create(deps, { pipeline: { value: pipeline }, onChanged: { value: (/** @type {(row: object) => void} */ cb) => { changedListeners.add(cb); return () => changedListeners.delete(cb); } } }));
-  void Promise.resolve(deps.ready).then(() => { try { store.recoverAll?.(); } catch (e) { console.error('meetings recover:', e?.message); } pipeline.requeueOnStart(); });
+  void Promise.resolve(deps.ready).then(() => { try { store.recoverAll?.(); } catch (e) { console.error('meetings recover:', e?.message); } pipeline.requeueOnStart(); startAudioMigration(); });
   return { pipeline, attachLink: (/** @type {any} */ l) => Boolean(linkApi?.attach?.(l)), busy: () => Boolean(captureHost?.isBusy?.()) || pipeline.status().busy };
 }
 

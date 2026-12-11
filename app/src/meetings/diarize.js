@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const childProcess = require('child_process');
+const AU = require('./audio.js');
 
 /**
  * Clustering threshold used when the user gives no speaker count. The spike (21 min Teams call, telephone quality)
@@ -149,12 +150,15 @@ function createDiarizer({ userData, deps = /** @type {any} */ ({}) }) {
   }));
 
   async function run(dir, opts = {}) {
-    const wav = path.join(dir, 'system.wav');
-    if (!fs.existsSync(wav)) return null;
-    await download(opts.onProgress);
-    const numSpeakers = cleanCount(opts.numSpeakers);
-    const raw = await worker(wav, { segmentation: fileOf('segmentation'), embedding: fileOf('embedding'), numSpeakers: numSpeakers || -1 });
-    return normalizeTurns(raw, { merge: !numSpeakers });
+    // system.wav may already be compressed to m4a: ensureWav decodes a temp WAV when needed.
+    const audio = await (deps.ensureWav || AU.ensureWav)(dir, 'system', { run: deps.audioRun });
+    if (!audio) return null;
+    try {
+      await download(opts.onProgress);
+      const numSpeakers = cleanCount(opts.numSpeakers);
+      const raw = await worker(audio.file, { segmentation: fileOf('segmentation'), embedding: fileOf('embedding'), numSpeakers: numSpeakers || -1 });
+      return normalizeTurns(raw, { merge: !numSpeakers });
+    } finally { audio.cleanup(); }
   }
 
   return { present, download, run, modelsDir };
