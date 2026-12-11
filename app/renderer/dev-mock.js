@@ -1058,62 +1058,62 @@ if (q.has('remotes')) {
     dismiss: (id) => { const had = adItems.some((i) => i.id === id); adItems = adItems.filter((i) => i.id !== id); return Promise.resolve({ ok: had }); },
   };
   window.agentOffice.hq = { get: hok, open: hok, setSettings: hok, cancel, resume: hok, onBoard: listeners().add, remoteOp: () => Promise.resolve({ ok: true }), openFolder: () => {} };
-  // ?meetings: the Meetings page with fixture data (Meetings spec 2.6). ?recording → a recording runs with moving level meters,
-  // ?noModel → the speech model is not installed. Studio: open the Meetings row; Office: the MEETINGS panel.
-  if (q.has('meetings') || q.has('recording')) {
-    const now = Date.now();
-    const seg = (id, ch, start, text) => ({ id, ch, start, end: start + 8, text });
-    const meta = (id, title, ago, durationMs, state, extra = {}) => ({ v: 1, id, title, createdAt: now - ago, durationMs, source: 'mac', state, lang: 'auto', channels: ['mic', 'system'], speakers: { me: 'Me', others: 'Others', phone: 'Speaker' }, sentItems: {}, ...extra });
-    const metas = [
-      meta('m-20261211-090100-a1b2', 'Weekly product sync', 36e5 * 3, 2712000, 'ready', { detectedLang: 'en' }),
-      meta('m-20261210-153000-c3d4', 'Supplier call', 36e5 * 27, 1260000, 'transcribing', { progress: 0.43 }),
-      meta('m-20261210-101500-e5f6', 'Design review', 36e5 * 31, 3480000, 'analyzing'),
-      meta('p-7a1c9e22', 'Voice note from the car', 36e5 * 40, 312000, 'queued', { source: 'phone', channels: ['phone'] }),
-      meta('m-20261208-140000-0789', 'Board prep', 36e5 * 80, 1980000, 'failed', { error: 'too-long' }),
-    ];
-    const analysis = { title_suggestion: 'Weekly product sync', language: 'en',
-      summary: 'The team reviewed the Meetings launch plan. Recording works on macOS and the speech model download is the remaining risk.\n\nThe phone app will upload recordings after Phase 1; transcripts stay read-only there.',
-      decisions: [{ text: 'Ship Meetings to macOS only in the first release.', at: 312 }, { text: 'Keep audio forever until a retention setting exists.', at: 905 }],
-      action_items: [{ id: 'a1', text: 'Write the release notes for Meetings', owner: 'Ayse', due: '2026-12-15', at: 1210 }, { id: 'a2', text: 'Test System Audio permission on a clean Mac', owner: 'Me', at: 1544 }, { id: 'a3', text: 'Ask legal about the recording notice', at: 2010 }],
-      open_questions: [{ text: 'Should the phone be able to start a Mac recording?', at: 2300 }], topics: ['launch', 'macOS'] };
-    const transcript = { v: 1, model: 'large-v3', lang: 'en', segments: [seg(1, 'mic', 4, 'Okay, let us start with the launch plan.'), seg(2, 'system', 12, 'Recording is working on my side, the model download is the open point.'), seg(3, 'mic', 24, 'Then we ship macOS only first.'), seg(4, 'system', 31, 'Agreed, the phone can come later.')] };
-    /** @type {any} */ let rec = q.has('recording') ? { recording: true, id: 'm-live', elapsedMs: 751000, paused: false, system: 'ok', channels: ['mic', 'system'] } : { recording: false };
-    if (rec.recording) metas.unshift(meta('m-live', 'Customer call', 0, 0, 'recording'));
-    const subs = { change: [], state: [], level: [] };
-    const sub = (k) => (fn) => { subs[k].push(fn); return () => { subs[k] = subs[k].filter((f) => f !== fn); }; };
-    const emit = (k, v) => subs[k].forEach((f) => f(v));
-    if (rec.recording) setInterval(() => { rec = { ...rec, elapsedMs: rec.elapsedMs + 1000 }; emit('state', rec); emit('level', { mic: -22 + Math.sin(Date.now() / 300) * 12, system: -34 + Math.sin(Date.now() / 450) * 14 }); }, 200);
-    let settings = { model: 'large-v3', lang: 'auto', prompt: '', analysisModel: 'sonnet' };
-    window.agentOffice.meetings = {
-      list: () => Promise.resolve(structuredClone(metas)),
-      get: (id) => { const m = metas.find((x) => x.id === id); return Promise.resolve(m ? structuredClone({ meta: m, transcript: m.state === 'ready' ? transcript : null, analysis: m.state === 'ready' ? analysis : null, qa: m.state === 'ready' ? [{ q: 'Who owns the release notes?', a: 'Ayse owns them, due on the 15th [20:10].', at: now }] : [] }) : null); },
-      start: () => Promise.resolve({ ok: true, id: 'm-live' }), stop: () => Promise.resolve(), pause: () => Promise.resolve(), resume: () => Promise.resolve(),
-      rename: (id, title) => { const m = metas.find((x) => x.id === id); if (m) m.title = title; return Promise.resolve({ ok: true }); },
-      setSpeakers: (id, map) => { const m = metas.find((x) => x.id === id); if (m) Object.assign(m.speakers, map); return Promise.resolve({ ok: true }); },
-      remove: (id) => { const i = metas.findIndex((x) => x.id === id); if (i >= 0) metas.splice(i, 1); return Promise.resolve({ ok: true }); },
-      exportMd: () => Promise.resolve({ ok: true }), ask: (id, qq) => Promise.resolve({ ok: true, a: `Mock answer to "${qq}" [00:12].` }),
-      sendItem: (id, itemId, project) => { const m = metas.find((x) => x.id === id); if (m) m.sentItems[itemId] = { project, taskId: 't-mock', status: 'queued', at: Date.now() }; return Promise.resolve({ ok: true, taskId: 't-mock', status: 'queued' }); },
-      reanalyze: () => Promise.resolve({ ok: true }), retranscribe: () => Promise.resolve({ ok: true }), reveal: () => Promise.resolve({ ok: true }),
-      audioUrl: (id, ch) => `ao-meet://${id}/${ch}`, watchLevels: () => Promise.resolve(),
-      model: { status: () => Promise.resolve({ models: { 'large-v3': { present: !q.has('noModel'), size: 3.1e9 } }, vad: { present: true } }), download: () => Promise.resolve({ ok: true }), remove: () => Promise.resolve({ ok: true }) },
-      settings: () => Promise.resolve({ ...settings }), setSettings: (p) => { settings = { ...settings, ...p }; return Promise.resolve({ ...settings }); },
-      onChange: sub('change'), onState: (fn) => { const off = sub('state')(fn); setTimeout(() => fn(rec), 0); return off; }, onLevel: sub('level'),
-    };
-  }
-  // ?routines: the routine list and editor (v3.47), with the staff a project routine may name (v3.83 amendment)
-  if (q.has('routines')) {
-    const rv = { routines: [], cfg: { quiet: null, dailyCap: 48 }, runs: [], next: {}, problems: {}, held: [], remotes: [],
-      projects: projects.map((p) => ({ id: p.id, name: p.name, engine: 'claude' })), staff: [] };
-    const v = () => {
-      rv.staff = mockStaff.map((m) => ({ id: m.id, name: m.name, projects: m.projects === 'all' ? projects.map((p) => p.id) : m.projects }));
-      return Promise.resolve(structuredClone(rv));
-    };
-    window.agentOffice.routines = {
-      get: v, onChange: listeners().add, preview: () => Promise.resolve([Date.now() + 3600e3, Date.now() + 86400e3]),
-      save: (r) => { const id = r.id || `rt${String(rv.routines.length + 1).padStart(8, '0')}`; rv.routines = [...rv.routines.filter((x) => x.id !== id), { ...r, id }]; return Promise.resolve({ ok: true, id, view: structuredClone(rv) }); },
-      runNow: () => Promise.resolve({ view: structuredClone(rv) }), setPaused: v, remove: v, markRead: v, setCfg: v, approve: v, summary: () => Promise.resolve(''),
-    };
-  }
+}
+// ?meetings: the Meetings page with fixture data (Meetings spec 2.6). ?recording → a recording runs with moving level meters,
+// ?noModel → the speech model is not installed. Studio: open the Meetings row; Office: the MEETINGS panel.
+if (q.has('meetings') || q.has('recording')) {
+  const now = Date.now();
+  const seg = (id, ch, start, text) => ({ id, ch, start, end: start + 8, text });
+  const meta = (id, title, ago, durationMs, state, extra = {}) => ({ v: 1, id, title, createdAt: now - ago, durationMs, source: 'mac', state, lang: 'auto', channels: ['mic', 'system'], speakers: { me: 'Me', others: 'Others', phone: 'Speaker' }, sentItems: {}, ...extra });
+  const metas = [
+    meta('m-20261211-090100-a1b2', 'Weekly product sync', 36e5 * 3, 2712000, 'ready', { detectedLang: 'en' }),
+    meta('m-20261210-153000-c3d4', 'Supplier call', 36e5 * 27, 1260000, 'transcribing', { progress: 0.43 }),
+    meta('m-20261210-101500-e5f6', 'Design review', 36e5 * 31, 3480000, 'analyzing'),
+    meta('p-7a1c9e22', 'Voice note from the car', 36e5 * 40, 312000, 'queued', { source: 'phone', channels: ['phone'] }),
+    meta('m-20261208-140000-0789', 'Board prep', 36e5 * 80, 1980000, 'failed', { error: 'too-long' }),
+  ];
+  const analysis = { title_suggestion: 'Weekly product sync', language: 'en',
+    summary: 'The team reviewed the Meetings launch plan. Recording works on macOS and the speech model download is the remaining risk.\n\nThe phone app will upload recordings after Phase 1; transcripts stay read-only there.',
+    decisions: [{ text: 'Ship Meetings to macOS only in the first release.', at: 312 }, { text: 'Keep audio forever until a retention setting exists.', at: 905 }],
+    action_items: [{ id: 'a1', text: 'Write the release notes for Meetings', owner: 'Ayse', due: '2026-12-15', at: 1210 }, { id: 'a2', text: 'Test System Audio permission on a clean Mac', owner: 'Me', at: 1544 }, { id: 'a3', text: 'Ask legal about the recording notice', at: 2010 }],
+    open_questions: [{ text: 'Should the phone be able to start a Mac recording?', at: 2300 }], topics: ['launch', 'macOS'] };
+  const transcript = { v: 1, model: 'large-v3', lang: 'en', segments: [seg(1, 'mic', 4, 'Okay, let us start with the launch plan.'), seg(2, 'system', 12, 'Recording is working on my side, the model download is the open point.'), seg(3, 'mic', 24, 'Then we ship macOS only first.'), seg(4, 'system', 31, 'Agreed, the phone can come later.')] };
+  /** @type {any} */ let rec = q.has('recording') ? { recording: true, id: 'm-live', elapsedMs: 751000, paused: false, system: 'ok', channels: ['mic', 'system'] } : { recording: false };
+  if (rec.recording) metas.unshift(meta('m-live', 'Customer call', 0, 0, 'recording'));
+  const subs = { change: [], state: [], level: [] };
+  const sub = (k) => (fn) => { subs[k].push(fn); return () => { subs[k] = subs[k].filter((f) => f !== fn); }; };
+  const emit = (k, v) => subs[k].forEach((f) => f(v));
+  if (rec.recording) setInterval(() => { rec = { ...rec, elapsedMs: rec.elapsedMs + 1000 }; emit('state', rec); emit('level', { mic: -22 + Math.sin(Date.now() / 300) * 12, system: -34 + Math.sin(Date.now() / 450) * 14 }); }, 200);
+  let settings = { model: 'large-v3', lang: 'auto', prompt: '', analysisModel: 'sonnet' };
+  window.agentOffice.meetings = {
+    list: () => Promise.resolve(structuredClone(metas)),
+    get: (id) => { const m = metas.find((x) => x.id === id); return Promise.resolve(m ? structuredClone({ meta: m, transcript: m.state === 'ready' ? transcript : null, analysis: m.state === 'ready' ? analysis : null, qa: m.state === 'ready' ? [{ q: 'Who owns the release notes?', a: 'Ayse owns them, due on the 15th [20:10].', at: now }] : [] }) : null); },
+    start: () => Promise.resolve({ ok: true, id: 'm-live' }), stop: () => Promise.resolve(), pause: () => Promise.resolve(), resume: () => Promise.resolve(),
+    rename: (id, title) => { const m = metas.find((x) => x.id === id); if (m) m.title = title; return Promise.resolve({ ok: true }); },
+    setSpeakers: (id, map) => { const m = metas.find((x) => x.id === id); if (m) Object.assign(m.speakers, map); return Promise.resolve({ ok: true }); },
+    remove: (id) => { const i = metas.findIndex((x) => x.id === id); if (i >= 0) metas.splice(i, 1); return Promise.resolve({ ok: true }); },
+    exportMd: () => Promise.resolve({ ok: true }), ask: (id, qq) => Promise.resolve({ ok: true, a: `Mock answer to "${qq}" [00:12].` }),
+    sendItem: (id, itemId, project) => { const m = metas.find((x) => x.id === id); if (m) m.sentItems[itemId] = { project, taskId: 't-mock', status: 'queued', at: Date.now() }; return Promise.resolve({ ok: true, taskId: 't-mock', status: 'queued' }); },
+    reanalyze: () => Promise.resolve({ ok: true }), retranscribe: () => Promise.resolve({ ok: true }), reveal: () => Promise.resolve({ ok: true }),
+    audioUrl: (id, ch) => `ao-meet://${id}/${ch}`, watchLevels: () => Promise.resolve(),
+    model: { status: () => Promise.resolve({ models: { 'large-v3': { present: !q.has('noModel'), size: 3.1e9 } }, vad: { present: true } }), download: () => Promise.resolve({ ok: true }), remove: () => Promise.resolve({ ok: true }) },
+    settings: () => Promise.resolve({ ...settings }), setSettings: (p) => { settings = { ...settings, ...p }; return Promise.resolve({ ...settings }); },
+    onChange: sub('change'), onState: (fn) => { const off = sub('state')(fn); setTimeout(() => fn(rec), 0); return off; }, onLevel: sub('level'),
+  };
+}
+// ?routines: the routine list and editor (v3.47), with the staff a project routine may name (v3.83 amendment)
+if (q.has('routines')) {
+  const rv = { routines: [], cfg: { quiet: null, dailyCap: 48 }, runs: [], next: {}, problems: {}, held: [], remotes: [],
+    projects: projects.map((p) => ({ id: p.id, name: p.name, engine: 'claude' })), staff: [] };
+  const v = () => {
+    rv.staff = mockStaff.map((m) => ({ id: m.id, name: m.name, projects: m.projects === 'all' ? projects.map((p) => p.id) : m.projects }));
+    return Promise.resolve(structuredClone(rv));
+  };
+  window.agentOffice.routines = {
+    get: v, onChange: listeners().add, preview: () => Promise.resolve([Date.now() + 3600e3, Date.now() + 86400e3]),
+    save: (r) => { const id = r.id || `rt${String(rv.routines.length + 1).padStart(8, '0')}`; rv.routines = [...rv.routines.filter((x) => x.id !== id), { ...r, id }]; return Promise.resolve({ ok: true, id, view: structuredClone(rv) }); },
+    runNow: () => Promise.resolve({ view: structuredClone(rv) }), setPaused: v, remove: v, markRead: v, setCfg: v, approve: v, summary: () => Promise.resolve(''),
+  };
 }
 // ?staff: three members in two departments
 if (q.has('staff') && projects.length >= 3) mockStaff.push(
