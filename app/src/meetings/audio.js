@@ -74,7 +74,7 @@ async function compressMeeting(dir, opts = {}) {
  */
 function canonicalizeWav(file) {
   const buf = fs.readFileSync(file);
-  if (buf.length < 12 || buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WAVE') throw new Error('not a WAV');
+  if (buf.length < 12 || buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WAVE') return; // leave anything else untouched
   let off = 12, fmt = null, data = null;
   while (off + 8 <= buf.length) {
     const id = buf.toString('latin1', off, off + 4);
@@ -84,7 +84,7 @@ function canonicalizeWav(file) {
     else if (id === 'data') { data = buf.subarray(body, Math.min(body + size, buf.length)); break; }
     off = body + size + (size & 1);
   }
-  if (!fmt || fmt.length < 16 || !data) throw new Error('WAV has no fmt/data chunk');
+  if (!fmt || fmt.length < 16 || !data) return;
   const head = Buffer.alloc(44);
   head.write('RIFF', 0, 'latin1'); head.writeUInt32LE(36 + data.length, 4); head.write('WAVE', 8, 'latin1');
   head.write('fmt ', 12, 'latin1'); head.writeUInt32LE(16, 16);
