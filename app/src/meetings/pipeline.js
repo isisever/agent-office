@@ -4,9 +4,10 @@
 const fs = require('fs');
 const path = require('path');
 const AC = require('./analysis-core.js');
+const DZ = require('./diarize.js');
 
 const ANALYSIS_TIMEOUT_MS = 300000;
-const ACTIVE = ['queued', 'transcribing', 'analyzing'];
+const ACTIVE = ['queued', 'transcribing', 'diarizing', 'analyzing'];
 
 function writeFile0600(file, data) {
   const tmp = `${file}.${process.pid}.tmp`;
@@ -38,12 +39,12 @@ function create(deps) {
   }
 
   async function analyze(id, meta, dir, transcript) {
-    const input = AC.analysisInput(transcript, meta.speakers);
+    const input = AC.analysisInput(transcript, AC.speakersOf(meta));
     if (!input.ok) { patch(id, { state: 'failed', error: input.error, progress: undefined }); log(id, `analysis failed: ${input.error}`); return; }
     patch(id, { state: 'analyzing', error: undefined, progress: 0 });
     log(id, 'analyzing');
     const promptFile = path.join(dir, 'analysis-system.md');
-    writeFile0600(promptFile, AC.systemPrompt({ lang: transcript.lang || meta.detectedLang || meta.lang, speakers: meta.speakers, title: meta.title, date: meta.createdAt ? new Date(meta.createdAt).toISOString().slice(0, 10) : '' }));
+    writeFile0600(promptFile, AC.systemPrompt({ lang: transcript.lang || meta.detectedLang || meta.lang, speakers: AC.speakersOf(meta), transcript, title: meta.title, date: meta.createdAt ? new Date(meta.createdAt).toISOString().slice(0, 10) : '' }));
     const cwd = deps.runDir();
     fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const model = String(deps.settings?.().analysisModel || 'sonnet');
@@ -59,13 +60,31 @@ function create(deps) {
     log(id, 'ready');
   }
 
+  /** NON-FATAL: any failure or missing model keeps the transcript as it is (no `spk`) and the pipeline goes on. */
+  async function diarizeStep(id, meta, dir, transcript) {
+    if (!deps.diarize || !transcript.segments?.some((s) => s?.ch === 'system')) return transcript;
+    try {
+      patch(id, { state: 'diarizing', error: undefined, progress: 0 });
+      log(id, 'diarizing');
+      const turns = await deps.diarize.run(dir, { numSpeakers: meta.speakerCount, onProgress: (p) => { try { patch(id, { progress: Math.max(0, Math.min(1, p.total ? p.got / p.total : 0)) }); } catch { /* meeting removed */ } } });
+      if (!turns) { log(id, 'diarizing skipped: no audio or models'); return transcript; }
+      const next = DZ.assignSpeakers(transcript, turns);
+      writeFile0600(path.join(dir, 'transcript.json'), JSON.stringify(next));
+      return next;
+    } catch (err) {
+      log(id, `diarizing skipped: ${String(err?.message || err).slice(0, 200)}`);
+      return transcript;
+    }
+  }
+
   async function run(job) {
     const { id } = job;
     let meta = store.get(id);
     if (!meta) return;
     const dir = store.dirOf(id);
     try {
-      let transcript = job.from === 'analyze' ? readTranscript(dir) : null;
+      let transcript = job.from === 'transcribe' ? null : readTranscript(dir);
+      let fresh = false;
       if (!transcript) {
         patch(id, { state: 'transcribing', error: undefined, progress: 0 });
         log(id, 'transcribing');
@@ -73,8 +92,10 @@ function create(deps) {
         await stt.transcribe(dir, { lang: meta.lang, prompt: meta.prompt, onProgress: (p) => { try { patch(id, { progress: Math.max(0, Math.min(1, Number(p) || 0)) }); } catch { /* meeting removed */ } } });
         transcript = readTranscript(dir);
         if (!transcript) throw Object.assign(new Error('no transcript'), { reason: 'stt-failed' });
+        fresh = true;
       }
       meta = store.get(id) || meta;
+      if (fresh || job.from === 'diarize') { transcript = await diarizeStep(id, meta, dir, transcript); meta = store.get(id) || meta; }
       await analyze(id, meta, dir, transcript);
     } catch (err) {
       const reason = typeof err?.reason === 'string' ? err.reason : err?.code === 'ENOENT' ? 'missing-audio' : 'stt-failed';
@@ -97,10 +118,10 @@ function create(deps) {
   }
 
   return {
-    /** from: 'transcribe' (default) runs STT then analysis; 'analyze' reuses transcript.json. */
+    /** from: 'transcribe' (default) runs STT, diarization, analysis; 'diarize' reuses transcript.json and redoes diarization + analysis; 'analyze' only analysis. */
     enqueue(id, opts = {}) {
       if (queue.some((j) => j.id === id) || current === id) return false;
-      const from = opts.from === 'analyze' ? 'analyze' : 'transcribe';
+      const from = opts.from === 'analyze' || opts.from === 'diarize' ? opts.from : 'transcribe';
       patch(id, { state: 'queued', error: undefined, progress: 0 });
       queue.push({ id, from });
       void drain();
@@ -113,7 +134,7 @@ function create(deps) {
       for (const m of store.list()) {
         if (!ACTIVE.includes(m.state)) continue;
         const dir = store.dirOf(m.id);
-        const from = m.state === 'analyzing' && readTranscript(dir) ? 'analyze' : 'transcribe';
+        const from = readTranscript(dir) ? (m.state === 'diarizing' ? 'diarize' : m.state === 'analyzing' ? 'analyze' : 'transcribe') : 'transcribe';
         if (this.enqueue(m.id, { from })) n.push(m.id);
       }
       return n;

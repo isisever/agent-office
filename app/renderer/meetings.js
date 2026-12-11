@@ -28,7 +28,7 @@ export const timer = (ms) => { const s = Math.max(0, Math.floor((ms || 0) / 1000
 export const meterFill = (db) => (Number.isFinite(db) ? Math.min(1, Math.max(0, (db + 60) / 60)) : 0);
 const defaultTitle = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 const GB = (n) => `${(n / 1e9).toFixed(1)} GB`;
-const ACTIVE = new Set(['recording', 'paused', 'uploading', 'queued', 'transcribing', 'analyzing']);
+const ACTIVE = new Set(['recording', 'paused', 'uploading', 'queued', 'transcribing', 'diarizing', 'analyzing']);
 
 /**
  * The Meetings view.
@@ -166,7 +166,8 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   // ---- detail
   async function open(id) { sel = id; tab = 'summary'; find = ''; ch = 'mic'; note = ''; menuOpen = false; pickFor = null; await loadDetail(); render(); }
   function back() { sel = null; detail = null; render(); }
-  const speakerName = (c) => { const sp = detail?.meta?.speakers || {}; return c === 'mic' ? sp.me || t('meetings.me') : c === 'system' ? sp.others || t('meetings.others') : sp.phone || t('meetings.speaker'); };
+  const spkIds = () => [...new Set((detail?.transcript?.segments || []).filter((x) => x.ch === 'system' && x.spk > 0).map((x) => x.spk))].sort((a, b) => a - b);
+  const speakerName = (c, spk) => { const sp = detail?.meta?.speakers || {}; if (c === 'system' && spk > 0) return detail?.meta?.speakerNames?.[spk] || t('meetings.speakerN', { n: spk }); return c === 'mic' ? sp.me || t('meetings.me') : c === 'system' ? sp.others || t('meetings.others') : sp.phone || t('meetings.speaker'); };
 
   let audio = null;
   async function playAt(sec, channel) {
@@ -223,7 +224,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
         el('input', { class: 'mt-input mt-grow', type: 'search', id: 'mt-find', value: find, placeholder: t('meetings.search'), 'aria-label': t('meetings.search'),
           oninput: (e) => { find = e.target.value; const pos = e.target.selectionStart; render(); const n = root.querySelector('#mt-find'); n?.focus(); n?.setSelectionRange(pos, pos); } }),
         both ? el('div', { class: 'mt-seg', role: 'group', 'aria-label': t('meetings.channel') }, ...['mic', 'system'].map(chanButton)) : null),
-      el('div', { class: 'mt-segs' }, shown.length ? shown.map((s) => el('div', { class: `mt-seg-row mt-ch-${s.ch}` }, stamp(s.start), el('span', { class: 'mt-who' }, speakerName(s.ch)), el('span', { class: 'mt-text' }, s.text)))
+      el('div', { class: 'mt-segs' }, shown.length ? shown.map((s) => el('div', { class: `mt-seg-row mt-ch-${s.ch}` }, stamp(s.start), el('span', { class: 'mt-who' }, speakerName(s.ch, s.spk)), el('span', { class: 'mt-text' }, s.text)))
         : el('div', { class: 'mt-empty' }, t('meetings.noTranscript'))));
   }
   function askTab() {
@@ -251,6 +252,8 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     const item = (label, fn, cls = '') => el('button', { class: `mt-menu-item ${cls}`, type: 'button', role: 'menuitem', onclick: fn }, label);
     return el('div', { class: 'mt-menu', role: 'menu' },
       item(t('meetings.renameSpeakers'), () => { menuOpen = false; const me = window.prompt(t('meetings.speakerMe'), speakerName('mic')); if (me == null) return; const ot = (m.channels || []).includes('system') ? window.prompt(t('meetings.speakerOthers'), speakerName('system')) : null; tick(async () => { await api.setSpeakers(m.id, { me, ...(ot != null ? { others: ot } : {}) }); await refresh(); }); }),
+      ...(spkIds().length ? [item(t('meetings.renameSpeakerN', { label: '1-' + spkIds().length }), () => { menuOpen = false; tick(async () => { const names = {}; for (const n of spkIds()) { const v = window.prompt(t('meetings.renameSpeakerN', { label: t('meetings.speakerN', { n }) }), speakerName('system', n)); if (v == null) return; names[n] = v; } await api.setSpeakerNames(m.id, names); await refresh(); }); })] : []),
+      ...((m.channels || []).includes('system') ? [item(t('meetings.rediarize'), () => { menuOpen = false; const v = window.prompt(t('meetings.rediarizePrompt'), m.speakerCount ? String(m.speakerCount) : ''); if (v == null) return; tick(async () => { await api.rediarize(m.id, Number(v) || 0); await refresh(); }); })] : []),
       item(t('meetings.reanalyze'), run(() => api.reanalyze(m.id))),
       item(t('meetings.retranscribe'), run(() => api.retranscribe(m.id))),
       item(t('meetings.exportMd'), run(() => api.exportMd(m.id))),

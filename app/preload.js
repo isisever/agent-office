@@ -248,6 +248,8 @@ contextBridge.exposeInMainWorld('agentOffice', {
     resume: () => ipcRenderer.invoke('meetings:resume'),
     rename: (id, title) => ipcRenderer.invoke('meetings:rename', id, title),
     setSpeakers: (id, map) => ipcRenderer.invoke('meetings:setSpeakers', id, map),
+    setSpeakerNames: (id, map) => ipcRenderer.invoke('meetings:setSpeakerNames', id, map),
+    rediarize: (id, count) => ipcRenderer.invoke('meetings:rediarize', id, count),
     remove: (id) => ipcRenderer.invoke('meetings:remove', id),
     exportMd: (id) => ipcRenderer.invoke('meetings:exportMd', id),           // main shows the save dialog
     ask: (id, q) => ipcRenderer.invoke('meetings:ask', id, q),               // → { ok, a } | { ok: false, error }
