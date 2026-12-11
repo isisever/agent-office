@@ -641,10 +641,18 @@ struct ReportsView: View {
   @ObservedObject var link: WorkletModel
   // Demo/screenshot hook: launch with `-uiReportDetail YES` to open the first report.
   @State private var showFirst = UserDefaults.standard.bool(forKey: "uiReportDetail")
+  @State private var showMeetings = UserDefaults.standard.bool(forKey: "uiMeetingsMock")
 
   var body: some View {
     NavigationStack {
       ScrollView {
+        if link.meetingsSupported || MeetingsModel.mock {   // Meetings is a section of Reports, only with the Mac's `meetings` cap
+          Picker("", selection: $showMeetings) { Text("Reports").tag(false); Text("Meetings").tag(true) }
+            .pickerStyle(.segmented).padding(.horizontal, Space.l).padding(.vertical, Space.s)
+        }
+        if showMeetings && (link.meetingsSupported || MeetingsModel.mock) {
+          MeetingsView(link: link).padding(.horizontal, Space.l).padding(.bottom, Space.xl)
+        } else {
         LazyVStack(spacing: Space.m) {
           if !link.reportsLoaded {
             if link.isOnline { Skeleton(); Skeleton(); Skeleton() }
@@ -658,6 +666,7 @@ struct ReportsView: View {
           }
         }
         .padding(.horizontal, Space.l).padding(.bottom, Space.xl)
+        }
       }
       .background(Theme.background)
       .refreshable { await link.refreshReports() }

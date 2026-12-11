@@ -1,4 +1,4 @@
-// Run: swiftc ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/AgentOfficeRemote/TeamModel.swift ios/AgentOfficeRemote/VoiceFallback.swift ios/AgentOfficeRemote/SpeechText.swift ios/AgentOfficeRemote/BusyResync.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
+// Run: swiftc ios/AgentOfficeRemote/TranscriptMerge.swift ios/AgentOfficeRemote/ProjectGroups.swift ios/AgentOfficeRemote/TeamModel.swift ios/AgentOfficeRemote/VoiceFallback.swift ios/AgentOfficeRemote/SpeechText.swift ios/AgentOfficeRemote/BusyResync.swift ios/AgentOfficeRemote/MeetingsModel.swift ios/tests/main.swift -o /tmp/tm-tests && /tmp/tm-tests
 import Foundation
 
 var failures = 0
@@ -151,4 +151,21 @@ expect("speech: lone numbered line keeps its number", sp("2. sürüm: hazır") =
 expect("speech: numbered run becomes sentences", sp("1. first\n2. second") == "first. second.")
 expect("speakable: no say normalizes", VoiceFallback.speakable("See https://a.io/x for **details**.") == "See for details.")
 expect("speakable: say block wins", VoiceFallback.speakable("<say>Hello there</say> https://a.io") == "Hello there")
+
+// Meetings (phone): chunk naming, resume offsets, paging
+expect("meet: chunk name", MeetingLogic.chunkName(1) == "chunk-0001.m4a" && MeetingLogic.chunkName(123) == "chunk-0123.m4a")
+expect("meet: chunk index round trip", MeetingLogic.chunkIndex(fromName: "chunk-0042.m4a") == 42 && MeetingLogic.chunkIndex(fromName: "meta.json") == nil && MeetingLogic.chunkIndex(fromName: "chunk-0000.m4a") == nil)
+expect("meet: phone mid", MeetingLogic.isPhoneMid(MeetingLogic.newMid()) && !MeetingLogic.isPhoneMid("p-../x") && !MeetingLogic.isPhoneMid("m-20260101-000000-abcd"))
+expect("meet: resume at have", MeetingLogic.resumeOffset(have: 4096, size: 10000) == 4096)
+expect("meet: resume past the file restarts", MeetingLogic.resumeOffset(have: 20000, size: 10000) == 0 && MeetingLogic.resumeOffset(have: nil, size: 10) == 0 && MeetingLogic.resumeOffset(have: -1, size: 10) == 0)
+let fr = MeetingLogic.dataFrames(size: 70000, from: 32768)
+expect("meet: frames from offset", fr.count == 2 && fr[0].off == 32768 && fr[0].len == 32768 && fr[1].off == 65536 && fr[1].len == 4464)
+expect("meet: no frames when complete", MeetingLogic.dataFrames(size: 100, from: 100).isEmpty)
+expect("meet: progress clamps", MeetingLogic.progress(sentBytes: 5, totalBytes: 10) == 0.5 && MeetingLogic.progress(sentBytes: 50, totalBytes: 10) == 1 && MeetingLogic.progress(sentBytes: 1, totalBytes: 0) == 0)
+var pg = PagedParts()
+expect("meet: page 1", pg.add(cursor: 0, data: [1, 2], next: 2, last: false) && pg.next == 2)
+expect("meet: duplicate page ignored", !pg.add(cursor: 0, data: [1, 2], next: 2, last: false) && pg.items.count == 2)
+expect("meet: out of order page ignored", !pg.add(cursor: 5, data: [9], next: nil, last: true))
+expect("meet: last page completes", pg.add(cursor: 2, data: [3], next: nil, last: true) && pg.isComplete && pg.items.count == 3)
+expect("meet: timer", MeetingLogic.timer(3725) == "01:02:05")
 exit(failures == 0 ? 0 : 1)

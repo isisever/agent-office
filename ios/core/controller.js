@@ -11,7 +11,7 @@ const { CtlClient } = require('./ctl-client.js');
 // screen, sending a message, answering an approval and stopping a turn
 // an old desktop drops a connection after 20 invalid messages, so these go only to a desktop whose hello advertised 'ctl2'
 const CTL2_ONLY = new Set(['ctl-proj', 'ctl-members', 'ctl-send', 'ctl-answer', 'ctl-stop', 'ctl-stop-task', 'ctl-stop-all', 'ctl-close', 'ctl-retry', 'ctl-away', 'ctl-vpn-code', 'ctl-vpn-cancel', 'ctl-new-session', 'ctl-team', 'ctl-avatar']);
-const SENDABLE = new Set(['ctl-hq', 'ctl-reports', 'ctl-board', 'sess-open', 'sess-keep', 'sess-close', 'sess-older', 'ctl-proj', 'ctl-members', 'ctl-send', 'ctl-answer', 'ctl-stop', 'ctl-stop-task', 'ctl-stop-all', 'ctl-close', 'ctl-retry', 'ctl-away', 'ctl-vpn-code', 'ctl-vpn-cancel', 'ctl-attach-begin', 'ctl-attach-chunk', 'ctl-attach-end', 'ctl-attach-cancel', 'ctl-new-session', 'ctl-team', 'ctl-avatar']);
+const SENDABLE = new Set(['ctl-hq', 'ctl-reports', 'ctl-board', 'sess-open', 'sess-keep', 'sess-close', 'sess-older', 'ctl-proj', 'ctl-members', 'ctl-send', 'ctl-answer', 'ctl-stop', 'ctl-stop-task', 'ctl-stop-all', 'ctl-close', 'ctl-retry', 'ctl-away', 'ctl-vpn-code', 'ctl-vpn-cancel', 'ctl-attach-begin', 'ctl-attach-chunk', 'ctl-attach-end', 'ctl-attach-cancel', 'ctl-new-session', 'ctl-team', 'ctl-avatar', 'meet-list', 'meet-get', 'meet-up-begin', 'meet-up-data', 'meet-up-end', 'meet-up-done']);
 const isId = (s) => typeof s === 'string' && s.length > 0 && s.length <= 64;
 const isHex = (s, n) => typeof s === 'string' && s.length === n * 2 && /^[0-9a-f]+$/.test(s);
 
@@ -98,6 +98,13 @@ function createController(o) {
         log(`${msg.t} not sent: ${caps ? 'the desktop has no attach' : 'no hello from the desktop within 3s'}`);
         if (msg.t === 'ctl-attach-begin') emit({ t: 'recv', msg: { t: 'ctl-ack', id: msg.id, op: 'attach', status: 'rejected', reason: 'outdated' } });
         return;
+      }
+      if (msg.t.startsWith('meet-')) {   // cap 'meetings': an older Mac or a non-macOS one would count the frames as invalid
+        const c = client;
+        const caps = c.peerCaps || (c.conn ? await c.waitCaps(3000) : null);
+        if (client === c && caps?.includes('meetings')) return c.write(msg);
+        log(`${msg.t} not sent: ${caps ? 'the desktop has no meetings' : 'no hello from the desktop within 3s'}`);
+        return emit({ t: 'recv', msg: { t: 'meet-nack', id: msg.id, ok: false, reason: 'unsupported' } });
       }
       if (CTL2_ONLY.has(msg.t)) {
         // the connection reports 'online' before the desktop's hello: wait for it instead of reading "no caps yet" as "no ctl2"
