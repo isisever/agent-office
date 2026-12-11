@@ -1710,7 +1710,7 @@ studio = mountStudio({ api, t, modLabel, hooks: {
 syncProgress = mountSyncProgress({ button: $('sync-progress'), api, t, onChange: () => machines?.render() });
 mountKeepAwake({ button: $('keep-awake'), t, control: () => sidebar?.settingControl('keepAwake') || null });
 // Meetings is macOS only in Phase 1: the REC pill opens the Meetings page (Studio board area or the Office panel)
-if (isMac && api.meetings) mountRecPill({ button: $('rec-pill'), api: api.meetings, t, open: () => { if (studio?.isOn()) studio.openBoard('meetings'); else { const p = document.getElementById('sb-panel-meetings'); if (p) { p.open = true; p.scrollIntoView?.({ block: 'nearest' }); } } } });
+if (isMac && api.meetings) mountRecPill({ button: $('rec-pill'), api: api.meetings, t, open: () => { if (studio?.isOn()) studio.openBoard('meetings'); else { const p = /** @type {any} */ (document.getElementById('sb-panel-meetings')); if (p) { p.open = true; p.scrollIntoView?.({ block: 'nearest' }); } } } });
 mountIcloudChip({ button: $('icloud-job'), t, api: api.icloud, open: () => (studio?.isOn() ? studio.openSettings('icloud') : sidebar?.openSettings()) });
 // account quotas in the title bar: the same account list as the accounts panel (usage included)
 quotaMenu = mountQuotaMenu({

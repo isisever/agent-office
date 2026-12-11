@@ -1077,7 +1077,7 @@ if (q.has('remotes')) {
       action_items: [{ id: 'a1', text: 'Write the release notes for Meetings', owner: 'Ayse', due: '2026-12-15', at: 1210 }, { id: 'a2', text: 'Test System Audio permission on a clean Mac', owner: 'Me', at: 1544 }, { id: 'a3', text: 'Ask legal about the recording notice', at: 2010 }],
       open_questions: [{ text: 'Should the phone be able to start a Mac recording?', at: 2300 }], topics: ['launch', 'macOS'] };
     const transcript = { v: 1, model: 'large-v3', lang: 'en', segments: [seg(1, 'mic', 4, 'Okay, let us start with the launch plan.'), seg(2, 'system', 12, 'Recording is working on my side, the model download is the open point.'), seg(3, 'mic', 24, 'Then we ship macOS only first.'), seg(4, 'system', 31, 'Agreed, the phone can come later.')] };
-    let rec = q.has('recording') ? { recording: true, id: 'm-live', elapsedMs: 751000, paused: false, system: 'ok', channels: ['mic', 'system'] } : { recording: false };
+    /** @type {any} */ let rec = q.has('recording') ? { recording: true, id: 'm-live', elapsedMs: 751000, paused: false, system: 'ok', channels: ['mic', 'system'] } : { recording: false };
     if (rec.recording) metas.unshift(meta('m-live', 'Customer call', 0, 0, 'recording'));
     const subs = { change: [], state: [], level: [] };
     const sub = (k) => (fn) => { subs[k].push(fn); return () => { subs[k] = subs[k].filter((f) => f !== fn); }; };
