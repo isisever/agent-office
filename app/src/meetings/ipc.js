@@ -1,4 +1,5 @@
 'use strict';
+/* global Response */
 // Meetings IPC (WP3). Requires and calls the capture (WP1), STT (WP2) and link (WP5) registrars and owns the
 // renderer-facing `meetings:*` handlers (main window only) plus the `ao-meet://` audio protocol.
 // `meetings:model:*` belong to ipc-stt.js (WP2), the `meet-cap:*` capture channels to ipc-capture.js (WP1).
@@ -13,7 +14,7 @@ const PL = require('./pipeline.js');
 const CHANNELS = ['mic', 'system', 'phone'];
 const DEFAULT_SETTINGS = { lang: 'auto', analysisModel: 'sonnet' };
 const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
-const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}$/;
+const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,63}$/;
 
 function cleanSettings(raw, prev = DEFAULT_SETTINGS) {
   const p = raw && typeof raw === 'object' ? raw : {};
@@ -224,9 +225,9 @@ function register(deps) {
   captureHost?.onState?.((s) => { send('meetings:state', s); deps.syncKeepAwake?.(); });
   if (deps.protocol && store) deps.protocol.handle('ao-meet', protocolHandler(store));
 
-  capture.register(deps);
-  sttIpc.register(deps);
-  link.register(Object.create(deps, { pipeline: { value: pipeline } }));
+  /** @type {any} */ (capture).register(deps);
+  /** @type {any} */ (sttIpc).register(deps);
+  /** @type {any} */ (link).register(Object.create(deps, { pipeline: { value: pipeline } }));
   void Promise.resolve(deps.ready).then(() => { try { store.recoverAll?.(); } catch (e) { console.error('meetings recover:', e?.message); } pipeline.requeueOnStart(); });
   return { pipeline, busy: () => Boolean(captureHost?.isBusy?.()) || pipeline.status().busy };
 }

@@ -644,7 +644,7 @@ function checkTurns() {
   }
   setMarks(next);
   if (busyChanged) broadcast();
-  syncKeepAwake(KA.countBusy({ working, routines: routineRunsBusy(), meetings: meetingsBusy(), links: (() => { try { return linkHost?.link()?.conns?.size || 0; } catch { return 0; } })() }));
+  syncKeepAwake(KA.countBusy(/** @type {any} */ ({ working, routines: routineRunsBusy(), meetings: meetingsBusy(), links: (() => { try { return linkHost?.link()?.conns?.size || 0; } catch { return 0; } })() })));
   checkMcp();
   checkSelfReload();
   guiSwitchIdle();   // v3.108 a tab left in the other mode by a chat view change moves once it is idle
@@ -8887,7 +8887,6 @@ function meetingsBusy() { try { return Boolean(meetingsMods.captureHost?.isBusy?
   const MT = tryRequire('./src/meetings/stt.js');
   const MC = tryRequire('./src/meetings/capture-host.js');
   const MI = require('./src/meetings/ipc.js');
-  const userData = app.getPath('userData');
   const store = MS;
   meetingsMods.store = store;
   meetingsMods.stt = MT;

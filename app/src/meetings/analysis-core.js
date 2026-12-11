@@ -60,7 +60,7 @@ function analysisInput(transcript, speakers) {
   return { ok: true, text };
 }
 
-function systemPrompt({ lang, speakers, title, date } = {}) {
+function systemPrompt({ lang, speakers, title, date } = /** @type {any} */ ({})) {
   const detected = LANG_NAMES[lang] || (typeof lang === 'string' && /^[a-z]{2,3}$/i.test(lang) ? lang : 'the language spoken in the meeting');
   const names = [speakerName(speakers, 'mic'), speakerName(speakers, 'system'), speakerName(speakers, 'phone')];
   const who = [...new Set(names)].map((n) => `"${n}"`).join(', ');
