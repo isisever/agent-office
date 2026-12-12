@@ -74,6 +74,8 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   let note = '';
   let menuOpen = false;
   let spkOpen = false;
+  /** Speaker-count pick in the open panel: kept outside render() so a background re-render does not reset it to the stored value. */
+  let spkCountPick = /** @type {number | null} */ (null);
   let showRemoved = false;
   let segPick = -1;   // index of the transcript segment whose speaker picker is open
   const timers = [];
@@ -301,7 +303,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     const m = detail.meta; const run = (fn) => () => { menuOpen = false; edit(fn); };
     const item = (label, fn, cls = '') => el('button', { class: `mt-menu-item ${cls}`, type: 'button', role: 'menuitem', onclick: fn }, label);
     return el('div', { class: 'mt-menu', role: 'menu' },
-      item(t('meetings.renameSpeakers'), () => { menuOpen = false; spkOpen = true; render(); }),
+      item(t('meetings.renameSpeakers'), () => { menuOpen = false; spkOpen = true; spkCountPick = null; render(); }),
       item(t('meetings.reanalyze'), run(() => api.reanalyze(m.id))),
       item(t('meetings.retranscribe'), run(() => api.retranscribe(m.id))),
       item(t('meetings.exportMd'), run(() => api.exportMd(m.id))),
@@ -315,7 +317,8 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     const meIn = inp(speakerName('mic'));
     const othersIn = hasSys ? inp(speakerName('system')) : null;
     const nIns = spkIds().map((n) => [n, inp(speakerName('system', n))]);
-    const countIn = el('select', { class: 'mt-input', id: 'mt-spk-count', 'aria-label': t('meetings.speakerCount') }, ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => el('option', { value: String(n), selected: (m.speakerCount || 0) === n }, n ? String(n) : t('meetings.speakerAuto'))));
+    const countIn = el('select', { class: 'mt-input', id: 'mt-spk-count', 'aria-label': t('meetings.speakerCount') }, ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => el('option', { value: String(n), selected: (spkCountPick ?? m.speakerCount ?? 0) === n }, n ? String(n) : t('meetings.speakerAuto'))));
+    countIn.onchange = () => { spkCountPick = Number(countIn.value) || 0; };
     const apply = edit;
     const toggleOut = (n, out) => apply(() => api.setExcludedSpeakers(m.id, out ? [...excludedIds(), n] : excludedIds().filter((x) => x !== n)));
     const mergeRow = (n) => {
@@ -331,7 +334,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
       if (nIns.length) await api.setSpeakerNames(m.id, Object.fromEntries(nIns.map(([n, i]) => [n, custom(i.value, t('meetings.speakerN', { n }))])));
       spkOpen = false; await refresh();
     });
-    const redo = () => edit(async () => { const r = await api.rediarize(m.id, Number(countIn.value) || 0); if (r?.ok !== false) spkOpen = false; return r; });
+    const redo = () => edit(async () => { const r = await api.rediarize(m.id, Number(countIn.value) || 0); if (r?.ok !== false) { spkOpen = false; spkCountPick = null; } return r; });
     return el('div', { class: 'mt-start', id: 'mt-spk-panel' },
       el('label', { class: 'mt-field' }, t('meetings.speakerMe'), meIn),
       othersIn ? el('label', { class: 'mt-field' }, t('meetings.speakerOthers'), othersIn) : null,
