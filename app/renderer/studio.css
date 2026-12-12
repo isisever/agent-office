@@ -2199,6 +2199,14 @@ body.studio #studio-sidebar .st-folder-missing:hover { text-decoration: underlin
 .mt-seg-row { display: grid; grid-template-columns: 52px 112px 1fr; gap: 8px; padding: 5px 0; line-height: 1.45; }
 .mt-who { font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .mt-ch-system .mt-who { color: var(--accent); }
+.mt-who-btn { font: inherit; font-weight: 600; text-align: left; background: none; border: 1px solid transparent; border-radius: 6px; padding: 0 4px; cursor: pointer; }
+.mt-who-btn:hover, .mt-who-btn:focus-visible { border-color: var(--accent); outline: none; }
+.mt-who-btn.manual { font-style: italic; }
+.mt-removed { opacity: 0.55; }
+.mt-seg-row.mt-removed, .sb-meetings-panel .mt-seg-row.mt-removed { grid-template-columns: 52px 1fr auto; align-items: start; }
+.mt-spk-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.mt-check-row { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.mt-merge { display: inline-flex; align-items: center; gap: 6px; }
 .mt-qa { display: grid; gap: 12px; }
 .mt-q { font-weight: 600; margin-bottom: 2px; }
 .mt-a { line-height: 1.5; white-space: pre-wrap; }

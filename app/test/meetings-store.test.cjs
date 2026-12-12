@@ -30,7 +30,7 @@ test('create: folder 0700, meta.json 0600 with the spec fields', () => {
   assert.equal(fs.statSync(s.dirOf(m.id)).mode & 0o777, 0o700);
   assert.equal(fs.statSync(path.join(s.dirOf(m.id), 'meta.json')).mode & 0o777, 0o600);
   assert.deepEqual([m.v, m.state, m.source, m.lang, m.channels], [1, 'recording', 'mac', 'auto', ['mic', 'system']]);
-  assert.deepEqual(m.speakers, { me: 'Me', others: 'Others', phone: 'Speaker' });
+  assert.deepEqual(m.speakers, {}); // no English defaults stored: the UI localizes
   assert.deepEqual(s.get(m.id), m);
   const p = s.create({ source: 'phone' });
   assert.match(p.id, /^p-/);

@@ -31,7 +31,7 @@ test('meterFill maps -60..0 dBFS to 0..1', () => {
 
 test('the view only calls the frozen meetings API and renders text as text', () => {
   const src = readFileSync(new URL('../renderer/meetings.js', import.meta.url), 'utf8');
-  const allowed = new Set(['list', 'get', 'start', 'stop', 'pause', 'resume', 'rename', 'setSpeakers', 'setSpeakerNames', 'rediarize', 'remove', 'exportMd', 'ask', 'sendItem', 'reanalyze', 'retranscribe', 'reveal', 'audioUrl', 'watchLevels', 'model', 'settings', 'setSettings', 'onChange', 'onLevel', 'onState']);
+  const allowed = new Set(['list', 'get', 'start', 'stop', 'pause', 'resume', 'rename', 'setSpeakers', 'setSpeakerNames', 'setExcludedSpeakers', 'setSegmentSpeaker', 'mergeSpeakers', 'rediarize', 'remove', 'exportMd', 'ask', 'sendItem', 'reanalyze', 'retranscribe', 'reveal', 'audioUrl', 'watchLevels', 'model', 'settings', 'setSettings', 'onChange', 'onLevel', 'onState']);
   for (const m of src.matchAll(/\bapi\??\.(\w+)/g)) assert.ok(allowed.has(m[1]), `unknown api.${m[1]}`);
   assert.ok(!/innerHTML/.test(src));
 });

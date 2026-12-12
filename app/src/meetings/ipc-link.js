@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { createUploads } = require('./uploads.js');
+const AC = require('./analysis-core.js');
 
 const SWEEP_MS = 60 * 60 * 1000;
 
@@ -23,7 +24,24 @@ function register(/** @type {any} */ deps = {}) {
   };
   const dep = {
     list: () => store.list().slice(0, 100).map(rowOf),
-    readPart: (mid, part) => readJson(mid, part === 'transcript' ? 'transcript.json' : 'analysis.json'),
+    readPart: (mid, part) => {
+      if (part !== 'transcript') {
+        // a stale summary may still quote removed speech: withhold it until Re-analyze
+        let meta = null;
+        try { meta = store.get(mid); } catch { /* removed meanwhile */ }
+        return meta?.analysisStale ? null : readJson(mid, 'analysis.json');
+      }
+      const tr = readJson(mid, 'transcript.json');
+      if (!tr || !Array.isArray(tr.segments)) return tr;
+      let meta = null;
+      try { meta = store.get(mid); } catch { /* removed meanwhile */ }
+      // left-out segments and excluded speakers never reach the phone; spk carries the effective speaker
+      const segments = tr.segments.filter((s) => !AC.isExcluded(s, meta?.excludedSpeakers)).map((s) => {
+        const { spkManual, ...rest } = s || {};
+        return Number.isInteger(AC.effSpk(s)) ? { ...rest, spk: AC.effSpk(s) } : rest;
+      });
+      return { ...tr, segments };
+    },
     uploads,
     onChanged: (cb) => (deps.onChanged ? deps.onChanged((row) => cb(rowOf(row))) : () => {}),
   };

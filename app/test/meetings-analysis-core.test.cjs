@@ -106,3 +106,17 @@ test('owner labels, export and task text use the analysis language; stored Engli
   const a = { summary: 's', language: 'tr', action_items: [{ id: 'a1', text: 'Yap', at: 1, owner: 'Me' }] };
   assert.match(AC.exportMarkdown({ meta, analysis: a, transcript: null }), /Sorumlu: Ben/);
 });
+
+test('Q&A input uses localized speaker labels for Turkish meetings', () => {
+  const tr = AC.qaInput(transcript, {}, [], 'ne?', 'tr');
+  const en = AC.qaInput(transcript, {}, [], 'what?', 'en');
+  assert.notEqual(tr.split('\n\n')[0], en.split('\n\n')[0]);
+  assert.match(tr, /\[00:03\] Ben:/);
+  assert.match(en, /\[00:03\] Me:/);
+});
+
+test('export heading falls back to meta.detectedLang', () => {
+  const meta = { id: 'm1', title: 'T', startedAt: 0, durationMs: 1000, detectedLang: 'tr', speakers: {} };
+  assert.match(AC.exportMarkdown({ meta, analysis: null, transcript }), /Transkript/);
+  assert.match(AC.exportMarkdown({ meta: { ...meta, detectedLang: 'en' }, analysis: null, transcript }), /Transcript/);
+});

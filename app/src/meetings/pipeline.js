@@ -57,20 +57,24 @@ function create(deps) {
     const fresh = store.get(id) || meta;
     writeFile0600(path.join(dir, 'analysis.json'), JSON.stringify({ v: 1, ...analysis }, null, 2));
     writeFile0600(path.join(dir, 'summary.md'), AC.renderSummary(analysis, fresh));
-    patch(id, { state: 'ready', error: undefined, progress: 1, detectedLang: analysis.language || fresh.detectedLang });
+    patch(id, { state: 'ready', error: undefined, progress: 1, analysisStale: false, detectedLang: analysis.language || fresh.detectedLang });
     log(id, 'ready');
   }
 
   /** NON-FATAL: any failure or missing model keeps the transcript as it is (no `spk`) and the pipeline goes on. */
-  async function diarizeStep(id, meta, dir, transcript) {
+  /** resetPicks: a re-diarize renumbers the speakers, so speaker choices are dropped only once new turns exist (removed segments, spkManual -1, stay). */
+  async function diarizeStep(id, meta, dir, transcript, resetPicks = false) {
     if (!deps.diarize || !transcript.segments?.some((s) => s?.ch === 'system')) return transcript;
     try {
       patch(id, { state: 'diarizing', error: undefined, progress: 0 });
       log(id, 'diarizing');
       const turns = await deps.diarize.run(dir, { numSpeakers: meta.speakerCount, onProgress: (p) => { try { patch(id, { progress: Math.max(0, Math.min(1, p.total ? p.got / p.total : 0)) }); } catch { /* meeting removed */ } } });
       if (!turns) { log(id, 'diarizing skipped: no audio or models'); return transcript; }
-      const next = DZ.assignSpeakers(transcript, turns);
+      // work on a copy: if the write fails, the caller keeps the untouched transcript
+      const base = resetPicks ? { ...transcript, segments: (transcript.segments || []).map((s) => { if (!(s?.spkManual > 0)) return s; const { spkManual, ...rest } = s; return rest; }) } : transcript;
+      const next = DZ.assignSpeakers(base, turns);
       writeFile0600(path.join(dir, 'transcript.json'), JSON.stringify(next));
+      if (resetPicks) patch(id, { excludedSpeakers: [], analysisStale: true, qaCutoff: Date.now() });
       return next;
     } catch (err) {
       log(id, `diarizing skipped: ${String(err?.message || err).slice(0, 200)}`);
@@ -94,9 +98,10 @@ function create(deps) {
         transcript = readTranscript(dir);
         if (!transcript) throw Object.assign(new Error('no transcript'), { reason: 'stt-failed' });
         fresh = true;
+        patch(id, { excludedSpeakers: [] });   // the old exclusions belong to the old transcript; cleared only once a new one exists
       }
       meta = store.get(id) || meta;
-      if (fresh || job.from === 'diarize') { transcript = await diarizeStep(id, meta, dir, transcript); meta = store.get(id) || meta; }
+      if (fresh || job.from === 'diarize') { transcript = await diarizeStep(id, meta, dir, transcript, job.from === 'diarize' && job.resetPicks === true); meta = store.get(id) || meta; }
       await analyze(id, meta, dir, transcript);
       if (store.get(id)?.state === 'ready') await AU.compressMeeting(dir, { run: deps.audioRun, log: (line) => log(id, line) }).catch((e) => log(id, `audio compression error: ${e?.message}`));
     } catch (err) {
@@ -125,7 +130,7 @@ function create(deps) {
       if (queue.some((j) => j.id === id) || current === id) return false;
       const from = opts.from === 'analyze' || opts.from === 'diarize' ? opts.from : 'transcribe';
       patch(id, { state: 'queued', error: undefined, progress: 0 });
-      queue.push({ id, from });
+      queue.push({ id, from, resetPicks: opts.resetPicks === true });
       void drain();
       return true;
     },
