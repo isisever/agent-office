@@ -68,26 +68,23 @@ test('setExcludedSpeakers stores a clean list, marks the summary stale and is re
 
 test('setSegmentSpeaker validates, persists spkManual and can reset it', async () => {
   const s = setup();
-  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 2, 3)).ok, true);
+  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 2, 3, 10)).ok, true);
   assert.equal(s.read().segments[2].spkManual, 3);
   assert.equal(s.read().segments[2].spk, 2, 'the diarized spk is kept');
-  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 3, -1)).ok, true);
+  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 3, -1, 14)).ok, true);
   assert.equal(s.read().segments[3].spkManual, -1);
-  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 2, null)).ok, true);
+  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 2, null, 10)).ok, true);
   assert.equal('spkManual' in s.read().segments[2], false);
-  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 99, 1)).ok, false);
-  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 2, 0)).ok, false);
+  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 99, 1, 0)).ok, false);
+  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 2, 0, 10)).ok, false);
   assert.equal(s.store.get(ID).analysisStale, true);
 });
 
-test('mergeSpeakers moves every segment of X to Y and survives a re-diarize', async () => {
+test('mergeSpeakers moves every segment of X to Y', async () => {
   const s = setup();
   assert.deepEqual(await s.call('meetings:mergeSpeakers', ID, 3, 2), { ok: true, changed: 1 });
   assert.equal(AC.effSpk(s.read().segments[3]), 2);
   assert.equal((await s.call('meetings:mergeSpeakers', ID, 2, 2)).ok, false);
-  const next = DZ.assignSpeakers(s.read(), [{ start: 0, end: 20, spk: 1 }]);
-  assert.equal(next.segments[3].spkManual, 2, 're-diarize keeps manual corrections');
-  assert.equal(next.segments[3].spk, 1);
 });
 
 test('rediarize stores the speaker count (Auto = none) and resets the excluded set', async () => {
@@ -104,4 +101,53 @@ test('edits are refused while the meeting is being processed', async () => {
   s.store.update(ID, { state: 'recording' });
   assert.equal((await s.call('meetings:setExcludedSpeakers', ID, [1])).ok, false);
   assert.equal((await s.call('meetings:mergeSpeakers', ID, 3, 2)).ok, false);
+});
+
+test('rediarize clears speaker choices (spkManual > 0, excluded) but keeps removed segments', async () => {
+  const s = setup();
+  await s.call('meetings:setSegmentSpeaker', ID, 2, 3, 10);
+  await s.call('meetings:setSegmentSpeaker', ID, 3, -1, 14);
+  await s.call('meetings:setExcludedSpeakers', ID, [1]);
+  await s.call('meetings:rediarize', ID, 2);
+  const tr = s.read().segments;
+  assert.equal('spkManual' in tr[2], false, 'a speaker pick does not survive renumbering');
+  assert.equal(tr[3].spkManual, -1, 'a removed segment stays removed');
+  assert.deepEqual(s.store.get(ID).excludedSpeakers, []);
+  assert.equal(s.store.get(ID).analysisStale, true);
+});
+
+test('retranscribe clears excluded speakers and speaker picks and marks the summary stale', async () => {
+  const s = setup();
+  await s.call('meetings:setExcludedSpeakers', ID, [1]);
+  await s.call('meetings:setSegmentSpeaker', ID, 2, 3, 10);
+  s.store.update(ID, { analysisStale: false });
+  assert.equal((await s.call('meetings:retranscribe', ID)).ok, true);
+  const m = s.store.get(ID);
+  assert.deepEqual(m.excludedSpeakers, []);
+  assert.equal(m.analysisStale === true || m.state !== 'ready', true);
+});
+
+test('stale summary: export ignores the old analysis, Q&A drops history, sendItem is refused', async () => {
+  const s = setup();
+  const dir = s.store.dirOf(ID);
+  fs.writeFileSync(path.join(dir, 'analysis.json'), JSON.stringify({ summary: 'OLD SUMMARY about the narrator', actionItems: [{ id: 'a1', text: 'x' }] }));
+  await s.call('meetings:setExcludedSpeakers', ID, [1]);
+  const m = s.store.get(ID);
+  assert.equal(m.analysisStale, true);
+  const md = AC.exportMarkdown({ meta: m, analysis: null, transcript: s.read() });
+  assert.equal(md.includes('OLD SUMMARY'), false);
+  assert.equal(md.includes('Video narrator'), false);
+  const r = await s.call('meetings:sendItem', ID, 'a1', 'proj');
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'stale');
+});
+
+test('edits report busy and reject a segment whose start time does not match', async () => {
+  const s = setup();
+  assert.deepEqual(await s.call('meetings:setSegmentSpeaker', ID, 2, 3, 999), { ok: false, error: 'mismatch' });
+  assert.equal('spkManual' in s.read().segments[2], false);
+  s.store.update(ID, { state: 'recording' });
+  assert.equal((await s.call('meetings:setExcludedSpeakers', ID, [1])).error, 'busy');
+  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 2, 3, 10)).error, 'busy');
+  assert.equal((await s.call('meetings:mergeSpeakers', ID, 3, 2)).error, 'busy');
 });

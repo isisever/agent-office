@@ -74,6 +74,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   let note = '';
   let menuOpen = false;
   let spkOpen = false;
+  let showRemoved = false;
   let segPick = -1;   // index of the transcript segment whose speaker picker is open
   const timers = [];
 
@@ -186,7 +187,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   }
 
   // ---- detail
-  async function open(id) { sel = id; tab = 'summary'; find = ''; ch = 'mic'; filt = 'all'; note = ''; menuOpen = false; pickFor = null; await loadDetail(); render(); }
+  async function open(id) { showRemoved = false; sel = id; tab = 'summary'; find = ''; ch = 'mic'; filt = 'all'; note = ''; menuOpen = false; pickFor = null; await loadDetail(); render(); }
   function back() { sel = null; detail = null; render(); }
   /** The speaker a segment counts under: the user's per-segment choice (spkManual) wins over the diarized spk. */
   const effSpk = (x) => (x.spkManual > 0 ? x.spkManual : x.spk);
@@ -222,7 +223,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
       wrap.append(el('div', { class: 'mt-picker', role: 'listbox', 'aria-label': t('meetings.pickProject') },
         pickList.length ? pickList.map((p) => el('button', { class: 'mt-pick', type: 'button', role: 'option', onclick: () => tick(async () => {
           const r = await api.sendItem(meta.id, a.id, p.id);
-          pickFor = null; note = r?.ok ? '' : t('meetings.sendFailed', { reason: r?.reason || 'failed' });
+          pickFor = null; note = r?.ok ? '' : r?.reason === 'stale' ? t('meetings.sendStale') : t('meetings.sendFailed', { reason: r?.reason || 'failed' });
           await loadDetail(); render();
         }) }, icon('board', 14), p.name)) : el('span', { class: 'mt-hint' }, t('meetings.noProjects'))));
     }
@@ -242,7 +243,10 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     const pick = () => { filt = c; if (c !== 'all') { ch = c; if (audio) { const at = audio.currentTime; tick(() => playAt(at, c)); } } render(); };
     return el('button', { class: `mt-segbtn${filt === c ? ' on' : ''}`, type: 'button', 'aria-pressed': String(filt === c), onclick: pick }, c === 'all' ? t('meetings.all') : c === 'mic' ? t('meetings.me') : t('meetings.others'));
   }
-  const fix = (fn) => tick(async () => { segPick = -1; await fn(); await refresh(); });
+  const failNote = (r) => (r && r.ok === false ? (r.error === 'busy' ? t('meetings.errBusy') : t('meetings.errEdit')) : '');
+  /** Runs an edit, refreshes, and shows a message when the backend refused it. */
+  const edit = (fn) => tick(async () => { segPick = -1; const msg = failNote(await fn()); await refresh(); note = msg; render(); });
+  const fix = edit;
   /** The speaker label of a system segment is a button: it opens the picker to reassign or remove just this segment. */
   function segWho(s) {
     const label = speakerName(s.ch, effSpk(s));
@@ -252,12 +256,14 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   function segPicker(s) {
     const id = detail.meta.id;
     return el('div', { class: 'mt-picker mt-seg-picker', role: 'listbox', 'aria-label': t('meetings.segSpeaker') },
-      ...spkIds().map((n) => el('button', { class: 'mt-pick', type: 'button', role: 'option', 'aria-selected': String(effSpk(s) === n), onclick: () => fix(() => api.setSegmentSpeaker(id, s.i, n)) }, speakerName('system', n))),
-      el('button', { class: 'mt-pick', type: 'button', onclick: () => fix(() => api.setSegmentSpeaker(id, s.i, -1)) }, t('meetings.segRemove')),
-      s.spkManual ? el('button', { class: 'mt-pick', type: 'button', onclick: () => fix(() => api.setSegmentSpeaker(id, s.i, null)) }, t('meetings.segReset')) : null);
+      ...spkIds().map((n) => el('button', { class: 'mt-pick', type: 'button', role: 'option', 'aria-selected': String(effSpk(s) === n), onclick: () => fix(() => api.setSegmentSpeaker(id, s.i, n, s.start)) }, speakerName('system', n))),
+      el('button', { class: 'mt-pick', type: 'button', onclick: () => fix(() => api.setSegmentSpeaker(id, s.i, -1, s.start)) }, t('meetings.segRemove')),
+      s.spkManual ? el('button', { class: 'mt-pick', type: 'button', onclick: () => fix(() => api.setSegmentSpeaker(id, s.i, null, s.start)) }, t('meetings.segReset')) : null);
   }
   function transcriptTab() {
-    const segs = (detail.transcript?.segments || []).map((s, i) => ({ ...s, i })).filter((s) => !s.dup && !isHidden(s) && (filt === 'all' || s.ch === filt));
+    const all = (detail.transcript?.segments || []).map((s, i) => ({ ...s, i })).filter((s) => !s.dup && (filt === 'all' || s.ch === filt));
+    const removed = all.filter((s) => s.spkManual === -1);
+    const segs = all.filter((s) => showRemoved ? s.spkManual === -1 || !isHidden(s) : !isHidden(s));
     const q = find.trim().toLowerCase();
     const shown = q ? segs.filter((s) => s.text.toLowerCase().includes(q)) : segs;
     const both = (detail.meta.channels || []).length > 1;
@@ -266,7 +272,9 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
         el('input', { class: 'mt-input mt-grow', type: 'search', id: 'mt-find', value: find, placeholder: t('meetings.search'), 'aria-label': t('meetings.search'),
           oninput: (e) => { find = e.target.value; const pos = e.target.selectionStart; render(); const n = root.querySelector('#mt-find'); n?.focus(); n?.setSelectionRange(pos, pos); } }),
         both ? el('div', { class: 'mt-seg', role: 'group', 'aria-label': t('meetings.channel') }, ...['all', 'mic', 'system'].map(chanButton)) : null),
-      el('div', { class: 'mt-segs' }, shown.length ? shown.map((s) => el('div', { class: `mt-seg-row mt-ch-${s.ch}` }, stamp(s.start), segWho(s), el('span', { class: 'mt-text' }, s.text), segPick === s.i ? segPicker(s) : null))
+      removed.length ? el('button', { class: 'mt-link', type: 'button', id: 'mt-show-removed', 'aria-pressed': String(showRemoved), onclick: () => { showRemoved = !showRemoved; render(); } }, showRemoved ? t('meetings.hideRemoved') : t('meetings.showRemoved', { n: removed.length })) : null,
+      el('div', { class: 'mt-segs' }, shown.length ? shown.map((s) => (s.spkManual === -1 ? el('div', { class: `mt-seg-row mt-ch-${s.ch} mt-removed` }, stamp(s.start), el('button', { class: 'mt-pick', type: 'button', onclick: () => edit(() => api.setSegmentSpeaker(detail.meta.id, s.i, null, s.start)) }, t('meetings.segRestore')), el('span', { class: 'mt-text' }, s.text))
+        : el('div', { class: `mt-seg-row mt-ch-${s.ch}` }, stamp(s.start), segWho(s), el('span', { class: 'mt-text' }, s.text), segPick === s.i ? segPicker(s) : null)))
         : el('div', { class: 'mt-empty' }, t('meetings.noTranscript'))));
   }
   function askTab() {
@@ -307,8 +315,8 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
     const meIn = inp(speakerName('mic'));
     const othersIn = hasSys ? inp(speakerName('system')) : null;
     const nIns = spkIds().map((n) => [n, inp(speakerName('system', n))]);
-    const countIn = el('select', { class: 'mt-input', id: 'mt-spk-count', 'aria-label': t('meetings.speakerCount') }, ...[0, 2, 3, 4, 5, 6, 7, 8].map((n) => el('option', { value: String(n), selected: (m.speakerCount || 0) === n }, n ? String(n) : t('meetings.speakerAuto'))));
-    const apply = (fn) => tick(async () => { await fn(); await refresh(); });
+    const countIn = el('select', { class: 'mt-input', id: 'mt-spk-count', 'aria-label': t('meetings.speakerCount') }, ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => el('option', { value: String(n), selected: (m.speakerCount || 0) === n }, n ? String(n) : t('meetings.speakerAuto'))));
+    const apply = edit;
     const toggleOut = (n, out) => apply(() => api.setExcludedSpeakers(m.id, out ? [...excludedIds(), n] : excludedIds().filter((x) => x !== n)));
     const mergeRow = (n) => {
       const others = spkIds().filter((x) => x !== n);
