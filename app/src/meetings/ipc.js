@@ -128,7 +128,7 @@ function register(deps) {
   handle('meetings:start', async (opts) => {
     if (!captureHost) return { ok: false, error: 'no-capture' };
     const o = opts && typeof opts === 'object' ? opts : {};
-    const r = await captureHost.start({ title: str(o.title, 200).trim(), prompt: str(o.prompt, 1000), lang: settings().lang, screen: { enabled: settings().screenText, intervalSec: settings().screenIntervalSec } });
+    const r = await captureHost.start({ title: str(o.title, 200).trim(), prompt: str(o.prompt, 1000), lang: settings().lang, screen: { enabled: settings().screenText, intervalSec: settings().screenIntervalSec, stillEnabled: () => settings().screenText } });
     if (r && r.ok !== false && typeof r.id === 'string' && DZ.cleanCount(o.speakerCount)) { try { store.update(r.id, { speakerCount: DZ.cleanCount(o.speakerCount) }); } catch { /* meeting gone */ } }
     return r && typeof r === 'object' ? r : { ok: false, error: 'no-capture' };
   });

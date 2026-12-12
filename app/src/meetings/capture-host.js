@@ -92,6 +92,8 @@ function createCaptureHost(deps) {
    */
   function startScreenText(/** @type {any} */ r, /** @type {string} */ dir, /** @type {any} */ opt) {
     if (!opt || !opt.enabled || (deps.platform || process.platform) !== 'darwin') return;
+    // the setting may have been switched off while start() was awaiting the mic/capture setup
+    if (typeof opt.stillEnabled === 'function' && !opt.stillEnabled()) { store.update(r.id, { screenText: 'off' }); return; }
     try {
       const status = systemPreferences && systemPreferences.getMediaAccessStatus ? systemPreferences.getMediaAccessStatus('screen') : 'granted';
       if (status !== 'granted') { store.update(r.id, { screenText: 'denied' }); return; }
@@ -134,7 +136,7 @@ function createCaptureHost(deps) {
     emit();
   }
 
-  /** @param {{ title?: string, prompt?: string, lang?: string, screen?: { enabled?: boolean, intervalSec?: number } }} [opts] */
+  /** @param {{ title?: string, prompt?: string, lang?: string, screen?: { enabled?: boolean, intervalSec?: number, stillEnabled?: () => boolean } }} [opts] */
   async function start(opts = {}) {
     if (isBusy()) return { ok: false, error: 'busy' };
     starting = true;
