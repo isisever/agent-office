@@ -2914,12 +2914,15 @@
       "deleteModelConfirm": "İndirilen konuşma modeli silinsin mi?",
       "lang": "Dil",
       "prompt": "Varsayılan isimler ve terimler",
-      "analysis": "Çözümleme modeli"
+      "analysis": "Çözümleme modeli",
+      "screen": "Ekrandaki metni yakala (yerel OCR, görüntü saklanmaz)",
+      "screenEvery": "Ekran yakalama aralığı"
     },
     "tab": {
       "summary": "Özet",
       "transcript": "Döküm",
-      "ask": "Sor"
+      "ask": "Sor",
+      "screen": "Ekran"
     },
     "summary": "Özet",
     "decisions": "Kararlar",
@@ -2943,6 +2946,12 @@
     "askHint": "Bu toplantı hakkında sorun",
     "asking": "Düşünüyor…",
     "askFailed": "Cevap alınamadı.",
+    "screen": {
+      "denied": "Ekran Kaydı izni verilmediği için ekran metni yakalanmadı. Toplantı normal şekilde kaydedildi.",
+      "unavailable": "Ekran metni yardımcısı bu sürümde mevcut değil.",
+      "empty": "Ekran metni yakalanmadı.",
+      "note": "{n} ekran görüntüsünden metin (yalnızca metin; görüntü saklanmaz). Özet ve Sor için ek bağlam olarak kullanılır."
+    },
     "rerun": "Yeniden çalıştır",
     "renameSpeakers": "Konuşmacıları yeniden adlandır",
     "speakerN": "Konuşmacı {n}",

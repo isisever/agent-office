@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const AC = require('./analysis-core.js');
+const SO = require('./screen-ocr.js');
 const DZ = require('./diarize.js');
 const AU = require('./audio.js');
 
@@ -41,15 +42,16 @@ function create(deps) {
 
   async function analyze(id, meta, dir, transcript) {
     const input = AC.analysisInput(transcript, AC.speakersOf(meta), transcript.lang || meta.detectedLang || meta.lang);
+    const screen = SO.promptSection(SO.readEntries(dir));
     if (!input.ok) { patch(id, { state: 'failed', error: input.error, progress: undefined }); log(id, `analysis failed: ${input.error}`); return; }
     patch(id, { state: 'analyzing', error: undefined, progress: 0 });
     log(id, 'analyzing');
     const promptFile = path.join(dir, 'analysis-system.md');
-    writeFile0600(promptFile, AC.systemPrompt({ lang: transcript.lang || meta.detectedLang || meta.lang, speakers: AC.speakersOf(meta), transcript, title: meta.title, date: meta.createdAt ? new Date(meta.createdAt).toISOString().slice(0, 10) : '' }));
+    writeFile0600(promptFile, AC.systemPrompt({ lang: transcript.lang || meta.detectedLang || meta.lang, speakers: AC.speakersOf(meta), transcript, hasScreen: !!screen, title: meta.title, date: meta.createdAt ? new Date(meta.createdAt).toISOString().slice(0, 10) : '' }));
     const cwd = deps.runDir();
     fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const model = String(deps.settings?.().analysisModel || 'sonnet');
-    const { err, stdout } = await deps.runClaudeInput(deps.account(), claudeArgs(promptFile, model), input.text, { cwd, timeout: ANALYSIS_TIMEOUT_MS });
+    const { err, stdout } = await deps.runClaudeInput(deps.account(), claudeArgs(promptFile, model), screen ? `${input.text}\n\n${screen}` : input.text, { cwd, timeout: ANALYSIS_TIMEOUT_MS });
     if (err?.code === 127) { patch(id, { state: 'failed', error: 'no-claude' }); log(id, 'analysis failed: no-claude'); return; }
     if (err?.code === 'ETIMEDOUT') { patch(id, { state: 'failed', error: 'timeout' }); log(id, 'analysis failed: timeout'); return; }
     const analysis = AC.parseReply(stdout);

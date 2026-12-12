@@ -39,6 +39,7 @@ function lockSession(ses, { desktopCapturer }) {
  */
 function createCaptureHost(deps) {
   const { BrowserWindow, session, desktopCapturer, systemPreferences, store } = deps;
+  const SO = require('./screen-ocr.js');
   const send = deps.send || (() => {});
   const now = deps.now || Date.now;
   const rendererDir = path.join(__dirname, '..', '..', 'renderer');
@@ -84,11 +85,32 @@ function createCaptureHost(deps) {
   const destroyWindow = (/** @type {any} */ win) => { try { if (win && !win.isDestroyed()) win.destroy(); } catch { /* gone already */ } };
 
   /** Abort a meeting that cannot continue: close writers, keep what was written, mark failed. */
+  /**
+   * Starts the screen-text loop for this recording (macOS, enabled in settings). Never blocks or fails the recording:
+   * without Screen Recording permission or the OCR helper the meeting records audio only and meta.screenText says why.
+   */
+  function startScreenText(/** @type {any} */ r, /** @type {string} */ dir, /** @type {any} */ opt) {
+    if (!opt || !opt.enabled || (deps.platform || process.platform) !== 'darwin') return;
+    try {
+      const status = systemPreferences && systemPreferences.getMediaAccessStatus ? systemPreferences.getMediaAccessStatus('screen') : 'granted';
+      if (status !== 'granted') { store.update(r.id, { screenText: 'denied' }); return; }
+      const bin = deps.ocrBinary === undefined ? SO.helperPath() : deps.ocrBinary;
+      if (!bin && !deps.ocr) { store.update(r.id, { screenText: 'unavailable' }); return; }
+      r.screen = SO.createRecorder({
+        dir, intervalSec: opt.intervalSec, elapsedMs, isPaused: () => !!r.paused,
+        capture: deps.capture || SO.electronCapture(desktopCapturer), ocr: deps.ocr || SO.helperOcr(bin),
+      });
+      r.screen.start();
+      store.update(r.id, { screenText: 'on' });
+    } catch { /* screen text is optional */ }
+  }
+
   function fail(/** @type {string} */ error) {
     const r = rec;
     if (!r || r.failed) return;
     r.failed = true;
     clearInterval(r.timer);
+    if (r.screen) r.screen.stop();
     for (const w of Object.values(r.writers)) { try { w.finalize(); } catch { /* ignore */ } }
     destroyWindow(r.win);
     store.update(r.id, { state: 'failed', error, endedAt: now(), durationMs: elapsedMs() });
@@ -140,6 +162,7 @@ function createCaptureHost(deps) {
       }, 1000);
       if (r.timer.unref) r.timer.unref();
       if (r.system === 'denied') store.update(meta.id, { channels: ['mic'] });
+      startScreenText(r, dir, opts.screen);
       emit();
       return { ok: true, id: meta.id };
     } finally { starting = false; }
@@ -152,6 +175,7 @@ function createCaptureHost(deps) {
     const endedAt = now();
     const durationMs = elapsedMs();
     clearInterval(r.timer);
+    if (r.screen) r.screen.stop();
     try { await r.win.webContents.executeJavaScript('window.meetStop()', true); } catch { /* the page is gone: keep what we have */ }
     // equal lengths, so the two files stay aligned for the transcript merge
     const micMs = r.writers.mic.durationMs;

@@ -57,6 +57,12 @@ function missingNative({ unpacked, platform, arch }) {
   return missing;
 }
 
+/** Resources/ocr/ao-ocr (Meetings screen text, built by scripts/ocr-build.cjs) must be in every mac package. */
+function missingOcr({ resourceFiles, platform }) {
+  if (platform !== 'darwin') return [];
+  return resourceFiles.includes('/ocr/ao-ocr') ? [] : ['OCR helper ocr/ao-ocr (Resources; scripts/ocr-build.cjs)'];
+}
+
 function listFiles(root, rel = '') {
   const out = [];
   for (const e of fs.existsSync(path.join(root, rel)) ? fs.readdirSync(path.join(root, rel), { withFileTypes: true }) : []) {
@@ -80,10 +86,12 @@ module.exports = async function afterPack(context, { appDir = path.join(__dirnam
   const arch = ['ia32', 'x64', 'armv7l', 'arm64', 'universal'][context.arch];
   // sherpa natives are bundled for macOS only; package.json strips the linux and win packages
   if (context.electronPlatformName === 'darwin') missing.push(...missingNative({ unpacked: listFiles(`${archive}.unpacked`), platform: context.electronPlatformName, arch }));
+  missing.push(...missingOcr({ resourceFiles: listFiles(resources), platform: context.electronPlatformName }));
   if (missing.length) throw new Error(`package check: app.asar is incomplete, the app would open an empty window. Missing:\n  ${missing.join('\n  ')}`);
   console.log(`package check: app.asar complete (${files.length} entries, ${dependencies.length} dependencies)`);
 };
 module.exports.missingFromPackage = missingFromPackage;
 module.exports.refsOf = refsOf;
 module.exports.missingNative = missingNative;
+module.exports.missingOcr = missingOcr;
 module.exports.sherpaPackage = sherpaPackage;

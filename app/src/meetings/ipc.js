@@ -14,7 +14,8 @@ const DZ = require('./diarize.js');
 const AU = require('./audio.js');
 
 const CHANNELS = ['mic', 'system', 'phone'];
-const DEFAULT_SETTINGS = { lang: 'auto', analysisModel: 'sonnet' };
+const SO = require('./screen-ocr.js');
+const DEFAULT_SETTINGS = { lang: 'auto', analysisModel: 'sonnet', screenText: process.platform === 'darwin', screenIntervalSec: SO.DEFAULT_INTERVAL_SEC };
 const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,63}$/;
 
@@ -23,6 +24,8 @@ function cleanSettings(raw, prev = DEFAULT_SETTINGS) {
   return {
     lang: ['auto', 'tr', 'en'].includes(p.lang) ? p.lang : prev.lang,
     analysisModel: typeof p.analysisModel === 'string' && MODEL_RE.test(p.analysisModel) ? p.analysisModel : prev.analysisModel,
+    screenText: typeof p.screenText === 'boolean' ? p.screenText : prev.screenText,
+    screenIntervalSec: p.screenIntervalSec === undefined ? prev.screenIntervalSec : SO.clampInterval(p.screenIntervalSec),
   };
 }
 
@@ -119,13 +122,13 @@ function register(deps) {
     const m = meta(id);
     if (!m) return null;
     const dir = store.dirOf(id);
-    return { meta: m, transcript: readJson(path.join(dir, 'transcript.json')), analysis: readJson(path.join(dir, 'analysis.json')), qa: readQa(dir) };
+    return { meta: m, transcript: readJson(path.join(dir, 'transcript.json')), analysis: readJson(path.join(dir, 'analysis.json')), qa: readQa(dir), screen: SO.readEntries(dir) };
   });
 
   handle('meetings:start', async (opts) => {
     if (!captureHost) return { ok: false, error: 'no-capture' };
     const o = opts && typeof opts === 'object' ? opts : {};
-    const r = await captureHost.start({ title: str(o.title, 200).trim(), prompt: str(o.prompt, 1000), lang: settings().lang });
+    const r = await captureHost.start({ title: str(o.title, 200).trim(), prompt: str(o.prompt, 1000), lang: settings().lang, screen: { enabled: settings().screenText, intervalSec: settings().screenIntervalSec } });
     if (r && r.ok !== false && typeof r.id === 'string' && DZ.cleanCount(o.speakerCount)) { try { store.update(r.id, { speakerCount: DZ.cleanCount(o.speakerCount) }); } catch { /* meeting gone */ } }
     return r && typeof r === 'object' ? r : { ok: false, error: 'no-capture' };
   });
@@ -257,11 +260,12 @@ function register(deps) {
     if (!input.ok) return { ok: false, error: input.error };
     const qa = m.analysisStale ? [] : readQa(dir).filter((e) => !(m.qaCutoff > 0) || e.at >= m.qaCutoff);   // earlier answers may quote speakers that were since removed
     const promptFile = path.join(dir, 'qa-system.md');
-    fs.writeFileSync(promptFile, AC.QA_SYSTEM, { mode: 0o600 });
+    const screen = SO.promptSection(SO.readEntries(dir));
+    fs.writeFileSync(promptFile, screen ? `${AC.QA_SYSTEM}\n${AC.SCREEN_NOTE}` : AC.QA_SYSTEM, { mode: 0o600 });
     const cwd = path.join(userData, 'meetings-run', 'claude');
     fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const args = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--model', settings().analysisModel, '--system-prompt-file', promptFile];
-    const { err, stdout } = await deps.runClaudeInput(account(), args, AC.qaInput(transcript, AC.speakersOf(m), qa, question, m.detectedLang || readJson(path.join(dir, 'analysis.json'))?.language), { cwd, timeout: 300000 });
+    const { err, stdout } = await deps.runClaudeInput(account(), args, AC.qaInput(transcript, AC.speakersOf(m), qa, question, m.detectedLang || readJson(path.join(dir, 'analysis.json'))?.language, screen), { cwd, timeout: 300000 });
     if (err?.code === 127) return { ok: false, error: 'no-claude' };
     if (err?.code === 'ETIMEDOUT') return { ok: false, error: 'timeout' };
     const a = AC.parseAnswer(stdout);

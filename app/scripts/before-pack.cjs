@@ -5,6 +5,7 @@
 const path = require('node:path');
 const NP = require('./node-pty-patch.cjs');
 const { buildRdInput } = require('./rd-input-build.cjs');
+const { buildOcr } = require('./ocr-build.cjs');
 
 /** electron-builder's Arch enum (builder-util): ia32 = 0, x64 = 1, armv7l = 2, arm64 = 3, universal = 4 */
 const ARCH = ['ia32', 'x64', 'armv7l', 'arm64', 'universal'];
@@ -32,7 +33,7 @@ function ensureSherpa({ appDir, platform, arch }) {
 }
 
 /** @param {{ electronPlatformName: string, arch: number }} context */
-module.exports = async function beforePack(context, { appDir = path.join(__dirname, '..'), ensure = NP.ensurePatched, buildRd = buildRdInput, sherpa = ensureSherpa } = {}) {
+module.exports = async function beforePack(context, { appDir = path.join(__dirname, '..'), ensure = NP.ensurePatched, buildRd = buildRdInput, sherpa = ensureSherpa, ocr = buildOcr } = {}) {
   const platform = context.electronPlatformName;
   const arch = ARCH[context.arch];
   // Remote desktop input addon, built for the arch being packed. Skipped (with a warning) when this host cannot build
@@ -45,6 +46,12 @@ module.exports = async function beforePack(context, { appDir = path.join(__dirna
     }
   }
   if (arch && arch !== 'universal') sherpa({ appDir, platform, arch });
+  // Apple Vision OCR helper for the Meetings screen text (universal binary, shipped as Resources/ocr/ao-ocr). A mac
+  // package without it fails the after-pack gate; other platforms skip it.
+  if (platform === 'darwin') {
+    const o = ocr({ appDir, platform });
+    if (o.status === 'skipped') throw new Error(`ao-ocr: ${o.reason}`);
+  }
   if (platform !== 'darwin' && platform !== 'linux') return;
   if (!arch || arch === 'universal') throw new Error(`node-pty patch: cannot pack ${platform} arch ${context.arch}`);
   ensure({ appDir, platform, arch });

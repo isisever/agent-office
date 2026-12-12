@@ -2942,12 +2942,15 @@
       "deleteModelConfirm": "Delete the downloaded speech model?",
       "lang": "Language",
       "prompt": "Default names and terms",
-      "analysis": "Analysis model"
+      "analysis": "Analysis model",
+      "screen": "Capture on-screen text (local OCR, no images kept)",
+      "screenEvery": "Screen capture interval"
     },
     "tab": {
       "summary": "Summary",
       "transcript": "Transcript",
-      "ask": "Ask"
+      "ask": "Ask",
+      "screen": "Screen"
     },
     "summary": "Summary",
     "decisions": "Decisions",
@@ -2971,6 +2974,12 @@
     "askHint": "Ask about this meeting",
     "asking": "Thinking…",
     "askFailed": "The answer failed.",
+    "screen": {
+      "denied": "Screen Recording permission is not granted, so the screen text was not captured. The meeting was recorded normally.",
+      "unavailable": "The screen text helper is not available in this build.",
+      "empty": "No screen text was captured.",
+      "note": "{n} screen snapshots (text only; no images are stored). Used as extra context for the summary and Ask."
+    },
     "rerun": "Re-run",
     "renameSpeakers": "Rename speakers",
     "speakerN": "Speaker {n}",

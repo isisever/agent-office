@@ -171,6 +171,13 @@
     },
     "extraResources": [
       {
+        "from": "native/ocr/build",
+        "to": "ocr",
+        "filter": [
+          "ao-ocr"
+        ]
+      },
+      {
         "from": "../plugin",
         "to": "plugin",
         "filter": [
