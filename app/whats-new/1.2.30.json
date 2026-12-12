@@ -1,0 +1,17 @@
+{
+  "version": "1.2.30",
+  "items": [
+    {
+      "id": "meeting-speaker-tools",
+      "experience": "studio",
+      "title": {
+        "en": "Fix speakers in your meetings",
+        "tr": "Toplantılarda konuşmacıları düzeltin"
+      },
+      "body": {
+        "en": "Remove a speaker, such as an external video, so it is left out of the summary, export, questions and phone. Move a single segment to another speaker, or remove it and restore it later. Merge two speakers, set the speaker count and detect speakers again. A banner tells you when the summary is out of date, with a Re-analyze button. Also fixed: the speaker count you chose was lost before re-detection.",
+        "tr": "Bir konuşmacıyı (ör. harici bir video) kaldırın; özet, dışa aktarma, sorular ve telefondan çıkarılır. Tek bir bölümü başka bir konuşmacıya taşıyın ya da kaldırıp sonra geri alın. İki konuşmacıyı birleştirin, konuşmacı sayısını belirleyip tespiti yeniden çalıştırın. Özet güncel değilse bir uyarı çubuğu ve Yeniden analiz et düğmesi görünür. Ayrıca düzeltildi: seçtiğiniz konuşmacı sayısı yeniden tespitten önce kayboluyordu."
+      }
+    }
+  ]
+}
