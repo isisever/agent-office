@@ -2203,6 +2203,7 @@ body.studio #studio-sidebar .st-folder-missing:hover { text-decoration: underlin
 .mt-who-btn:hover, .mt-who-btn:focus-visible { border-color: var(--accent); outline: none; }
 .mt-who-btn.manual { font-style: italic; }
 .mt-removed { opacity: 0.55; }
+.mt-seg-row.mt-removed, .sb-meetings-panel .mt-seg-row.mt-removed { grid-template-columns: 52px 1fr auto; align-items: start; }
 .mt-spk-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .mt-check-row { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
 .mt-merge { display: inline-flex; align-items: center; gap: 6px; }

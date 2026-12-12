@@ -273,7 +273,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
           oninput: (e) => { find = e.target.value; const pos = e.target.selectionStart; render(); const n = root.querySelector('#mt-find'); n?.focus(); n?.setSelectionRange(pos, pos); } }),
         both ? el('div', { class: 'mt-seg', role: 'group', 'aria-label': t('meetings.channel') }, ...['all', 'mic', 'system'].map(chanButton)) : null),
       removed.length ? el('button', { class: 'mt-link', type: 'button', id: 'mt-show-removed', 'aria-pressed': String(showRemoved), onclick: () => { showRemoved = !showRemoved; render(); } }, showRemoved ? t('meetings.hideRemoved') : t('meetings.showRemoved', { n: removed.length })) : null,
-      el('div', { class: 'mt-segs' }, shown.length ? shown.map((s) => (s.spkManual === -1 ? el('div', { class: `mt-seg-row mt-ch-${s.ch} mt-removed` }, stamp(s.start), el('button', { class: 'mt-pick', type: 'button', onclick: () => edit(() => api.setSegmentSpeaker(detail.meta.id, s.i, null, s.start)) }, t('meetings.segRestore')), el('span', { class: 'mt-text' }, s.text))
+      el('div', { class: 'mt-segs' }, shown.length ? shown.map((s) => (s.spkManual === -1 ? el('div', { class: `mt-seg-row mt-ch-${s.ch} mt-removed` }, stamp(s.start), el('span', { class: 'mt-text' }, s.text), el('button', { class: 'mt-pick', type: 'button', onclick: () => edit(() => api.setSegmentSpeaker(detail.meta.id, s.i, null, s.start)) }, t('meetings.segRestore')))
         : el('div', { class: `mt-seg-row mt-ch-${s.ch}` }, stamp(s.start), segWho(s), el('span', { class: 'mt-text' }, s.text), segPick === s.i ? segPicker(s) : null)))
         : el('div', { class: 'mt-empty' }, t('meetings.noTranscript'))));
   }

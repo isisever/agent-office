@@ -70,12 +70,11 @@ function create(deps) {
       log(id, 'diarizing');
       const turns = await deps.diarize.run(dir, { numSpeakers: meta.speakerCount, onProgress: (p) => { try { patch(id, { progress: Math.max(0, Math.min(1, p.total ? p.got / p.total : 0)) }); } catch { /* meeting removed */ } } });
       if (!turns) { log(id, 'diarizing skipped: no audio or models'); return transcript; }
-      if (resetPicks) {
-        for (const s of transcript.segments || []) if (s?.spkManual > 0) delete s.spkManual;
-        patch(id, { excludedSpeakers: [], analysisStale: true });
-      }
-      const next = DZ.assignSpeakers(transcript, turns);
+      // work on a copy: if the write fails, the caller keeps the untouched transcript
+      const base = resetPicks ? { ...transcript, segments: (transcript.segments || []).map((s) => { if (!(s?.spkManual > 0)) return s; const { spkManual, ...rest } = s; return rest; }) } : transcript;
+      const next = DZ.assignSpeakers(base, turns);
       writeFile0600(path.join(dir, 'transcript.json'), JSON.stringify(next));
+      if (resetPicks) patch(id, { excludedSpeakers: [], analysisStale: true, qaCutoff: Date.now() });
       return next;
     } catch (err) {
       log(id, `diarizing skipped: ${String(err?.message || err).slice(0, 200)}`);
@@ -99,6 +98,7 @@ function create(deps) {
         transcript = readTranscript(dir);
         if (!transcript) throw Object.assign(new Error('no transcript'), { reason: 'stt-failed' });
         fresh = true;
+        patch(id, { excludedSpeakers: [] });   // the old exclusions belong to the old transcript; cleared only once a new one exists
       }
       meta = store.get(id) || meta;
       if (fresh || job.from === 'diarize') { transcript = await diarizeStep(id, meta, dir, transcript, job.from === 'diarize' && job.resetPicks === true); meta = store.get(id) || meta; }

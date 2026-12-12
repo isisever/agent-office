@@ -183,7 +183,7 @@ function register(deps) {
     if (res) return res;
     if (!Array.isArray(list)) return { ok: false, error: 'invalid' };
     const excludedSpeakers = [...new Set(list.filter(validSpk))].sort((a, b) => a - b);
-    store.update(id, { excludedSpeakers, analysisStale: true });
+    store.update(id, { excludedSpeakers, analysisStale: true, qaCutoff: Date.now() });
     return { ok: true, excludedSpeakers };
   });
   /** spk: 1..N = assign to that speaker, -1 = leave this segment out, null = back to the diarized speaker. */
@@ -193,10 +193,10 @@ function register(deps) {
     const tr = readJson(transcriptFile(id));
     const seg = tr?.segments?.[index];
     if (seg && seg.start !== start) return { ok: false, error: 'mismatch' };   // the transcript changed under the view
-    if (!seg || !Number.isInteger(index) || !(spk === null || spk === -1 || validSpk(spk))) return { ok: false, error: 'invalid' };
+    if (!seg || seg.ch !== 'system' || !Number.isInteger(index) || !(spk === null || spk === -1 || validSpk(spk))) return { ok: false, error: 'invalid' };
     if (spk === null) delete seg.spkManual; else seg.spkManual = spk;
     saveTranscript(id, tr);
-    store.update(id, { analysisStale: true });
+    store.update(id, { analysisStale: true, qaCutoff: Date.now() });
     return { ok: true };
   });
   /** Bulk: every system segment currently counted as speaker `from` goes to speaker `to` (stored per segment as spkManual). */
@@ -209,7 +209,7 @@ function register(deps) {
     for (const s of tr.segments) if (s?.ch === 'system' && AC.effSpk(s) === from && s.spkManual !== -1) { s.spkManual = to; changed++; }
     if (changed) saveTranscript(id, tr);
     // the merged speaker no longer exists on its own: drop it from the excluded set so the segments follow `to`
-    store.update(id, { excludedSpeakers: (m.excludedSpeakers || []).filter((n) => n !== from), analysisStale: true });
+    store.update(id, { excludedSpeakers: (m.excludedSpeakers || []).filter((n) => n !== from), analysisStale: true, qaCutoff: Date.now() });
     return { ok: true, changed };
   });
   /** `speakerCount` blank/0 = auto. Re-runs diarization and the analysis of an already transcribed meeting. */
@@ -255,7 +255,7 @@ function register(deps) {
     if (!transcript) return { ok: false, error: 'no-transcript' };
     const input = AC.analysisInput(transcript, AC.speakersOf(m));
     if (!input.ok) return { ok: false, error: input.error };
-    const qa = m.analysisStale ? [] : readQa(dir);   // earlier answers may quote speakers that were since removed
+    const qa = m.analysisStale ? [] : readQa(dir).filter((e) => !(m.qaCutoff > 0) || e.at >= m.qaCutoff);   // earlier answers may quote speakers that were since removed
     const promptFile = path.join(dir, 'qa-system.md');
     fs.writeFileSync(promptFile, AC.QA_SYSTEM, { mode: 0o600 });
     const cwd = path.join(userData, 'meetings-run', 'claude');
@@ -304,7 +304,7 @@ function register(deps) {
     if (busyMeeting(m)) return { ok: false, error: 'busy' };
     // a new transcript has new segments: speaker corrections made on the old one do not apply (the analysis re-run clears the stale flag)
     const ok = pipeline.enqueue(id, { from });
-    if (ok && from === 'transcribe') store.update(id, { excludedSpeakers: [], analysisStale: true });
+    if (ok && from === 'transcribe') store.update(id, { analysisStale: true, qaCutoff: Date.now() });
     return ok ? { ok } : { ok, error: 'busy' };
   };
   handle('meetings:reanalyze', rerun('analyze'));
