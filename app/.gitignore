@@ -5,3 +5,4 @@ release/
 release-signed/
 signed-build.log
 vendor/
+native/ocr/build/

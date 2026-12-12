@@ -35,10 +35,12 @@ function lockSession(ses, { desktopCapturer }) {
 
 /**
  * @param {{ BrowserWindow: any, session: any, desktopCapturer: any, systemPreferences?: any, store: any,
- *           send?: (channel: string, payload: any) => void, pagePath?: string, preloadPath?: string, now?: () => number }} deps
+ *           send?: (channel: string, payload: any) => void, pagePath?: string, preloadPath?: string, now?: () => number,
+ *           platform?: string, ocrBinary?: string | null, ocr?: (file: string) => Promise<string>, capture?: () => Promise<any> }} deps
  */
 function createCaptureHost(deps) {
   const { BrowserWindow, session, desktopCapturer, systemPreferences, store } = deps;
+  const SO = require('./screen-ocr.js');
   const send = deps.send || (() => {});
   const now = deps.now || Date.now;
   const rendererDir = path.join(__dirname, '..', '..', 'renderer');
@@ -47,7 +49,7 @@ function createCaptureHost(deps) {
 
   /** @type {null | { id: string, win: any, writers: Record<string, any>, started: boolean, startedAt: number, paused: boolean,
    *   pauseAt: number, pauses: [number, number][], pausedMs: number, system: string, levels: { mic: number, system: number },
-   *   systemMax: number, timer: any, failed: boolean }} */
+   *   systemMax: number, timer: any, failed: boolean, screen?: any }} */
   let rec = null;
   let starting = false;
   let watching = false;
@@ -59,8 +61,8 @@ function createCaptureHost(deps) {
 
   function state() {
     return rec
-      ? { recording: true, id: rec.id, elapsedMs: elapsedMs(), paused: rec.paused, system: rec.system, channels: activeChannels() }
-      : { recording: false, id: null, elapsedMs: 0, paused: false, system: 'off', channels: [] };
+      ? { recording: true, id: rec.id, elapsedMs: elapsedMs(), paused: rec.paused, system: rec.system, channels: activeChannels(), screen: !!rec.screen }
+      : { recording: false, id: null, elapsedMs: 0, paused: false, system: 'off', channels: [], screen: false };
   }
   const emit = () => {
     const s = state();
@@ -84,11 +86,49 @@ function createCaptureHost(deps) {
   const destroyWindow = (/** @type {any} */ win) => { try { if (win && !win.isDestroyed()) win.destroy(); } catch { /* gone already */ } };
 
   /** Abort a meeting that cannot continue: close writers, keep what was written, mark failed. */
+  /**
+   * Starts the screen-text loop for this recording (macOS, enabled in settings). Never blocks or fails the recording:
+   * without Screen Recording permission or the OCR helper the meeting records audio only and meta.screenText says why.
+   */
+  function startScreenText(/** @type {any} */ r, /** @type {string} */ dir, /** @type {any} */ opt) {
+    if (!opt || !opt.enabled || (deps.platform || process.platform) !== 'darwin') return;
+    // the setting may have been switched off while start() was awaiting the mic/capture setup
+    if (typeof opt.stillEnabled === 'function' && !opt.stillEnabled()) { store.update(r.id, { screenText: 'off' }); return; }
+    try {
+      const status = systemPreferences && systemPreferences.getMediaAccessStatus ? systemPreferences.getMediaAccessStatus('screen') : 'granted';
+      if (status !== 'granted') { store.update(r.id, { screenText: 'denied' }); return; }
+      const bin = deps.ocrBinary === undefined ? SO.helperPath() : deps.ocrBinary;
+      if (!bin && !deps.ocr) { store.update(r.id, { screenText: 'unavailable' }); return; }
+      r.screen = SO.createRecorder({
+        dir, intervalSec: opt.intervalSec, elapsedMs, isPaused: () => !!r.paused,
+        capture: deps.capture || SO.electronCapture(desktopCapturer), ocr: deps.ocr || SO.helperOcr(bin),
+      });
+      r.screen.start();
+      r.screenOpt = opt;
+      store.update(r.id, { screenText: 'on' });
+    } catch { /* screen text is optional */ }
+  }
+
+  /** Stops the screen-text loop of the current recording at once (the recorder bar switch, or the setting turned off). */
+  function stopScreen(/** @type {any} */ r) {
+    if (!r || !r.screen) return false;
+    r.screen.stop();
+    r.screen = null;
+    SO.killHelpers();
+    store.update(r.id, { screenText: 'off' });
+    return true;
+  }
+  /** Called on app quit: no loop and no helper process may outlive the app. */
+  function shutdownScreen() { if (rec && rec.screen) { rec.screen.stop(); rec.screen = null; } SO.killHelpers(); }
+  /** Applies a settings change while recording: turning screen text off stops capture now. */
+  function screenOff() { const done = stopScreen(rec); if (done) emit(); return { ok: done }; }
+
   function fail(/** @type {string} */ error) {
     const r = rec;
     if (!r || r.failed) return;
     r.failed = true;
     clearInterval(r.timer);
+    stopScreen(r);
     for (const w of Object.values(r.writers)) { try { w.finalize(); } catch { /* ignore */ } }
     destroyWindow(r.win);
     store.update(r.id, { state: 'failed', error, endedAt: now(), durationMs: elapsedMs() });
@@ -96,7 +136,7 @@ function createCaptureHost(deps) {
     emit();
   }
 
-  /** @param {{ title?: string, prompt?: string, lang?: string }} [opts] */
+  /** @param {{ title?: string, prompt?: string, lang?: string, screen?: { enabled?: boolean, intervalSec?: number, stillEnabled?: () => boolean } }} [opts] */
   async function start(opts = {}) {
     if (isBusy()) return { ok: false, error: 'busy' };
     starting = true;
@@ -140,6 +180,7 @@ function createCaptureHost(deps) {
       }, 1000);
       if (r.timer.unref) r.timer.unref();
       if (r.system === 'denied') store.update(meta.id, { channels: ['mic'] });
+      startScreenText(r, dir, opts.screen);
       emit();
       return { ok: true, id: meta.id };
     } finally { starting = false; }
@@ -152,6 +193,7 @@ function createCaptureHost(deps) {
     const endedAt = now();
     const durationMs = elapsedMs();
     clearInterval(r.timer);
+    if (r.screen) { r.screen.stop(); r.screen = null; SO.killHelpers(); }
     try { await r.win.webContents.executeJavaScript('window.meetStop()', true); } catch { /* the page is gone: keep what we have */ }
     // equal lengths, so the two files stay aligned for the transcript merge
     const micMs = r.writers.mic.durationMs;
@@ -226,7 +268,7 @@ function createCaptureHost(deps) {
   const captureWebContents = () => (rec && rec.win ? rec.win.webContents : null);
   const watchLevels = (/** @type {boolean} */ on) => { watching = !!on; };
 
-  return { start, stop, pause, resume, state, onState, isBusy, watchLevels, captureWebContents, onPcm, onStartOffset, onLevel, onStatus };
+  return { screenOff, shutdownScreen, start, stop, pause, resume, state, onState, isBusy, watchLevels, captureWebContents, onPcm, onStartOffset, onLevel, onStatus };
 }
 
 module.exports = { createCaptureHost, lockSession, isCapturePage, PARTITION };

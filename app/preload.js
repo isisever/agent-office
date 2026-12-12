@@ -244,6 +244,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
     get: (id) => ipcRenderer.invoke('meetings:get', id),                     // { meta, transcript, analysis, qa } | null
     start: (opts) => ipcRenderer.invoke('meetings:start', opts),             // { title, prompt } → { ok, id } | { ok: false, error: 'busy' | 'mic-denied' | 'no-capture' }
     stop: () => ipcRenderer.invoke('meetings:stop'),
+    screenOff: () => ipcRenderer.invoke('meetings:screenOff'),
     pause: () => ipcRenderer.invoke('meetings:pause'),
     resume: () => ipcRenderer.invoke('meetings:resume'),
     rename: (id, title) => ipcRenderer.invoke('meetings:rename', id, title),

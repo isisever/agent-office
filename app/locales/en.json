@@ -2891,6 +2891,8 @@
     "speaker": "Speaker",
     "rec": "REC",
     "recTitle": "Recording: open Meetings",
+    "screenOn": "Screen text on: the screen is being read locally for the summary (text only, no images).",
+    "screenTurnOff": "Turn off",
     "warnMicOnly": "Recording the microphone only: the computer's audio could not start.",
     "warnDenied": "No sound from Others: check the System Audio permission.",
     "warnSilent": "No sound from Others: check the System Audio permission.",
@@ -2942,12 +2944,15 @@
       "deleteModelConfirm": "Delete the downloaded speech model?",
       "lang": "Language",
       "prompt": "Default names and terms",
-      "analysis": "Analysis model"
+      "analysis": "Analysis model",
+      "screen": "Capture on-screen text (local OCR, no images kept)",
+      "screenEvery": "Screen capture interval"
     },
     "tab": {
       "summary": "Summary",
       "transcript": "Transcript",
-      "ask": "Ask"
+      "ask": "Ask",
+      "screen": "Screen"
     },
     "summary": "Summary",
     "decisions": "Decisions",
@@ -2971,6 +2976,12 @@
     "askHint": "Ask about this meeting",
     "asking": "Thinking…",
     "askFailed": "The answer failed.",
+    "screen": {
+      "denied": "Screen Recording permission is not granted, so the screen text was not captured. The meeting was recorded normally. After granting it in System Settings, restart Agent Office.",
+      "unavailable": "The screen text helper is not available in this build.",
+      "empty": "No screen text was captured.",
+      "note": "{n} screen snapshots (text only; no images are stored). Used as extra context for the summary and Ask."
+    },
     "rerun": "Re-run",
     "renameSpeakers": "Rename speakers",
     "speakerN": "Speaker {n}",

@@ -109,17 +109,19 @@ test('Linux: a failed rebuild leaves the existing build/ in place (no prebuilds 
 
 test('beforePack: the packed arch is ensured, strictly; Windows and unknown arches', async () => {
   const buildRd = () => ({ status: 'skipped', reason: 'test' });
+  const ocr = () => ({ status: 'built' });
   const { appDir, pty } = fakeApp();
   const seen = [];
   const ensure = (o) => { seen.push(`${o.platform}-${o.arch}`); NP.ensurePatched({ ...o, exec: fakeRebuild(pty), archsOf: machoOf, log: () => {} }); };
-  await beforePack({ electronPlatformName: 'darwin', arch: 1 }, { appDir, ensure, buildRd });
-  await beforePack({ electronPlatformName: 'darwin', arch: 3 }, { appDir, ensure, buildRd });
-  await beforePack({ electronPlatformName: 'win32', arch: 1 }, { appDir, ensure, buildRd });
+  await beforePack({ electronPlatformName: 'darwin', arch: 1 }, { appDir, ensure, buildRd, ocr });
+  await beforePack({ electronPlatformName: 'darwin', arch: 3 }, { appDir, ensure, buildRd, ocr });
+  await beforePack({ electronPlatformName: 'win32', arch: 1 }, { appDir, ensure, buildRd, ocr });
   assert.deepEqual(seen, ['darwin-x64', 'darwin-arm64']);
-  await assert.rejects(beforePack({ electronPlatformName: 'darwin', arch: 4 }, { appDir, ensure, buildRd }), /cannot pack/);
+  await assert.rejects(beforePack({ electronPlatformName: 'darwin', arch: 4 }, { appDir, ensure, buildRd, ocr }), /cannot pack/);
+  await assert.rejects(beforePack({ electronPlatformName: 'darwin', arch: 3 }, { appDir, ensure, buildRd, ocr: () => ({ status: 'skipped', reason: 'no swiftc' }) }), /ao-ocr/);
   // an ensure that leaves the module unpatched fails the package build
   fs.writeFileSync(path.join(pty, 'prebuilds', 'darwin-x64', 'pty.node'), 'upstream x64');
-  await assert.rejects(beforePack({ electronPlatformName: 'darwin', arch: 1 }, { appDir, ensure: () => {}, buildRd }), /not built with/);
+  await assert.rejects(beforePack({ electronPlatformName: 'darwin', arch: 1 }, { appDir, ensure: () => {}, buildRd, ocr }), /not built with/);
 });
 
 test('package.json: beforePack is wired and the marker is not packaged', () => {

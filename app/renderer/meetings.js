@@ -116,6 +116,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
           el('span', { class: 'mt-spacer' }),
           el('button', { class: 'mt-btn', type: 'button', onclick: () => tick(() => (rec.paused ? api.resume() : api.pause())) }, rec.paused ? t('meetings.resume') : t('meetings.pause')),
           el('button', { class: 'mt-btn mt-stop', type: 'button', onclick: () => tick(() => api.stop()) }, t('meetings.stop'))),
+        rec.screen ? el('div', { class: 'mt-screen-on' }, el('span', {}, t('meetings.screenOn')), el('button', { class: 'mt-btn mt-quiet', type: 'button', onclick: () => tick(() => api.screenOff?.()) }, t('meetings.screenTurnOff'))) : null,
         el('div', { class: 'mt-meters' }, levelBar(t('meetings.me'), level.mic, false), levelBar(t('meetings.others'), level.system, rec.system === 'off')),
         sysWarn ? el('div', { class: 'mt-warn' }, warnText) : null);
     }
@@ -185,7 +186,10 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
       models?.models?.[modelId()]?.present ? el('button', { class: 'mt-btn', type: 'button', onclick: () => { if (confirm(t('meetings.set.deleteModelConfirm'))) tick(async () => { await api.model.remove(modelId()); await refresh(); }); } }, t('meetings.set.deleteModel')) : null,
       el('label', { class: 'mt-field' }, t('meetings.set.lang'), sel2('lang', ['auto', 'tr', 'en'], (x) => t(`meetings.lang.${x}`))),
       el('label', { class: 'mt-field' }, t('meetings.set.prompt'), el('input', { class: 'mt-input', maxlength: '200', value: s.prompt || '', onchange: (e) => save({ prompt: e.target.value.slice(0, 200) }) })),
-      el('label', { class: 'mt-field' }, t('meetings.set.analysis'), sel2('analysisModel', ['sonnet', 'opus'], (x) => x)));
+      el('label', { class: 'mt-field' }, t('meetings.set.analysis'), sel2('analysisModel', ['sonnet', 'opus'], (x) => x)),
+      /Mac/.test(navigator.platform) ? el('label', { class: 'mt-field' }, el('input', { type: 'checkbox', checked: s.screenText !== false, onchange: (e) => save({ screenText: e.target.checked }) }), ' ', t('meetings.set.screen')) : null,
+      /Mac/.test(navigator.platform) && s.screenText !== false ? el('label', { class: 'mt-field' }, t('meetings.set.screenEvery'),
+        el('select', { class: 'mt-input', onchange: (e) => save({ screenIntervalSec: Number(e.target.value) }) }, ...[10, 20, 30, 60, 120].map((n) => el('option', { value: String(n), selected: (s.screenIntervalSec || 20) === n }, `${n} s`)))) : null);
   }
 
   // ---- detail
@@ -279,6 +283,15 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
         : el('div', { class: `mt-seg-row mt-ch-${s.ch}` }, stamp(s.start), segWho(s), el('span', { class: 'mt-text' }, s.text), segPick === s.i ? segPicker(s) : null)))
         : el('div', { class: 'mt-empty' }, t('meetings.noTranscript'))));
   }
+  function screenTab() {
+    const list = detail.screen || [];
+    const why = detail.meta.screenText;
+    const mm = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    return el('div', { class: 'mt-tabbody' },
+      why === 'denied' ? el('div', { class: 'mt-hint' }, t('meetings.screen.denied')) : why === 'unavailable' ? el('div', { class: 'mt-hint' }, t('meetings.screen.unavailable')) : null,
+      list.length ? el('div', { class: 'mt-hint' }, t('meetings.screen.note', { n: list.length })) : el('div', { class: 'mt-empty' }, t('meetings.screen.empty')),
+      ...list.map((e) => el('details', { class: 'mt-screen-item' }, el('summary', {}, `${mm(e.t)}  ${String(e.text).split('\n')[0].slice(0, 90)}`), el('pre', { class: 'mt-screen-text' }, e.text))));
+  }
   function askTab() {
     const input = el('input', { class: 'mt-input mt-grow', id: 'mt-ask', placeholder: t('meetings.askHint'), 'aria-label': t('meetings.askHint') });
     const go = () => tick(async () => {
@@ -360,8 +373,8 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
       m.analysisStale && m.state === 'ready' ? el('div', { class: 'mt-warn', id: 'mt-stale' }, t('meetings.stale'), ' ', el('button', { class: 'mt-btn', id: 'mt-reanalyze', type: 'button', onclick: () => edit(() => api.reanalyze(m.id)) }, t('meetings.reanalyzeNow'))) : null,
       note ? el('div', { class: 'mt-warn' }, note) : null,
       spkOpen ? speakersPanel() : null,
-      el('div', { class: 'mt-tabs', role: 'tablist' }, ...['summary', 'transcript', 'ask'].map((k) => el('button', { class: `mt-tab${tab === k ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; render(); } }, t(`meetings.tab.${k}`)))),
-      tab === 'summary' ? summaryTab() : tab === 'transcript' ? transcriptTab() : askTab(),
+      el('div', { class: 'mt-tabs', role: 'tablist' }, ...['summary', 'transcript', 'ask', ...((detail.screen?.length || ['denied', 'unavailable'].includes(detail.meta.screenText)) ? ['screen'] : [])].map((k) => el('button', { class: `mt-tab${tab === k ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; render(); } }, t(`meetings.tab.${k}`)))),
+      tab === 'summary' ? summaryTab() : tab === 'transcript' ? transcriptTab() : tab === 'screen' ? screenTab() : askTab(),
     ];
   }
 
@@ -374,7 +387,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   // live updates: the list row, the recording state and (only while this view is visible) the level meters
   const off = [];
   off.push(api.onChange?.(() => tick(async () => { await loadList(); if (sel) await loadDetail(); render(); })));
-  off.push(api.onState?.((s) => { const was = rec.recording; rec = s || { recording: false }; if (rec.recording !== was) { level = { mic: -90, system: -90 }; tick(() => api.watchLevels?.(rec.recording)); render(); } else if (rec.recording) { const n = root.querySelector('#mt-timer'); if (n) n.textContent = timer(rec.elapsedMs); else render(); } }));
+  off.push(api.onState?.((s) => { const was = rec.recording; const wasScreen = !!rec.screen; rec = s || { recording: false }; if (rec.recording && rec.recording === was && !!rec.screen !== wasScreen) render(); else if (rec.recording !== was) { level = { mic: -90, system: -90 }; tick(() => api.watchLevels?.(rec.recording)); render(); } else if (rec.recording) { const n = root.querySelector('#mt-timer'); if (n) n.textContent = timer(rec.elapsedMs); else render(); } }));
   off.push(api.onLevel?.((l) => { level = l || level; root.querySelectorAll('.mt-meter-fill').forEach((n, i) => { if (i < 2 && rec.recording) n.style.width = `${Math.round(meterFill(i ? level.system : level.mic) * 100)}%`; }); }));
   timers.push(setInterval(() => { if (list.some((m) => ACTIVE.has(m.state) && m.state !== 'recording') && !sel) tick(async () => { await loadModels(); }); }, 5000));
   tick(refresh);
