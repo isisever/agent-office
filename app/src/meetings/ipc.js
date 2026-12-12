@@ -170,12 +170,50 @@ function register(deps) {
     store.update(id, { speakerNames });
     return { ok: true, speakerNames };
   });
+  // ---- speaker corrections: every edit marks the summary stale (meta.analysisStale) so the UI offers "Re-analyze"
+  const transcriptFile = (id) => path.join(store.dirOf(id), 'transcript.json');
+  const saveTranscript = (id, tr) => { const f = transcriptFile(id); const tmp = `${f}.${process.pid}.tmp`; fs.writeFileSync(tmp, JSON.stringify(tr), { mode: 0o600 }); fs.renameSync(tmp, f); };
+  const validSpk = (n) => Number.isInteger(n) && n >= 1 && n <= DZ.MAX_SPEAKERS;
+  const editable = (id) => { const m = meta(id); return m && !busyMeeting(m) ? m : null; };
+
+  /** Hide/show whole diarized speakers. Reversible: the transcript is never changed. `list` = the full excluded set. */
+  handle('meetings:setExcludedSpeakers', (id, list) => {
+    const m = editable(id);
+    if (!m || !Array.isArray(list)) return { ok: false, error: m ? 'invalid' : 'unavailable' };
+    const excludedSpeakers = [...new Set(list.filter(validSpk))].sort((a, b) => a - b);
+    store.update(id, { excludedSpeakers, analysisStale: true });
+    return { ok: true, excludedSpeakers };
+  });
+  /** spk: 1..N = assign to that speaker, -1 = leave this segment out, null = back to the diarized speaker. */
+  handle('meetings:setSegmentSpeaker', (id, index, spk) => {
+    const m = editable(id);
+    const tr = m && readJson(transcriptFile(id));
+    const seg = tr?.segments?.[index];
+    if (!seg || !Number.isInteger(index) || !(spk === null || spk === -1 || validSpk(spk))) return { ok: false, error: 'invalid' };
+    if (spk === null) delete seg.spkManual; else seg.spkManual = spk;
+    saveTranscript(id, tr);
+    store.update(id, { analysisStale: true });
+    return { ok: true };
+  });
+  /** Bulk: every system segment currently counted as speaker `from` goes to speaker `to` (stored per segment as spkManual). */
+  handle('meetings:mergeSpeakers', (id, from, to) => {
+    const m = editable(id);
+    const tr = m && readJson(transcriptFile(id));
+    if (!tr || !validSpk(from) || !validSpk(to) || from === to || !Array.isArray(tr.segments)) return { ok: false, error: 'invalid' };
+    let changed = 0;
+    for (const s of tr.segments) if (s?.ch === 'system' && AC.effSpk(s) === from && s.spkManual !== -1) { s.spkManual = to; changed++; }
+    if (changed) saveTranscript(id, tr);
+    // the merged speaker no longer exists on its own: drop it from the excluded set so the segments follow `to`
+    store.update(id, { excludedSpeakers: (m.excludedSpeakers || []).filter((n) => n !== from), analysisStale: true });
+    return { ok: true, changed };
+  });
   /** `speakerCount` blank/0 = auto. Re-runs diarization and the analysis of an already transcribed meeting. */
   handle('meetings:rediarize', (id, count) => {
     const m = meta(id);
     if (!m) return { ok: false, error: 'unknown' };
     if (busyMeeting(m)) return { ok: false, error: 'busy' };
-    store.update(id, { speakerCount: DZ.cleanCount(count) ?? undefined });
+    // speaker ids are renumbered by a new clustering, so the excluded set (not the per-segment spkManual) is reset
+    store.update(id, { speakerCount: DZ.cleanCount(count) ?? undefined, excludedSpeakers: [] });
     return { ok: pipeline.enqueue(id, { from: 'diarize' }) };
   });
   handle('meetings:remove', (id) => {

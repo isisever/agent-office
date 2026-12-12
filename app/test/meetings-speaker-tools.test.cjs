@@ -1,0 +1,107 @@
+// Meetings speaker corrections: exclude a speaker, reassign a segment, merge speakers, re-diarize count, stale flag.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const IPC = require('../src/meetings/ipc.js');
+const AC = require('../src/meetings/analysis-core.js');
+const DZ = require('../src/meetings/diarize.js');
+const { fakeStore } = require('./meetings-fakes.cjs');
+
+const ID = 'm-20261211-100000-ab12';
+const segs = () => [
+  { id: 1, ch: 'mic', start: 1, end: 3, text: 'Hello team.' },
+  { id: 2, ch: 'system', start: 5, end: 8, text: 'Video narrator talking.', spk: 1 },
+  { id: 3, ch: 'system', start: 10, end: 12, text: 'Real person A.', spk: 2 },
+  { id: 4, ch: 'system', start: 14, end: 16, text: 'Real person B.', spk: 3 },
+];
+
+function setup() {
+  const store = fakeStore();
+  const handlers = {};
+  const main = { id: 'main' };
+  const deps = {
+    app: { getPath: () => store.root }, ipcMain: { handle: (c, f) => { handlers[c] = f; } },
+    send() {}, fromWin: (e) => e === main, getState: () => ({ meetings: {} }), commit() {},
+    runClaudeInput: async () => ({ err: null, stdout: '' }), A: { accountOf: () => ({}) }, OS: { jsonSchemaArgs: () => [] },
+    hqDispatch: async () => ({}), store, stt: { transcribe: async () => {} }, captureHost: null, protocol: null,
+  };
+  IPC.register(deps);
+  store.add({ id: ID, state: 'ready', title: 'Weekly', createdAt: Date.UTC(2026, 11, 11) });
+  const file = path.join(store.dirOf(ID), 'transcript.json');
+  fs.writeFileSync(file, JSON.stringify({ lang: 'en', segments: segs() }));
+  return { store, file, read: () => JSON.parse(fs.readFileSync(file, 'utf8')), call: (c, ...a) => handlers[c](main, ...a) };
+}
+
+test('excluded speakers are left out of the analysis input, the prompt, Q&A and the export', () => {
+  const transcript = { segments: segs() };
+  const meta = { excludedSpeakers: [1] };
+  const text = AC.transcriptText(transcript, AC.speakersOf(meta));
+  assert.ok(!/Video narrator/.test(text));
+  assert.match(text, /Real person A/);
+  const prompt = AC.systemPrompt({ lang: 'en', speakers: AC.speakersOf(meta), transcript });
+  assert.ok(!/"Speaker 1"/.test(prompt));
+  assert.match(prompt, /"Speaker 2"/);
+  assert.ok(!/Video narrator/.test(AC.exportMarkdown({ meta, analysis: null, transcript })));
+  assert.ok(!/Video narrator/.test(AC.qaInput(transcript, AC.speakersOf(meta), [], 'q', 'en')));
+});
+
+test('spkManual wins over spk and -1 removes only that segment', () => {
+  const transcript = { segments: segs() };
+  transcript.segments[2].spkManual = 3;
+  transcript.segments[3].spkManual = -1;
+  const text = AC.transcriptText(transcript, AC.speakersOf({}));
+  assert.match(text, /Speaker 3: Real person A/);
+  assert.ok(!/Real person B/.test(text));
+  assert.match(text, /Speaker 1: Video narrator/);
+});
+
+test('setExcludedSpeakers stores a clean list, marks the summary stale and is reversible', async () => {
+  const s = setup();
+  assert.deepEqual((await s.call('meetings:setExcludedSpeakers', ID, [3, 1, 1, 'x', 99, -2])).excludedSpeakers, [1, 3]);
+  assert.equal(s.store.get(ID).analysisStale, true);
+  await s.call('meetings:setExcludedSpeakers', ID, []);
+  assert.deepEqual(s.store.get(ID).excludedSpeakers, []);
+  assert.equal(s.read().segments.length, 4, 'transcript data is never deleted');
+  assert.equal((await s.call('meetings:setExcludedSpeakers', ID, 'bad')).ok, false);
+});
+
+test('setSegmentSpeaker validates, persists spkManual and can reset it', async () => {
+  const s = setup();
+  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 2, 3)).ok, true);
+  assert.equal(s.read().segments[2].spkManual, 3);
+  assert.equal(s.read().segments[2].spk, 2, 'the diarized spk is kept');
+  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 3, -1)).ok, true);
+  assert.equal(s.read().segments[3].spkManual, -1);
+  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 2, null)).ok, true);
+  assert.equal('spkManual' in s.read().segments[2], false);
+  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 99, 1)).ok, false);
+  assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 2, 0)).ok, false);
+  assert.equal(s.store.get(ID).analysisStale, true);
+});
+
+test('mergeSpeakers moves every segment of X to Y and survives a re-diarize', async () => {
+  const s = setup();
+  assert.deepEqual(await s.call('meetings:mergeSpeakers', ID, 3, 2), { ok: true, changed: 1 });
+  assert.equal(AC.effSpk(s.read().segments[3]), 2);
+  assert.equal((await s.call('meetings:mergeSpeakers', ID, 2, 2)).ok, false);
+  const next = DZ.assignSpeakers(s.read(), [{ start: 0, end: 20, spk: 1 }]);
+  assert.equal(next.segments[3].spkManual, 2, 're-diarize keeps manual corrections');
+  assert.equal(next.segments[3].spk, 1);
+});
+
+test('rediarize stores the speaker count (Auto = none) and resets the excluded set', async () => {
+  const s = setup();
+  await s.call('meetings:setExcludedSpeakers', ID, [1]);
+  await s.call('meetings:rediarize', ID, 4);
+  assert.equal(s.store.get(ID).speakerCount, 4);
+  assert.deepEqual(s.store.get(ID).excludedSpeakers, []);
+  assert.equal(DZ.cleanCount(0), null);
+});
+
+test('edits are refused while the meeting is being processed', async () => {
+  const s = setup();
+  s.store.update(ID, { state: 'recording' });
+  assert.equal((await s.call('meetings:setExcludedSpeakers', ID, [1])).ok, false);
+  assert.equal((await s.call('meetings:mergeSpeakers', ID, 3, 2)).ok, false);
+});

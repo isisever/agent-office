@@ -57,7 +57,7 @@ function create(deps) {
     const fresh = store.get(id) || meta;
     writeFile0600(path.join(dir, 'analysis.json'), JSON.stringify({ v: 1, ...analysis }, null, 2));
     writeFile0600(path.join(dir, 'summary.md'), AC.renderSummary(analysis, fresh));
-    patch(id, { state: 'ready', error: undefined, progress: 1, detectedLang: analysis.language || fresh.detectedLang });
+    patch(id, { state: 'ready', error: undefined, progress: 1, analysisStale: false, detectedLang: analysis.language || fresh.detectedLang });
     log(id, 'ready');
   }
 
