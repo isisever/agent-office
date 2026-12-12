@@ -35,7 +35,8 @@ function lockSession(ses, { desktopCapturer }) {
 
 /**
  * @param {{ BrowserWindow: any, session: any, desktopCapturer: any, systemPreferences?: any, store: any,
- *           send?: (channel: string, payload: any) => void, pagePath?: string, preloadPath?: string, now?: () => number }} deps
+ *           send?: (channel: string, payload: any) => void, pagePath?: string, preloadPath?: string, now?: () => number,
+ *           platform?: string, ocrBinary?: string | null, ocr?: (file: string) => Promise<string>, capture?: () => Promise<any> }} deps
  */
 function createCaptureHost(deps) {
   const { BrowserWindow, session, desktopCapturer, systemPreferences, store } = deps;
@@ -48,7 +49,7 @@ function createCaptureHost(deps) {
 
   /** @type {null | { id: string, win: any, writers: Record<string, any>, started: boolean, startedAt: number, paused: boolean,
    *   pauseAt: number, pauses: [number, number][], pausedMs: number, system: string, levels: { mic: number, system: number },
-   *   systemMax: number, timer: any, failed: boolean }} */
+   *   systemMax: number, timer: any, failed: boolean, screen?: any }} */
   let rec = null;
   let starting = false;
   let watching = false;
@@ -118,7 +119,7 @@ function createCaptureHost(deps) {
     emit();
   }
 
-  /** @param {{ title?: string, prompt?: string, lang?: string }} [opts] */
+  /** @param {{ title?: string, prompt?: string, lang?: string, screen?: { enabled?: boolean, intervalSec?: number } }} [opts] */
   async function start(opts = {}) {
     if (isBusy()) return { ok: false, error: 'busy' };
     starting = true;
