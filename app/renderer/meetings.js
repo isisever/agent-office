@@ -387,7 +387,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   // live updates: the list row, the recording state and (only while this view is visible) the level meters
   const off = [];
   off.push(api.onChange?.(() => tick(async () => { await loadList(); if (sel) await loadDetail(); render(); })));
-  off.push(api.onState?.((s) => { const was = rec.recording; rec = s || { recording: false }; if (rec.recording !== was) { level = { mic: -90, system: -90 }; tick(() => api.watchLevels?.(rec.recording)); render(); } else if (rec.recording) { const n = root.querySelector('#mt-timer'); if (n) n.textContent = timer(rec.elapsedMs); else render(); } }));
+  off.push(api.onState?.((s) => { const was = rec.recording; const wasScreen = !!rec.screen; rec = s || { recording: false }; if (rec.recording && rec.recording === was && !!rec.screen !== wasScreen) render(); else if (rec.recording !== was) { level = { mic: -90, system: -90 }; tick(() => api.watchLevels?.(rec.recording)); render(); } else if (rec.recording) { const n = root.querySelector('#mt-timer'); if (n) n.textContent = timer(rec.elapsedMs); else render(); } }));
   off.push(api.onLevel?.((l) => { level = l || level; root.querySelectorAll('.mt-meter-fill').forEach((n, i) => { if (i < 2 && rec.recording) n.style.width = `${Math.round(meterFill(i ? level.system : level.mic) * 100)}%`; }); }));
   timers.push(setInterval(() => { if (list.some((m) => ACTIVE.has(m.state) && m.state !== 'recording') && !sel) tick(async () => { await loadModels(); }); }, 5000));
   tick(refresh);
