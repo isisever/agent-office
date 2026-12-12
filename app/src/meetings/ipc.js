@@ -217,12 +217,13 @@ function register(deps) {
     const m = meta(id);
     if (!m) return { ok: false, error: 'unknown' };
     if (busyMeeting(m)) return { ok: false, error: 'busy' };
-    // a new clustering renumbers the speakers: speaker-based choices (excluded set, spkManual > 0) no longer point at the same
-    // people and are cleared; removed segments (spkManual -1) are per segment and stay removed
-    const tr = readJson(transcriptFile(id));
-    if (tr?.segments) { for (const s of tr.segments) if (s?.spkManual > 0) delete s.spkManual; saveTranscript(id, tr); }
-    store.update(id, { speakerCount: DZ.cleanCount(count) ?? undefined, excludedSpeakers: [], analysisStale: true });
-    return { ok: pipeline.enqueue(id, { from: 'diarize' }) };
+    // A new clustering renumbers the speakers, so speaker picks and the excluded set are dropped by the pipeline only once
+    // new turns exist (a skipped or failed run keeps them); removed segments (spkManual -1) always stay.
+    const prev = m.speakerCount;
+    store.update(id, { speakerCount: DZ.cleanCount(count) ?? undefined });
+    const ok = pipeline.enqueue(id, { from: 'diarize', resetPicks: true });
+    if (!ok) store.update(id, { speakerCount: prev });
+    return ok ? { ok } : { ok, error: 'busy' };
   });
   handle('meetings:remove', (id) => {
     const m = meta(id);
@@ -302,8 +303,9 @@ function register(deps) {
     if (!m) return { ok: false, error: 'unknown' };
     if (busyMeeting(m)) return { ok: false, error: 'busy' };
     // a new transcript has new segments: speaker corrections made on the old one do not apply (the analysis re-run clears the stale flag)
-    if (from === 'transcribe') store.update(id, { excludedSpeakers: [], analysisStale: true });
-    return { ok: pipeline.enqueue(id, { from }) };
+    const ok = pipeline.enqueue(id, { from });
+    if (ok && from === 'transcribe') store.update(id, { excludedSpeakers: [], analysisStale: true });
+    return ok ? { ok } : { ok, error: 'busy' };
   };
   handle('meetings:reanalyze', rerun('analyze'));
   handle('meetings:retranscribe', rerun('transcribe'));

@@ -16,7 +16,7 @@ const segs = () => [
   { id: 4, ch: 'system', start: 14, end: 16, text: 'Real person B.', spk: 3 },
 ];
 
-function setup() {
+function setup(extra = {}) {
   const store = fakeStore();
   const handlers = {};
   const main = { id: 'main' };
@@ -24,7 +24,7 @@ function setup() {
     app: { getPath: () => store.root }, ipcMain: { handle: (c, f) => { handlers[c] = f; } },
     send() {}, fromWin: (e) => e === main, getState: () => ({ meetings: {} }), commit() {},
     runClaudeInput: async () => ({ err: null, stdout: '' }), A: { accountOf: () => ({}) }, OS: { jsonSchemaArgs: () => [] },
-    hqDispatch: async () => ({}), store, stt: { transcribe: async () => {} }, captureHost: null, protocol: null,
+    hqDispatch: async () => ({}), ...extra, store, stt: { transcribe: async () => {} }, captureHost: null, protocol: null,
   };
   IPC.register(deps);
   store.add({ id: ID, state: 'ready', title: 'Weekly', createdAt: Date.UTC(2026, 11, 11) });
@@ -88,9 +88,10 @@ test('mergeSpeakers moves every segment of X to Y', async () => {
 });
 
 test('rediarize stores the speaker count (Auto = none) and resets the excluded set', async () => {
-  const s = setup();
+  const s = setup({ diarize: { run: async () => [{ start: 0, end: 20, spk: 1 }] } });
   await s.call('meetings:setExcludedSpeakers', ID, [1]);
   await s.call('meetings:rediarize', ID, 4);
+  await settle(s);
   assert.equal(s.store.get(ID).speakerCount, 4);
   assert.deepEqual(s.store.get(ID).excludedSpeakers, []);
   assert.equal(DZ.cleanCount(0), null);
@@ -103,12 +104,15 @@ test('edits are refused while the meeting is being processed', async () => {
   assert.equal((await s.call('meetings:mergeSpeakers', ID, 3, 2)).ok, false);
 });
 
+const settle = async (s) => { for (let i = 0; i < 100 && ['queued', 'diarizing', 'analyzing'].includes(s.store.get(ID).state); i++) await new Promise((r) => setTimeout(r, 20)); };
+
 test('rediarize clears speaker choices (spkManual > 0, excluded) but keeps removed segments', async () => {
-  const s = setup();
+  const s = setup({ diarize: { run: async () => [{ start: 0, end: 20, spk: 1 }] } });
   await s.call('meetings:setSegmentSpeaker', ID, 2, 3, 10);
   await s.call('meetings:setSegmentSpeaker', ID, 3, -1, 14);
   await s.call('meetings:setExcludedSpeakers', ID, [1]);
   await s.call('meetings:rediarize', ID, 2);
+  await settle(s);
   const tr = s.read().segments;
   assert.equal('spkManual' in tr[2], false, 'a speaker pick does not survive renumbering');
   assert.equal(tr[3].spkManual, -1, 'a removed segment stays removed');
@@ -150,4 +154,39 @@ test('edits report busy and reject a segment whose start time does not match', a
   assert.equal((await s.call('meetings:setExcludedSpeakers', ID, [1])).error, 'busy');
   assert.equal((await s.call('meetings:setSegmentSpeaker', ID, 2, 3, 10)).error, 'busy');
   assert.equal((await s.call('meetings:mergeSpeakers', ID, 3, 2)).error, 'busy');
+});
+
+test('rediarize keeps picks when diarization yields nothing, clears them when it succeeds', async () => {
+  const skipped = setup({ diarize: { run: async () => null } });
+  await skipped.call('meetings:setSegmentSpeaker', ID, 2, 3, 10);
+  await skipped.call('meetings:setExcludedSpeakers', ID, [1]);
+  assert.equal((await skipped.call('meetings:rediarize', ID, 2)).ok, true);
+  await settle(skipped);
+  assert.equal(skipped.read().segments[2].spkManual, 3, 'a skipped run keeps manual picks');
+  assert.deepEqual(skipped.store.get(ID).excludedSpeakers, [1]);
+  const done = setup({ diarize: { run: async () => [{ start: 0, end: 20, spk: 1 }] } });
+  await done.call('meetings:setSegmentSpeaker', ID, 2, 3, 10);
+  await done.call('meetings:setExcludedSpeakers', ID, [1]);
+  await done.call('meetings:rediarize', ID, 2);
+  await settle(done);
+  assert.equal('spkManual' in done.read().segments[2], false);
+  assert.deepEqual(done.store.get(ID).excludedSpeakers, []);
+});
+
+test('preload forwards every argument of the speaker-tool methods', async () => {
+  const calls = [];
+  let api;
+  const Module = require('module');
+  const orig = Module._load;
+  Module._load = function (req, ...r) {
+    if (req === 'electron') return { contextBridge: { exposeInMainWorld: (n, o) => { api = o; } }, ipcRenderer: { invoke: (...a) => { calls.push(a); return Promise.resolve({ ok: true }); }, on() {}, removeListener() {}, send() {} }, webUtils: {} };
+    return orig.call(this, req, ...r);
+  };
+  try { delete require.cache[require.resolve('../preload.js')]; require('../preload.js'); } finally { Module._load = orig; }
+  const m = api.meetings;
+  await m.setSegmentSpeaker('id', 2, 3, 10);
+  await m.setExcludedSpeakers('id', [1]);
+  await m.mergeSpeakers('id', 3, 2);
+  await m.rediarize('id', 4);
+  assert.deepEqual(calls, [['meetings:setSegmentSpeaker', 'id', 2, 3, 10], ['meetings:setExcludedSpeakers', 'id', [1]], ['meetings:mergeSpeakers', 'id', 3, 2], ['meetings:rediarize', 'id', 4]]);
 });
