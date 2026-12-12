@@ -2230,3 +2230,4 @@ body.meeting-recording .st-recdot { display: inline-block; animation: mt-pulse 1
 .mt-screen-item { padding: 5px 0; line-height: 1.45; border-bottom: 1px solid var(--border); }
 .mt-screen-item > summary { cursor: pointer; font-variant-numeric: tabular-nums; }
 .mt-screen-text { margin: 6px 0 2px; white-space: pre-wrap; font: inherit; font-size: 12px; color: var(--muted); }
+.mt-screen-on { display: flex; align-items: center; gap: 8px; font-size: 12px; opacity: 0.85; margin-top: 6px; }

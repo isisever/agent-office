@@ -139,6 +139,7 @@ function register(deps) {
     if (m && m.state === 'queued') pipeline.enqueue(id);
     return r ?? { ok: false, error: 'no-capture' };
   });
+  handle('meetings:screenOff', () => captureHost?.screenOff?.() || { ok: false });
   handle('meetings:pause', () => captureHost?.pause());
   handle('meetings:resume', () => captureHost?.resume());
 
@@ -324,6 +325,7 @@ function register(deps) {
   handle('meetings:setSettings', (p) => {
     const next = cleanSettings(p, settings());
     deps.commit({ ...deps.getState(), meetings: next });
+    if (next.screenText === false) captureHost?.screenOff?.();   // honored mid-meeting too
     return next;
   });
 
@@ -333,7 +335,9 @@ function register(deps) {
   /** @type {any} */ (sttIpc).register(deps);
   // only will-quit: before-quit can still be cancelled (away mode), and killing the workers then would lose speakers
   deps.app.on?.('will-quit', DZ.killWorkers);
+  deps.app.on?.('will-quit', () => captureHost?.shutdownScreen?.());   // no OCR loop or ao-ocr child outlives the app
   AU.sweepDecodeDirs();
+  SO.sweepTmp();   // screen frames left behind by a crash
   /** Background, sequential, low priority: compress the WAVs of meetings that were `ready` before compression existed. */
   function startAudioMigration() {
     const t = setTimeout(() => {

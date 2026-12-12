@@ -2863,6 +2863,8 @@
     "speaker": "Konuşmacı",
     "rec": "KAYIT",
     "recTitle": "Kayıt var: Toplantılar'ı aç",
+    "screenOn": "Ekran metni açık: ekran özet için yerelde okunuyor (yalnız metin, görüntü saklanmaz).",
+    "screenTurnOff": "Kapat",
     "warnMicOnly": "Yalnız mikrofon kaydediliyor: bilgisayarın sesi başlatılamadı.",
     "warnDenied": "Diğerlerinden ses yok: Sistem Sesi iznini kontrol edin.",
     "warnSilent": "Diğerlerinden ses yok: Sistem Sesi iznini kontrol edin.",
@@ -2947,7 +2949,7 @@
     "asking": "Düşünüyor…",
     "askFailed": "Cevap alınamadı.",
     "screen": {
-      "denied": "Ekran Kaydı izni verilmediği için ekran metni yakalanmadı. Toplantı normal şekilde kaydedildi.",
+      "denied": "Ekran Kaydı izni verilmediği için ekran metni yakalanmadı. Toplantı normal şekilde kaydedildi. İzni Sistem Ayarları'ndan verdikten sonra Agent Office'i yeniden başlatın.",
       "unavailable": "Ekran metni yardımcısı bu sürümde mevcut değil.",
       "empty": "Ekran metni yakalanmadı.",
       "note": "{n} ekran görüntüsünden metin (yalnızca metin; görüntü saklanmaz). Özet ve Sor için ek bağlam olarak kullanılır."

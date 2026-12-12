@@ -61,8 +61,8 @@ function createCaptureHost(deps) {
 
   function state() {
     return rec
-      ? { recording: true, id: rec.id, elapsedMs: elapsedMs(), paused: rec.paused, system: rec.system, channels: activeChannels() }
-      : { recording: false, id: null, elapsedMs: 0, paused: false, system: 'off', channels: [] };
+      ? { recording: true, id: rec.id, elapsedMs: elapsedMs(), paused: rec.paused, system: rec.system, channels: activeChannels(), screen: !!rec.screen }
+      : { recording: false, id: null, elapsedMs: 0, paused: false, system: 'off', channels: [], screen: false };
   }
   const emit = () => {
     const s = state();
@@ -102,16 +102,31 @@ function createCaptureHost(deps) {
         capture: deps.capture || SO.electronCapture(desktopCapturer), ocr: deps.ocr || SO.helperOcr(bin),
       });
       r.screen.start();
+      r.screenOpt = opt;
       store.update(r.id, { screenText: 'on' });
     } catch { /* screen text is optional */ }
   }
+
+  /** Stops the screen-text loop of the current recording at once (the recorder bar switch, or the setting turned off). */
+  function stopScreen(/** @type {any} */ r) {
+    if (!r || !r.screen) return false;
+    r.screen.stop();
+    r.screen = null;
+    SO.killHelpers();
+    store.update(r.id, { screenText: 'off' });
+    return true;
+  }
+  /** Called on app quit: no loop and no helper process may outlive the app. */
+  function shutdownScreen() { if (rec && rec.screen) { rec.screen.stop(); rec.screen = null; } SO.killHelpers(); }
+  /** Applies a settings change while recording: turning screen text off stops capture now. */
+  function screenOff() { const done = stopScreen(rec); if (done) emit(); return { ok: done }; }
 
   function fail(/** @type {string} */ error) {
     const r = rec;
     if (!r || r.failed) return;
     r.failed = true;
     clearInterval(r.timer);
-    if (r.screen) r.screen.stop();
+    stopScreen(r);
     for (const w of Object.values(r.writers)) { try { w.finalize(); } catch { /* ignore */ } }
     destroyWindow(r.win);
     store.update(r.id, { state: 'failed', error, endedAt: now(), durationMs: elapsedMs() });
@@ -176,7 +191,7 @@ function createCaptureHost(deps) {
     const endedAt = now();
     const durationMs = elapsedMs();
     clearInterval(r.timer);
-    if (r.screen) r.screen.stop();
+    if (r.screen) { r.screen.stop(); r.screen = null; SO.killHelpers(); }
     try { await r.win.webContents.executeJavaScript('window.meetStop()', true); } catch { /* the page is gone: keep what we have */ }
     // equal lengths, so the two files stay aligned for the transcript merge
     const micMs = r.writers.mic.durationMs;
@@ -251,7 +266,7 @@ function createCaptureHost(deps) {
   const captureWebContents = () => (rec && rec.win ? rec.win.webContents : null);
   const watchLevels = (/** @type {boolean} */ on) => { watching = !!on; };
 
-  return { start, stop, pause, resume, state, onState, isBusy, watchLevels, captureWebContents, onPcm, onStartOffset, onLevel, onStatus };
+  return { screenOff, shutdownScreen, start, stop, pause, resume, state, onState, isBusy, watchLevels, captureWebContents, onPcm, onStartOffset, onLevel, onStatus };
 }
 
 module.exports = { createCaptureHost, lockSession, isCapturePage, PARTITION };

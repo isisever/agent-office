@@ -116,6 +116,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
           el('span', { class: 'mt-spacer' }),
           el('button', { class: 'mt-btn', type: 'button', onclick: () => tick(() => (rec.paused ? api.resume() : api.pause())) }, rec.paused ? t('meetings.resume') : t('meetings.pause')),
           el('button', { class: 'mt-btn mt-stop', type: 'button', onclick: () => tick(() => api.stop()) }, t('meetings.stop'))),
+        rec.screen ? el('div', { class: 'mt-screen-on' }, el('span', {}, t('meetings.screenOn')), el('button', { class: 'mt-btn mt-quiet', type: 'button', onclick: () => tick(() => api.screenOff?.()) }, t('meetings.screenTurnOff'))) : null,
         el('div', { class: 'mt-meters' }, levelBar(t('meetings.me'), level.mic, false), levelBar(t('meetings.others'), level.system, rec.system === 'off')),
         sysWarn ? el('div', { class: 'mt-warn' }, warnText) : null);
     }
@@ -372,7 +373,7 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
       m.analysisStale && m.state === 'ready' ? el('div', { class: 'mt-warn', id: 'mt-stale' }, t('meetings.stale'), ' ', el('button', { class: 'mt-btn', id: 'mt-reanalyze', type: 'button', onclick: () => edit(() => api.reanalyze(m.id)) }, t('meetings.reanalyzeNow'))) : null,
       note ? el('div', { class: 'mt-warn' }, note) : null,
       spkOpen ? speakersPanel() : null,
-      el('div', { class: 'mt-tabs', role: 'tablist' }, ...['summary', 'transcript', 'ask', ...((detail.screen?.length || detail.meta.screenText === 'denied') ? ['screen'] : [])].map((k) => el('button', { class: `mt-tab${tab === k ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; render(); } }, t(`meetings.tab.${k}`)))),
+      el('div', { class: 'mt-tabs', role: 'tablist' }, ...['summary', 'transcript', 'ask', ...((detail.screen?.length || ['denied', 'unavailable'].includes(detail.meta.screenText)) ? ['screen'] : [])].map((k) => el('button', { class: `mt-tab${tab === k ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { tab = k; render(); } }, t(`meetings.tab.${k}`)))),
       tab === 'summary' ? summaryTab() : tab === 'transcript' ? transcriptTab() : tab === 'screen' ? screenTab() : askTab(),
     ];
   }
