@@ -1,0 +1,17 @@
+{
+  "version": "1.2.31",
+  "items": [
+    {
+      "id": "meeting-screen-text",
+      "experience": "studio",
+      "title": {
+        "en": "Meetings can read on-screen text",
+        "tr": "Toplantılar ekrandaki yazıyı okuyabilir"
+      },
+      "body": {
+        "en": "During a recording, Meetings can read the text on your screen with local Apple Vision OCR (Mac). Only text is kept: no screenshots or images are stored. The text feeds the summary and Ask, and a new Screen tab in the meeting detail shows it. The recorder bar shows Screen text on, with a one-click Turn off for that meeting. Turn it on in Meetings Settings, where you can also set the capture interval.",
+        "tr": "Kayıt sırasında Toplantılar, ekranınızdaki yazıyı yerel Apple Vision OCR ile okuyabilir (Mac). Yalnızca metin saklanır: ekran görüntüsü veya resim kaydedilmez. Metin özeti ve Sor özelliğini besler; toplantı ayrıntısındaki yeni Ekran sekmesinde görünür. Kayıt çubuğunda Ekran metni açık yazar ve o toplantı için tek tıkla Kapat düğmesi bulunur. Toplantı Ayarları'ndan açabilir, yakalama aralığını da belirleyebilirsiniz."
+      }
+    }
+  ]
+}
