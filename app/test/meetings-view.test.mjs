@@ -54,3 +54,44 @@ test('ownerLabel maps the default owner tokens to the current names and leaves r
 test('the renderer treats stored English default speaker names as unset', () => {
   assert.match(view, /sp\.me === 'Me'\) delete sp\.me/);
 });
+
+// Regression: typing in the meeting detail (Ask, speaker rename, search) lost focus because every background
+// meetings:state / meetings:changed event redrew the view with fresh inputs.
+const focusSrc = view.slice(view.indexOf('/** Editable controls'), view.indexOf('/**', view.indexOf('export function restoreEditables')) > -1 && view.indexOf('/**', view.indexOf('export function restoreEditables')) < view.indexOf('export function mountMeetings') ? view.indexOf('/**', view.indexOf('export function restoreEditables')) : view.indexOf('export function mountMeetings'));
+const { snapshotEditables, restoreEditables } = new Function(`${focusSrc.replaceAll('export ', '')}\nreturn { snapshotEditables, restoreEditables };`)();
+const fakeInput = (id, aria, value = '') => {
+  const n = { id, value, focused: false, sel: null, getAttribute: (k) => (k === 'aria-label' ? aria : null), tagName: 'INPUT', selectionStart: value.length, selectionEnd: value.length };
+  n.focus = () => { n.focused = true; };
+  n.setSelectionRange = (a, b) => { n.sel = [a, b]; };
+  return n;
+};
+const fakeRoot = (nodes) => ({ querySelectorAll: () => nodes });
+
+test('a redraw keeps the focused input, its typed value and caret', () => {
+  const old = fakeInput('mt-ask', 'ask', 'test que');
+  old.selectionStart = old.selectionEnd = 5;
+  const snap = snapshotEditables(fakeRoot([old]), old);
+  const fresh = fakeInput('mt-ask', 'ask', '');
+  restoreEditables(fakeRoot([fresh]), snap);
+  assert.equal(fresh.value, 'test que');
+  assert.equal(fresh.focused, true);
+  assert.deepEqual(fresh.sel, [5, 5]);
+});
+
+test('a redraw keeps unfocused half-typed text and does not focus anything else', () => {
+  const a = fakeInput('', 'rename', 'Ayşe'); const b = fakeInput('mt-ask', 'ask', '');
+  const snap = snapshotEditables(fakeRoot([a, b]), null);
+  const a2 = fakeInput('', 'rename', ''); const b2 = fakeInput('mt-ask', 'ask', '');
+  restoreEditables(fakeRoot([a2, b2]), snap);
+  assert.equal(a2.value, 'Ayşe');
+  assert.equal(a2.focused || b2.focused, false);
+});
+
+test('no focus snapshot when the focused element is outside the view', () => {
+  const inView = fakeInput('mt-ask', 'ask', '');
+  assert.deepEqual(snapshotEditables(fakeRoot([inView]), fakeInput('composer', 'chat', 'x')), []);
+});
+
+test('onState does not redraw the detail page when there is no timer element', () => {
+  assert.match(view, /else if \(!sel\) render\(\); \}/);
+});
