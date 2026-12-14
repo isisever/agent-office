@@ -1,0 +1,17 @@
+{
+  "version": "1.2.32",
+  "items": [
+    {
+      "id": "meeting-detail-keeps-focus",
+      "experience": "studio",
+      "title": {
+        "en": "Meeting detail keeps your focus while recording",
+        "tr": "Toplantı ayrıntısı kayıt sırasında odağınızı korur"
+      },
+      "body": {
+        "en": "While a recording is running, the inputs in the meeting detail (the Ask box, transcript search, speaker rename and others) now keep focus and the text you typed. Before, background updates could pull focus out of the field mid-sentence.",
+        "tr": "Kayıt sürerken toplantı ayrıntısındaki giriş alanları (Sor kutusu, transkript araması, konuşmacı yeniden adlandırma ve diğerleri) artık odağı ve yazdığınız metni koruyor. Önceden arka plandaki güncellemeler, cümlenin ortasında odağı alandan çıkarabiliyordu."
+      }
+    }
+  ]
+}
