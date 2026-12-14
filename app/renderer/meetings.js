@@ -47,6 +47,35 @@ const defaultTitle = () => { const d = new Date(); return `${d.getFullYear()}-${
 const GB = (n) => `${(n / 1e9).toFixed(1)} GB`;
 const ACTIVE = new Set(['recording', 'paused', 'uploading', 'queued', 'transcribing', 'diarizing', 'analyzing']);
 
+/** Editable controls whose typed text a redraw must not lose (checkboxes and buttons are not text). */
+const EDITABLE = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, select, [contenteditable]';
+const editableKeys = (root) => {
+  const seen = new Map();
+  return [...root.querySelectorAll(EDITABLE)].map((n) => {
+    const base = n.id || `${n.getAttribute?.('aria-label') || n.getAttribute?.('placeholder') || n.tagName}`;
+    const i = seen.get(base) || 0; seen.set(base, i + 1);
+    return { n, key: `${base}#${i}` };
+  });
+};
+/**
+ * Before a redraw: remember the typed value of every text control and which one has focus (with its selection), so the
+ * redraw does not steal focus or drop half-typed text (Ask question, speaker rename, search, title).
+ * @param {any} root @param {any} active document.activeElement
+ */
+export function snapshotEditables(root, active) {
+  const items = editableKeys(root).map(({ n, key }) => ({ key, value: n.value, focus: n === active, start: n.selectionStart ?? null, end: n.selectionEnd ?? null }));
+  return items.filter((x) => x.focus || (x.value !== '' && x.value != null));
+}
+/** After a redraw: put the values back (only when the control is still empty/default) and refocus the one that had focus. */
+export function restoreEditables(root, snap) {
+  const byKey = new Map(editableKeys(root).map(({ n, key }) => [key, n]));
+  for (const x of snap || []) {
+    const n = byKey.get(x.key); if (!n) continue;
+    if (x.value !== n.value && !(n.value && !x.focus)) n.value = x.value;
+    if (x.focus) { n.focus?.({ preventScroll: true }); if (x.start != null) { try { n.setSelectionRange?.(x.start, x.end ?? x.start); } catch { /* not a text control */ } } }
+  }
+}
+
 /**
  * The Meetings view.
  * @param {{ api: any, t: (k: string, v?: any) => string, projects: () => Promise<{ id: string, name: string }[]>,
@@ -380,14 +409,16 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
 
   function render() {
     const keep = root.querySelector('.mt-scroll')?.scrollTop || 0;
+    const snap = snapshotEditables(root, document.activeElement);
     root.replaceChildren(el('div', { class: 'mt-scroll' }, ...(sel ? renderDetail() : renderList())));
     const sc = root.querySelector('.mt-scroll'); if (sc) sc.scrollTop = keep;
+    restoreEditables(root, snap);
   }
 
   // live updates: the list row, the recording state and (only while this view is visible) the level meters
   const off = [];
   off.push(api.onChange?.(() => tick(async () => { await loadList(); if (sel) await loadDetail(); render(); })));
-  off.push(api.onState?.((s) => { const was = rec.recording; const wasScreen = !!rec.screen; rec = s || { recording: false }; if (rec.recording && rec.recording === was && !!rec.screen !== wasScreen) render(); else if (rec.recording !== was) { level = { mic: -90, system: -90 }; tick(() => api.watchLevels?.(rec.recording)); render(); } else if (rec.recording) { const n = root.querySelector('#mt-timer'); if (n) n.textContent = timer(rec.elapsedMs); else render(); } }));
+  off.push(api.onState?.((s) => { const was = rec.recording; const wasScreen = !!rec.screen; rec = s || { recording: false }; if (rec.recording && rec.recording === was && !!rec.screen !== wasScreen) render(); else if (rec.recording !== was) { level = { mic: -90, system: -90 }; tick(() => api.watchLevels?.(rec.recording)); render(); } else if (rec.recording) { const n = root.querySelector('#mt-timer'); if (n) n.textContent = timer(rec.elapsedMs); else if (!sel) render(); } }));
   off.push(api.onLevel?.((l) => { level = l || level; root.querySelectorAll('.mt-meter-fill').forEach((n, i) => { if (i < 2 && rec.recording) n.style.width = `${Math.round(meterFill(i ? level.system : level.mic) * 100)}%`; }); }));
   timers.push(setInterval(() => { if (list.some((m) => ACTIVE.has(m.state) && m.state !== 'recording') && !sel) tick(async () => { await loadModels(); }); }, 5000));
   tick(refresh);
