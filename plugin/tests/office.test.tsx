@@ -1376,13 +1376,20 @@ for (const [model, shown] of [['sonnet', 'Sonnet'], ['HAIKU', 'Haiku'], ['opus',
     setUpCompose(on, env)
     const manager = (await $.prompt.compose(mainLoop)).sections[1]
     expect(manager?.scope).toBe('session')
-    expect(manager?.text).toContain(`Every agent of this session runs on ${shown} (the person's setting in Agent Office)`)
+    expect(manager?.text).toContain(`The person pinned the agent model to ${shown}: start every agent on it; do not pass a different model`)
     expect(manager?.text).toContain("don't set the Agent tool's model parameter")
     expect(manager?.text).not.toContain('"haiku" for search')
     expect(manager?.text).toContain('One scoped task per agent')
     expect((await $.prompt.compose(mainLoop)).sections[1]?.text).toBe(manager?.text)
   })
 }
+
+test('AGENT_OFFICE_AGENT_MODEL_PINNED=1 pins the brief even without FORCE', async ($, on) => {
+  setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_MANAGER: '1', AGENT_OFFICE_AGENT_MODEL_PINNED: '1', CLAUDE_CODE_SUBAGENT_MODEL: 'opus' })
+  const text = (await $.prompt.compose(mainLoop)).sections[1]?.text
+  expect(text).toContain('The person pinned the agent model to Opus: start every agent on it; do not pass a different model')
+  expect(text).not.toContain('"haiku" for search')
+})
 
 test('CLAUDE_CODE_SUBAGENT_MODEL_FORCE=0 is no pin', async ($, on) => {
   setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_MANAGER: '1', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '0', CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' })

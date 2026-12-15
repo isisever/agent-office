@@ -3453,8 +3453,12 @@ Opus subagents (a forced per-project pin). The defaults now favour short context
   "Auto", 100K, 150K, 200K, 400K, "Full (1M)" (`sidebar.contextCapFull`).
   The GUI chat's context meter uses the effective cap (`gui:state.contextCap`).
 - **Subagent model.** `effectiveAgentModel(p)` = the pin, else `AGENT_MODEL_DEFAULT` ('sonnet'). `sessionEnv` always
-  exports `CLAUDE_CODE_SUBAGENT_MODEL` (and `AGENT_OFFICE_AGENT_MODEL`) and removes `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`;
-  the launch line runs `unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE` after the rc files. Without FORCE, Claude Code keeps
+  exports `CLAUDE_CODE_SUBAGENT_MODEL` (and `AGENT_OFFICE_AGENT_MODEL`). **v3.140:** on Auto it removes
+  `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`; with an explicit pin it sets `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` and
+  `AGENT_OFFICE_AGENT_MODEL_PINNED=1`, so every agent runs on the pin (the manager brief made the boss pass
+  `model:"sonnet"`, which silently beat the pin) and the brief says "The person pinned the agent model to <model>".
+  The launch line re-exports FORCE after the rc files only when `AGENT_OFFICE_AGENT_MODEL_PINNED=1`, else unsets it.
+  The text below describes v3.127 to v3.139. Without FORCE, Claude Code keeps
   the Agent tool's `model` parameter and the variable is only the default for an agent started without one; with
   FORCE (v3.14 to v3.126) the parameter was dropped and every agent ran on the pin.
 - **Saved pins are kept.** No migration rewrites `agentModel`. A pinned Opus (`opus` or `claude-opus-*`) shows

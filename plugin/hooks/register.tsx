@@ -226,7 +226,7 @@ The person's own instructions (CLAUDE.md, explicit requests) take precedence ove
 const MODEL_AUTO =
   'Set each agent\'s model with the Agent tool\'s model parameter: model: "haiku" for search, read and report agents; "sonnet" for coding; "opus" only for review or design.'
 const modelPinned = (model: string) =>
-  `Every agent of this session runs on ${model} (the person's setting in Agent Office), so don't set the Agent tool's model parameter.`
+  `The person pinned the agent model to ${model}: start every agent on it; do not pass a different model (don't set the Agent tool's model parameter).`
 
 // Studio (AGENT_OFFICE_STUDIO=1, set by the app only on a Studio GUI chat spawn): the person's messages (also from the phone)
 // queue behind a running tool call, so the manager runs no Bash of its own. Fixed per session, so the prompt stays cached.
@@ -240,8 +240,8 @@ function managerText(pinned = '', studio = false, fullAccess = false): string {
 
 const FORCE_OFF = new Set(['', '0', 'false', 'no', 'off'])
 /** The pinned subagent model's display name from the env, or '' when agents are not pinned. */
-function pinnedModel(force: string | undefined, model: string | undefined): string {
-  if (FORCE_OFF.has((force ?? '').trim().toLowerCase())) return ''
+function pinnedModel(force: string | undefined, model: string | undefined, pinFlag?: string): string {
+  if (FORCE_OFF.has((force ?? '').trim().toLowerCase()) && (pinFlag ?? '').trim() !== '1') return ''
   const m = (model ?? '').trim()
   if (!m || m.toLowerCase() === 'inherit' || m.toLowerCase() === 'default') return 'your own model'
   return /^(opus|sonnet|haiku|fable)$/i.test(m) ? m.charAt(0).toUpperCase() + m.slice(1).toLowerCase() : clip(m, 80)
@@ -1567,7 +1567,7 @@ export const register: Register = on => {
     const kind = sectionKind({ hq: (await $.env.get('AGENT_OFFICE_HQ')) === '1' && !e.traits.includes('teammate'), manager: isLoopManager })
     if (kind === 'hq' && !sections.some(section => section.id === HQ_SECTION_ID)) sections.push({ id: HQ_SECTION_ID, text: hqText((await $.env.get('AGENT_OFFICE_ASK')) === '1'), scope: 'session' as const })
     if (kind === 'manager' && !sections.some(section => section.id === MANAGER_SECTION_ID)) {
-      const pinned = pinnedModel(await $.env.get('CLAUDE_CODE_SUBAGENT_MODEL_FORCE'), await $.env.get('CLAUDE_CODE_SUBAGENT_MODEL'))
+      const pinned = pinnedModel(await $.env.get('CLAUDE_CODE_SUBAGENT_MODEL_FORCE'), await $.env.get('CLAUDE_CODE_SUBAGENT_MODEL'), await $.env.get('AGENT_OFFICE_AGENT_MODEL_PINNED'))
       sections.push({ id: MANAGER_SECTION_ID, text: managerText(pinned, (await $.env.get('AGENT_OFFICE_STUDIO')) === '1', (await $.env.get('AGENT_OFFICE_FULL_ACCESS')) === '1'), scope: 'session' as const })
     }
     // Studio without manager mode (not HQ): the same never-block-on-a-foreground-agent rule, short
