@@ -58,6 +58,16 @@ test('restartPrompt: only after a death mid-turn and when not typing', () => {
   assert.equal(V.restartPrompt({ diedBusy: true, typing: true }), '');
 });
 
+test('the restart prompts keep the work to this session and never pick up unrelated changes', () => {
+  const R = require('../src/resume.js');
+  const limit = R.limitCarryOnPrompt ? R.limitCarryOnPrompt({}) : '';
+  for (const p of [V.REVIVE_PROMPT, R.RESUME_PROMPT, R.UNFINISHED_PROMPT, limit].filter(Boolean)) {
+    assert.match(p, /own (task list|unfinished)|this session/);
+    assert.match(p, /Do not pick up unrelated changes seen in git status or files/);
+    assert.doesNotMatch(p, /continue the unfinished work from/);
+  }
+});
+
 test('the prompt is one safe command-line argument', () => {
   const R = require('../src/resume.js');
   assert.equal(R.promptArg(V.REVIVE_PROMPT), V.REVIVE_PROMPT);
