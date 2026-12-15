@@ -1,0 +1,17 @@
+{
+  "version": "1.2.33",
+  "items": [
+    {
+      "id": "agent-model-pin-applies",
+      "experience": "studio",
+      "title": {
+        "en": "A pinned agent model now applies to every agent",
+        "tr": "Sabitlenen ajan modeli artık her ajana uygulanır"
+      },
+      "body": {
+        "en": "A pinned agent model in project settings now applies to every agent. On Auto the manager still picks per task.",
+        "tr": "Proje ayarlarında sabitlenen ajan modeli artık her ajana uygulanır. Otomatik modda yönetici yine göreve göre seçer."
+      }
+    }
+  ]
+}
