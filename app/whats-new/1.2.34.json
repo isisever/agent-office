@@ -1,0 +1,17 @@
+{
+  "version": "1.2.34",
+  "items": [
+    {
+      "id": "managers-stay-on-task",
+      "experience": "studio",
+      "title": {
+        "en": "Managers stay on the work you asked for",
+        "tr": "Yöneticiler istediğin işte kalır"
+      },
+      "body": {
+        "en": "Managers now stay on the work you asked for. Things they notice on the way are listed at the end instead of being started. After a restart, a session resumes only its own work.",
+        "tr": "Yöneticiler artık istediğin işte kalır. Yolda fark ettikleri şeyler başlatılmak yerine sonda listelenir. Yeniden başlatmadan sonra bir oturum yalnızca kendi işine devam eder."
+      }
+    }
+  ]
+}
