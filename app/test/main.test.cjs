@@ -321,15 +321,17 @@ test('proje başına ajan modeli: normalizeState, setProjectAgentModel, agentMod
   assert.deepEqual(again.projects.map((p) => p.agentModel), ['sonnet', undefined, undefined, 'opus']);
 });
 
-test('sessionEnv: the agent model is CLAUDE_CODE_SUBAGENT_MODEL, Sonnet on Auto, never forced (v3.14, v3.127)', () => {
+test('sessionEnv: the agent model is CLAUDE_CODE_SUBAGENT_MODEL, Sonnet on Auto (not forced), forced when pinned (v3.14, v3.217)', () => {
   const pinned = A.sessionEnv({ PATH: '/bin' }, { agentModel: 'haiku' });
   assert.equal(pinned.CLAUDE_CODE_SUBAGENT_MODEL, 'haiku');
-  assert.equal(pinned.CLAUDE_CODE_SUBAGENT_MODEL_FORCE, undefined); // an explicit per-agent model must win
+  assert.equal(pinned.CLAUDE_CODE_SUBAGENT_MODEL_FORCE, '1'); // v3.217: a pin runs every agent, the boss's model parameter is ignored
+  assert.equal(pinned.AGENT_OFFICE_AGENT_MODEL_PINNED, '1');
   assert.equal(pinned.AGENT_OFFICE_AGENT_MODEL, 'haiku'); // the launch line re-exports it after the rc files
   const auto = A.sessionEnv({ PATH: '/bin', AGENT_OFFICE_AGENT_MODEL: 'opus', CLAUDE_CODE_SUBAGENT_MODEL: 'opus', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }, { agentModel: null });
   assert.equal(auto.AGENT_OFFICE_AGENT_MODEL, 'sonnet');
   assert.equal(auto.CLAUDE_CODE_SUBAGENT_MODEL, 'sonnet');
   assert.equal(auto.CLAUDE_CODE_SUBAGENT_MODEL_FORCE, undefined); // an inherited FORCE is dropped too
+  assert.equal(auto.AGENT_OFFICE_AGENT_MODEL_PINNED, undefined); // Auto: the boss may pick haiku/sonnet/opus per task
   assert.equal(A.sessionEnv({ PATH: '/bin' }).CLAUDE_CODE_SUBAGENT_MODEL, A.AGENT_MODEL_DEFAULT);
   assert.equal(A.sessionEnv({ PATH: '/bin' }, { agentModel: 'claude-opus-5-5' }).CLAUDE_CODE_SUBAGENT_MODEL, 'claude-opus-5-5'); // a saved pin is kept
 });
@@ -5191,4 +5193,14 @@ test('nextAttention: a finished subagent or shell does not make the project wait
   r = N.nextAttention(N.emptyAttention(), projects, off({ isBossBusy: true }), null, null, opts(1000));
   r = N.nextAttention(r.state, projects, off({ waiting: { tool: 'Bash', since: 5 } }), null, null, opts(1500));
   assert.deepEqual([...r.attention], [['a', 'permission']]);
+});
+
+test('launch line: FORCE is re-exported after the rc files only for a pinned agent model (v3.217)', () => {
+  const { spawnSync } = require('node:child_process');
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'main.js'), 'utf8');
+  const m = src.match(/'(if \[ "\$AGENT_OFFICE_AGENT_MODEL_PINNED" = 1 \];[^']*)'/);
+  assert.ok(m, 'launch line snippet found in main.js');
+  const run = (env) => spawnSync('sh', ['-c', 'export CLAUDE_CODE_SUBAGENT_MODEL_FORCE=0; ' + m[1] + 'printf "%s|%s" "${CLAUDE_CODE_SUBAGENT_MODEL_FORCE-unset}" "${CLAUDE_CODE_SUBAGENT_MODEL-unset}"'], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' }).stdout;
+  assert.equal(run({ AGENT_OFFICE_AGENT_MODEL_PINNED: '1', AGENT_OFFICE_AGENT_MODEL: 'haiku' }), '1|haiku');
+  assert.equal(run({ AGENT_OFFICE_AGENT_MODEL: 'sonnet' }), 'unset|sonnet');
 });

@@ -616,6 +616,7 @@ function routineRunsBusy() {
 function checkTurns() {
   if (quitting || !state) return;
   if (pendingModel.size) flushPendingModels();
+  if (pendingAgentRestart.size) flushPendingAgentRestarts();
   let next = marks();
   let working = 0;   // v3.78: tabs mid-turn
   let busyChanged = false;
@@ -1660,7 +1661,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   // cap (v3.15) and its savings' tool output caps (v3.20; accounts.js sessionEnv)
   const cmd = '[ -n "$AGENT_OFFICE_CONFIG_DIR" ] && export CLAUDE_CONFIG_DIR="$AGENT_OFFICE_CONFIG_DIR"; '
     + '[ -n "$AGENT_OFFICE_DELEGATE_BIN" ] && export PATH="$AGENT_OFFICE_DELEGATE_BIN:$PATH"; '  // v3.56: ao-delegate on PATH after rc (rc can clobber PATH)
-    + 'unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE; [ -n "$AGENT_OFFICE_AGENT_MODEL" ] && export CLAUDE_CODE_SUBAGENT_MODEL="$AGENT_OFFICE_AGENT_MODEL"; '
+    + 'if [ "$AGENT_OFFICE_AGENT_MODEL_PINNED" = 1 ]; then export CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1; else unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE; fi; [ -n "$AGENT_OFFICE_AGENT_MODEL" ] && export CLAUDE_CODE_SUBAGENT_MODEL="$AGENT_OFFICE_AGENT_MODEL"; '
     + '[ -n "$AGENT_OFFICE_CONTEXT_CAP" ] && export CLAUDE_CODE_AUTO_COMPACT_WINDOW="$AGENT_OFFICE_CONTEXT_CAP"; '
     + '[ -n "$AGENT_OFFICE_BASH_OUTPUT" ] && export BASH_MAX_OUTPUT_LENGTH="$AGENT_OFFICE_BASH_OUTPUT"; '
     + '[ -n "$AGENT_OFFICE_MCP_OUTPUT" ] && export MAX_MCP_OUTPUT_TOKENS="$AGENT_OFFICE_MCP_OUTPUT"; exec claude "$@"';
@@ -6303,8 +6304,23 @@ ipcMain.handle('projects:setAgentModel', (_e, id, value) => {
   commit(next);
   const p = P.findProject(state, id);
   if (p && P.projectFilesOf(p)) syncProjectFilesNotice(p); // v3.38: the worker agent file carries the agent model
-  return { restarted: p ? restartIdle(p) : [] };
+  if (!p) return { restarted: [] };
+  const restarted = restartIdle(p);
+  for (const pid of P.ptyIdsOf(p)) if (terms.has(pid) && !restarted.includes(pid)) pendingAgentRestart.add(pid);   // v3.217 busy tabs restart once idle
+  return { restarted };
 });
+// v3.217 tabs that were busy when the agent model changed: the env of a session is fixed at its start, so each restarts on
+// its session (like restartIdle) at the first check where it is idle; cleared with the tab (forget) or once restarted.
+const pendingAgentRestart = new Set();
+function flushPendingAgentRestarts() {
+  for (const pid of [...pendingAgentRestart]) {
+    if (!terms.has(pid) || !P.resolvePty(state, pid)) { pendingAgentRestart.delete(pid); continue; }
+    const sid = idleSession(pid);
+    if (!sid) continue;
+    pendingAgentRestart.delete(pid);
+    startPty(pid, { sessionId: sid, resume: true });
+  }
+}
 // Per-project context cap (contract v3.15): 200000 | 400000 tokens (CLAUDE_CODE_AUTO_COMPACT_WINDOW), null = Auto.
 // Applies like the agent model: next start, idle tabs at once. Returns the restarted pty ids.
 ipcMain.handle('projects:setContextCap', (_e, id, value) => {
@@ -6737,7 +6753,7 @@ function dropTab(project, n) {
   asleep.delete(id);
   sizes.delete(id);
   forgetRevive(id);
-  for (const m of [deskFellBack, pendingModel]) m.delete(id);
+  for (const m of [deskFellBack, pendingModel, pendingAgentRestart]) m.delete(id);
   for (const m of [deskTail, pendingFails, guiPicks, activity]) m.delete(id);
   guiMailGuard.delete(id);
   attachedFiles.forget(id);   // v3.121 a closed tab's attached paths go with it

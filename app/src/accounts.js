@@ -135,12 +135,16 @@ const SAVINGS_ENV = ['AGENT_OFFICE_STEP_BUDGET', 'AGENT_OFFICE_STEP_CAP', 'AGENT
 // was started with it, and AGENT_OFFICE_FINISH=1 is set instead: the boss does the work itself, but the plugin's
 // finish guard still keeps it from stopping on a list of work it could do (manager mode has the guard built in).
 //
-// agentModel (contract v3.14, v3.127): the project's pinned subagent model, or null for Auto, which is Sonnet
+// agentModel (contract v3.14, v3.127, v3.217): the project's pinned subagent model, or null for Auto, which is Sonnet
 // (AGENT_MODEL_DEFAULT). AGENT_OFFICE_AGENT_MODEL carries it to the launch line, which exports
-// CLAUDE_CODE_SUBAGENT_MODEL=<model> and unsets CLAUDE_CODE_SUBAGENT_MODEL_FORCE after the shell's rc files (Windows
-// gets the env directly). Without FORCE, Claude Code (2.1.332) keeps the Agent tool's model parameter: the variable is
-// only the default for an agent started without one, so the boss's "haiku" for a search is honoured. FORCE (up to
-// v3.126) dropped that parameter and ran every subagent on the pin.
+// CLAUDE_CODE_SUBAGENT_MODEL=<model> after the shell's rc files (Windows gets the env directly).
+// - Auto (null): no FORCE. Claude Code (2.1.332) keeps the Agent tool's model parameter, so the variable is only the
+//   default for an agent started without one and the boss may pick haiku/sonnet/opus per task (v3.127).
+// - Pinned (any listed value, full ids too): CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 and AGENT_OFFICE_AGENT_MODEL_PINNED=1.
+//   FORCE makes Claude Code ignore the Agent tool's model parameter, so the person's pin wins over the manager brief's
+//   per-task advice (v3.127 to v3.139 dropped FORCE, so a pin was ignored whenever the boss passed model:"sonnet").
+//   The launch line re-exports FORCE only when AGENT_OFFICE_AGENT_MODEL_PINNED=1. The plugin's manager brief reads
+//   the PINNED flag and tells the boss to start every agent on the pin.
 //
 // contextCap (contract v3.15): the project's auto-compact window in tokens, or null for Auto, which means no cap: both
 // variables are removed (even an inherited value) and Claude Code uses its own window, like a plain terminal. Only an
@@ -170,6 +174,7 @@ function sessionEnv(env, { manager = true, agentModel = null, contextCap = null,
   if (autoApprove === true) out.AGENT_OFFICE_AUTO_APPROVE = '1';
   else delete out.AGENT_OFFICE_AUTO_APPROVE;
   delete out.AGENT_OFFICE_AGENT_MODEL;
+  delete out.AGENT_OFFICE_AGENT_MODEL_PINNED;
   delete out.AGENT_OFFICE_CONTEXT_CAP;
   for (const name of SAVINGS_ENV) delete out[name];
   const saving = SAVINGS_LEVELS.includes(savings) ? SAVINGS[savings] : SAVINGS[SAVINGS_DEFAULT];
@@ -179,9 +184,10 @@ function sessionEnv(env, { manager = true, agentModel = null, contextCap = null,
     out.AGENT_OFFICE_BASH_OUTPUT = out.BASH_MAX_OUTPUT_LENGTH = String(saving.bashOutput);
     out.AGENT_OFFICE_MCP_OUTPUT = out.MAX_MCP_OUTPUT_TOKENS = String(saving.mcpOutput);
   }
-  delete out.CLAUDE_CODE_SUBAGENT_MODEL_FORCE; // v3.127: never forced, an explicit per-agent model wins
+  delete out.CLAUDE_CODE_SUBAGENT_MODEL_FORCE; // Auto: an explicit per-agent model wins (even over an inherited FORCE)
   const model = agentModel || AGENT_MODEL_DEFAULT;
   out.AGENT_OFFICE_AGENT_MODEL = out.CLAUDE_CODE_SUBAGENT_MODEL = model;
+  if (agentModel) out.AGENT_OFFICE_AGENT_MODEL_PINNED = out.CLAUDE_CODE_SUBAGENT_MODEL_FORCE = '1'; // v3.217: a pin runs every agent
   delete out.CLAUDE_CODE_AUTO_COMPACT_WINDOW; // Auto = no cap, even over an inherited value
   if (contextCap) out.AGENT_OFFICE_CONTEXT_CAP = out.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(contextCap);
   if (manager) {
