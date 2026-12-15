@@ -13,10 +13,10 @@
 // last turn did not end (transcriptState) counts as unfinished too, and unfinishedActions picks what to do per tab.
 
 /** The prompt sent to the resumed session (English: it goes to the model). One line, no quotes or cmd.exe specials. */
-const RESUME_PROMPT = 'Agent Office restarted (app update or restart) while you were working, which interrupted your last turn and any sub-agents you had running. Check what was finished (git status, files, your task list), then continue the unfinished work from where it stopped. Restart sub-agents that were cut off.';
+const RESUME_PROMPT = 'Agent Office restarted (app update or restart) while you were working, which interrupted your last turn and any sub-agents you had running. Check what was finished (git status, files, your task list), then continue only the unfinished work of this session (its own task list and its own sub-agents) from where it stopped. Do not pick up unrelated changes seen in git status or files. Restart sub-agents that were cut off.';
 
 /** The prompt the "Resume unfinished work" button sends (it is not always a restart). Same rules as RESUME_PROMPT. */
-const UNFINISHED_PROMPT = 'Your last turn in this session did not finish: it was cut off (an Agent Office restart or update, the session ending, or a crash) before you were done, along with any sub-agents you had running. Check what was finished (git status, files, your task list), then continue the unfinished work from where it stopped. Restart sub-agents that were cut off.';
+const UNFINISHED_PROMPT = 'Your last turn in this session did not finish: it was cut off (an Agent Office restart or update, the session ending, or a crash) before you were done, along with any sub-agents you had running. Check what was finished (git status, files, your task list), then continue only the unfinished work of this session (its own task list and its own sub-agents) from where it stopped. Do not pick up unrelated changes seen in git status or files. Restart sub-agents that were cut off.';
 
 /**
  * v3.111: the carry-on prompt for a tab that stopped at a usage limit and was moved to another account (or another
@@ -27,7 +27,7 @@ function limitCarryOnPrompt({ agents = [], model = null } = {}) {
   return 'Your last turn stopped on a usage limit. Agent Office moved this session to another account'
     + (model ? ` and runs it on ${model} for now` : '') + '. '
     + (names.length ? `These sub-agents failed on the limit and did not finish: ${names.join(', ')}. ` : '')
-    + 'Check what was finished (git status, files, your task list), re-run every sub-agent whose work failed on the usage limit, then continue the unfinished work from where it stopped.';
+    + 'Check what was finished (git status, files, your task list), re-run every sub-agent whose work failed on the usage limit, then continue only the unfinished work of this session (its own task list and sub-agents) from where it stopped. Do not pick up unrelated changes seen in git status or files.';
 }
 
 const validSid = (s) => (typeof s === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/.test(s) ? s : '');

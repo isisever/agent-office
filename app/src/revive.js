@@ -7,7 +7,7 @@
 // typed something. This module decides when such a tab restarts by itself and whether the carry-on prompt goes with it.
 
 /** One short line, English (it goes to the model); same rules as resume.js prompts (no quotes or cmd.exe specials). */
-const REVIVE_PROMPT = 'This session was restarted after it stopped while you were working. Resume any unfinished work: check your background agents and your task list, resume agents that stopped, and continue from where you left off.';
+const REVIVE_PROMPT = 'This session was restarted after it stopped while you were working. Resume only the unfinished work of this session: check your own task list and your own background agents, resume agents that stopped, and continue from where you left off. Do not pick up unrelated changes seen in git status or files.';
 
 const REVIVE_WINDOW_MS = 10 * 60 * 1000;   // loop guard window
 const REVIVE_MAX = 2;                      // automatic restarts of one tab within the window

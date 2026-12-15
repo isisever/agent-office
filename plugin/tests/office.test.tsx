@@ -1403,6 +1403,15 @@ test('the pinned manager brief stays within its length cap', async ($, on) => {
   expect(text.length).toBeLessThanOrEqual(3038)
 })
 
+test('the manager brief limits the task list to what the person asked for and reports side-findings in one line', async ($, on) => {
+  setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_MANAGER: '1' })
+  const text = (await $.prompt.compose(mainLoop)).sections[1]?.text ?? ''
+  expect(text).toContain('The task list is only what the person asked for in this session plus its direct sub-steps')
+  expect(text).toContain('is not started')
+  expect(text).toContain('"Also noticed: …"')
+  expect(text).toContain('Never end a turn with an offer')
+})
+
 test('CLAUDE_CODE_SUBAGENT_MODEL_FORCE=0 is no pin', async ($, on) => {
   setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_MANAGER: '1', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '0', CLAUDE_CODE_SUBAGENT_MODEL: 'haiku' })
   expect((await $.prompt.compose(mainLoop)).sections[1]?.text).toContain('"haiku" for search, read and report agents')
