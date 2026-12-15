@@ -135,7 +135,7 @@ const SAVINGS_ENV = ['AGENT_OFFICE_STEP_BUDGET', 'AGENT_OFFICE_STEP_CAP', 'AGENT
 // was started with it, and AGENT_OFFICE_FINISH=1 is set instead: the boss does the work itself, but the plugin's
 // finish guard still keeps it from stopping on a list of work it could do (manager mode has the guard built in).
 //
-// agentModel (contract v3.14, v3.127, v3.140): the project's pinned subagent model, or null for Auto, which is Sonnet
+// agentModel (contract v3.14, v3.127, v3.217): the project's pinned subagent model, or null for Auto, which is Sonnet
 // (AGENT_MODEL_DEFAULT). AGENT_OFFICE_AGENT_MODEL carries it to the launch line, which exports
 // CLAUDE_CODE_SUBAGENT_MODEL=<model> after the shell's rc files (Windows gets the env directly).
 // - Auto (null): no FORCE. Claude Code (2.1.332) keeps the Agent tool's model parameter, so the variable is only the
@@ -187,7 +187,7 @@ function sessionEnv(env, { manager = true, agentModel = null, contextCap = null,
   delete out.CLAUDE_CODE_SUBAGENT_MODEL_FORCE; // Auto: an explicit per-agent model wins (even over an inherited FORCE)
   const model = agentModel || AGENT_MODEL_DEFAULT;
   out.AGENT_OFFICE_AGENT_MODEL = out.CLAUDE_CODE_SUBAGENT_MODEL = model;
-  if (agentModel) out.AGENT_OFFICE_AGENT_MODEL_PINNED = out.CLAUDE_CODE_SUBAGENT_MODEL_FORCE = '1'; // v3.140: a pin runs every agent
+  if (agentModel) out.AGENT_OFFICE_AGENT_MODEL_PINNED = out.CLAUDE_CODE_SUBAGENT_MODEL_FORCE = '1'; // v3.217: a pin runs every agent
   delete out.CLAUDE_CODE_AUTO_COMPACT_WINDOW; // Auto = no cap, even over an inherited value
   if (contextCap) out.AGENT_OFFICE_CONTEXT_CAP = out.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(contextCap);
   if (manager) {

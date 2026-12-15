@@ -239,9 +239,10 @@ function managerText(pinned = '', studio = false, fullAccess = false): string {
 }
 
 const FORCE_OFF = new Set(['', '0', 'false', 'no', 'off'])
-/** The pinned subagent model's display name from the env, or '' when agents are not pinned. */
+/** The pinned subagent model's display name from the env (AGENT_OFFICE_AGENT_MODEL_PINNED=1 and FORCE on), or ''. */
 function pinnedModel(force: string | undefined, model: string | undefined, pinFlag?: string): string {
-  if (FORCE_OFF.has((force ?? '').trim().toLowerCase()) && (pinFlag ?? '').trim() !== '1') return ''
+  // pinned only when the app says so AND the forcing is really on (an rc file or a project env may have reset FORCE)
+  if (FORCE_OFF.has((force ?? '').trim().toLowerCase()) || (pinFlag ?? '').trim() !== '1') return ''
   const m = (model ?? '').trim()
   if (!m || m.toLowerCase() === 'inherit' || m.toLowerCase() === 'default') return 'your own model'
   return /^(opus|sonnet|haiku|fable)$/i.test(m) ? m.charAt(0).toUpperCase() + m.slice(1).toLowerCase() : clip(m, 80)

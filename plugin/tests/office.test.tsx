@@ -1371,7 +1371,7 @@ test('CLAUDE_CODE_SUBAGENT_MODEL without _FORCE keeps the model advice', async (
 
 for (const [model, shown] of [['sonnet', 'Sonnet'], ['HAIKU', 'Haiku'], ['opus', 'Opus'], ['claude-sonnet-4-6', 'claude-sonnet-4-6'], ['', 'your own model']] as const) {
   test(`a project that pins agents to "${model}" gets the pinned line instead of the model advice`, async ($, on) => {
-    const env: Record<string, string> = { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_MANAGER: '1', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
+    const env: Record<string, string> = { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_MANAGER: '1', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', AGENT_OFFICE_AGENT_MODEL_PINNED: '1' }
     if (model) env.CLAUDE_CODE_SUBAGENT_MODEL = model
     setUpCompose(on, env)
     const manager = (await $.prompt.compose(mainLoop)).sections[1]
@@ -1384,11 +1384,23 @@ for (const [model, shown] of [['sonnet', 'Sonnet'], ['HAIKU', 'Haiku'], ['opus',
   })
 }
 
-test('AGENT_OFFICE_AGENT_MODEL_PINNED=1 pins the brief even without FORCE', async ($, on) => {
+test('AGENT_OFFICE_AGENT_MODEL_PINNED=1 without FORCE (reset by an rc file) keeps the model advice', async ($, on) => {
   setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_MANAGER: '1', AGENT_OFFICE_AGENT_MODEL_PINNED: '1', CLAUDE_CODE_SUBAGENT_MODEL: 'opus' })
   const text = (await $.prompt.compose(mainLoop)).sections[1]?.text
-  expect(text).toContain('The person pinned the agent model to Opus: start every agent on it; do not pass a different model')
-  expect(text).not.toContain('"haiku" for search')
+  expect(text).toContain('"haiku" for search, read and report agents')
+  expect(text).not.toContain('The person pinned the agent model')
+})
+
+test('FORCE=1 without AGENT_OFFICE_AGENT_MODEL_PINNED keeps the model advice', async ($, on) => {
+  setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_MANAGER: '1', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_MODEL: 'opus' })
+  expect((await $.prompt.compose(mainLoop)).sections[1]?.text).not.toContain('The person pinned the agent model')
+})
+
+test('the pinned manager brief stays within its length cap', async ($, on) => {
+  setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_MANAGER: '1', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', AGENT_OFFICE_AGENT_MODEL_PINNED: '1', CLAUDE_CODE_SUBAGENT_MODEL: 'claude-sonnet-4-6' })
+  const text = (await $.prompt.compose(mainLoop)).sections[1]?.text ?? ''
+  expect(text).toContain('The person pinned the agent model to claude-sonnet-4-6')
+  expect(text.length).toBeLessThanOrEqual(3038)
 })
 
 test('CLAUDE_CODE_SUBAGENT_MODEL_FORCE=0 is no pin', async ($, on) => {
