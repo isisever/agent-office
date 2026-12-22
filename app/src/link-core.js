@@ -500,7 +500,7 @@ function validateMessage(m) {
       const maxPack = v2 ? MAX_PACK_V2 : MAX_PACK;
       const maxBundle = v2 ? MAX_BUNDLE_V2 : MAX_BUNDLE;
       if (!pack || pack.size > maxPack || (m.bundle != null && !bundle) || (bundle && bundle.size > maxBundle) || (g.mode === 'remote') === Boolean(bundle)) return null;
-      return { t: 'ho-offer', id: m.id, name: cleanLine(m.name, 60) || '?', dir: m.dir, engine: 'claude', git: { mode: g.mode, wip: g.wip, base: g.base, root: g.root, branch: g.branch, remote: g.remote }, pack, bundle, ...(v2 ? { v: 2 } : {}) };
+      return { t: 'ho-offer', id: m.id, name: cleanLine(m.name, 60) || '?', dir: m.dir, engine: 'claude', git: { mode: g.mode, wip: g.wip, base: g.base, root: g.root, branch: g.branch, remote: g.remote }, pack, bundle, ...(v2 ? { v: 2 } : {}), ...(isId(m.retryOf) ? { retryOf: m.retryOf } : {}) };
     }
     case 'ho-answer':
       return isId(m.id) && typeof m.ok === 'boolean' && (m.reason == null || HANDOFF_REASONS.includes(m.reason)) ? { t: 'ho-answer', id: m.id, ok: m.ok, ...(m.reason ? { reason: m.reason } : {}) } : null;

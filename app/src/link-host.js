@@ -90,6 +90,7 @@ function setupLink(d) {
   const resultsFile = path.join(dir, 'handoff-results.json');   // the receiver's handoff outcomes (no secrets)
   const targets = new Map();             // incoming handoff id → the folder chosen for it
   const defaults = new Map();            // incoming handoff id → the folder used without asking ('' = the person picks)
+  const accepted = new Map();            // incoming handoff id → { pub, name, dir, folder } of an accepted offer (a full-bundle retry of it is accepted without asking)
   const answered = new Set();            // incoming handoff ids already answered (a second click does nothing)
   let link = null;
   let relay = null;                      // v3.34 login relay host (src/login-relay.js)
@@ -473,7 +474,9 @@ function setupLink(d) {
         const beforeSend = () => H.changedSince(s, info.dir) || (d.handoff?.describe(projectId)?.busy ? 'busy' : null);
         const meta = { root: info.root, dir: info.dir, sessionIds: info.sessionIds, memoryDir: info.memoryDir, factsFile: info.factsFile, settings: info.settings };
         // real progress from the wire: bytes sent of the pack and the bundle, and which of the two parts is going
+        let lastId = '';
         const onStart = (h) => {
+          lastId = h.id;
           d.syncJobs?.setCancel(jobKey, () => l.cancelHandoff(h.id));
           const tick = () => d.syncJobs?.progress(jobKey, { phase: h.stage, bytesDone: h.sent, bytesTotal: h.total, filesDone: h.partsDone, filesTotal: h.partsTotal, currentFile: h.part || '' });
           tick();
@@ -481,6 +484,7 @@ function setupLink(d) {
         };
         if (v2) {
           // the first try uses the remote for what it already has; if the receiver cannot reach that remote, one more try sends everything over the link
+          let prevId = '';
           for (let attempt = 0; attempt < 2; attempt++) {
             const code = await H.prepareCodeV2(snap, os.tmpdir(), { forceFull: attempt === 1 });
             if ('reason' in code) { r = { ok: false, reason: code.reason }; break; }
@@ -490,7 +494,8 @@ function setupLink(d) {
             await H.packSessionFile(meta, packFile);
             const pack = await HS.fileSource(packFile);
             hlog({ dir: 'out', device: dev.name, project: info.name, outcome: `offered:${code.mode}`, wip: snap.wip, bytes: pack.size + code.bundle.size, v: 2 });
-            r = await l.offerHandoff(pub, { name: info.name, dir: info.dir, git: { mode: code.mode, wip: snap.wip, base: snap.base, root: snap.root, branch: snap.branch, remote: snap.remote } }, { v2: true, pack, bundle: code.bundle }, { beforeSend, onStart });
+            r = await l.offerHandoff(pub, { name: info.name, dir: info.dir, git: { mode: code.mode, wip: snap.wip, base: snap.base, root: snap.root, branch: snap.branch, remote: snap.remote } }, { v2: true, pack, bundle: code.bundle }, { beforeSend, onStart, ...(attempt === 1 && prevId ? { retryOf: prevId } : {}) });
+            prevId = lastId;
             if (ticker) { clearInterval(ticker); ticker = null; }
             if (r.ok || r.reason !== 'remote-fetch-failed' || code.mode !== 'delta') break;
             hlog({ dir: 'out', device: dev.name, project: info.name, outcome: 'retry:full-bundle' });
@@ -531,6 +536,15 @@ function setupLink(d) {
   function onHandoffOffer({ device, offer }) {
     hlog({ dir: 'in', device: device.name, project: offer.name, outcome: 'offered', mode: offer.git.mode });
     d.notify(d.T('main.handoffOffer', { device: device.name, project: offer.name }), '');
+    // a full-bundle retry of an offer this person already accepted (same device, project and path): same folder, no second question
+    const prev = offer.retryOf ? accepted.get(offer.retryOf) : null;
+    accepted.delete(offer.retryOf);
+    if (prev && prev.pub === device.pub && prev.name === offer.name && prev.dir === offer.dir && link && !answered.has(offer.id)) {
+      answered.add(offer.id);
+      targets.set(offer.id, prev.folder);
+      accepted.set(offer.id, prev);
+      if (!link.answerHandoff(offer.id, true)) { targets.delete(offer.id); accepted.delete(offer.id); answered.delete(offer.id); }
+    }
     push();
   }
   /** The person's answer: on accept the folder is the sender's path when free or the same repo, else picked. */
@@ -547,7 +561,9 @@ function setupLink(d) {
     // nothing is kept for it, so no folder waits for an offer that is gone
     if (l !== link || l.handoffsIn.get(id) !== h || h.stage !== 'asking') { targets.delete(id); defaults.delete(id); answered.delete(id); push(); return; }
     targets.set(id, folder);
-    if (!l.answerHandoff(id, true)) targets.delete(id);   // refused after all (paused meanwhile): the folder is not kept
+    accepted.set(id, { pub: h.pub, name: h.offer.name, dir: h.offer.dir, folder });
+    if (accepted.size > 20) accepted.delete(accepted.keys().next().value);
+    if (!l.answerHandoff(id, true)) { targets.delete(id); accepted.delete(id); }   // refused after all (paused meanwhile): the folder is not kept
   }
   async function applyHandoff({ device, offer, parts, done, alive = () => true }) {
     const folder = targets.get(offer.id);

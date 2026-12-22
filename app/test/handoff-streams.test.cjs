@@ -91,3 +91,11 @@ test('a streamed transcript is created when the receiver has none', async () => 
   const r = await receive(tmpDir(), '{"n":1}\n{"n":2}\n', null);
   assert.strictEqual(r.text(), '{"n":1}\n{"n":2}\n');
 });
+
+test('readRecords: a read error on the pack file rejects instead of hanging', async () => {
+  const dir = tmpDir();
+  try {
+    // a directory cannot be read as a file: the read stream errors (EISDIR) and the promise must settle
+    await assert.rejects(Promise.race([S.readRecords(dir, async () => {}), new Promise((_, rej) => setTimeout(() => rej(new Error('hung')), 5000))]), (e) => e.message !== 'hung');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

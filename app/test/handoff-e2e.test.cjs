@@ -85,13 +85,14 @@ async function pair(t, { senderDir, senderRoot, receiverRoot, sessionIds = [], r
     return { host, handlers, notes, link: host.link(), dir };
   };
   const adopted = [];
+  const picks = [];
   const sender = mk('sender', senderRoot, {
     describe: (id) => (id === 'p1' ? { id, name: 'proj', dir: senderDir, engine: 'claude', busy: false, locked: false, root: senderRoot, sessionIds, memoryDir: null, factsFile: null, settings: {} } : null),
     lock() {}, release() {}, confirmPush: async () => { throw new Error('v2 must never ask to push'); },
   });
   const receiver = mk('receiver', receiverRoot, {
     target: () => ({ root: receiverRoot, memoryDir: null, factsFile: null, accountId: 'acc' }),
-    adopt: (x) => { adopted.push(x); }, pickFolder: async () => receiverFolder, lock() {}, release() {},
+    adopt: (x) => { adopted.push(x); }, pickFolder: async () => { picks.push(1); return receiverFolder; }, lock() {}, release() {},
   });
   t.after(async () => {
     for (const h of hosts) await h.destroy();
@@ -103,7 +104,7 @@ async function pair(t, { senderDir, senderRoot, receiverRoot, sessionIds = [], r
   await until(() => sender.link.conns.has(receiver.link.pub) && receiver.link.conns.has(sender.link.pub));
   receiver.link.setAllowHandoff(sender.link.pub, true);
   await until(() => sender.link.peers.get(receiver.link.pub)?.caps);
-  return { sender, receiver, adopted, receiverPub: receiver.link.pub };
+  return { sender, receiver, adopted, picks, receiverPub: receiver.link.pub };
 }
 
 /** Runs one handoff and answers the offer on the receiver. */
@@ -215,4 +216,23 @@ test('d) a peer without ho2 gets peer-outdated for a project too big for the leg
   const r2 = await run(ctx);
   assert.equal(r2.ok, true, JSON.stringify(r2));
   assert.equal(fs.readFileSync(path.join(f.rroot, 'projects', H.slugOf(folder), `${f.id}.jsonl`), 'utf8'), 'small session\n');
+});
+
+test('e) a full-bundle retry after remote-fetch-failed is accepted without a second question and reuses the chosen folder', { timeout: 120000 }, async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ao-e2e-e-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const { work } = remoteRepo(tmp);
+  const folder = path.join(tmp, 'receiver-work');
+  fs.mkdirSync(path.join(tmp, 'sroot'), { recursive: true }); fs.mkdirSync(path.join(tmp, 'rroot'), { recursive: true });
+  const ctx = await pair(t, { senderDir: work, senderRoot: path.join(tmp, 'sroot'), receiverRoot: path.join(tmp, 'rroot'), receiverFolder: folder });
+  const realReceive = H.receiveCode;
+  let calls = 0;
+  H.receiveCode = async (...a) => { if (calls++ === 0) throw new Error('remote-fetch-failed'); return realReceive(...a); };
+  t.after(() => { H.receiveCode = realReceive; });
+  const r = await run(ctx);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(calls, 2, 'the first (delta) try failed and one full retry followed');
+  assert.equal(ctx.picks.length, 1, 'the folder was asked for once');
+  assert.match(fs.readFileSync(path.join(ctx.sender.dir, 'link', 'handoff.log'), 'utf8'), /retry:full-bundle/);
+  assert.equal(ctx.adopted.length, 1);
 });

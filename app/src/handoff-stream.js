@@ -7,7 +7,8 @@ const fs = require('fs');
 const zlib = require('zlib');
 const crypto = require('crypto');
 const { pipeline } = require('stream/promises');
-const { Readable } = require('stream');
+const stream = require('stream');
+const { Readable } = stream;
 
 /** Streams a file through sha-256. Resolves the hex digest. */
 function sha256File(file) {
@@ -120,7 +121,10 @@ class FileOut {
  * consume the body: to a file, or into a Buffer (at most maxMem bytes) when no file is given. An unread body is skipped.
  */
 async function readRecords(inFile, onRecord, { maxMem = 64 * 1024 * 1024 } = {}) {
-  const it = fs.createReadStream(inFile).pipe(zlib.createGunzip())[Symbol.asyncIterator]();
+  // pipeline forwards a read error to the gunzip stream, so the iteration below rejects instead of hanging
+  const gunzip = zlib.createGunzip();
+  stream.pipeline(fs.createReadStream(inFile), gunzip, () => {});
+  const it = gunzip[Symbol.asyncIterator]();
   let pending = Buffer.alloc(0);
   let ended = false;
   const need = async (n) => {   // at least n bytes in `pending`; false at the end of the stream

@@ -545,10 +545,10 @@ class Link extends EventEmitter {
    * all data was sent (timeout or connection lost while the receiver applies) is `unknown: true` with the id: the
    * receiver may still apply it and reports through 'handoff-late-result'.
    * @param {string} pub @param {{ name: string, dir: string, git: any }} offer @param {any} parts
-   * @param {{ answerMs?: number, resultMs?: number, beforeSend?: () => Promise<string | null> | string | null, onStart?: (h: any) => void }} [o]
+   * @param {{ answerMs?: number, resultMs?: number, beforeSend?: () => Promise<string | null> | string | null, onStart?: (h: any) => void, retryOf?: string }} [o]
    * @returns {Promise<{ ok: boolean, reason?: string, applied?: string, unknown?: boolean, id?: string }>}
    */
-  offerHandoff(pub, offer, parts, { answerMs = 10 * 60 * 1000, resultMs = 60 * 60 * 1000, beforeSend, onStart } = {}) {
+  offerHandoff(pub, offer, parts, { answerMs = 10 * 60 * 1000, resultMs = 60 * 60 * 1000, beforeSend, onStart, retryOf } = {}) {
     const conn = this.conns.get(pub);
     if (!conn) return Promise.resolve({ ok: false, reason: 'offline' });
     // v3.230 parts of a v2 offer are file sources ({ file, size, sha }); a peer without 'ho2' only understands the buffer form
@@ -590,7 +590,7 @@ class Link extends EventEmitter {
         } catch { h.finish({ ok: false, reason: 'offline' }); }
       };
       h.onResult = (m) => h.finish({ ok: m.ok, ...(m.reason ? { reason: m.reason } : {}), ...(m.applied ? { applied: m.applied } : {}) }, true);
-      this.write(conn, { t: 'ho-offer', id, ...(v2 ? { v: 2 } : {}), name: offer.name, dir: offer.dir, engine: 'claude', git: offer.git, pack: sum(parts.pack), bundle: sum(parts.bundle) });
+      this.write(conn, { t: 'ho-offer', id, ...(v2 ? { v: 2 } : {}), name: offer.name, dir: offer.dir, engine: 'claude', git: offer.git, pack: sum(parts.pack), bundle: sum(parts.bundle), ...(retryOf ? { retryOf } : {}) });
       this.emit('change');
     });
   }
