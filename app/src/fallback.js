@@ -429,14 +429,14 @@ function normalizeModelMarks(raw, accountIds, now = Date.now()) {
 /**
  * The second model: the model a project continues with when no account has quota for its own model.
  * setting: the project's choice ('none' = wait, a model id from `order`, undefined = default); order: the app's ordered
- * model list (projects.js CLAUDE_FULL_MODELS, strongest first). The default is the model just below the current one
+ * model list (projects.js MODEL_ORDER: one id per family, strongest first). The default is the model just below the current one
  * in that list. null (wait) when the current model is unknown or the last one, or the second model is the current one.
  */
 function secondModel({ current, setting, order = [] }) {
   if (setting === 'none') return null;
   const fam = modelFamily(current);
   let next = null;
-  if (typeof setting === 'string' && setting && order.includes(setting)) next = setting;
+  if (typeof setting === 'string' && (order.includes(setting) || /^claude-(fable|opus|sonnet|haiku)-\d/.test(setting))) next = setting;
   else {
     const i = fam ? order.findIndex((m) => modelFamily(m) === fam) : -1;
     next = i >= 0 && i + 1 < order.length ? order[i + 1] : null;

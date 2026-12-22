@@ -264,3 +264,20 @@ test('mergeCache: an unknown CLI version keeps the stamped one', () => {
   assert.equal(cache.k.cli, '2.1.355');
   assert.equal(cache.k.at, 2);
 });
+
+test('noteModels broadcasts only when the offered Claude ids change', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'main.js'), 'utf8');
+  const fn = src.match(/^function noteModels\([\s\S]*?^}/m)[0];
+  let ids = ['a'];
+  let next = ['a'];
+  let sent = 0;
+  const ML = { accountKey: () => '', mergeCache: (cache) => ({ cache, changed: true }) };
+  const SF = { writeAtomic: () => { ids = next; } };
+  const noteModels = new Function('ML', 'SF', 'readModelCache', 'modelCachePath', 'claudeIdsOf', 'broadcast',
+    `let modelCache; const cliVersion = ''; ${fn}; return noteModels;`)(ML, SF, () => ({}), () => '', () => ids, () => { sent++; });
+  noteModels('', []);
+  assert.equal(sent, 0);
+  next = ['a', 'b'];
+  noteModels('', []);
+  assert.equal(sent, 1);
+});

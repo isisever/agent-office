@@ -52,7 +52,7 @@ test('boss model choices match projects.js per engine; launch arguments per engi
     assert.equal(P.agentModelOf({ agentModel: id }), id)
   }
   assert.deepEqual(P.bossModelArgs({ bossModel: 'opus' }), ['--model', 'opus']) // aliases stay
-  assert.deepEqual(BOSS_MODEL_CHOICES.claude.map((c) => c.label).slice(3), ['Fable', 'Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'])
+  assert.deepEqual(BOSS_MODEL_CHOICES.claude.map((c) => c.label).slice(3), ['Fable', 'Fable 5.2', 'Opus 5.6', 'Opus 5.5', 'Sonnet 5.6', 'Sonnet 5.5', 'Haiku 5.5'])
   assert.deepEqual(P.setProjectBossModel({ projects: [{ id: 'a', engine: 'claude' }] }, 'a', 'claude-opus-5-5').projects[0].bossModel, 'claude-opus-5-5')
   assert.deepEqual(P.bossModelArgs({ engine: 'agy', bossModel: 'pro' }), ['--model', 'pro'])
   assert.deepEqual(P.bossModelArgs({ engine: 'agy', bossModel: 'opus' }), []) // not an agy model: Auto

@@ -2,6 +2,8 @@
 // the sidebar renders EVERY control for every engine and disables the ones an engine can't honour, with a one-line
 // reason (the locale key `sidebar.na.<reason>`). Tested with node --test (app/test/engine-caps.test.mjs).
 
+import { modelName } from './studio-ux.mjs';
+
 export const ENGINES = ['claude', 'agy', 'commandcode', 'opencode'];
 
 /** The features of a project row, in the order the sidebar shows them. */
@@ -85,9 +87,11 @@ export const BOSS_MODEL_CHOICES = {
   claude: [
     { value: 'sonnet', label: 'Sonnet' }, { value: 'opus', label: 'Opus' }, { value: 'haiku', label: 'Haiku' },
     { value: 'fable', label: 'Fable' }, // v3.73
-    // v3.68: explicit ids pin the 5.5 models (an alias resolves to Claude Code's default of the family); v3.73: Fable 5.2
+    // v3.68: explicit ids pin a version (an alias resolves to Claude Code's default of the family). These are the fallback:
+    // the sidebar lists the ids of the account's live model list when main has one (claudeVersionChoices)
     { value: 'claude-fable-5-2', label: 'Fable 5.2' },
-    { value: 'claude-opus-5-5', label: 'Opus 5.5' }, { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
+    { value: 'claude-opus-5-6', label: 'Opus 5.6' }, { value: 'claude-opus-5-5', label: 'Opus 5.5' },
+    { value: 'claude-sonnet-5-6', label: 'Sonnet 5.6' }, { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
     { value: 'claude-haiku-5-5', label: 'Haiku 5.5' },
   ],
   agy: [{ value: 'flash', label: 'Gemini Flash' }, { value: 'pro', label: 'Gemini Pro' }],
@@ -104,6 +108,17 @@ export const CUSTOM_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,99}$/;
 /** @param {unknown} v */
 // `fixcloud/` ids are refused like in projects.js customModelValue (FixCloud support was removed)
 export const isCustomModelId = (v) => typeof v === 'string' && CUSTOM_MODEL_RE.test(v) && !/^fixcloud\//i.test(v);
+
+/**
+ * The versioned Claude choices of a picker: `ids` from main (the account's live list), else the fallback above. A saved
+ * versioned id that is no longer listed stays in the list, so it still shows as selected.
+ * @param {unknown} ids @param {unknown} saved
+ */
+export function claudeVersionChoices(ids, saved) {
+  const list = Array.isArray(ids) && ids.length ? [...ids] : BOSS_MODEL_CHOICES.claude.map((c) => c.value).filter((v) => v.startsWith('claude-'));
+  if (typeof saved === 'string' && /^claude-(fable|opus|sonnet|haiku)-\d[\d-]*$/.test(saved) && !list.includes(saved)) list.push(saved);
+  return list.map((value) => ({ value, label: modelName(value) }));
+}
 
 /** The boss model choices of an engine. */
 export const bossModelChoices = (engine) => BOSS_MODEL_CHOICES[engineOf(engine)];
