@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { osc52Text, attachTerminalClipboard, INPUT_WINDOW_MS } from '../src/terminal-clipboard.mjs';
 
@@ -108,7 +109,13 @@ test('clipboard:write: main window only, at most 2 MB', () => {
 });
 
 test('macOS ptys without a locale get a UTF-8 one', () => {
-  assert.equal(ptyEnv({}, null, 'darwin').LC_CTYPE, 'UTF-8');
+  assert.equal(ptyEnv({}, null, 'darwin').LC_CTYPE, 'en_US.UTF-8');
   assert.equal(ptyEnv({ LANG: 'tr_TR.UTF-8' }, null, 'darwin').LC_CTYPE, undefined);
   assert.equal(ptyEnv({}, null, 'linux').LC_CTYPE, undefined);
+});
+
+test('app.js writes buffered output through term.replay', () => {
+  const app = readFileSync(new URL('../renderer/app.js', import.meta.url), 'utf8');
+  assert.match(app, /pending\.delete\(id\);\s*if \(buf\.data\) term\.replay\(buf\.data\);/);
+  assert.doesNotMatch(app, /term\.write\(buf\.data\)/);
 });

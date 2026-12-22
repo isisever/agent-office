@@ -95,7 +95,8 @@ const accountOf = (state, project) =>
 function ptyEnv(base, configDir = null, platform = process.platform) {
   const env = { ...base, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
   // macOS: an app opened from Finder has no locale, and pbcopy then reads UTF-8 as Mac Roman (Terminal.app sets one).
-  if (platform === 'darwin' && !env.LANG && !env.LC_ALL && !env.LC_CTYPE) env.LC_CTYPE = 'UTF-8';
+  // A full locale name: ssh forwards LC_*, and Linux servers reject the macOS-only "UTF-8".
+  if (platform === 'darwin' && !env.LANG && !env.LC_ALL && !env.LC_CTYPE) env.LC_CTYPE = 'en_US.UTF-8';
   for (const k of Object.keys(env)) {
     if (/^(CLAUDECODE$|CLAUDE_CODE_|CLAUDE_PID$|CLAUDE_EFFORT$|CLAUDE_CONFIG_DIR$|AGENT_OFFICE_CONFIG_DIR$)/.test(k)) delete env[k];
   }
