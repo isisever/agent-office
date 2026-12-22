@@ -7,6 +7,7 @@ import { platform, isMac, isModKey, keyOf } from './platform.js';
 import { isTerminalSelectAllKey } from '../src/select-all.mjs';
 import { translateKey, isPasteKey, pasteAction, MOUSE_OFF, shouldReportSize } from '../src/terminal-keys.mjs';
 import { terminalTheme } from '../src/appearance.mjs';
+import { attachTerminalClipboard } from '../src/terminal-clipboard.mjs';
 
 // Text lives in locales/*.json (terminal.exited). A line already written to the terminal is not rewritten on a language change.
 
@@ -56,6 +57,12 @@ export function mountTerminal(el, { projectId, theme, restartable = !String(proj
   let quietExit = false; // account switch: the old pty's exit message is not shown
   let asleep = false; // claude was put to sleep: the banner stays until the resumed claude draws
   const visible = () => el.getClientRects().length > 0 && el.clientWidth > 0 && el.clientHeight > 0;
+  const clipboardCopy = attachTerminalClipboard(term, {
+    el,
+    win: window,
+    write: (text) => { window.agentOffice.clipboard.write(text).catch(() => {}); },
+    active: () => visible() && document.hasFocus() && el.contains(document.activeElement),
+  });
   const resize = () => {
     if (!visible()) return; // hidden terminal: resized once visible
     try { fit.fit(); } catch { return; }
@@ -156,6 +163,12 @@ export function mountTerminal(el, { projectId, theme, restartable = !String(proj
       if (needSize) { needSize = false; resize(); }
       term.write(d);
     },
+    /** Output buffered before this terminal existed: its OSC 52 must not replace the clipboard. */
+    replay(d) {
+      const done = clipboardCopy.replay();
+      dead = false;
+      term.write(d, done);
+    },
     /** pty exited: Enter restarts it (if not restartable, it stops quietly). */
     exit() {
       dead = true;
@@ -195,6 +208,6 @@ export function mountTerminal(el, { projectId, theme, restartable = !String(proj
     fit: resize,
     /** Clears the terminal; restarting: the pty is being restarted by main. */
     reset({ restarting = false } = {}) { dead = false; quietExit = restarting; term.reset(); needSize = true; resize(); },
-    destroy() { terminals.delete(self); ro.disconnect(); term.dispose(); },
+    destroy() { terminals.delete(self); clipboardCopy.dispose(); ro.disconnect(); term.dispose(); },
   };
 }

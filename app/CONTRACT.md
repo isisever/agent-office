@@ -61,6 +61,7 @@ agentOffice.tokens.onBrief(cb: (list: TokenBrief[]) => void): () => void  // v3.
 agentOffice.office.themes(): Promise<Record<string, ThemeSpec>>
 agentOffice.clipboard.hasImage(): Promise<boolean>
 agentOffice.clipboard.read(): Promise<{ hasImage: boolean, text: string, files: string[], dirs: string[] }>  // dirs (v3.121): the files that are folders · files: copied in Finder (v3.121 every one: JXA reads the pasteboard's file URLs only, `platform.js` MAC_CLIPBOARD_FILES_JXA / filesFromMacPasteboard; the old AppleScript, first file only, if JXA fails), on Linux a file manager (text/uri-list via Electron, wl-paste or xclip), on Windows Explorer (CF_HDROP / FileNameW via Electron, else PowerShell's Get-Clipboard)
+agentOffice.clipboard.write(text): Promise<boolean>  // terminal copy (`src/terminal-clipboard.mjs`, `src/clipboard-write.js`): main window only, ≤2 MB. Sources: a mouse selection in xterm, and OSC 52 (target 'c' or empty) from the visible, focused pane within 5 s of input in it, never from replayed output; queries are not answered. macOS ptys without LANG/LC_ALL/LC_CTYPE get LC_CTYPE=en_US.UTF-8 (pbcopy).
 agentOffice.platform: 'darwin' | 'linux' | 'win32'                     // process.platform; renderer/platform.js sets <html class="platform-…"> and picks the shortcuts
 agentOffice.pathForFile(file: File): string
 ```
