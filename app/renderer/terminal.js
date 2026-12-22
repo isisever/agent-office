@@ -7,6 +7,7 @@ import { platform, isMac, isModKey, keyOf } from './platform.js';
 import { isTerminalSelectAllKey } from '../src/select-all.mjs';
 import { translateKey, isPasteKey, pasteAction, MOUSE_OFF, shouldReportSize } from '../src/terminal-keys.mjs';
 import { terminalTheme } from '../src/appearance.mjs';
+import { attachTerminalClipboard } from '../src/terminal-clipboard.mjs';
 
 // Text lives in locales/*.json (terminal.exited). A line already written to the terminal is not rewritten on a language change.
 
@@ -56,6 +57,12 @@ export function mountTerminal(el, { projectId, theme, restartable = !String(proj
   let quietExit = false; // account switch: the old pty's exit message is not shown
   let asleep = false; // claude was put to sleep: the banner stays until the resumed claude draws
   const visible = () => el.getClientRects().length > 0 && el.clientWidth > 0 && el.clientHeight > 0;
+  attachTerminalClipboard(term, {
+    el,
+    win: window,
+    write: (text) => { window.agentOffice.clipboard.write(text).catch(() => {}); },
+    active: () => visible() && document.hasFocus(),
+  });
   const resize = () => {
     if (!visible()) return; // hidden terminal: resized once visible
     try { fit.fit(); } catch { return; }
