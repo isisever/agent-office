@@ -3897,7 +3897,7 @@ Amends v3.108 (a GUI chat tab showed the answer being written only as an ellipsi
 - A project with more than one open session lists them all as child rows under the project; the "+" on a project row adds a session and never replaces or closes the existing ones (their tabs and panes stay open), and the new one becomes the selected session.
 - A project the person had collapsed is expanded again when a session is started or opened in it (`expandProject` in `src/studio-view.mjs`). Before, the collapse flag was ignored while the project had a single session (compact row) and took effect the moment a second one appeared, hiding the old session.
 - Child rows are named by the session's title (/rename, Claude Code title, first prompt). Sessions without a title yet are numbered by tab ("New session 2") when more than one is listed (`sessionNames`), so they can be told apart.
-- Every extra session row has an × on hover that calls the Office's own `closeTab` (main's `tabs:close` asks first, also for a busy session, and handles worktrees). Like the Office, a project's main tab has no ×; `canCloseSession` holds that rule.
+- Every extra session row has an × on hover that calls the Office's own `closeTab` (main's `tabs:close` asks first, also for a busy session, and handles worktrees). Every session row, tab 1 included, has one (`canCloseSession`); closing tab 1 is described in v3.217.
 
 ## Studio: carry on interrupted work (v3.146)
 
@@ -4507,3 +4507,13 @@ is used, else Default's (`''`), else `CLAUDE_FULL_MODELS` (Fable 5.2, Opus 5.6, 
 Haiku 5.5). `projects:changed` carries them as `claudeModels: { [accountId]: string[] }`. A saved id that is no longer
 listed stays in the picker and stays selected. The persisted format is unchanged (`bossModel: 'claude-opus-5-6'` →
 `--model claude-opus-5-6`). Antigravity and Command Code keep their fixed lists.
+
+## Closing tab 1 (v3.217)
+
+- Tab 1 of a Claude project (not HQ, not a personal desk) has the same × in the tab strip as any other tab, and the
+  `closeTab` command covers it. The confirmation, the busy-task refusal and the move to Closed are unchanged.
+- With other tabs open, the project is saved with `mainClosed: true` (state.json): tab 1 leaves the strip, the first
+  remaining tab becomes active and tab 1 is not started at launch.
+- `mainClosed` is cleared when tab 1 is started again (a phone message, a dispatched task, selecting it from a session
+  list) and when the last other tab closes. The next start is a fresh session.
+- With tab 1 as the only tab there is no strip; closing it (session row) starts it fresh, as before.

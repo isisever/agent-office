@@ -31,6 +31,7 @@ function closeMainTab(deps, p) {
   deps.attachedFiles.forget(p.id);
   deps.asleep.set(p.id, {});   // asleep {} = start fresh: the next wake opens a new session, not the closed one
   deps.setState(P.setDeskSession(deps.getState(), p.id, P.MAIN_TAB, ''));   // a restart must not resume it (startMissing -> pickResume)
+  deps.setState(P.setMainClosed(deps.getState(), p.id, true));   // v3.217 with other tabs open, tab 1 leaves the strip
   deps.commit(deps.getState());
 }
 

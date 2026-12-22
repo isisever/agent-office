@@ -54,6 +54,7 @@ function normalizeState(raw, { id = newId } = {}) {
       id: typeof p.id === 'string' && p.id ? p.id : id(),
       dir: p.dir,
       name: savedName(p.name) || projectName(p.dir),   // a rename (v3.200) is kept; the folder name is only the default
+      ...(p.mainClosed === true ? { mainClosed: true } : {}),   // v3.217 the person closed tab 1
       accountId,
       ...(Number.isFinite(p.addedAt) ? { addedAt: p.addedAt } : {}), // v3.13; projects from before have none
       ...withManager(p.manager),
@@ -668,6 +669,16 @@ function setParallel(state, id, value) {
 /** v3.83 a project's desks (staff tabs) → [{ n, staffId, sessionId? }]; deskOf: one member's desk there, or null. */
 const desksOf = (project) => tabsOf(project).filter((t) => t.staffId);
 const deskOf = (project, staffId) => desksOf(project).find((t) => t.staffId === staffId) || null;
+/** v3.217 Tab 1 was closed while other tabs are open: it leaves the strip and is not started until it is used again. */
+const mainTabHidden = (p) => p?.mainClosed === true && tabsOf(p).length > 0;
+/** v3.217 Marks or clears a closed tab 1; it is only marked when the project has another tab to show. */
+function setMainClosed(state, projectId, closed) {
+  const p = findProject(state, projectId);
+  const want = Boolean(closed) && tabsOf(p).length > 0;
+  if (!p || Boolean(p.mainClosed) === want) return state;
+  const apply = ({ mainClosed: _m, ...rest }) => (want ? { ...rest, mainClosed: true } : rest);
+  return { ...state, projects: state.projects.map((x) => (x.id === projectId ? apply(x) : x)) };
+}
 /** The tab's conversation id (n = MAIN_TAB: the project's own), kept so it continues that conversation after a restart or an update. An empty id clears it. */
 function setDeskSession(state, projectId, n, sessionId) {
   const p = findProject(state, projectId);
@@ -919,7 +930,7 @@ module.exports = {
   setProjectEconomy, setProjectBudget,
   forRenderer, stateFile,
   historyDir,
-  MAIN_TAB, normalizeTabs, tabsOf, tabPtyId, parsePtyId, ptyIdsOf, allPtyIdsOf, tabDir, resolvePty, followsProjectAccount,
+  mainTabHidden, setMainClosed, MAIN_TAB, normalizeTabs, tabsOf, tabPtyId, parsePtyId, ptyIdsOf, allPtyIdsOf, tabDir, resolvePty, followsProjectAccount,
   nextTabNumber, worktreeRoot, worktreeBranch, worktreeDir, addTab, removeTab, sessionAliases, projectPlaces,
   setParallel, desksOf, deskOf, setDeskSession, setGroup, setRemoteGroup, dropMachineGroups, cleanRemoteGroups, setGroupColor: PG.setGroupColor, setPinned: PIN.setPinned, setSessionPin: PIN.setSessionPin, reorderProjects, renameGroup, renameProject, nameTaken, cleanName, NAME_MAX,
   newId, projectName, findProject, setHqDir, hqProject, isHqId,
