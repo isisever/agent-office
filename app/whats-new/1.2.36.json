@@ -1,0 +1,41 @@
+{
+  "version": "1.2.36",
+  "items": [
+    {
+      "id": "studio-handoff-parity",
+      "experience": "both",
+      "title": {
+        "en": "Studio now supports project handoff",
+        "tr": "Studio artık proje devretmeyi destekliyor"
+      },
+      "body": {
+        "en": "Studio now has project handoff: use the Hand off to device menu, and answer an incoming offer from the banner with Accept or Decline. Handed-off projects show a badge and their chat is locked during and after the handoff. You can also Move or Open a session, Show in Finder, and see per-project cost and the engine label with a settings gear.",
+        "tr": "Studio artık proje devretmeyi destekliyor: \"Cihaza devret\" menüsünü kullanın, gelen teklife bannerdaki Kabul et veya Reddet ile yanıt verin. Devredilen projelerde rozet görünür ve sohbet devir sırasında ve sonrasında kilitlenir. Ayrıca oturumu taşıyabilir veya açabilir, Finder'da gösterebilir, proje başına maliyeti ve dişli ikonlu motor etiketini görebilirsiniz."
+      }
+    },
+    {
+      "id": "meeting-pause-instant",
+      "experience": "both",
+      "title": {
+        "en": "Meeting recorder pause updates instantly",
+        "tr": "Toplantı kaydedicide duraklatma anında yansıyor"
+      },
+      "body": {
+        "en": "In the meeting recorder, the Pause/Resume button and the indicator now update immediately when you pause.",
+        "tr": "Toplantı kaydedicide duraklattığınızda Duraklat/Devam et düğmesi ve gösterge artık hemen güncelleniyor."
+      }
+    },
+    {
+      "id": "handoff-popover-readable",
+      "experience": "both",
+      "title": {
+        "en": "Clearer handoff progress",
+        "tr": "Daha anlaşılır devir ilerlemesi"
+      },
+      "body": {
+        "en": "The handoff popover is now readable in all themes. It names the phase (waiting for the other machine to accept, sending, applying), shows the elapsed time, and reminds you to accept on the other machine.",
+        "tr": "Devir penceresi artık tüm temalarda okunabiliyor. Aşamayı (diğer makinenin kabulü bekleniyor, gönderiliyor, uygulanıyor) ve geçen süreyi gösteriyor, diğer makinede kabul etmeniz gerektiğini hatırlatıyor."
+      }
+    }
+  ]
+}
