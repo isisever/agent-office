@@ -625,7 +625,13 @@ class Link extends EventEmitter {
   }
   /** A new connection replaced the old one: an unanswered offer may have been lost with it, so it goes again. */
   resendOffers(pub, conn) {
-    for (const h of this.handoffsOut.values()) if (h.pub === pub && !h.done && h.stage === 'asking' && h.conn !== conn) this.sendOffer(h, conn);
+    for (const h of this.handoffsOut.values()) {
+      if (h.pub !== pub || h.done || h.stage !== 'asking' || h.conn === conn) continue;
+      if (this.peerHas(pub, 'ho-ack')) { this.sendOffer(h, conn); continue; }
+      // an older receiver cannot tell a re-send from a second offer: end it, so ho-result drops its stale card
+      h.conn = conn;
+      h.finish({ ok: false, reason: 'offline' });
+    }
   }
   async stream(conn, h, part, src) {
     let last = 0;
@@ -669,7 +675,7 @@ class Link extends EventEmitter {
       h.sinks = {};
     }
     this.handoffsIn.set(m.id, h);
-    h.timer = setTimeout(() => { if (this.handoffsIn.get(m.id) === h && h.stage === 'asking') { answer(false, 'timeout'); this.dropIn(h, 'timeout', false); } }, this.handoffAskMs);
+    h.timer = setTimeout(() => { if (this.handoffsIn.get(m.id) === h && h.stage === 'asking') { this.write(h.conn, { t: 'ho-answer', id: m.id, ok: false, reason: 'timeout' }); this.dropIn(h, 'timeout', false); } }, this.handoffAskMs);
     h.timer.unref?.();
     ack();
     try { this.emit('handoff-offer', { device: d, offer: m }); }
