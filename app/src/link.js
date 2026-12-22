@@ -26,7 +26,7 @@ class Link extends EventEmitter {
   /**
    * @param {{ keyPair: { publicKey: Buffer, secretKey: Buffer }, name: string, confirmPair?: (name: string) => boolean | Promise<boolean>, devices?: C.Device[], secrets?: Record<string, string>,
    *   bootstrap?: any[], now?: () => number, swarmFactory?: (opts: any) => any, heartbeatMs?: number,
-   *   handoffAskMs?: number, handoffIdleMs?: number, resultsFile?: string | null, reportsFile?: string | null, tasksFile?: string | null, seenFile?: string | null, outboxTtlMs?: number, app?: string, sessGapMs?: number, projOpMs?: number, loginTimeoutMs?: number, log?: (...a: any[]) => void, teamOn?: () => boolean, platform?: string, meetings?: any }} o
+   *   handoffAskMs?: number, handoffAckMs?: number, handoffIdleMs?: number, resultsFile?: string | null, reportsFile?: string | null, tasksFile?: string | null, seenFile?: string | null, outboxTtlMs?: number, app?: string, sessGapMs?: number, projOpMs?: number, loginTimeoutMs?: number, log?: (...a: any[]) => void, teamOn?: () => boolean, platform?: string, meetings?: any }} o
    */
   constructor(o) {
     super();
@@ -63,6 +63,7 @@ class Link extends EventEmitter {
     this.lastPub = 0;
     this.handoffsOut = new Map(); // v3.29 projects this device hands off: id → record
     this.handoffsIn = new Map();  // projects offered to this device: id → record
+    this.handoffAckMs = o.handoffAckMs || 30 * 1000;   // a peer with 'ho-ack' confirms an offer within this
     this.handoffAskMs = o.handoffAskMs || 10 * 60 * 1000;   // an offer nobody answers is dropped after this
     this.handoffIdleMs = o.handoffIdleMs || 2 * 60 * 1000;  // an accepted transfer with no chunk for this long is dropped
     // v3.29 the receiver's record of each handoff it applied (or tried to): id → { pub, status, applied?, reason?, sent, at }.
@@ -331,7 +332,12 @@ class Link extends EventEmitter {
   session(conn, device, _why) {
     if (device.kind === 'controller') return this.ctlSession(conn, device, _why);   // v3.121
     const old = this.conns.get(device.pub);
-    if (old && old !== conn) old.destroy();
+    if (old && old !== conn) {
+      old.destroy();
+      // the old close handler returns early for a replaced connection: a transfer cannot survive it
+      for (const h of this.handoffsOut.values()) if (h.pub === device.pub && h.stage === 'sending') h.finish?.({ ok: false, reason: 'offline' });
+      for (const h of [...this.handoffsIn.values()]) if (h.pub === device.pub && h.stage === 'receiving') this.dropIn(h, 'offline', false);
+    }
     this.conns.set(device.pub, conn);
     this.sentJson.delete(device.pub);
     this.forgetPeer(device.pub);   // a new connection: no capability is known until its hello
@@ -389,7 +395,11 @@ class Link extends EventEmitter {
     const d = C.trusted(this.devices, this.secrets, device.pub);   // checked on every message: removal revokes at once
     if (!d) return conn.destroy();
     const m = C.validateMessage(raw);
-    if (!m) return onInvalid();
+    if (!m) {
+      // never drop an offer silently: the sender is told, in a message every version understands
+      if (raw && raw.t === 'ho-offer' && C.validateMessage({ t: 'ho-query', id: raw.id })) this.write(conn, { t: 'ho-answer', id: raw.id, ok: false, reason: 'bad-data' });
+      return onInvalid();
+    }
     if (m.t === 'hello') {
       // the local name wins; the remote name is only a default at pairing. Its caps decide what it is sent (v3.31).
       this.peers.set(d.pub, { v: m.v, app: m.app || '', caps: m.caps || [] });
@@ -398,6 +408,7 @@ class Link extends EventEmitter {
       this.flushReports(d.pub, conn);
       this.flushAccounts(d.pub, conn);
       this.resync(d.pub, conn);
+      this.resendOffers(d.pub, conn);
       this.pumpOutbox();
       this.emit('change');
     } else if (m.t === 'res') {
@@ -472,6 +483,9 @@ class Link extends EventEmitter {
       this.handleLogin(conn, d, m);
     } else if (m.t === 'ho-offer') {
       this.receiveOffer(conn, d, m);
+    } else if (m.t === 'ho-ack') {
+      const h = this.handoffsOut.get(m.id);
+      if (h && h.pub === d.pub) clearTimeout(h.ackTimer);
     } else if (m.t === 'ho-chunk') {
       this.receiveChunk(d, m);
     } else if (m.t === 'ho-answer' || m.t === 'ho-result') {
@@ -566,8 +580,10 @@ class Link extends EventEmitter {
         if (h.done) return;
         h.done = true;
         clearTimeout(timer);
+        clearTimeout(h.ackTimer);
+        const conn = h.conn;
         if (!r.ok && !fromPeer) {
-          if (!conn.destroyed) this.write(conn, { t: 'ho-result', id, ok: false, reason: r.reason === 'cancelled-by-user' ? 'cancelled' : r.reason });   // the wire knows one cancel reason
+          if (!conn.destroyed) this.write(conn, { t: 'ho-result', id, ok: false, reason: r.reason === 'cancelled-by-user' ? 'cancelled' : r.reason === 'not-delivered' ? 'timeout' : r.reason });   // the wire knows one cancel reason
           if (h.stage === 'applying') r = { ...r, unknown: true, id };
         }
         Object.assign(h, { stage: r.ok ? 'done' : r.unknown ? 'unknown' : 'failed', reason: r.reason, applied: r.applied });
@@ -578,6 +594,8 @@ class Link extends EventEmitter {
         if (!m.ok) return h.finish({ ok: false, reason: m.reason || 'declined' }, true);
         if (h.stage !== 'asking') return;
         clearTimeout(timer);
+        clearTimeout(h.ackTimer);   // an answer proves delivery
+        const conn = h.conn;
         timer = setTimeout(() => h.finish({ ok: false, reason: 'timeout' }), resultMs);
         h.stage = 'sending';
         this.emit('change');
@@ -590,9 +608,24 @@ class Link extends EventEmitter {
         } catch { h.finish({ ok: false, reason: 'offline' }); }
       };
       h.onResult = (m) => h.finish({ ok: m.ok, ...(m.reason ? { reason: m.reason } : {}), ...(m.applied ? { applied: m.applied } : {}) }, true);
-      this.write(conn, { t: 'ho-offer', id, ...(v2 ? { v: 2 } : {}), name: offer.name, dir: offer.dir, engine: 'claude', git: offer.git, pack: sum(parts.pack), bundle: sum(parts.bundle), ...(retryOf ? { retryOf } : {}) });
+      h.conn = conn;
+      h.offerMsg = { t: 'ho-offer', id, ...(v2 ? { v: 2 } : {}), name: offer.name, dir: offer.dir, engine: 'claude', git: offer.git, pack: sum(parts.pack), bundle: sum(parts.bundle), ...(retryOf ? { retryOf } : {}) };
+      this.sendOffer(h, conn);
       this.emit('change');
     });
+  }
+  /** Writes the offer. A peer with 'ho-ack' must confirm it, else the handoff ends as 'not-delivered'. */
+  sendOffer(h, conn) {
+    h.conn = conn;
+    clearTimeout(h.ackTimer);
+    this.write(conn, h.offerMsg);
+    if (!this.peerHas(h.pub, 'ho-ack')) return;
+    h.ackTimer = setTimeout(() => h.finish({ ok: false, reason: 'not-delivered' }), this.handoffAckMs);
+    h.ackTimer.unref?.();
+  }
+  /** A new connection replaced the old one: an unanswered offer may have been lost with it, so it goes again. */
+  resendOffers(pub, conn) {
+    for (const h of this.handoffsOut.values()) if (h.pub === pub && !h.done && h.stage === 'asking' && h.conn !== conn) this.sendOffer(h, conn);
   }
   async stream(conn, h, part, src) {
     let last = 0;
@@ -625,6 +658,9 @@ class Link extends EventEmitter {
   receiveOffer(conn, d, m) {
     const answer = (ok, reason) => this.write(conn, { t: 'ho-answer', id: m.id, ok, ...(reason ? { reason } : {}) });
     if (!C.mayHandoff(this.devices, this.secrets, d.pub)) { this.emit('handoff-refused', { device: d, offer: m, reason: 'not-allowed' }); return answer(false, 'not-allowed'); }
+    const ack = () => { if (this.peerHas(d.pub, 'ho-ack')) this.write(conn, { t: 'ho-ack', id: m.id }); };
+    const known = this.handoffsIn.get(m.id);
+    if (known && known.pub === d.pub) { known.conn = conn; return ack(); }   // re-sent: same card, new connection
     if (this.handoffsIn.size) return answer(false, 'in-progress');
     const h = { id: m.id, pub: d.pub, conn, offer: m, stage: 'asking', parts: { pack: [], bundle: [] }, bytes: { pack: 0, bundle: 0 }, seq: { pack: 0, bundle: 0 }, at: this.now() };
     if (m.v === 2) {   // v3.230 the parts are written to files as they arrive, never held whole in memory
@@ -635,7 +671,13 @@ class Link extends EventEmitter {
     this.handoffsIn.set(m.id, h);
     h.timer = setTimeout(() => { if (this.handoffsIn.get(m.id) === h && h.stage === 'asking') { answer(false, 'timeout'); this.dropIn(h, 'timeout', false); } }, this.handoffAskMs);
     h.timer.unref?.();
-    this.emit('handoff-offer', { device: d, offer: m });
+    ack();
+    try { this.emit('handoff-offer', { device: d, offer: m }); }
+    catch (e) {
+      this.log('handoff offer failed', String(e && e.message));
+      answer(false, 'apply-failed');
+      return this.dropIn(h, 'apply-failed', false);
+    }
     this.emit('change');
   }
   /** The person's answer to an offer. Returns false when there is no such open offer. */

@@ -1632,6 +1632,7 @@
       "not-git": "the folder is not a git repository",
       "offline": "the device is offline or the connection dropped",
       "too-large": "the data is larger than the safety ceiling (code 8 GB, sessions 2 GB)",
+      "not-delivered": "the other machine did not receive the offer; send it again",
       "peer-outdated": "the other device runs an older Agent Office that cannot receive a project this large; update Agent Office there and try again",
       "remote-fetch-failed": "the other device could not fetch the project from its git remote (no access or offline); sign in to the remote there, or try again to send everything over the link",
       "disk-full": "the other device ran out of disk space",

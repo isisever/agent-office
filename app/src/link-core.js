@@ -10,9 +10,9 @@ const { makeCode, pairSecrets, pairProof, proofOk, pairTopic } = W.createWire(cr
 // v3.31: 2 = hello carries the app version and capabilities; a v1 peer gets no message type it does not know
 const PROTOCOL = 2;
 // what a peer may say it understands (hello.caps); unknown names are dropped
-const CAPS = ['res', 'catalog', 'manage', 'accounts', 'report', 'task-status', 'report2', 'revive', 'sess', 'ctl', 'rd', 'ho2'];   // v3.230 'ho2' (streamed, compressed, remote-delta handoff); v3.121 'ctl': a phone controller
+const CAPS = ['res', 'catalog', 'manage', 'accounts', 'report', 'task-status', 'report2', 'revive', 'sess', 'ctl', 'rd', 'ho2', 'ho-ack'];   // v3.230 'ho2' (streamed, compressed, remote-delta handoff); v3.121 'ctl': a phone controller
 // what this build sends and understands (v3.32: res and catalog)
-const OUR_CAPS = ['res', 'catalog', 'report', 'manage', 'accounts', 'task-status', 'report2', 'revive', 'sess', 'rd', 'ho2'];   // v3.230 'ho2'; v3.212 'rd' (remote desktop control plane); v3.48 'task-status' (task-status/task-query/task-cancel, cmd.ttl), 'report2' (larger reports, prs/artifacts/transcriptRef); v3.35 adds 'report', v3.33 'manage' (proj-op), v3.34 'accounts' (login relay)
+const OUR_CAPS = ['res', 'catalog', 'report', 'manage', 'accounts', 'task-status', 'report2', 'revive', 'sess', 'rd', 'ho2', 'ho-ack'];   // v3.230 'ho2'; v3.212 'rd' (remote desktop control plane); v3.48 'task-status' (task-status/task-query/task-cancel, cmd.ttl), 'report2' (larger reports, prs/artifacts/transcriptRef); v3.35 adds 'report', v3.33 'manage' (proj-op), v3.34 'accounts' (login relay)
 // v3.33 what a device allowed to manage may do to a project's boss tab here (proj-op), and why it may be refused
 const PROJ_OPS = ['start', 'wake', 'sleep', 'stop'];
 const PROJ_OP_REASONS = ['not-allowed', 'unknown-project', 'engine', 'busy', 'locked', 'rate-limited', 'removed', 'offline', 'no-manage', 'timeout', 'failed'];
@@ -502,6 +502,8 @@ function validateMessage(m) {
       if (!pack || pack.size > maxPack || (m.bundle != null && !bundle) || (bundle && bundle.size > maxBundle) || (g.mode === 'remote') === Boolean(bundle)) return null;
       return { t: 'ho-offer', id: m.id, name: cleanLine(m.name, 60) || '?', dir: m.dir, engine: 'claude', git: { mode: g.mode, wip: g.wip, base: g.base, root: g.root, branch: g.branch, remote: g.remote }, pack, bundle, ...(v2 ? { v: 2 } : {}), ...(isId(m.retryOf) ? { retryOf: m.retryOf } : {}) };
     }
+    case 'ho-ack':   // the receiver registered the offer (cap 'ho-ack')
+      return isId(m.id) ? { t: 'ho-ack', id: m.id } : null;
     case 'ho-answer':
       return isId(m.id) && typeof m.ok === 'boolean' && (m.reason == null || HANDOFF_REASONS.includes(m.reason)) ? { t: 'ho-answer', id: m.id, ok: m.ok, ...(m.reason ? { reason: m.reason } : {}) } : null;
     case 'ho-chunk':
