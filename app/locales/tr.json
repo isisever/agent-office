@@ -2,6 +2,7 @@
   "_name": "Türkçe",
   "studio": {
     "handedOffTo": "{device} cihazına devredildi",
+    "handoffInFlight": "Proje devrediliyor — sohbet duraklatıldı",
     "handoffFailed": "Devir yanıtı gönderilemedi",
     "showSidebarTip": "Kenar çubuğunu göster ({key})",
     "hideSidebarTip": "Kenar çubuğunu gizle ({key})",

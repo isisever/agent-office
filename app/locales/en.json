@@ -2,6 +2,7 @@
   "_name": "English",
   "studio": {
     "handedOffTo": "Handed off to {device}",
+    "handoffInFlight": "Handing this project off — chat is paused",
     "handoffFailed": "Could not answer the handoff",
     "showSidebarTip": "Show sidebar ({key})",
     "hideSidebarTip": "Hide sidebar ({key})",

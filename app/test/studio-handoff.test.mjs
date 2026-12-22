@@ -55,7 +55,7 @@ test('Studio wires handoff, folder and session entries to the Office IPC', () =>
   assert.match(sess, /exportSession/);
   assert.match(s, /api\.link\?\.handoffAnswer/);
   assert.match(s, /api\.link\?\.onChange/);
-  assert.match(rd('../preload.js'), /exportSession: \(id\) => ipcRenderer\.invoke\('projects:exportSession', id\)/);
+  assert.match(rd('../preload.js'), /exportSession: \(id, sid\) => ipcRenderer\.invoke\('projects:exportSession', id, sid\)/);
   assert.match(rd('../main.js'), /ipcMain\.handle\('projects:exportSession'/);
 });
 
@@ -70,4 +70,19 @@ test('studio row helpers: engine label, cost chip visibility, chat lock', () => 
   assert.equal(costChipVisible({ id: 'p', engine: 'claude' }, new Map([['p', {}]])), true);
   assert.equal(chatLock({ dir: '/x' }, { owners: [] }), null);
   assert.deepEqual(chatLock({ dir: '/x' }, { owners: [{ dir: '/x', deviceName: 'Mac', unknown: true }] }), { device: 'Mac', unknown: true });
+});
+
+test('Review fixes: clicked session id, real chat lock, debounced refresh, answer rollback', () => {
+  const s = rd('../renderer/studio.js');
+  assert.match(s, /exportSession\?\.\(projectId, sid\)/);
+  const main = rd('../main.js');
+  assert.match(main, /ipcMain\.handle\('projects:exportSession', \(_e, id, sid\)/);
+  assert.match(main, /function pickedSession\(p, configDir, home, sid\)[\s\S]*?sessionsNewestFirst\(p\.dir, configDir, home\)\.includes\(id\)/);
+  assert.match(main, /if \(!sessionId\) return await dialog\.showMessageBox\(win, \{ type: 'info', message: T\('main\.moveNoSession'\)/);
+  assert.match(main, /handingOff: handoffLocks\.has\(p\.id\)/);
+  assert.match(s, /\.chat-input, #terminal \.chat-send, #terminal \.chat-attach'\)\) \/\*\* @type \{HTMLButtonElement\} \*\/ \(n\)\.disabled = Boolean\(lock\)/);
+  assert.match(rd('../renderer/chat.js'), /async function submit\(\) \{\n {4}if \(document\.body\.classList\.contains\('st-chat-locked'\)\) return;/);
+  assert.match(s, /setTimeout\(\(\) => \{ void refresh\(\); \}, 250\)/);
+  assert.match(s, /if \(seq !== refreshSeq\) return;/);
+  assert.match(s, /answered\.delete\(id\); toast\(t\('studio\.handoffFailed'\)\)/);
 });

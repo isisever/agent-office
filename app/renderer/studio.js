@@ -466,7 +466,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     ...(canPin ? [el('button', { class: 'st-menu-item', role: 'menuitem', type: 'button',
       onclick: () => { closeCtx(); toggleSessionPin({ sessionId: sid, projectId, title: name }, !pinned); } }, icon('pin', 14), el('span', { class: 'st-title' }, pinned ? t('studio.unpin') : t('studio.pin')))] : []),
     ...(projectId && api.projects?.exportSession ? [el('button', { class: 'st-menu-item', role: 'menuitem', type: 'button',
-      onclick: () => { closeCtx(); void api.projects?.exportSession?.(projectId); } }, icon('device', 14), el('span', { class: 'st-title' }, t('main.moveSession')))] : []));
+      onclick: () => { closeCtx(); void api.projects?.exportSession?.(projectId, sid); } }, icon('device', 14), el('span', { class: 'st-title' }, t('main.moveSession')))] : []));
     ctx.hidden = false;
     ctx.dataset.sid = sid;
     ctx.dataset.pty = pty;
@@ -1227,7 +1227,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     let proj = null;
     for (const p of view.projects) { const s = p.running.find((/** @type {any} */ x) => x.ptyId === pty); if (s) { shown = s; proj = p; break; } }
     header.hidden = !on;
-    if (!shown) document.body.classList.remove('st-chat-locked');
+    if (!shown) { document.body.classList.remove('st-chat-locked'); for (const n of document.querySelectorAll('#terminal .chat-input, #terminal .chat-send, #terminal .chat-attach')) /** @type {HTMLButtonElement} */ (n).disabled = false; }
     if (headTitle.querySelector('input')) return;
     if (!shown || starting) {
       headTitle.textContent = starting ? t('studio.newSession') : '';
@@ -1244,9 +1244,10 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const member = tdh ? tdh.staff.find((/** @type {any} */ m) => m.id === shown.staffId) : null;
     const memberText = member ? [member.name, teamGroups({ staff: [member], presets: tdh.presets, lang: tdh.lang })[0]?.members[0]?.role].filter(Boolean).join(' · ') : '';
     headChips.replaceChildren(...[chip('team', memberText, t('studio.team.member')), chip('folder', proj?.name || '', t('studio.project')), chip('branch', shown.branch, t('studio.branch')), accountChip(proj)].filter((x) => x !== null));
-    const lock = chatLock(proj, remoteLink);
+    const lock = /** @type {{ device: string, unknown: boolean, handingOff?: boolean } | null} */ (chatLock(proj, remoteLink)) || (proj?.handingOff ? { device: '', unknown: false, handingOff: true } : null);
     document.body.classList.toggle('st-chat-locked', Boolean(lock));
-    if (lock) headChips.append(el('span', { class: 'st-locked-note', role: 'status' }, lock.unknown ? t('main.handoffUnknown', { device: lock.device }) : t('studio.handedOffTo', { device: lock.device })));
+    for (const n of document.querySelectorAll('#terminal .chat-input, #terminal .chat-send, #terminal .chat-attach')) /** @type {HTMLButtonElement} */ (n).disabled = Boolean(lock);
+    if (lock) headChips.append(el('span', { class: 'st-locked-note', role: 'status' }, lock.handingOff ? t('studio.handoffInFlight') : lock.unknown ? t('main.handoffUnknown', { device: lock.device }) : t('studio.handedOffTo', { device: lock.device })));
     document.body.classList.toggle('st-chat-needs', Boolean(shown.waiting));
     headState.replaceChildren(...(shown.waiting ? [el('span', { class: 'st-wait' }, t('studio.waiting'))] : shown.busy ? [el('span', { class: 'st-spin' }), el('span', {}, t('studio.working'))] : []));
   }
@@ -1402,7 +1403,8 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       if (answered.has(id)) return;
       answered.add(id);
       draw();
-      Promise.resolve(api.link?.handoffAnswer?.(id, yes)).catch(() => toast(t('studio.handoffFailed'))).then(refresh);
+      Promise.resolve(api.link?.handoffAnswer?.(id, yes)).then((r) => { if (r && r.ok === false) throw new Error('rejected'); })
+        .catch(() => { answered.delete(id); toast(t('studio.handoffFailed')); draw(); }).then(refresh);
     };
     handoffBox.replaceChildren(
       ...b.incoming.map((/** @type {any} */ x) => el('div', { class: 'st-handoff', id: `st-ho-${x.id}` },
@@ -1416,10 +1418,15 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         `${t('devices.handoff.out', { project: x.name, device: x.deviceName })} — `,
         x.stage === 'sending' ? t('devices.handoff.sending', { pct: percent(x.sent, x.total) }) : x.stage === 'failed' ? t('devices.handoff.failed', { reason: t(`main.handoffReason.${x.reason}`) }) : t(`devices.handoff.${x.stage}`))));
   }
-  api.link?.onChange?.(() => { void refresh(); });
+  /** link:changed fires several times a second during a transfer: coalesce into one trailing refresh. */
+  let linkTimer = 0;
+  api.link?.onChange?.(() => { clearTimeout(linkTimer); linkTimer = window.setTimeout(() => { void refresh(); }, 250); });
+  let refreshSeq = 0;
   async function refresh() {
     if (!on) return;
+    const seq = ++refreshSeq;
     const [v, link] = await Promise.all([api.studio.sessions().catch(() => null), api.link?.get?.().catch(() => null)]);
+    if (seq !== refreshSeq) return;   // a newer refresh started: drop this stale result
     if (v) view = v;
     remoteLink = link || null;
     loadToday();
