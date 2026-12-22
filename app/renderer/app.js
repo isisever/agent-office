@@ -239,7 +239,7 @@ function createPane(id) {
   const buf = pending.get(id);
   if (buf) {
     pending.delete(id);
-    if (buf.data) term.write(buf.data);
+    if (buf.data) term.replay(buf.data);
     if (buf.exited) term.exit();
   }
 }

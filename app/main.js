@@ -8521,7 +8521,7 @@ ipcMain.on('scene:hidden', (_e, hidden) => { if ((hidden === true) !== sceneHidd
 ipcMain.on('edit:nativePaste', (e) => e.sender.paste());
 ipcMain.handle('clipboard:hasImage', () => clipboardHasImage());
 // Terminal selection and OSC 52 (renderer/terminal.js).
-ipcMain.handle('clipboard:write', (_e, text) => { if (typeof text === 'string' && text) return clipboard.writeText(text); });
+ipcMain.handle('clipboard:write', (e, text) => require('./src/clipboard-write').writeClipboard(e.sender, text, win, clipboard));
 ipcMain.handle('office:today', () => {
   const s = office();
   return s ? s.readToday(state.projects.map((p) => p.name), undefined, undefined, sessionAliases(), [...agyEnded, ...[...agyWatch].map(([id, w]) => w.watch.session(P.resolvePty(state, id)?.project.name || '', w.key))]) : { date: '', deliveries: [], untracked: 0 };
