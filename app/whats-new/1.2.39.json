@@ -1,0 +1,17 @@
+{
+  "version": "1.2.39",
+  "items": [
+    {
+      "id": "copy-on-select",
+      "experience": "both",
+      "title": {
+        "en": "Select to copy works",
+        "tr": "Seçince kopyalama çalışıyor"
+      },
+      "body": {
+        "en": "Text selected with the mouse is copied automatically; Claude Code's fullscreen copy (OSC 52) now reaches the clipboard; Turkish characters copy intact on a Mac",
+        "tr": "Fare ile seçilen metin otomatik kopyalanır; Claude Code tam ekran kopyalaması (OSC 52) artık panoya ulaşır; Mac'te Türkçe karakterler bozulmadan kopyalanır"
+      }
+    }
+  ]
+}
