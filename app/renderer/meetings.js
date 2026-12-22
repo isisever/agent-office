@@ -58,6 +58,20 @@ const editableKeys = (root) => {
   });
 };
 /**
+ * What the meetings view must do for a recorder state change: 'render' (recording started/stopped, the screen switch or
+ * the pause state changed: the bar's buttons and dot must be redrawn), 'timer' (only the clock moved) or 'none'.
+ * @param {{ recording?: boolean, paused?: boolean, screen?: boolean } | null | undefined} prev
+ * @param {{ recording?: boolean, paused?: boolean, screen?: boolean } | null | undefined} next
+ * @returns {'render' | 'timer' | 'none'}
+ */
+export function recStateAction(prev, next) {
+  const a = prev || {}; const b = next || {};
+  if (!!a.recording !== !!b.recording) return 'render';
+  if (!b.recording) return 'none';
+  if (!!a.screen !== !!b.screen || !!a.paused !== !!b.paused) return 'render';
+  return 'timer';
+}
+/**
  * Before a redraw: remember the typed value of every text control and which one has focus (with its selection), so the
  * redraw does not steal focus or drop half-typed text (Ask question, speaker rename, search, title).
  * @param {any} root @param {any} active document.activeElement
@@ -418,7 +432,15 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
   // live updates: the list row, the recording state and (only while this view is visible) the level meters
   const off = [];
   off.push(api.onChange?.(() => tick(async () => { await loadList(); if (sel) await loadDetail(); render(); })));
-  off.push(api.onState?.((s) => { const was = rec.recording; const wasScreen = !!rec.screen; rec = s || { recording: false }; if (rec.recording && rec.recording === was && !!rec.screen !== wasScreen) render(); else if (rec.recording !== was) { level = { mic: -90, system: -90 }; tick(() => api.watchLevels?.(rec.recording)); render(); } else if (rec.recording) { const n = root.querySelector('#mt-timer'); if (n) n.textContent = timer(rec.elapsedMs); else if (!sel) render(); } }));
+  off.push(api.onState?.((s) => {
+    const prev = rec;
+    rec = s || { recording: false };
+    const action = recStateAction(prev, rec);
+    if (action === 'render') {
+      if (rec.recording !== !!prev.recording) { level = { mic: -90, system: -90 }; tick(() => api.watchLevels?.(rec.recording)); }
+      render();
+    } else if (action === 'timer') { const n = root.querySelector('#mt-timer'); if (n) n.textContent = timer(rec.elapsedMs); else if (!sel) render(); }
+  }));
   off.push(api.onLevel?.((l) => { level = l || level; root.querySelectorAll('.mt-meter-fill').forEach((n, i) => { if (i < 2 && rec.recording) n.style.width = `${Math.round(meterFill(i ? level.system : level.mic) * 100)}%`; }); }));
   timers.push(setInterval(() => { if (list.some((m) => ACTIVE.has(m.state) && m.state !== 'recording') && !sel) tick(async () => { await loadModels(); }); }, 5000));
   tick(refresh);
