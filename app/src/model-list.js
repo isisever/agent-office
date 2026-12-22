@@ -66,8 +66,8 @@ const accountKey = (configDir) => (typeof configDir === 'string' ? configDir : '
 function mergeCache(cache, key, models, now = Date.now(), cliVersion = '') {
   const base = cache && typeof cache === 'object' && !Array.isArray(cache) ? cache : {};
   if (!Array.isArray(models) || !models.length) return { cache: base, changed: false };
-  const { cli: _old, ...old } = base[key] && typeof base[key] === 'object' ? base[key] : {};
-  const next = { ...base, [key]: { ...old, models: models.slice(0, MAX_MODELS), at: now, ...(cliVersion ? { cli: cliVersion } : {}) } };
+  const { cli: oldCli, ...old } = base[key] && typeof base[key] === 'object' ? base[key] : {};
+  const next = { ...base, [key]: { ...old, models: models.slice(0, MAX_MODELS), at: now, ...(cliVersion ? { cli: cliVersion } : oldCli ? { cli: oldCli } : {}) } };
   const keys = Object.keys(next);
   if (keys.length > MAX_ACCOUNTS) {
     keys.sort((x, y) => (Number(next[x]?.at) || 0) - (Number(next[y]?.at) || 0));

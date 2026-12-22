@@ -257,3 +257,10 @@ test('probeDue / staleEntry: a fresh cache is not probed; an old one or one from
   assert.equal(ML.staleEntry({ '': { models: m } }, '', { now: later }), true, 'an entry without a time');
   assert.deepEqual(ML.startModels(cache, '', true), { models: m, loading: false }, 'the stale list shows while it is probed');
 });
+
+test('mergeCache: an unknown CLI version keeps the stamped one', () => {
+  const m = [{ value: 'opus', label: 'Opus', description: '', resolved: 'claude-opus-5-6' }];
+  const { cache } = ML.mergeCache({ k: { models: m, at: 1, cli: '2.1.355' } }, 'k', m, 2, '');
+  assert.equal(cache.k.cli, '2.1.355');
+  assert.equal(cache.k.at, 2);
+});
