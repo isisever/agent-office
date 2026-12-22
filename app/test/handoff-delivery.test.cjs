@@ -26,3 +26,13 @@ test('a peer without ho-ack is not timed out early', async () => {
   await new Promise((r) => setTimeout(r, 60));
   assert.strictEqual(result, null);
 });
+
+test('handoff card buttons are visible without hover', () => {
+  const read = (f) => require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', f), 'utf8');
+  const js = read('devices.js');
+  const cards = js.slice(js.indexOf('// v3.29 handoffs: offers'), js.indexOf('const p = view.pairing;'));
+  assert.ok(cards.includes("class: 'sb-ho-btn'"));
+  assert.ok(!cards.includes("class: 'sb-x'"));
+  const rule = /\.sb-ho-btn \{[^}]*\}/.exec(read('style.css'));
+  assert.ok(rule && !/opacity|display:\s*none|visibility/.test(rule[0]));
+});

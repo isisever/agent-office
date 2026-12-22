@@ -2152,3 +2152,8 @@ body.studio.studio-board .hq-orders { display: none; }
 .ic-rs-status { font-size: 12px; opacity: 0.8; }
 .ic-rs-status.is-warn { color: #d9822b; opacity: 1; }
 .ic-rs-go:disabled { opacity: 0.5; }
+
+/* Handoff card buttons (Accept/Decline, Ask again/Keep it here): always visible, unlike the hover-reveal .sb-x */
+.sb-ho-btn { border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: inherit; padding: 3px 10px; cursor: pointer; }
+.sb-ho-btn:hover:not(:disabled) { background: rgba(127, 127, 127, .18); }
+.sb-ho-btn:disabled { opacity: .4; cursor: default; }

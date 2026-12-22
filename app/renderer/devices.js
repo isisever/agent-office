@@ -160,8 +160,8 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
       x.stage === 'asking'
         ? h('div', { class: 'sb-row' },
           // one answer per offer: both buttons go grey on the first click (no second folder picker)
-          h('button', { class: 'sb-x', disabled: x.answered || hoClicked.has(x.id), onclick: () => answer(x.id, true) }, t('devices.handoff.accept')),
-          h('button', { class: 'sb-x', disabled: x.answered || hoClicked.has(x.id), onclick: () => answer(x.id, false) }, t('devices.handoff.decline')))
+          h('button', { class: 'sb-ho-btn', disabled: x.answered || hoClicked.has(x.id), onclick: () => answer(x.id, true) }, t('devices.handoff.accept')),
+          h('button', { class: 'sb-ho-btn', disabled: x.answered || hoClicked.has(x.id), onclick: () => answer(x.id, false) }, t('devices.handoff.decline')))
         : h('div', { class: 'sb-note' }, x.stage === 'receiving' ? t('devices.handoff.receiving', { pct: pct(x.got, x.total) }) : t('devices.handoff.applying'))));
     const outgoing = ho.out.map((/** @type {any} */ x) => h('div', { class: `sb-note ho-${x.stage}` },
       `${t('devices.handoff.out', { project: x.name, device: x.deviceName })} — `,
@@ -170,8 +170,8 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
       ? h('div', { class: 'sb-handoff' },
         h('div', { class: 'sb-note warn', title: o.dir }, t('devices.handedOffUnknown', { project: o.project, device: o.deviceName })),
         h('div', { class: 'sb-row' },
-          h('button', { class: 'sb-x', disabled: !o.online, title: o.online ? '' : t('devices.handoff.askOffline'), onclick: () => apply(api.link.handoffAsk(o.dir)) }, t('devices.handoff.askAgain')),
-          h('button', { class: 'sb-x', onclick: () => apply(api.link.handoffKeep(o.dir)) }, t('devices.handoff.keepHere'))))
+          h('button', { class: 'sb-ho-btn', disabled: !o.online, title: o.online ? '' : t('devices.handoff.askOffline'), onclick: () => apply(api.link.handoffAsk(o.dir)) }, t('devices.handoff.askAgain')),
+          h('button', { class: 'sb-ho-btn', onclick: () => apply(api.link.handoffKeep(o.dir)) }, t('devices.handoff.keepHere'))))
       : h('div', { class: 'sb-note', title: o.dir }, t('devices.handedOff', { project: o.project, device: o.deviceName })));
     const p = view.pairing;
     const phonePairing = p?.kind === 'controller';   // ios-ctl: a phone's code shows as a QR under Phones, not here
