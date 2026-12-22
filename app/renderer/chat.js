@@ -1361,6 +1361,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     input.setSelectionRange(input.value.length, input.value.length);
   }
   async function submit() {
+    if (document.body.classList.contains('st-chat-locked')) return;   // Studio: the project is handed off or moving
     if (imageReads.length) await Promise.all(imageReads.slice());   // an image pasted a moment ago goes with this message
     const text = input.value;
     const files = fileChips.map((f) => f.path);

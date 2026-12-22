@@ -1,5 +1,6 @@
 // Project handoff progress (src/sync-jobs.js): a small top-bar chip while a transfer runs, a popover listing the jobs
-// (bar, bytes, files, current file, speed, ETA, Cancel) and toasts on start, done and failure.
+// (phase in words, elapsed time, bar, bytes, files, speed, ETA, Cancel) and toasts on start, done and failure.
+import { phaseOf } from '../src/sync-phase.mjs';
 
 /** 1536 → "1.5 KB"; null when the number is unknown. @param {number | null | undefined} n */
 export function fmtSize(n) {
@@ -23,13 +24,15 @@ export function percentOf(j) {
   return j.bytesTotal > 0 ? Math.min(100, Math.floor((j.bytesDone / j.bytesTotal) * 100)) : null;
 }
 
-/** Chip text for the running jobs: "⇄ myproj 42%" or "⇄ 120 MB" when the total is unknown. @param {any[]} running */
-export function chipText(running) {
+/**
+ * Chip text for the first running job: "⇄ myproj · waiting for accept", plus "+N" for the others.
+ * @param {any[]} running @param {(key: string, vars?: Record<string, any>) => string} t
+ */
+export function chipText(running, t) {
   if (!running.length) return '';
-  const j = running[0];
-  const pct = percentOf(j);
+  const v = phaseOf(running[0], Date.now());
   const more = running.length > 1 ? ` +${running.length - 1}` : '';
-  return `⇄ ${pct == null ? fmtSize(j.bytesDone) : `${j.project} ${pct}%`}${more}`;
+  return `⇄ ${running[0].project} · ${t(`sync.short.${v.phase}`, v.vars)}${more}`;
 }
 
 /**
@@ -66,7 +69,9 @@ export function mountSyncProgress({ button, api, t, onChange = () => {} }) {
   function jobRow(/** @type {any} */ j) {
     const row = document.createElement('div');
     row.className = 'sync-job';
-    const pct = percentOf(j);
+    const view = phaseOf(j, Date.now());
+    const sending = view.phase === 'code' || view.phase === 'sessions';
+    const pct = sending || j.finishedAt ? percentOf(j) : null;   // no "0%" while nothing is on the wire
     const title = document.createElement('div');
     title.className = 'sync-title';
     title.textContent = `${j.project} ⇄ ${j.machine}`;
@@ -75,20 +80,25 @@ export function mountSyncProgress({ button, api, t, onChange = () => {} }) {
     const fill = document.createElement('div');
     fill.style.width = `${pct == null ? 40 : pct}%`;
     bar.append(fill);
-    const stat = document.createElement('div');
-    stat.className = 'sync-stat';
-    if (j.finishedAt) stat.textContent = j.ok ? t('sync.done') : j.unknown ? t('sync.unknown') : t('sync.failedWith', { reason: reasonText(j.error) });
-    else {
-      const left = j.bytesTotal != null ? fmtSize(Math.max(0, j.bytesTotal - j.bytesDone)) : '?';
-      stat.textContent = t('sync.stat', { done: fmtSize(j.bytesDone), total: fmtSize(j.bytesTotal), left, files: j.filesDone ?? 0, filesTotal: j.filesTotal ?? '?' });
-    }
-    row.append(title, bar, stat);
+    const line = (/** @type {string} */ cls, /** @type {string} */ text) => {
+      const el = document.createElement('div');
+      el.className = cls;
+      el.textContent = text;
+      return el;
+    };
+    const vars = j.finishedAt && !j.ok ? { ...view.vars, reason: reasonText(j.error) } : view.vars;
+    const label = !j.finishedAt ? t(`sync.phase.${view.phase}`, vars) : j.ok ? t('sync.done') : j.unknown ? t('sync.unknown') : t('sync.failedWith', vars);
+    row.append(title, line('sync-phase', `${label} · ${view.elapsed}`));
+    if (view.accept) row.append(line('sync-hint', t('sync.acceptHint', vars)));
+    row.append(bar);
     if (!j.finishedAt) {
-      if (j.currentFile) { const f = document.createElement('div'); f.className = 'sync-file'; f.textContent = j.currentFile; row.append(f); }
-      const sp = document.createElement('div');
-      sp.className = 'sync-speed';
-      sp.textContent = t('sync.speed', { speed: `${fmtSize(j.speed)}/s`, eta: fmtEta(j.eta) });
-      row.append(sp);
+      if (sending) {
+        const left = j.bytesTotal != null ? fmtSize(Math.max(0, j.bytesTotal - j.bytesDone)) : '?';
+        row.append(
+          line('sync-stat', t('sync.stat', { done: fmtSize(j.bytesDone), total: fmtSize(j.bytesTotal), left, files: j.filesDone ?? 0, filesTotal: j.filesTotal ?? '?' })),
+          line('sync-speed', t('sync.speed', { speed: `${fmtSize(j.speed)}/s`, eta: fmtEta(j.eta) })),
+        );
+      }
       const c = document.createElement('button');
       c.type = 'button';
       c.className = 'sb-x';
@@ -102,8 +112,11 @@ export function mountSyncProgress({ button, api, t, onChange = () => {} }) {
   function render() {
     const r = running();
     button.hidden = !r.length;
-    button.textContent = chipText(r);
-    button.title = t('sync.chipTitle');
+    button.textContent = chipText(r, t);
+    button.title = r.map((j) => {
+      const v = phaseOf(j, Date.now());
+      return [`${j.project}: ${t(`sync.phase.${v.phase}`, v.vars)} · ${v.elapsed}`, v.accept ? t('sync.acceptHint', v.vars) : ''].filter(Boolean).join('\n');
+    }).join('\n') || t('sync.chipTitle');
     if (!r.length && !pop.hidden && !jobs.length) pop.hidden = true;
     if (!pop.hidden) pop.replaceChildren(...jobs.slice().reverse().map(jobRow));
   }
@@ -131,6 +144,7 @@ export function mountSyncProgress({ button, api, t, onChange = () => {} }) {
   function apply(/** @type {any[]} */ list) { jobs = Array.isArray(list) ? list : []; announce(); first = false; render(); onChange(); }
   button.addEventListener('click', () => { if (pop.hidden) open(); else pop.hidden = true; });
   document.addEventListener('mousedown', (e) => { if (!pop.hidden && !pop.contains(/** @type {Node} */ (e.target)) && e.target !== button) pop.hidden = true; });
+  setInterval(() => { if (running().length) render(); }, 1000);   // elapsed time moves even when main has nothing new
   api.sync.onChange?.(apply);
   api.sync.onFocus?.(() => { if (running().length) open(); });
   api.sync.jobs().then(apply).catch(() => {});

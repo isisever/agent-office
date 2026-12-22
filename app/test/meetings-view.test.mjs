@@ -95,3 +95,16 @@ test('no focus snapshot when the focused element is outside the view', () => {
 test('onState does not redraw the detail page when there is no timer element', () => {
   assert.match(view, /else if \(!sel\) render\(\); \}/);
 });
+
+test('recStateAction redraws the record bar when the pause state flips', () => {
+  const src = view.slice(view.indexOf('export function recStateAction'), view.indexOf('/**\n * Before a redraw'));
+  const recStateAction = new Function(`${src.replaceAll('export ', '')}\nreturn recStateAction;`)();
+  assert.equal(recStateAction({ recording: false }, { recording: true }), 'render');
+  assert.equal(recStateAction({ recording: true }, { recording: false }), 'render');
+  assert.equal(recStateAction({ recording: true, paused: false }, { recording: true, paused: true }), 'render');
+  assert.equal(recStateAction({ recording: true, paused: true }, { recording: true, paused: false }), 'render');
+  assert.equal(recStateAction({ recording: true, screen: true }, { recording: true, screen: false }), 'render');
+  assert.equal(recStateAction({ recording: true, elapsedMs: 1 }, { recording: true, elapsedMs: 2 }), 'timer');
+  assert.equal(recStateAction({ recording: false }, { recording: false }), 'none');
+  assert.equal(recStateAction(undefined, null), 'none');
+});
