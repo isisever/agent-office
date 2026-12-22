@@ -1,0 +1,29 @@
+{
+  "version": "1.2.37",
+  "items": [
+    {
+      "id": "handoff-buttons-visible",
+      "experience": "both",
+      "title": {
+        "en": "Accept and Decline are always visible",
+        "tr": "Kabul et ve Reddet her zaman görünür"
+      },
+      "body": {
+        "en": "The Accept and Decline buttons on an incoming handoff offer are now always visible. Before, they only appeared when you hovered over them.",
+        "tr": "Gelen devir teklifindeki Kabul et ve Reddet düğmeleri artık her zaman görünüyor. Önceden yalnızca üzerlerine gelindiğinde görünüyorlardı."
+      }
+    },
+    {
+      "id": "handoff-offer-delivery",
+      "experience": "both",
+      "title": {
+        "en": "Handoff offers no longer get lost silently",
+        "tr": "Devir teklifleri artık sessizce kaybolmuyor"
+      },
+      "body": {
+        "en": "The receiving machine now confirms that it got an offer. If it does not, the sender shows \"not delivered\" instead of waiting at 0%. Offers are sent again after a reconnect, and a rejected offer shows the reason.",
+        "tr": "Alan makine artık teklifi aldığını onaylıyor. Onay gelmezse gönderen %0'da beklemek yerine \"teslim edilemedi\" gösteriyor. Teklifler yeniden bağlanınca tekrar gönderiliyor ve reddedilen teklifte nedeni gösteriliyor."
+      }
+    }
+  ]
+}
