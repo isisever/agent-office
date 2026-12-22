@@ -28,6 +28,19 @@ function randomFile(file, total) {
   for (let left = total; left > 0; left -= 8 << 20) fs.writeSync(fd, crypto.randomBytes(Math.min(left, 8 << 20)));
   fs.closeSync(fd);
 }
+/** A transcript-like file of exactly `total` bytes: valid UTF-8 JSONL lines of incompressible base64 (a real session is text, and text files go through the path rewrite). */
+function jsonlFile(file, total) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const fd = fs.openSync(file, 'w');
+  const lineLen = 65536; // bytes per line including the newline
+  for (let left = total; left > 0;) {
+    const n = Math.min(left, lineLen);
+    const body = crypto.randomBytes(Math.ceil(n * 3 / 4)).toString('base64').slice(0, Math.max(0, n - 1));
+    fs.writeSync(fd, `${body.padEnd(n - 1, 'A')}\n`);
+    left -= n;
+  }
+  fs.closeSync(fd);
+}
 function sha(file) { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); }
 
 /** A bare origin plus a clone with 1 pushed commit, 2 unpushed commits, an uncommitted edit and an untracked file. */
@@ -165,7 +178,7 @@ function sessionFixture(tmp, bytes) {
   const sroot = path.join(tmp, 'sroot'); const rroot = path.join(tmp, 'rroot');
   const id = sid();
   const file = path.join(sroot, 'projects', H.slugOf(work), `${id}.jsonl`);
-  randomFile(file, bytes);
+  jsonlFile(file, bytes);
   fs.mkdirSync(rroot);
   return { work, sroot, rroot, id, file };
 }
