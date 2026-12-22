@@ -78,6 +78,44 @@ async function writeRecords(outFile, entries) {
 }
 
 /**
+ * A write stream that cannot hang: an 'error' (disk full, ...) rejects the pending write()/end() instead of being
+ * thrown uncaught. abort() destroys the stream and, unless `keep`, removes the partial file.
+ * `opts.stream` lets a test inject the stream.
+ */
+class FileOut {
+  constructor(dest, { flags = 'w', mode = 0o600, stream = null } = {}) {
+    this.dest = dest;
+    this.err = null;
+    this.waiters = [];
+    this.s = stream || fs.createWriteStream(dest, { flags, mode });
+    this.s.on('error', (e) => { this.err = e; this._wake(); });
+  }
+  _wake() { const w = this.waiters; this.waiters = []; for (const f of w) f(); }
+  _wait(ev) {
+    return new Promise((resolve, reject) => {
+      const done = () => { this.s.removeListener(ev, done); if (this.err) reject(this.err); else resolve(); };
+      this.s.once(ev, done);
+      this.waiters.push(done);
+    });
+  }
+  async write(b) {
+    if (this.err) throw this.err;
+    if (!this.s.write(b)) await this._wait('drain');
+    if (this.err) throw this.err;
+  }
+  async end() {
+    if (this.err) throw this.err;
+    const finished = this._wait('finish');
+    this.s.end();
+    await finished;
+  }
+  abort(keep = false) {
+    try { this.s.destroy(); } catch { /* already closed */ }
+    if (!keep) fs.rmSync(this.dest, { force: true });
+  }
+}
+
+/**
  * Reads a gzip record file. `onRecord(header, readBody)` is called per record and must await readBody(destFile?) to
  * consume the body: to a file, or into a Buffer (at most maxMem bytes) when no file is given. An unread body is skipped.
  */
@@ -101,15 +139,15 @@ async function readRecords(inFile, onRecord, { maxMem = 64 * 1024 * 1024 } = {})
       consumed = true;
       if (!dest && left > maxMem) throw new Error('record-too-large');
       const parts = [];
-      const out = dest ? fs.createWriteStream(dest, { mode: 0o600 }) : null;
+      const out = dest ? new FileOut(dest) : null;
       try {
         while (left > 0) {
           if (!(await need(1))) throw new Error('truncated');
           const b = take(Math.min(left, pending.length)); left -= b.length;
-          if (!out) parts.push(Buffer.from(b));
-          else if (!out.write(b)) await new Promise((r) => out.once("drain", () => r()));
+          if (!out) parts.push(Buffer.from(b)); else await out.write(b);
         }
-      } finally { if (out) await new Promise((r) => out.end(r)); }
+        if (out) await out.end();
+      } catch (e) { if (out) out.abort(); throw e; }
       return out ? null : Buffer.concat(parts);
     };
     await onRecord(header, readBody);
@@ -118,4 +156,4 @@ async function readRecords(inFile, onRecord, { maxMem = 64 * 1024 * 1024 } = {})
   }
 }
 
-module.exports = { sha256File, fileSource, readChunks, ChunkSink, writeRecords, readRecords };
+module.exports = { sha256File, fileSource, readChunks, ChunkSink, writeRecords, readRecords, FileOut };

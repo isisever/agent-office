@@ -401,17 +401,66 @@ async function inspectPackFile(file) {
 
 /** Rewrites folder paths in a text file line by line (bounded memory) into dest. */
 async function rewriteFile(src, dest, from, to) {
-  const out = fs.createWriteStream(dest, { mode: 0o600 });
+  const out = new S.FileOut(dest);
   const rl = readline.createInterface({ input: fs.createReadStream(src), crlfDelay: Infinity });
   try {
-    for await (const line of rl) if (!out.write(`${rewritePaths(line, from, to)}\n`)) await new Promise((r) => out.once("drain", () => r()));
-  } finally { await new Promise((r) => out.end(r)); }
+    for await (const line of rl) await out.write(`${rewritePaths(line, from, to)}\n`);
+    await out.end();
+  } catch (e) { out.abort(); throw e; } finally { rl.close(); }
+}
+
+/** True when `prefix` is a byte prefix of `whole` (streamed, 1 MB at a time). */
+function isPrefixFile(prefix, whole) {
+  const size = fs.statSync(prefix).size;
+  if (size > fs.statSync(whole).size) return false;
+  const fa = fs.openSync(prefix, 'r');
+  const fb = fs.openSync(whole, 'r');
+  const a = Buffer.alloc(1 << 20);
+  const b = Buffer.alloc(1 << 20);
+  try {
+    for (let pos = 0; pos < size;) {
+      const n = fs.readSync(fa, a, 0, a.length, pos);
+      if (n <= 0 || fs.readSync(fb, b, 0, n, pos) !== n || !a.subarray(0, n).equals(b.subarray(0, n))) return false;
+      pos += n;
+    }
+    return true;
+  } finally { fs.closeSync(fa); fs.closeSync(fb); }
+}
+
+/** Appends src from byte `from` to the end onto dest (bounded memory). A failed append leaves dest as it was written so far. */
+async function appendTail(src, dest, from) {
+  const out = new S.FileOut(dest, { flags: 'a' });
+  try {
+    for await (const chunk of fs.createReadStream(src, { start: from })) await out.write(chunk);
+    await out.end();
+  } catch (e) { out.abort(true); throw e; }
+}
+
+/** Appends the lines of `src` that `target` does not have (line digests only, one per line of target). */
+async function appendMissingLines(src, target) {
+  const dig = (l) => crypto.createHash('sha1').update(l).digest('base64');
+  const have = new Set();
+  let lastNl = true;
+  const rd = readline.createInterface({ input: fs.createReadStream(target), crlfDelay: Infinity });
+  for await (const l of rd) have.add(dig(l));
+  const size = fs.statSync(target).size;
+  if (size) { const fd = fs.openSync(target, 'r'); const b = Buffer.alloc(1); fs.readSync(fd, b, 0, 1, size - 1); fs.closeSync(fd); lastNl = b[0] === 10; }
+  const out = new S.FileOut(target, { flags: 'a' });
+  try {
+    let first = true;
+    for await (const l of readline.createInterface({ input: fs.createReadStream(src), crlfDelay: Infinity })) {
+      if (!l || have.has(dig(l))) continue;
+      await out.write(`${first && !lastNl ? '\n' : ''}${l}\n`);
+      first = false;
+    }
+    await out.end();
+  } catch (e) { out.abort(true); throw e; }
 }
 
 /**
  * Writes a v2 pack under the receiving account (same rules as writeSession: an existing file is kept unless the
- * incoming one continues it; a transcript gets the missing lines). Files over inMemoryMax are streamed, and when
- * the target already exists they are kept as they are.
+ * incoming one continues it; a transcript gets the missing lines). Files over inMemoryMax are streamed (bounded
+ * memory); when the target already exists, the missing tail is appended if the target is a prefix of the incoming file.
  */
 async function writeSessionFile(file, o, { inMemoryMax = 64 * 1024 * 1024 } = {}) {
   const bases = { projects: path.join(o.root, 'projects', slugOf(o.to)), memory: o.memoryDir };
@@ -423,10 +472,16 @@ async function writeSessionFile(file, o, { inMemoryMax = 64 * 1024 * 1024 } = {}
     fs.mkdirSync(path.dirname(target), { recursive: true });
     if (h.size > inMemoryMax) {
       const tmp = `${target}.ao-incoming`;
-      await readBody(tmp);
-      if (fs.existsSync(target)) { fs.rmSync(tmp, { force: true }); out.kept++; return; }
-      if (TEXT.test(h.rel)) { await rewriteFile(tmp, target, o.from, o.to); fs.rmSync(tmp, { force: true }); } else fs.renameSync(tmp, target);
-      out.written++;
+      const tmp2 = `${target}.ao-rewritten`;
+      try {
+        await readBody(tmp);
+        let src = tmp;
+        if (TEXT.test(h.rel)) { await rewriteFile(tmp, tmp2, o.from, o.to); src = tmp2; }
+        if (!fs.existsSync(target)) { fs.renameSync(src, target); out.written++; return; }
+        if (isPrefixFile(target, src)) { await appendTail(src, target, fs.statSync(target).size); out.written++; return; }
+        if (h.rel.endsWith('.jsonl')) { await appendMissingLines(src, target); out.written++; return; }
+        out.kept++;
+      } finally { fs.rmSync(tmp, { force: true }); fs.rmSync(tmp2, { force: true }); }
       return;
     }
     let data = await readBody(null);
