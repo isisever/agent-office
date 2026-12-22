@@ -2836,6 +2836,21 @@
     "stDetail_downloading": "bulut klasöründen indiriliyor"
   },
   "sync": {
+    "phase": {
+      "preparing": "Hazırlanıyor…",
+      "asking": "{machine} cihazının kabul etmesi bekleniyor",
+      "sessions": "Oturumlar gönderiliyor…",
+      "code": "Kod gönderiliyor %{pct} ({done} / {total} MB)",
+      "applying": "{machine} uyguluyor (git uzak deposundan çekebilir)…"
+    },
+    "short": {
+      "preparing": "hazırlanıyor",
+      "asking": "kabul bekleniyor",
+      "sessions": "oturumlar",
+      "code": "%{pct}",
+      "applying": "uygulanıyor"
+    },
+    "acceptHint": "{machine} cihazında Agent Office’i açıp aktarımı kabul edin",
     "unknown": "Sonuç bilinmiyor: diğer makineyi kontrol edin",
     "unknownToast": "{project}: sonuç bilinmiyor. Ulaşıp ulaşmadığını {machine} üzerinde kontrol edin",
     "chipTitle": "Devam eden proje aktarımları",

@@ -2864,6 +2864,21 @@
     "stDetail_downloading": "downloading from the cloud folder"
   },
   "sync": {
+    "phase": {
+      "preparing": "Preparing…",
+      "asking": "Waiting for {machine} to accept",
+      "sessions": "Sending sessions…",
+      "code": "Sending code {pct}% ({done} / {total} MB)",
+      "applying": "{machine} is applying it (it may fetch from the git remote)…"
+    },
+    "short": {
+      "preparing": "preparing",
+      "asking": "waiting for accept",
+      "sessions": "sessions",
+      "code": "{pct}%",
+      "applying": "applying"
+    },
+    "acceptHint": "Open Agent Office on {machine} and accept the handoff",
     "unknown": "Result unknown: check the other machine",
     "unknownToast": "{project}: result unknown. Check {machine} to see if it arrived",
     "chipTitle": "Project transfers in progress",
