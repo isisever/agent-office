@@ -242,6 +242,7 @@ function asleepHasSession(id) {
 }
 const snapshot = () => ({
   projects: P.forRenderer(state.projects),
+  claudeModels: Object.fromEntries(state.accounts.map((a) => [a.id, claudeIdsOf(a)])),
   activeId: state.activeId,
   status: state.projects.map((p) => ({
     id: p.id, dirMissing: !isDir(p.dir), isRunning: terms.has(p.id), isAsleep: asleep.has(p.id), hasSession: asleepHasSession(p.id), attention: attention.get(p.id) || null, isBusy: terms.has(p.id) && termBusy.has(p.id),
@@ -4547,7 +4548,7 @@ function moveLimitedAtStart(ids) {
     seen.add(p.id);
     const account = A.accountOf(state, p);
     const model = currentModel(p, account, []);
-    const second = FB.secondModel({ current: model, setting: P.limitModelOf(p), order: P.MODEL_ORDER });
+    const second = FB.secondModel({ current: model, setting: P.limitModelOf(p), order: P.newestPerFamily(claudeIdsOf(account)) });
     const own = P.fallbackModelOf(p) ? P.bossModelOf(p) : model;
     const plan = FB.limitedStartMove({ usage: usages.get(account.id), mark: limitMarks()[account.id], choice: P.backupOf(p), model, own, second, current: account.id, home: p.homeAccount || null, accounts: fallbackAccounts(), marks: limitMarks(), modelMarks: modelMarks(), now });
     const to = plan && accountById(plan.id);
@@ -4974,7 +4975,7 @@ function onLimit(p, account, hits, now, hitAt = 0) {
   // every hit is another model's own limit (e.g. a sub-agent on Opus while the session runs Sonnet): the mark is kept,
   // the project stays where it is
   if (fam && families.length && hits.every((h) => FB.limitFamily(h.hit)) && !families.includes(fam)) return done();
-  const second = TAC.secondFor(p, FB.secondModel({ current: model, setting: P.limitModelOf(p), order: P.MODEL_ORDER }));   // a personal workspace waits for the earliest reset instead
+  const second = TAC.secondFor(p, FB.secondModel({ current: model, setting: P.limitModelOf(p), order: P.newestPerFamily(claudeIdsOf(A.accountOf(state, p))) }));   // a personal workspace waits for the earliest reset instead
   // the project's own model (the one its home runs): not the second model it may run now
   const own = P.fallbackModelOf(p) ? P.bossModelOf(p) : model;
   const plan = FB.planLimitMove({ choice: p.staffOwner ? null : P.backupOf(p), model, own, second, current: account.id, home: p.staffOwner ? null : p.homeAccount || null, accounts: p.staffOwner ? TAC.orderByRemaining(fallbackAccounts(), now) : fallbackAccounts(), marks: limitMarks(), modelMarks: modelMarks(), now });
@@ -7628,12 +7629,18 @@ function readModelCache() {
   if (!modelCache) { try { modelCache = JSON.parse(fs.readFileSync(modelCachePath(), 'utf8')); } catch { modelCache = {}; } }
   return modelCache;
 }
+/** The versioned Claude ids an account's pickers offer: its own live list, else Default's, else the fallback. */
+function claudeIdsOf(account) {
+  const cache = readModelCache();
+  return P.claudeVersionIds(ML.cachedModels(cache, ML.accountKey(account?.configDir)) || ML.cachedModels(cache, ''));
+}
 function noteModels(configDir, models) {
   const key = ML.accountKey(configDir);
   const { cache, changed } = ML.mergeCache(readModelCache(), key, models);
   if (!changed) return;
   modelCache = cache;
   try { SF.writeAtomic(modelCachePath(), JSON.stringify(cache)); } catch (e) { console.error('model cache:', e.message); }
+  broadcast();   // the settings pickers list these ids
 }
 /** v3.120 the probe found the account's permission modes (model-list.js parseModes) */
 function noteModes(configDir, modes) {

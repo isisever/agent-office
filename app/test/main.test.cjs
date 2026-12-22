@@ -4120,7 +4120,7 @@ test('proje başına müdür modeli: normalizeState, setProjectBossModel, bossMo
       { id: 'd', dir: '/d' },
     ],
   });
-  assert.deepEqual(P.BOSS_MODELS, ['sonnet', 'opus', 'haiku', 'fable', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
+  assert.deepEqual(P.BOSS_MODELS, ['sonnet', 'opus', 'haiku', 'fable', 'claude-fable-5-2', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
   assert.deepEqual(s.projects.map((p) => P.bossModelOf(p)), ['sonnet', 'opus', null, null]);
   assert.equal('bossModel' in s.projects[2], false);
   assert.equal(P.setProjectBossModel(s, 'a', 'sonnet'), s);
@@ -4745,16 +4745,16 @@ const acct = (id, o = {}) => ({ id, auth: { state: 'in' }, ...o });
 const full = (resetsAt) => ({ updatedAt: 1, fiveHour: { pct: 100, resetsAt } });
 
 test('limit policy (v3.111): the app model order is Fable, Opus, Sonnet, Haiku; the default second model is the next below', () => {
-  assert.deepEqual(ORDER, ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
-  assert.equal(FB.secondModel({ current: 'claude-fable-5-2', order: ORDER }), 'claude-opus-5-5');
-  assert.equal(FB.secondModel({ current: 'claude-opus-5-5', order: ORDER }), 'claude-sonnet-5-5');
-  assert.equal(FB.secondModel({ current: 'opus', order: ORDER }), 'claude-sonnet-5-5', 'an alias counts by its family');
+  assert.deepEqual(ORDER, ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5']);
+  assert.equal(FB.secondModel({ current: 'claude-fable-5-2', order: ORDER }), 'claude-opus-5-6');
+  assert.equal(FB.secondModel({ current: 'claude-opus-5-6', order: ORDER }), 'claude-sonnet-5-6');
+  assert.equal(FB.secondModel({ current: 'opus', order: ORDER }), 'claude-sonnet-5-6', 'an alias counts by its family');
   assert.equal(FB.secondModel({ current: 'claude-haiku-5-5', order: ORDER }), null, 'the last model: wait');
   assert.equal(FB.secondModel({ current: null, order: ORDER }), null, 'unknown model: wait');
   // the person's choice
-  assert.equal(FB.secondModel({ current: 'claude-fable-5-2', setting: 'claude-sonnet-5-5', order: ORDER }), 'claude-sonnet-5-5');
+  assert.equal(FB.secondModel({ current: 'claude-fable-5-2', setting: 'claude-sonnet-5-6', order: ORDER }), 'claude-sonnet-5-6');
   assert.equal(FB.secondModel({ current: 'claude-fable-5-2', setting: 'none', order: ORDER }), null, 'None (wait)');
-  assert.equal(FB.secondModel({ current: 'claude-opus-5-5', setting: 'claude-opus-5-5', order: ORDER }), null, 'the same as the current one: wait');
+  assert.equal(FB.secondModel({ current: 'claude-opus-5-6', setting: 'claude-opus-5-6', order: ORDER }), null, 'the same as the current one: wait');
   // the setting is stored only for known values; the renderer offers the same ordered list
   const s0 = { accounts: [{ id: 'default' }], projects: [{ id: 'p', dir: '/x', accountId: 'default' }] };
   assert.equal(PL.limitModelOf(PL.setProjectLimitModel(s0, 'p', 'none').projects[0]), 'none');

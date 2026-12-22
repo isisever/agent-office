@@ -61,6 +61,7 @@ let projects = [];
 let activeId = null;
 let status = [];
 let accounts = [];
+let claudeModels = {};   // account id → versioned Claude ids for the settings pickers
 let quotaMenu = null;   // title-bar quota chip (quota-menu.js)
 let theme = DEFAULT_THEME;
 let focusName; // project last reported to the office
@@ -669,7 +670,7 @@ function render() {
   syncPanes();
   showActive();
   document.body.classList.toggle('studio-team', Boolean(teamSelected));   // a member chat hides Studio's project scene
-  sidebar?.setState({ projects, activeId: hqSelected ? HQ_ROW.id : activeId, status, accounts });
+  sidebar?.setState({ projects, activeId: hqSelected ? HQ_ROW.id : activeId, status, accounts, claudeModels });
   setTitleProject();
   const name = activeProject()?.name ?? null;
   if (office && name !== focusName) {
@@ -683,6 +684,7 @@ function applyProjects(s) {
   projects = s.projects || [];
   activeId = s.activeId ?? null;
   status = s.status || [];
+  claudeModels = s.claudeModels || {};
   render();
   syncTermStops();
 }

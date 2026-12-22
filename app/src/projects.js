@@ -447,8 +447,33 @@ const managerOf = (state, project) => (typeof project?.manager === 'boolean' ? p
 // v3.68: the explicit 5.5 ids are offered next to the aliases: an alias resolves to Claude Code's default of that family
 // (opus -> 4.8), and `--model` outranks an in-session `/model`, so only a full id pins the 5.5 models.
 // v3.73: Fable 5.2 (alias `fable`, full id first among the full ids), and any other model id as a custom id (below).
-const CLAUDE_55_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
-const CLAUDE_FULL_MODELS = ['claude-fable-5-2', ...CLAUDE_55_MODELS];
+// The versioned ids offered come from the account's live model list (claudeVersionIds); this is the fallback without one.
+const CLAUDE_FULL_MODELS = ['claude-fable-5-2', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
+const CLAUDE_FAMILIES = ['fable', 'opus', 'sonnet', 'haiku']; // strongest first
+const VERSIONED_ID_RE = /^claude-(fable|opus|sonnet|haiku)-(\d{1,2}(?:-\d{1,2})?)(?:-\d{8})?$/;
+
+/**
+ * The versioned Claude ids of a cached model list (model-list.js entries): strongest family first, newest first within a
+ * family, one per version, a `[1m]` suffix dropped. No list, or none with a versioned id: CLAUDE_FULL_MODELS.
+ */
+function claudeVersionIds(models) {
+  const found = new Map(); // 'opus 5.6' → { id, family, version }
+  for (const m of Array.isArray(models) ? models : []) {
+    for (const raw of [m?.resolved, m?.value]) {
+      const id = typeof raw === 'string' ? raw.replace(/\[1m\]$/i, '') : '';
+      const hit = VERSIONED_ID_RE.exec(id);
+      if (!hit) continue;
+      const [major, minor = 0] = hit[2].split('-').map(Number);
+      const key = `${hit[1]} ${major}.${minor}`;
+      if (!found.has(key)) found.set(key, { id, family: CLAUDE_FAMILIES.indexOf(hit[1]), version: major * 100 + minor });
+    }
+  }
+  if (!found.size) return [...CLAUDE_FULL_MODELS];
+  return [...found.values()].sort((a, b) => a.family - b.family || b.version - a.version).map((x) => x.id);
+}
+
+/** The newest id of each family of an ordered id list: the order the default second model steps down. */
+const newestPerFamily = (ids) => ids.filter((id, i) => ids.findIndex((x) => VERSIONED_ID_RE.exec(x)?.[1] === VERSIONED_ID_RE.exec(id)?.[1]) === i);
 const BOSS_MODELS = ['sonnet', 'opus', 'haiku', 'fable', ...CLAUDE_FULL_MODELS];
 // Custom model id (contract v3.73), Claude Code engine only: a model the lists do not know yet, typed by the person or
 // received in a handoff. THE one validator, used by the loader and both setters. The value becomes a process argument
@@ -755,8 +780,9 @@ const withHome = (v, known, accountId) => (typeof v === 'string' && known.has(v)
 // the project's current model. Project.limitModel: 'none' (wait) or a model of MODEL_ORDER; absent = that default.
 // Project.fallbackModel: the second model the project runs on while away from its home account (only with homeAccount);
 // passed as `--model` (bossModelArgs) and, for a pinned subagent model, as the subagent model; cleared on the way home.
-const MODEL_ORDER = CLAUDE_FULL_MODELS;
-const limitModelValue = (v) => (v === 'none' || MODEL_ORDER.includes(v) ? v : null);
+const MODEL_ORDER = newestPerFamily(CLAUDE_FULL_MODELS); // without a live list
+// any versioned id is a valid setting: the choices follow the account's live list, which this file does not see
+const limitModelValue = (v) => (v === 'none' || (typeof v === 'string' && VERSIONED_ID_RE.test(v)) ? v : null);
 const withLimitModel = (v) => (limitModelValue(v) ? { limitModel: v } : {});
 const withFallbackModel = (v, home) => (home && customModelValue(v) ? { fallbackModel: v } : {});
 /** The project's second-model setting: 'none', a model id, or null (the default: the next model below). */
@@ -901,7 +927,7 @@ module.exports = {
   normalizeState: (raw, o) => ({ ...normalizeState(raw, o), hq: HQ.normalizeHq(raw?.hq), routines: ROUT.normalizeRoutines(raw?.routines), routinesCfg: ROUT.normalizeCfg(raw?.routinesCfg) }), findByDir,
   addProject, removeProject, isRemovable, setActive, setProjectAccount, setProjectManager, managerOf, setProjectChrome, chromeOf, chromeArgs,
   BOSS_MODELS, BOSS_MODELS_BY_ENGINE, bossModelValue, setProjectBossModel, bossModelOf, bossModelArgs,
-  AGENT_MODELS, setProjectAgentModel, agentModelOf, MODEL_ORDER, limitModelOf, fallbackModelOf, setProjectLimitModel, CUSTOM_MODEL_RE, customModelValue,
+  AGENT_MODELS, setProjectAgentModel, agentModelOf, claudeVersionIds, newestPerFamily, MODEL_ORDER, limitModelOf, fallbackModelOf, setProjectLimitModel, CUSTOM_MODEL_RE, customModelValue,
   CONTEXT_CAPS, setProjectContextCap, contextCapOf, effectiveContextCap, AGENT_MODEL_DEFAULT, effectiveAgentModel,
   setProjectSavings, savingsOf,
   ENGINES, setProjectEngine, engineOf,

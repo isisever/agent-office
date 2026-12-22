@@ -14,7 +14,7 @@ import { icloudSection } from './icloud-backup.js';
 import { OFFICE_ORDER } from '../src/settings-model.mjs';
 import { economyEffects, meterView, amountText } from '../src/economy-view.mjs';
 import { isBossHere, projectStatus } from '../src/project-status.mjs';
-import { BOSS_MODEL_CHOICES, bossModelChoices, cap, isCustomModelId } from '../src/engine-caps.mjs';
+import { BOSS_MODEL_CHOICES, bossModelChoices, cap, claudeVersionChoices, isCustomModelId } from '../src/engine-caps.mjs';
 import { modelName } from '../src/studio-ux.mjs';
 import { showHaikuManagerHint } from '../src/effective-model-hint.mjs';
 import { teamRows, openMemberEditor } from './staff.js';
@@ -77,6 +77,7 @@ export function costText(b) {
 export function mountSidebar(el, on) {
   let projects = [];
   let accounts = [];
+  let claudeModels = {}; // account id → versioned Claude ids (live list)
   let agyAuth = null; // Antigravity's login (v3.24, main's AgyAuth); null until main answers
   let cmdAuth = null; // Command Code's login (v3.30, main's CmdAuth); null until main answers
   // The Antigravity / Command Code rows (v3.30): true = added via Add account, false = removed, null = the old rule
@@ -502,10 +503,14 @@ export function mountSidebar(el, on) {
     };
     return { input, picked };
   }
+  // Claude's choices: the aliases, then the versioned ids of the project's account (main sends them: claudeModels)
+  const claudeChoices = (p, saved) => [...BOSS_MODEL_CHOICES.claude.filter((c) => !c.value.startsWith('claude-')),
+    ...claudeVersionChoices(claudeModels[p.accountId || 'default'], saved)];
   function bossModelSelect(p) {
-    const choices = bossModelChoices(engineOfRow(p)); // per engine (contract v3.36)
+    // per engine (contract v3.36)
+    const choices = engineOfRow(p) === 'claude' ? claudeChoices(p, p.bossModel) : bossModelChoices(engineOfRow(p));
     // another engine's model left behind by an engine switch is not a custom id (main reads it as Auto)
-    const typed = customModelOf(p, p.bossModel, Object.values(BOSS_MODEL_CHOICES).flat().map((c) => c.value));
+    const typed = customModelOf(p, p.bossModel, [...Object.values(BOSS_MODEL_CHOICES).flat(), ...choices].map((c) => c.value));
     const now = typed ? CUSTOM_MODEL : choices.some((c) => c.value === p.bossModel) ? p.bossModel : 'auto';
     const opt = (v, label) => h('option', { value: v, selected: now === v }, label);
     const custom = engineOfRow(p) === 'claude' ? customModelField('bossModel', typed, (v) => on.setBossModel?.(p.id, v)) : null;
@@ -704,12 +709,14 @@ export function mountSidebar(el, on) {
   // The model the project's agents run on (contract v3.14): Auto (the boss picks per agent) or one pinned model.
   // Applies like the boss setting: next start, idle tabs right away.
   const AGENT_ALIASES = ['sonnet', 'haiku', 'opus'];
-  const FABLE_IDS = ['fable', 'claude-fable-5-2'];
+  const isFable = (v) => /^(claude-)?fable\b/.test(v);
   const isOpusPin = (v) => typeof v === 'string' && /^(opus|claude-opus-)/i.test(v);
   function agentModelSelect(p) {
     // v3.68, v3.73: after the three aliases, the rest of the Claude Code boss choices (Fable, the full ids)
     // Fable has no worker file entry on Antigravity and Command Code, so it is offered on Claude Code projects only
-    const more = bossModelChoices('claude').filter((c) => !AGENT_ALIASES.includes(c.value) && (engineOfRow(p) === 'claude' || !FABLE_IDS.includes(c.value)));
+    // other engines take only the fallback ids (projects.js AGENT_MODELS)
+    const all = engineOfRow(p) === 'claude' ? claudeChoices(p, p.agentModel) : bossModelChoices('claude');
+    const more = all.filter((c) => !AGENT_ALIASES.includes(c.value) && (engineOfRow(p) === 'claude' || !isFable(c.value)));
     const listed = [...AGENT_ALIASES, ...more.map((c) => c.value)];
     const typed = customModelOf(p, p.agentModel, listed);
     const now = typed ? CUSTOM_MODEL : listed.includes(p.agentModel) ? p.agentModel : 'auto';
@@ -800,11 +807,11 @@ export function mountSidebar(el, on) {
   }
 
   // v3.111 the model to continue with when no account has quota for the project's own model: the default (the next
-  // model below in the app's ordered list, the explicit ids of BOSS_MODEL_CHOICES.claude), None (wait) or one model.
-  const LIMIT_MODELS = BOSS_MODEL_CHOICES.claude.filter((c) => c.value.startsWith('claude-'));
+  // model below in the app's ordered list, the versioned ids of the project's account), None (wait) or one model.
   function limitModelSelect(p) {
     if (engineOfRow(p) !== 'claude') return null;
-    const now = p.limitModel === 'none' || LIMIT_MODELS.some((c) => c.value === p.limitModel) ? p.limitModel : 'default';
+    const models = claudeVersionChoices(claudeModels[p.accountId || 'default'], p.limitModel);
+    const now = p.limitModel === 'none' || models.some((c) => c.value === p.limitModel) ? p.limitModel : 'default';
     const opt = (v, label) => h('option', { value: v, selected: now === v }, label);
     const sel = h('select', {
       class: 'sb-acct sb-mode sb-backup',
@@ -813,7 +820,7 @@ export function mountSidebar(el, on) {
       onchange: (e) => queue('limitModel', () => on.setLimitModel?.(p.id, e.target.value === 'default' ? null : e.target.value)),
     },
     opt('default', t('sidebar.limitModelDefault')), opt('none', t('sidebar.limitModelNone')),
-    ...LIMIT_MODELS.map((c) => opt(c.value, c.label)));
+    ...models.map((c) => opt(c.value, c.label)));
     return control(p, 'limitModel', t('sidebar.limitModel'), sel);
   }
 
@@ -1877,12 +1884,13 @@ export function mountSidebar(el, on) {
     setState(s) {
       projects = s.projects || [];
       accounts = s.accounts || [];
+      claudeModels = s.claudeModels || {};
       activeId = s.activeId;
       status = new Map((s.status || []).map((x) => [x.id, x.isRunning]));
       asleep = new Set((s.status || []).filter((x) => x.isAsleep).map((x) => x.id));
       dirGone = new Set((s.status || []).filter((x) => x.dirMissing).map((x) => x.id));
       attn = new Map((s.status || []).filter((x) => x.attention).map((x) => [x.id, x.attention]));
-      const pk = JSON.stringify([projects, activeId, [...status], [...asleep], [...dirGone], [...attn], accounts.map((a) => [a.id, a.label, a.auth?.state])]);
+      const pk = JSON.stringify([projects, activeId, [...status], [...asleep], [...dirGone], [...attn], accounts.map((a) => [a.id, a.label, a.auth?.state]), claudeModels]);
       if (pk !== projKey) { projKey = pk; renderProjects(); renderTeam(); }
       const ak = JSON.stringify([accounts, agyShown(), cmdShown(), ocShown()]);
       if (ak !== acctKey && !editing) { acctKey = ak; renderAccounts(); }

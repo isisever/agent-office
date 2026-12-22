@@ -2606,9 +2606,10 @@ limitCarryOnPrompt({ agents, model }) → string
 - **The current model**: the second model while away on one, else the project's model setting (the `--model` launch
   argument, `P.bossModelOf`), else (Auto) `message.model` of the last real answer in the stopped tabs' transcripts.
 - **The second model** (`FB.secondModel`): the project's setting "Model when no account has quota" (sidebar, Claude
-  projects): None (wait), or a model of `P.MODEL_ORDER` (= `CLAUDE_FULL_MODELS`: Fable 5.2, Opus 5.5, Sonnet 5.5,
-  Haiku 5.5; the sidebar shows the explicit ids of `BOSS_MODEL_CHOICES.claude` in that order). Default: the model just
-  below the current one by family. When the current model is unknown or the last one, or the second model is the
+  projects): None (wait), or a versioned Claude id of the project's account (see "Versioned Claude ids in the
+  pickers"). Default: the model just below the current one by family, in the newest id of each family of that account's
+  list (`P.newestPerFamily`; without a live list `P.MODEL_ORDER`: Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5).
+  When the current model is unknown or the last one, or the second model is the
   current one (same family), the step is skipped and the project waits. No model id is hard-coded in the policy.
 - **Free**: no account-wide limit (`FB.limitedUntil`: a quota window at 100 % before its reset, or a mark) and no model
   mark for the model's family. A reset time that has passed counts as free; every account's quota files are re-read
@@ -4494,3 +4495,13 @@ Manager sessions drifted into work nobody asked for: backlog items from the fact
 - The manager brief (`plugin/hooks/register.tsx` `MANAGER_TEMPLATE`) defines the task list as only what the person asked for in this session plus its direct sub-steps. Work found on the way is not started; the report ends with one line `Also noticed: …`. The no-offers, no-menus rule for routine choices inside the asked task is unchanged. The brief length cap is unchanged (3038 characters); other sentences were shortened to make room.
 - The restart prompts (`RESUME_PROMPT`, `UNFINISHED_PROMPT`, the usage-limit carry-on in `src/resume.js`, and `REVIVE_PROMPT` in `src/revive.js`) continue only this session's own unfinished work (its own task list and sub-agents) and say not to pick up unrelated changes seen in `git status` or files.
 - Tests: `plugin/tests/office.test.tsx` (brief wording), `app/test/revive.test.cjs` (all four prompts).
+
+## Versioned Claude ids in the pickers
+
+The boss, agent and second-model pickers show the aliases, then versioned ids from the account's live model list
+(`model-cache.json`, read with `model-list.js` `cachedModels`): `P.claudeVersionIds` takes `resolved` and `value`, drops
+a `[1m]` suffix, keeps one id per version, orders Fable, Opus, Sonnet, Haiku and newest first. The account's own entry
+is used, else Default's (`''`), else `CLAUDE_FULL_MODELS` (Fable 5.2, Opus 5.6, Opus 5.5, Sonnet 5.6, Sonnet 5.5,
+Haiku 5.5). `projects:changed` carries them as `claudeModels: { [accountId]: string[] }`. A saved id that is no longer
+listed stays in the picker and stays selected. The persisted format is unchanged (`bossModel: 'claude-opus-5-6'` →
+`--model claude-opus-5-6`). Antigravity and Command Code keep their fixed lists.
