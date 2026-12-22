@@ -56,6 +56,28 @@ test('delta bundle is chosen when the remote has the base, and is smaller than t
   fs.rmSync(d, { recursive: true, force: true });
 });
 
+test('delta receive: a bundle whose prerequisites are missing maps to remote-fetch-failed and leaves nothing behind', async () => {
+  const d = tmp(); const bare = path.join(d, 'remote.git'); const w = path.join(d, 'w'); const other = path.join(d, 'other');
+  fs.mkdirSync(w); sh(d, 'init', '-q', '--bare', bare); sh(w, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(w, 'a.txt'), 'base'); sh(w, 'add', '-A'); sh(w, 'commit', '-qm', 'base');
+  sh(w, 'remote', 'add', 'origin', bare); sh(w, 'push', '-q', '-u', 'origin', 'main');
+  fs.writeFileSync(path.join(w, 'a.txt'), 'unpushed'); sh(w, 'commit', '-qam', 'unpushed');
+  const snap = H.snapshotWip(w);
+  assert.ok(H.remoteHasBase(snap));
+  const delta = await H.prepareCodeV2(snap, d);
+  assert.strictEqual(delta.mode, 'delta');
+  // the "remote" the receiver fetches from is an unrelated, empty repository: the bundle's prerequisite is absent
+  const empty = path.join(d, 'empty.git'); sh(d, 'init', '-q', '--bare', empty);
+  const g = { mode: 'delta', wip: snap.wip, base: snap.base, remote: empty, branch: 'main' };
+  await assert.rejects(H.receiveCode(other, g, delta.bundle.file), /remote-fetch-failed/);
+  assert.ok(!fs.existsSync(other), 'the folder created for the failed attempt is removed');
+  // an existing repository keeps its own state: no leftover remote-tracking refs
+  fs.mkdirSync(other); sh(other, 'init', '-q', '-b', 'main'); sh(other, 'remote', 'add', 'origin', empty);
+  await assert.rejects(H.receiveCode(other, g, delta.bundle.file), /remote-fetch-failed/);
+  assert.strictEqual(sh(other, 'for-each-ref', 'refs/remotes/agent-office-remote/'), '');
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
 test('no remote: full bundle', async () => {
   const d = tmp(); sh(d, 'init', '-q', '-b', 'main'); fs.writeFileSync(path.join(d, 'a'), '1'); sh(d, 'add', '-A'); sh(d, 'commit', '-qm', 'x');
   const snap = H.snapshotWip(d); assert.strictEqual(H.remoteHasBase(snap), false);

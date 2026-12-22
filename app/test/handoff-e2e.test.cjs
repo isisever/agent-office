@@ -9,7 +9,6 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
-const Link = require('../src/link.js');
 const H = require('../src/handoff.js');
 
 const SKIP_BIG = process.env.AO_SKIP_BIG_E2E === '1' ? 'AO_SKIP_BIG_E2E=1' : false;
