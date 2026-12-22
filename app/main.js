@@ -7645,7 +7645,6 @@ async function refreshCliVersion(configDir) {
   if (!v || v === cliVersion) return false;
   cliVersion = v;
   return true;
-  return true;
 }
 /** The versioned Claude ids an account's pickers offer: its own live list, else Default's, else the fallback. */
 function claudeIdsOf(account) {
