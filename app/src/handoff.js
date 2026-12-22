@@ -141,12 +141,13 @@ function createBundle(snap, tmpDir, maxBundle = C.MAX_BUNDLE) {
 // --- v2 code transfer (cap 'ho2'): remote + delta bundle, or a full bundle streamed from a file
 
 /**
- * Is the commit the snapshot is based on already on the project's remote, as far as the remote-tracking refs know?
+ * Does the project's remote already have history the snapshot is based on, as far as the remote-tracking refs know?
  * (No network and no push: this is what the last fetch or push recorded.)
  */
 function remoteHasBase(snap) {
   if (!snap?.remoteName || !snap.remote || !snap.base) return false;
-  const out = tryGit(snap.top, ['for-each-ref', '--contains', snap.base, '--format=%(refname)', `refs/remotes/${snap.remoteName}/`]);
+  // a remote-tracking ref that is an ancestor of (or equal to) the base: the delta bundle then has a prerequisite the remote can supply
+  const out = tryGit(snap.top, ['for-each-ref', '--merged', snap.base, '--format=%(refname)', `refs/remotes/${snap.remoteName}/`]);
   return (out || '').split('\n').some((r) => r && !r.endsWith('/HEAD'));
 }
 
@@ -191,18 +192,48 @@ function defaultTarget(offer) {
   return free || sameRepo(offer.dir, offer.git) ? offer.dir : null;
 }
 
+/** Name of the remote whose (credential-stripped) URL equals `url`, or null. It may carry the receiver's own auth. */
+function remoteNamed(dir, url) {
+  for (const name of (tryGit(dir, ['remote']) || '').split('\n').filter(Boolean)) {
+    const u = tryGit(dir, ['remote', 'get-url', name]);
+    if (u && safeRemote(u.trim()) === url) return name;
+  }
+  return null;
+}
+
 /** Gets the WIP branch into dir: a missing or empty folder is initialised first (with the remote as origin). */
 async function receiveCode(dir, g, bundleFile) {
+  const created = { dir: false, init: false, remote: false };
   if (!gitInfo(dir)) {
     if (!isEmptyDir(dir)) throw new Error('not-empty');
+    created.dir = !fs.existsSync(dir);
     fs.mkdirSync(dir, { recursive: true });
     git(dir, ['init', '-q']);
-    if (g.remote) git(dir, ['remote', 'add', 'origin', g.remote]);
+    created.init = true;
+    if (g.remote) { git(dir, ['remote', 'add', 'origin', g.remote]); created.remote = true; }
   }
   const ref = `refs/heads/${g.wip}:refs/heads/${g.wip}`;
+  const REMOTE_REFS = '+refs/heads/*:refs/remotes/agent-office-remote/*';
   if (g.mode === 'delta') {
-    // the commits the sender's remote has come from that remote; the bundle carries the rest
-    if (!g.remote || !(await gitAsync(dir, ['fetch', '-q', g.remote, '+refs/heads/*:refs/remotes/agent-office-remote/*'], 3600000)) || tryGit(dir, ['cat-file', '-e', `${g.base}^{commit}`]) === null) throw new Error('remote-fetch-failed');
+    // the commits the sender's remote has come from that remote; the bundle carries the rest (its prerequisites are checked by `bundle verify`)
+    try {
+      if (!g.remote || !bundleFile) throw new Error('remote-fetch-failed');
+      const existing = remoteNamed(dir, g.remote);
+      const ok = (existing && await gitAsync(dir, ['fetch', '-q', existing, REMOTE_REFS], 3600000))
+        || await gitAsync(dir, ['fetch', '-q', g.remote, REMOTE_REFS], 3600000);
+      if (!ok) throw new Error('remote-fetch-failed');
+      try { git(dir, ['bundle', 'verify', '-q', bundleFile]); } catch { throw new Error('remote-fetch-failed'); }
+      git(dir, ['fetch', '-q', bundleFile, ref]);
+    } catch (e) {
+      // undo what this failed attempt created so the sender's full-bundle retry starts clean
+      for (const r of (tryGit(dir, ['for-each-ref', '--format=%(refname)', 'refs/remotes/agent-office-remote/']) || '').split('\n').filter(Boolean)) tryGit(dir, ['update-ref', '-d', r]);
+      if (created.init) {
+        fs.rmSync(path.join(dir, '.git'), { recursive: true, force: true });
+        if (created.dir) { try { fs.rmdirSync(dir); } catch { /* not empty */ } }
+      } else if (created.remote) tryGit(dir, ['remote', 'remove', 'origin']);
+      throw e;
+    }
+    return;
   }
   if (bundleFile) {
     git(dir, ['bundle', 'verify', '-q', bundleFile]);
