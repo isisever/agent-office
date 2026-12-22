@@ -3894,7 +3894,7 @@ Amends v3.108 (a GUI chat tab showed the answer being written only as an ellipsi
 - A project with more than one open session lists them all as child rows under the project; the "+" on a project row adds a session and never replaces or closes the existing ones (their tabs and panes stay open), and the new one becomes the selected session.
 - A project the person had collapsed is expanded again when a session is started or opened in it (`expandProject` in `src/studio-view.mjs`). Before, the collapse flag was ignored while the project had a single session (compact row) and took effect the moment a second one appeared, hiding the old session.
 - Child rows are named by the session's title (/rename, Claude Code title, first prompt). Sessions without a title yet are numbered by tab ("New session 2") when more than one is listed (`sessionNames`), so they can be told apart.
-- Every extra session row has an × on hover that calls the Office's own `closeTab` (main's `tabs:close` asks first, also for a busy session, and handles worktrees). Like the Office, a project's main tab has no ×; `canCloseSession` holds that rule.
+- Every extra session row has an × on hover that calls the Office's own `closeTab` (main's `tabs:close` asks first, also for a busy session, and handles worktrees). Every session row, tab 1 included, has one (`canCloseSession`); closing tab 1 is described in v3.217.
 
 ## Studio: carry on interrupted work (v3.146)
 
@@ -4494,3 +4494,13 @@ Manager sessions drifted into work nobody asked for: backlog items from the fact
 - The manager brief (`plugin/hooks/register.tsx` `MANAGER_TEMPLATE`) defines the task list as only what the person asked for in this session plus its direct sub-steps. Work found on the way is not started; the report ends with one line `Also noticed: …`. The no-offers, no-menus rule for routine choices inside the asked task is unchanged. The brief length cap is unchanged (3038 characters); other sentences were shortened to make room.
 - The restart prompts (`RESUME_PROMPT`, `UNFINISHED_PROMPT`, the usage-limit carry-on in `src/resume.js`, and `REVIVE_PROMPT` in `src/revive.js`) continue only this session's own unfinished work (its own task list and sub-agents) and say not to pick up unrelated changes seen in `git status` or files.
 - Tests: `plugin/tests/office.test.tsx` (brief wording), `app/test/revive.test.cjs` (all four prompts).
+
+## Closing tab 1 (v3.217)
+
+- Tab 1 of a Claude project (not HQ, not a personal desk) has the same × in the tab strip as any other tab, and the
+  `closeTab` command covers it. The confirmation, the busy-task refusal and the move to Closed are unchanged.
+- With other tabs open, the project is saved with `mainClosed: true` (state.json): tab 1 leaves the strip, the first
+  remaining tab becomes active and tab 1 is not started at launch.
+- `mainClosed` is cleared when tab 1 is started again (a phone message, a dispatched task, selecting it from a session
+  list) and when the last other tab closes. The next start is a fresh session.
+- With tab 1 as the only tab there is no strip; closing it (session row) starts it fresh, as before.

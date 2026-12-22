@@ -1536,6 +1536,7 @@ function startPty(id, { resume = false, sessionId = null, imported = false, prom
   const r = P.resolvePty(state, id);
   if (!r || !win || !isLoaded) return broadcast();
   asleep.delete(id);
+  if (!r.tab && r.project.mainClosed) commit(P.setMainClosed(state, r.project.id, false));   // v3.217 tab 1 is in use again
   if (r.tab?.shell) return startShell(id, r); // a plain terminal tab (contract v3.42): the user's shell, no engine
   if (isAgy(r.project)) return startAgy(id, r, { resume, prompt });
   if (isCmd(r.project)) return startCommandCode(id, r, { resume, prompt });
@@ -2215,6 +2216,7 @@ function startMissing() {
   for (const p of state.projects) {
     for (const id of P.allPtyIdsOf(p)) {
       if (terms.has(id) || asleep.has(id)) continue;
+      if (id === p.id && P.mainTabHidden(p)) { asleep.set(id, {}); continue; }   // v3.217 a closed tab 1 stays closed (fresh when used)
       if (sleepMinutes() && !P.resolvePty(state, id)?.tab?.shell) asleep.set(id, { resume: true }); // a shell never sleeps
       else startPty(id, { resume: state.resume !== false });
     }
@@ -6761,7 +6763,9 @@ function dropTab(project, n) {
   guiMailGuard.delete(id);
   attachedFiles.forget(id);   // v3.121 a closed tab's attached paths go with it
   try { fs.rmSync(path.join(usageRoot(), project.accountId, `${usageKey(id)}.json`), { force: true }); } catch {}
-  commit(P.removeTab(state, project.id, n));
+  const next = P.removeTab(state, project.id, n);
+  // v3.217 the last extra tab is gone: a closed tab 1 is the project's only chat again
+  commit(P.tabsOf(P.findProject(next, project.id)).length ? next : P.setMainClosed(next, project.id, false));
 }
 
 // mode: 'same' | 'worktree'; if not given, a git repo asks via the menu, otherwise the same folder. → Tab | null

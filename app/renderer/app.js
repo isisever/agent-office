@@ -73,10 +73,15 @@ const MAIN_TAB = 1;
 const tabsOf = (p) => (Array.isArray(p?.tabs) ? p.tabs : []);
 const tabPtyId = (projectId, n) => (n === MAIN_TAB ? projectId : `${projectId}:${n}`);
 const ptyIdsOf = (p) => [p.id, ...tabsOf(p).map((x) => tabPtyId(p.id, x.n))];
-/** Visible tab in the project; a closed tab falls back to the main terminal. */
+/** v3.217 Tab 1 was closed while other tabs are open (same rule as mainTabHidden in src/projects.js). */
+const mainHidden = (p) => p?.mainClosed === true && tabsOf(p).length > 0;
+/** Tab 1 can be closed only where main's tabs:close handles it: a Claude project that is neither HQ nor a personal desk. */
+const mainClosable = (p) => Boolean(p) && !p.hq && !p.staffOwner && (p.engine || 'claude') === 'claude';
+/** Visible tab in the project; a closed tab falls back to the main terminal, or to the first tab when tab 1 is closed. */
 function tabOf(p) {
   const n = activeTab.get(p.id);
-  return tabsOf(p).some((x) => x.n === n) ? n : MAIN_TAB;
+  if (tabsOf(p).some((x) => x.n === n)) return n;
+  return mainHidden(p) && n !== MAIN_TAB ? tabsOf(p)[0].n : MAIN_TAB;
 }
 // v3.46 HQ: selected in this window only (main's activeId stays a project); its pane is pty 'hq'
 const HQ_ROW = { id: 'hq', name: 'HQ', hq: true };
@@ -496,7 +501,7 @@ function tabButton(p, tab, active, running) {
   label.textContent = member ? `● ${member.name}` : tab?.shell ? `› ${baseName(dir)}` : tab?.worktree ? `⎇ ${tab.worktree.branch}` : baseName(dir);
   b.append(num, label);
   b.addEventListener('click', () => { userSelect(); selectTab(p.id, n); });
-  if (tab) {
+  if (tab || mainClosable(p)) {
     const x = document.createElement('button');
     x.className = 'tab-x';
     x.textContent = '×';
@@ -524,7 +529,7 @@ function renderTabs() {
   add.title = t(isMac ? 'app.newTabMac' : 'app.newTab');
   add.addEventListener('click', () => addTab(p.id));
   strip.replaceChildren(
-    tabButton(p, null, active, runningOf(MAIN_TAB)),
+    ...(mainHidden(p) && active !== MAIN_TAB ? [] : [tabButton(p, null, active, runningOf(MAIN_TAB))]),
     ...tabsOf(p).map((tab) => tabButton(p, tab, active, runningOf(tab.n))),
     add,
   );
@@ -602,6 +607,9 @@ async function closeTab(projectId, n) {
     // git did not remove the worktree: claude restarted in the same tab from its last session
     if (r?.restarted || (r?.closed && n === MAIN_TAB)) panes.get(tabPtyId(projectId, n))?.term.reset({ restarting: true });
     applyProjects(await api.projects.list());
+    // v3.217 tab 1 closed beside other tabs: show the first of those
+    const p = projects.find((x) => x.id === projectId);
+    if (r?.closed && n === MAIN_TAB && mainHidden(p)) selectTab(projectId, tabsOf(p)[0].n);
   } catch (e) { console.error(e); }
   finally { closingTabs.delete(closingId); }
   focusActive();
@@ -610,7 +618,7 @@ async function closeTab(projectId, n) {
 function cycleTab(step) {
   const p = activeProject();
   if (!p || !tabsOf(p).length) return;
-  const ns = [MAIN_TAB, ...tabsOf(p).map((x) => x.n)];
+  const ns = [...(mainHidden(p) && tabOf(p) !== MAIN_TAB ? [] : [MAIN_TAB]), ...tabsOf(p).map((x) => x.n)];
   const i = ns.indexOf(tabOf(p));
   userSelect();
   selectTab(p.id, ns[(i + step + ns.length) % ns.length]);
@@ -1759,7 +1767,7 @@ function studioCommands(projectId) {
     ...cmd('runTemplate', () => { paletteRows(fillHq).then((rows) => studio?.openPalette(rows, t('templates.paletteHint'))).catch((e) => console.error(e)); }),   // v3.134   // v3.124 the Team page (team mode off: its own switch)
     ...cmd('worktree', () => { leaveBoard(); addTab(p.id, 'worktree'); }, Boolean(p)),
     ...cmd('newTab', () => { leaveBoard(); addTab(p.id); }, Boolean(p)),   // main's "+" menu: same folder, worktree, a desk, a shell
-    ...cmd('closeTab', () => closeTab(act.id, n), Boolean(act) && act.id !== HQ_ROW.id && n !== MAIN_TAB),
+    ...cmd('closeTab', () => closeTab(act.id, n), Boolean(act) && act.id !== HQ_ROW.id && (n !== MAIN_TAB || mainClosable(act))),
     ...cmd('accounts', panel('.sb-accounts')),
     ...cmd('projectAccount', () => sidebar?.openProjectSettings(p.id), Boolean(p)),
     ...cmd('mcp', panel('#sb-panel-mcp')),
