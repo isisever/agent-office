@@ -602,6 +602,7 @@ async function startStudioSession(projectId, plan, text, images) {
 async function closeTab(projectId, n) {
   const closingId = tabPtyId(projectId, n);
   closingTabs.add(closingId);
+  const wasShown = activeTab.get(projectId) === n;
   try {
     const r = await api.tabs?.close(projectId, n);
     // git did not remove the worktree: claude restarted in the same tab from its last session
@@ -609,7 +610,7 @@ async function closeTab(projectId, n) {
     applyProjects(await api.projects.list());
     // v3.217 tab 1 closed beside other tabs: show the first of those
     const p = projects.find((x) => x.id === projectId);
-    if (r?.closed && n === MAIN_TAB && mainHidden(p)) selectTab(projectId, tabsOf(p)[0].n);
+    if (r?.closed && n === MAIN_TAB && wasShown && mainHidden(p)) selectTab(projectId, tabsOf(p)[0].n);
   } catch (e) { console.error(e); }
   finally { closingTabs.delete(closingId); }
   focusActive();
