@@ -10,6 +10,8 @@ const C = require('./link-core.js');
 const S = require('./sealed.js');
 const CHAT = require('./chat.js');
 const H = require('./handoff.js');
+const HS = require('./handoff-stream.js');
+const crypto = require('crypto');
 const SJ = require('./sync-jobs.js');
 const { createLoginRelay } = require('./login-relay.js');
 const { ctlOpVoiceArgs } = require('./voice-log.js');   // the phone's voice flag and ctl-voice sender reach ctlOp (dropped here before 1.2.7)
@@ -459,30 +461,53 @@ function setupLink(d) {
     let ticker = null;
     let snap = null;
     let pushed = false;
+    const tmpFiles = [];
+    // v3.230 a peer with 'ho2' gets the streamed, compressed, remote-delta form; an older one the legacy buffers (small projects only)
+    const v2 = l.peerHas(pub, 'ho2');
     try {
       snap = H.snapshotWip(info.dir);
       if (!snap) r = { ok: false, reason: 'not-git' };
       else {
-        const code = await H.prepareCode(snap, os.tmpdir(), { confirmPush: (url) => d.handoff.confirmPush(info.name, url) });
-        if ('reason' in code) r = { ok: false, reason: code.reason };
-        else {
-          pushed = code.mode === 'remote';
-          const pack = H.packSession({ root: info.root, dir: info.dir, sessionIds: info.sessionIds, memoryDir: info.memoryDir, factsFile: info.factsFile, settings: info.settings });
-          hlog({ dir: 'out', device: dev.name, project: info.name, outcome: `offered:${code.mode}`, wip: snap.wip, bytes: pack.length + (code.bundle?.length || 0) });
-          const s = snap;
-          // just before the data goes: still idle, and nothing changed in the folder since the snapshot
-          const beforeSend = () => H.changedSince(s, info.dir) || (d.handoff?.describe(projectId)?.busy ? 'busy' : null);
-          // real progress from the wire: bytes sent of the pack and the bundle, and which of the two parts is going
-          const onStart = (h) => {
-            d.syncJobs?.setCancel(jobKey, () => l.cancelHandoff(h.id));
-            const tick = () => d.syncJobs?.progress(jobKey, { phase: h.stage, bytesDone: h.sent, bytesTotal: h.total, filesDone: h.partsDone, filesTotal: h.partsTotal, currentFile: h.part || '' });
-            tick();
-            ticker = setInterval(tick, 250);
-          };
-          r = await l.offerHandoff(pub, { name: info.name, dir: info.dir, git: { mode: code.mode, wip: snap.wip, base: snap.base, root: snap.root, branch: snap.branch, remote: snap.remote } }, { pack, bundle: code.bundle }, { beforeSend, onStart });
+        const s = snap;
+        // just before the data goes: still idle, and nothing changed in the folder since the snapshot
+        const beforeSend = () => H.changedSince(s, info.dir) || (d.handoff?.describe(projectId)?.busy ? 'busy' : null);
+        const meta = { root: info.root, dir: info.dir, sessionIds: info.sessionIds, memoryDir: info.memoryDir, factsFile: info.factsFile, settings: info.settings };
+        // real progress from the wire: bytes sent of the pack and the bundle, and which of the two parts is going
+        const onStart = (h) => {
+          d.syncJobs?.setCancel(jobKey, () => l.cancelHandoff(h.id));
+          const tick = () => d.syncJobs?.progress(jobKey, { phase: h.stage, bytesDone: h.sent, bytesTotal: h.total, filesDone: h.partsDone, filesTotal: h.partsTotal, currentFile: h.part || '' });
+          tick();
+          ticker = setInterval(tick, 250);
+        };
+        if (v2) {
+          // the first try uses the remote for what it already has; if the receiver cannot reach that remote, one more try sends everything over the link
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const code = await H.prepareCodeV2(snap, os.tmpdir(), { forceFull: attempt === 1 });
+            if ('reason' in code) { r = { ok: false, reason: code.reason }; break; }
+            tmpFiles.push(code.bundle.file);
+            const packFile = path.join(os.tmpdir(), `agent-office-pack-${crypto.randomBytes(6).toString('hex')}.gz`);
+            tmpFiles.push(packFile);
+            await H.packSessionFile(meta, packFile);
+            const pack = await HS.fileSource(packFile);
+            hlog({ dir: 'out', device: dev.name, project: info.name, outcome: `offered:${code.mode}`, wip: snap.wip, bytes: pack.size + code.bundle.size, v: 2 });
+            r = await l.offerHandoff(pub, { name: info.name, dir: info.dir, git: { mode: code.mode, wip: snap.wip, base: snap.base, root: snap.root, branch: snap.branch, remote: snap.remote } }, { v2: true, pack, bundle: code.bundle }, { beforeSend, onStart });
+            if (ticker) { clearInterval(ticker); ticker = null; }
+            if (r.ok || r.reason !== 'remote-fetch-failed' || code.mode !== 'delta') break;
+            hlog({ dir: 'out', device: dev.name, project: info.name, outcome: 'retry:full-bundle' });
+          }
+        } else {
+          const code = await H.prepareCode(snap, os.tmpdir(), { confirmPush: (url) => d.handoff.confirmPush(info.name, url) });
+          if ('reason' in code) r = { ok: false, reason: code.reason === 'too-large' ? 'peer-outdated' : code.reason };   // too big for the old protocol: the other device needs the update
+          else {
+            pushed = code.mode === 'remote';
+            const pack = H.packSession(meta);
+            hlog({ dir: 'out', device: dev.name, project: info.name, outcome: `offered:${code.mode}`, wip: snap.wip, bytes: pack.length + (code.bundle?.length || 0) });
+            r = await l.offerHandoff(pub, { name: info.name, dir: info.dir, git: { mode: code.mode, wip: snap.wip, base: snap.base, root: snap.root, branch: snap.branch, remote: snap.remote } }, { pack, bundle: code.bundle }, { beforeSend, onStart });
+          }
         }
       }
-    } catch (e) { r = { ok: false, reason: String(e.message) === 'too-large' ? 'too-large' : 'bad-data' }; }
+    } catch (e) { r = { ok: false, reason: String(e.message) === 'too-large' ? (v2 ? 'too-large' : 'peer-outdated') : 'bad-data' }; }
+    for (const f of tmpFiles) fs.rmSync(f, { force: true });
     if (ticker) clearInterval(ticker);
     d.syncJobs?.finish(jobKey, { ok: Boolean(r.ok), unknown: Boolean(r.unknown), error: r.ok ? '' : String(r.reason || 'failed') });
     const ownsLock = lockOwners.get(projectId) === lockToken;   // only the job that took the lock may release it
@@ -531,9 +556,11 @@ function setupLink(d) {
     answered.delete(offer.id);
     let bundleFile = null;
     try {
-      const pack = H.parsePack(parts.pack);
+      // v3.230 v2 parts are files (a gzip record pack, a bundle); a v1 offer still arrives as buffers
+      const pack = parts.v2 ? await H.inspectPackFile(parts.packFile) : H.parsePack(parts.pack);
       if (!folder || !pack || !d.handoff) return done({ ok: false, reason: 'bad-data' });
-      if (parts.bundle) { bundleFile = path.join(os.tmpdir(), `agent-office-handoff-${offer.id}.bundle`); fs.writeFileSync(bundleFile, parts.bundle, { mode: 0o600 }); }
+      if (parts.v2) bundleFile = parts.bundleFile;
+      else if (parts.bundle) { bundleFile = path.join(os.tmpdir(), `agent-office-handoff-${offer.id}.bundle`); fs.writeFileSync(bundleFile, parts.bundle, { mode: 0o600 }); }
       await H.receiveCode(folder, offer.git, bundleFile);
       const applied = H.restoreWip(folder, offer.git);
       const target = d.handoff.target(folder);   // the account of the project at this folder if there is one
@@ -542,7 +569,8 @@ function setupLink(d) {
         hlog({ dir: 'in', device: device.name, project: offer.name, outcome: 'failed:dropped', folder });
         return done({ ok: false, reason: 'cancelled' });
       }
-      H.writeSession(pack, { from: offer.dir, to: folder, root: target.root, memoryDir: target.memoryDir, factsFile: target.factsFile });
+      const wopts = { from: offer.dir, to: folder, root: target.root, memoryDir: target.memoryDir, factsFile: target.factsFile };
+      if (parts.v2) await H.writeSessionFile(parts.packFile, wopts); else H.writeSession(pack, wopts);
       d.handoff.adopt({ dir: folder, settings: pack.settings, sessionIds: pack.sessionIds, accountId: target.accountId });
       setOwner(folder, 'self', '', offer.name);
       hlog({ dir: 'in', device: device.name, project: offer.name, outcome: `done:${applied}`, folder });
@@ -550,9 +578,9 @@ function setupLink(d) {
       done({ ok: true, applied });
     } catch (e) {
       hlog({ dir: 'in', device: device.name, project: offer.name, outcome: 'failed:apply-failed', error: C.cleanLine(e.message, 200) });
-      done({ ok: false, reason: 'apply-failed' });
+      done({ ok: false, reason: String(e.message) === 'remote-fetch-failed' ? 'remote-fetch-failed' : e && (e.code === 'ENOSPC' || e.code === 'EDQUOT') ? 'disk-full' : 'apply-failed' });
     } finally {
-      if (bundleFile) fs.rmSync(bundleFile, { force: true });
+      if (bundleFile && !parts.v2) fs.rmSync(bundleFile, { force: true });
       push();
     }
   }

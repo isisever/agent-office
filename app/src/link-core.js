@@ -10,9 +10,9 @@ const { makeCode, pairSecrets, pairProof, proofOk, pairTopic } = W.createWire(cr
 // v3.31: 2 = hello carries the app version and capabilities; a v1 peer gets no message type it does not know
 const PROTOCOL = 2;
 // what a peer may say it understands (hello.caps); unknown names are dropped
-const CAPS = ['res', 'catalog', 'manage', 'accounts', 'report', 'task-status', 'report2', 'revive', 'sess', 'ctl', 'rd'];   // v3.121 'ctl': a phone controller
+const CAPS = ['res', 'catalog', 'manage', 'accounts', 'report', 'task-status', 'report2', 'revive', 'sess', 'ctl', 'rd', 'ho2'];   // v3.230 'ho2' (streamed, compressed, remote-delta handoff); v3.121 'ctl': a phone controller
 // what this build sends and understands (v3.32: res and catalog)
-const OUR_CAPS = ['res', 'catalog', 'report', 'manage', 'accounts', 'task-status', 'report2', 'revive', 'sess', 'rd'];   // v3.212 'rd' (remote desktop control plane); v3.48 'task-status' (task-status/task-query/task-cancel, cmd.ttl), 'report2' (larger reports, prs/artifacts/transcriptRef); v3.35 adds 'report', v3.33 'manage' (proj-op), v3.34 'accounts' (login relay)
+const OUR_CAPS = ['res', 'catalog', 'report', 'manage', 'accounts', 'task-status', 'report2', 'revive', 'sess', 'rd', 'ho2'];   // v3.230 'ho2'; v3.212 'rd' (remote desktop control plane); v3.48 'task-status' (task-status/task-query/task-cancel, cmd.ttl), 'report2' (larger reports, prs/artifacts/transcriptRef); v3.35 adds 'report', v3.33 'manage' (proj-op), v3.34 'accounts' (login relay)
 // v3.33 what a device allowed to manage may do to a project's boss tab here (proj-op), and why it may be refused
 const PROJ_OPS = ['start', 'wake', 'sleep', 'stop'];
 const PROJ_OP_REASONS = ['not-allowed', 'unknown-project', 'engine', 'busy', 'locked', 'rate-limited', 'removed', 'offline', 'no-manage', 'timeout', 'failed'];
@@ -21,10 +21,13 @@ const PROJ_OP_REASONS = ['not-allowed', 'unknown-project', 'engine', 'busy', 'lo
 const HEARTBEAT_MS = 5000;
 const HEARTBEAT_MISSES = 3;
 // project handoff (contract v3.29)
-const MAX_BUNDLE = 200 * 1024 * 1024;     // a git bundle sent over the link
-const MAX_PACK = 100 * 1024 * 1024;       // the session data (transcripts, memory, facts, settings)
+const MAX_BUNDLE = 200 * 1024 * 1024;     // legacy (peers without 'ho2'): a git bundle held in memory
+const MAX_PACK = 100 * 1024 * 1024;       // legacy (peers without 'ho2'): the session data held in memory
+// v3.230 handoff v2 (cap 'ho2'): both parts stream through files in chunks (bounded memory), so these are only sanity ceilings
+const MAX_BUNDLE_V2 = 8 * 1024 * 1024 * 1024;   // a git bundle (full, or the delta against the remote)
+const MAX_PACK_V2 = 2 * 1024 * 1024 * 1024;     // the compressed session data
 const CHUNK = 32 * 1024;                  // bytes per ho-chunk (base64 keeps the line under MAX_FRAME)
-const HANDOFF_REASONS = ['declined', 'not-allowed', 'busy', 'engine', 'not-git', 'offline', 'too-large', 'bad-data', 'checksum', 'apply-failed', 'timeout', 'in-progress', 'cancelled', 'unknown-project', 'changed', 'subfolder', 'push-declined', 'push-failed'];
+const HANDOFF_REASONS = ['declined', 'not-allowed', 'busy', 'engine', 'not-git', 'offline', 'too-large', 'bad-data', 'checksum', 'apply-failed', 'timeout', 'in-progress', 'cancelled', 'unknown-project', 'changed', 'subfolder', 'push-declined', 'push-failed', 'peer-outdated', 'remote-fetch-failed', 'disk-full'];
 const APPLIED = ['restored', 'branch-only'];
 const HANDOFF_STATUS = ['applied', 'not-applied', 'unknown'];
 
@@ -488,12 +491,16 @@ function validateMessage(m) {
       const pack = sum(m.pack);
       const bundle = m.bundle == null ? null : sum(m.bundle);
       if (!isId(m.id) || !isStr(m.name, 200) || !isStr(m.dir, 1024) || !m.dir || m.engine !== 'claude' || !g || typeof g !== 'object') return null;
-      if (!['remote', 'bundle'].includes(g.mode) || !isStr(g.wip, 80) || !/^agent-office\/handoff-[0-9]{8,17}$/.test(g.wip)) return null;
+      const v2 = m.v === 2;   // v3.230 a v2 offer: streamed parts, the 'delta' mode, bigger ceilings
+      if (!(v2 ? ['remote', 'bundle', 'delta'] : ['remote', 'bundle']).includes(g.mode) || !isStr(g.wip, 80) || !/^agent-office\/handoff-[0-9]{8,17}$/.test(g.wip)) return null;
       if (!(g.base === '' || isHex(g.base, 20)) || !(g.root === '' || isHex(g.root, 20)) || !isStr(g.remote, 1000) || /[\s\0]/.test(g.remote)) return null;
       if (!isStr(g.branch, 200) || !/^[A-Za-z0-9._/-]*$/.test(g.branch) || g.branch.includes('..') || g.branch.startsWith('-')) return null;
-      if (g.remote.startsWith('-') || (g.mode === 'remote' && !g.remote)) return null;
-      if (!pack || pack.size > MAX_PACK || (m.bundle != null && !bundle) || (bundle && bundle.size > MAX_BUNDLE) || (g.mode === 'bundle') !== Boolean(bundle)) return null;
-      return { t: 'ho-offer', id: m.id, name: cleanLine(m.name, 60) || '?', dir: m.dir, engine: 'claude', git: { mode: g.mode, wip: g.wip, base: g.base, root: g.root, branch: g.branch, remote: g.remote }, pack, bundle };
+      if (g.remote.startsWith('-') || (g.mode !== 'bundle' && !g.remote)) return null;
+      if (g.mode === 'delta' && !g.base) return null;   // a delta is against commits the remote has
+      const maxPack = v2 ? MAX_PACK_V2 : MAX_PACK;
+      const maxBundle = v2 ? MAX_BUNDLE_V2 : MAX_BUNDLE;
+      if (!pack || pack.size > maxPack || (m.bundle != null && !bundle) || (bundle && bundle.size > maxBundle) || (g.mode === 'remote') === Boolean(bundle)) return null;
+      return { t: 'ho-offer', id: m.id, name: cleanLine(m.name, 60) || '?', dir: m.dir, engine: 'claude', git: { mode: g.mode, wip: g.wip, base: g.base, root: g.root, branch: g.branch, remote: g.remote }, pack, bundle, ...(v2 ? { v: 2 } : {}) };
     }
     case 'ho-answer':
       return isId(m.id) && typeof m.ok === 'boolean' && (m.reason == null || HANDOFF_REASONS.includes(m.reason)) ? { t: 'ho-answer', id: m.id, ok: m.ok, ...(m.reason ? { reason: m.reason } : {}) } : null;
@@ -655,7 +662,7 @@ module.exports = {
   sessOlderFrames, sessOlderRefused,
   cleanTabs, sortTabs,
   PROTOCOL, CAPS, OUR_CAPS, HEARTBEAT_MS, HEARTBEAT_MISSES, PAIR_TTL_MS, MAX_FRAME, MAX_COMMAND, WORDS, CODE_WORDS, REASONS,
-  MAX_BUNDLE, MAX_PACK, CHUNK, HANDOFF_REASONS, HANDOFF_STATUS, PROJ_OPS, PROJ_OP_REASONS,
+  MAX_BUNDLE, MAX_PACK, MAX_BUNDLE_V2, MAX_PACK_V2, CHUNK, HANDOFF_REASONS, HANDOFF_STATUS, PROJ_OPS, PROJ_OP_REASONS,
   makeCode, normalizeCode, pairSecrets, pairProof, proofOk, pairTopic, hex, isHex, MAX_NAME,
   cleanLine, sanitizeCommand, markedCommand, markedTask, cleanReport, fitReport, REPORT_MAX, REPORT2_MAX, REPORT2_COMMITS, TRUNC_MARK, TASK_STATES, WAIT_STATES, TASK_TTL_MAX, deviceName, RateLimiter,
   cleanSnapshot, groupsOf, cleanGroups, groupLine, validateMessage, validatePair, LineReader, encode,

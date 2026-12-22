@@ -15,7 +15,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile, execFileSync } = require('child_process');
+const readline = require('readline');
 const C = require('./link-core.js');
+const S = require('./handoff-stream.js');
 
 const BRANCH_PREFIX = 'agent-office/handoff-';
 const AREAS = ['projects', 'memory', 'facts'];
@@ -135,6 +137,46 @@ function createBundle(snap, tmpDir, maxBundle = C.MAX_BUNDLE) {
   }
 }
 
+
+// --- v2 code transfer (cap 'ho2'): remote + delta bundle, or a full bundle streamed from a file
+
+/**
+ * Is the commit the snapshot is based on already on the project's remote, as far as the remote-tracking refs know?
+ * (No network and no push: this is what the last fetch or push recorded.)
+ */
+function remoteHasBase(snap) {
+  if (!snap?.remoteName || !snap.remote || !snap.base) return false;
+  const out = tryGit(snap.top, ['for-each-ref', '--contains', snap.base, '--format=%(refname)', `refs/remotes/${snap.remoteName}/`]);
+  return (out || '').split('\n').some((r) => r && !r.endsWith('/HEAD'));
+}
+
+/**
+ * Writes the WIP branch as a git bundle file. `delta` leaves out every commit the remote-tracking refs already have,
+ * so only unpushed commits and the work-in-progress commit remain. Returns { file, size, sha } or null when larger than maxBundle.
+ */
+async function createBundleFile(snap, tmpDir, { delta = false, maxBundle = C.MAX_BUNDLE_V2 } = {}) {
+  const file = path.join(tmpDir, `handoff-${crypto.randomBytes(6).toString('hex')}.bundle`);
+  try {
+    const args = ['bundle', 'create', file, `refs/heads/${snap.wip}`];
+    if (delta) args.push('--not', `--remotes=${snap.remoteName}`);
+    git(snap.top, args, { timeout: 30 * 60 * 1000 });
+    if (fs.statSync(file).size > maxBundle) { fs.rmSync(file, { force: true }); return null; }
+    return await S.fileSource(file);
+  } catch (e) { fs.rmSync(file, { force: true }); throw e; }
+}
+
+/**
+ * How the code travels to a peer that has 'ho2': when the base commit is on the remote, only a delta bundle (unpushed
+ * commits + the WIP commit) goes over the link and the receiver fetches the rest from the remote; otherwise (or with
+ * forceFull) the whole WIP branch is streamed as a bundle. Nothing is ever pushed.
+ * @returns {Promise<{ mode: 'delta' | 'bundle', bundle: { file: string, size: number, sha: string } } | { reason: string }>}
+ */
+async function prepareCodeV2(snap, tmpDir, { forceFull = false, maxBundle = C.MAX_BUNDLE_V2 } = {}) {
+  const delta = !forceFull && remoteHasBase(snap);
+  const bundle = await createBundleFile(snap, tmpDir, { delta, maxBundle });
+  return bundle ? { mode: delta ? 'delta' : 'bundle', bundle } : { reason: 'too-large' };
+}
+
 /** Is the folder the same repository as the offer's (same remote URL or same root commit)? */
 function sameRepo(dir, g) {
   const info = gitInfo(dir);
@@ -158,6 +200,10 @@ async function receiveCode(dir, g, bundleFile) {
     if (g.remote) git(dir, ['remote', 'add', 'origin', g.remote]);
   }
   const ref = `refs/heads/${g.wip}:refs/heads/${g.wip}`;
+  if (g.mode === 'delta') {
+    // the commits the sender's remote has come from that remote; the bundle carries the rest
+    if (!g.remote || !(await gitAsync(dir, ['fetch', '-q', g.remote, '+refs/heads/*:refs/remotes/agent-office-remote/*'], 3600000)) || tryGit(dir, ['cat-file', '-e', `${g.base}^{commit}`]) === null) throw new Error('remote-fetch-failed');
+  }
   if (bundleFile) {
     git(dir, ['bundle', 'verify', '-q', bundleFile]);
     git(dir, ['fetch', '-q', bundleFile, ref]);
@@ -313,6 +359,91 @@ function writeSession(pack, o) {
   return out;
 }
 
+
+// --- session data v2: a gzip record file, per-file memory only
+
+/** The session pack as a gzip file (see handoff-stream.js). Same selection as packSession; no size cap, nothing held in memory. */
+async function packSessionFile(o, outFile) {
+  const entries = [];
+  const sessionIds = (o.sessionIds || []).filter(validSid);
+  const add = (area, rel, file) => {
+    if (entries.length >= MAX_FILES) return;
+    entries.push({ header: { k: 'file', area, rel, size: fs.statSync(file).size }, file });
+  };
+  const proj = path.join(o.root, 'projects', slugOf(o.dir));
+  for (const sid of sessionIds) {
+    const f = path.join(proj, `${sid}.jsonl`);
+    if (fs.existsSync(f)) add('projects', `${sid}.jsonl`, f);
+    for (const r of walk(path.join(proj, sid))) add('projects', `${sid}/${r}`, path.join(proj, sid, r));
+  }
+  if (o.memoryDir) for (const r of walk(o.memoryDir)) add('memory', r, path.join(o.memoryDir, r));
+  if (o.factsFile && fs.existsSync(o.factsFile)) add('facts', 'facts.md', o.factsFile);
+  const present = sessionIds.filter((sid) => entries.some((e) => e.header.rel === `${sid}.jsonl`));
+  await S.writeRecords(outFile, [{ header: { k: 'meta', v: 2, size: 0, dir: o.dir, settings: cleanSettings(o.settings), sessionIds: present, files: entries.length } }, ...entries]);
+  return { files: entries.length, bytes: entries.reduce((n, e) => n + e.header.size, 0) };
+}
+
+/** Checks a v2 pack file (every header, no bodies kept). Returns { dir, settings, sessionIds } or null when anything is off. */
+async function inspectPackFile(file) {
+  let meta = null;
+  let n = 0;
+  try {
+    await S.readRecords(file, async (h) => {
+      if (n === 0) {
+        if (h.k !== 'meta' || h.v !== 2 || typeof h.dir !== 'string' || !Array.isArray(h.sessionIds) || !h.sessionIds.every(validSid) || h.sessionIds.length > 50) throw new Error('bad-pack');
+        meta = { dir: h.dir, settings: cleanSettings(h.settings), sessionIds: h.sessionIds };
+      } else if (h.k !== 'file' || !AREAS.includes(h.area) || !safeRel(h.rel) || !Number.isInteger(h.size) || h.size < 0 || (h.area === 'facts' && h.rel !== 'facts.md') || n > MAX_FILES) throw new Error('bad-pack');
+      n++;
+    });
+  } catch { return null; }
+  return meta;
+}
+
+/** Rewrites folder paths in a text file line by line (bounded memory) into dest. */
+async function rewriteFile(src, dest, from, to) {
+  const out = fs.createWriteStream(dest, { mode: 0o600 });
+  const rl = readline.createInterface({ input: fs.createReadStream(src), crlfDelay: Infinity });
+  try {
+    for await (const line of rl) if (!out.write(`${rewritePaths(line, from, to)}\n`)) await new Promise((r) => out.once("drain", () => r()));
+  } finally { await new Promise((r) => out.end(r)); }
+}
+
+/**
+ * Writes a v2 pack under the receiving account (same rules as writeSession: an existing file is kept unless the
+ * incoming one continues it; a transcript gets the missing lines). Files over inMemoryMax are streamed, and when
+ * the target already exists they are kept as they are.
+ */
+async function writeSessionFile(file, o, { inMemoryMax = 64 * 1024 * 1024 } = {}) {
+  const bases = { projects: path.join(o.root, 'projects', slugOf(o.to)), memory: o.memoryDir };
+  const out = { written: 0, kept: 0 };
+  await S.readRecords(file, async (h, readBody) => {
+    if (h.k !== 'file') return;
+    const target = h.area === 'facts' ? o.factsFile : inside(bases[h.area], h.rel);
+    if (!target) throw new Error('bad-path');
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    if (h.size > inMemoryMax) {
+      const tmp = `${target}.ao-incoming`;
+      await readBody(tmp);
+      if (fs.existsSync(target)) { fs.rmSync(tmp, { force: true }); out.kept++; return; }
+      if (TEXT.test(h.rel)) { await rewriteFile(tmp, target, o.from, o.to); fs.rmSync(tmp, { force: true }); } else fs.renameSync(tmp, target);
+      out.written++;
+      return;
+    }
+    let data = await readBody(null);
+    if (TEXT.test(h.rel)) data = Buffer.from(rewritePaths(data.toString('utf8'), o.from, o.to));
+    let old = null;
+    try { old = fs.readFileSync(target); } catch { /* new file */ }
+    if (!old || data.subarray(0, old.length).equals(old)) { fs.writeFileSync(target, data); out.written++; return; }
+    if (h.rel.endsWith('.jsonl')) {
+      const have = new Set(old.toString('utf8').split('\n'));
+      const add = data.toString('utf8').split('\n').filter((l) => l && !have.has(l));
+      if (add.length) fs.appendFileSync(target, `${old.toString('utf8').endsWith('\n') ? '' : '\n'}${add.join('\n')}\n`);
+      out.written++;
+    } else out.kept++;
+  });
+  return out;
+}
+
 /**
  * Why this project cannot be handed off now, or null. Claude Code projects only, the top folder of a git repository
  * (a subfolder of a larger repository is refused), no busy tab, the device online.
@@ -329,6 +460,6 @@ function refusal(o) {
 }
 
 module.exports = {
-  BRANCH_PREFIX, git, gitInfo, safeRemote, sha256, slugOf, snapshotWip, changedSince, isRepoRoot, pushWip, deleteRemoteWip, prepareCode, createBundle, sameRepo, defaultTarget,
+  BRANCH_PREFIX, git, gitInfo, safeRemote, sha256, slugOf, snapshotWip, changedSince, isRepoRoot, pushWip, deleteRemoteWip, prepareCode, createBundle, remoteHasBase, createBundleFile, prepareCodeV2, packSessionFile, inspectPackFile, writeSessionFile, sameRepo, defaultTarget,
   receiveCode, restoreWip, safeRel, inside, rewritePaths, cleanSettings, adoptSettings, PERMISSION_KEYS, packSession, parsePack, writeSession, refusal,
 };

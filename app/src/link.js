@@ -5,6 +5,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const { renameRetry } = require('./sealed.js');
 const path = require('path');
+const os = require('os');
+const HS = require('./handoff-stream.js');
 const { EventEmitter } = require('events');
 const C = require('./link-core.js');
 const W = require('./link-wire.js');
@@ -542,16 +544,20 @@ class Link extends EventEmitter {
    * A failure decided here (timeout, beforeSend) is also told to the receiver so it drops the offer. A failure after
    * all data was sent (timeout or connection lost while the receiver applies) is `unknown: true` with the id: the
    * receiver may still apply it and reports through 'handoff-late-result'.
-   * @param {string} pub @param {{ name: string, dir: string, git: any }} offer @param {{ pack: Buffer, bundle?: Buffer | null }} parts
+   * @param {string} pub @param {{ name: string, dir: string, git: any }} offer @param {any} parts
    * @param {{ answerMs?: number, resultMs?: number, beforeSend?: () => Promise<string | null> | string | null, onStart?: (h: any) => void }} [o]
    * @returns {Promise<{ ok: boolean, reason?: string, applied?: string, unknown?: boolean, id?: string }>}
    */
   offerHandoff(pub, offer, parts, { answerMs = 10 * 60 * 1000, resultMs = 60 * 60 * 1000, beforeSend, onStart } = {}) {
     const conn = this.conns.get(pub);
     if (!conn) return Promise.resolve({ ok: false, reason: 'offline' });
+    // v3.230 parts of a v2 offer are file sources ({ file, size, sha }); a peer without 'ho2' only understands the buffer form
+    const v2 = Boolean(parts.v2);
+    if (v2 && !this.peerHas(pub, 'ho2')) return Promise.resolve({ ok: false, reason: 'peer-outdated' });
     const id = crypto.randomBytes(8).toString('hex');
-    const sum = (b) => (b ? { size: b.length, sha: crypto.createHash('sha256').update(b).digest('hex') } : null);
-    const h = { id, pub, name: C.cleanLine(offer.name, 60), stage: 'asking', sent: 0, total: parts.pack.length + (parts.bundle?.length || 0), partsTotal: parts.bundle ? 2 : 1, partsDone: 0, part: '', at: this.now() };
+    const sum = (b) => (!b ? null : v2 ? { size: b.size, sha: b.sha } : { size: b.length, sha: crypto.createHash('sha256').update(b).digest('hex') });
+    const len = (b) => (!b ? 0 : v2 ? b.size : b.length);
+    const h = { id, pub, name: C.cleanLine(offer.name, 60), stage: 'asking', sent: 0, total: len(parts.pack) + len(parts.bundle), partsTotal: parts.bundle ? 2 : 1, partsDone: 0, part: '', at: this.now() };
     this.handoffsOut.set(id, h);
     try { onStart?.(h); } catch { /* the observer must not break the transfer */ }
     return new Promise((resolve) => {
@@ -584,18 +590,22 @@ class Link extends EventEmitter {
         } catch { h.finish({ ok: false, reason: 'offline' }); }
       };
       h.onResult = (m) => h.finish({ ok: m.ok, ...(m.reason ? { reason: m.reason } : {}), ...(m.applied ? { applied: m.applied } : {}) }, true);
-      this.write(conn, { t: 'ho-offer', id, name: offer.name, dir: offer.dir, engine: 'claude', git: offer.git, pack: sum(parts.pack), bundle: sum(parts.bundle) });
+      this.write(conn, { t: 'ho-offer', id, ...(v2 ? { v: 2 } : {}), name: offer.name, dir: offer.dir, engine: 'claude', git: offer.git, pack: sum(parts.pack), bundle: sum(parts.bundle) });
       this.emit('change');
     });
   }
-  async stream(conn, h, part, buf) {
+  async stream(conn, h, part, src) {
     let last = 0;
     h.part = part;
-    for (let off = 0, seq = 0; off < buf.length; off += C.CHUNK, seq++) {
+    // v3.230 a file source is read piece by piece (bounded memory); a Buffer is the legacy form
+    const pieces = Buffer.isBuffer(src)
+      ? (function* () { for (let off = 0, seq = 0; off < src.length; off += C.CHUNK, seq++) yield { seq, data: src.subarray(off, off + C.CHUNK) }; })()
+      : HS.readChunks(src.file, C.CHUNK);
+    for await (const p of pieces) {
       if (conn.destroyed || h.done) throw new Error('closed');
-      const line = C.encode({ t: 'ho-chunk', id: h.id, part, seq, data: buf.subarray(off, off + C.CHUNK).toString('base64') });
+      const line = C.encode({ t: 'ho-chunk', id: h.id, part, seq: p.seq, data: p.data.toString('base64') });
       if (!conn.write(line)) await new Promise((r) => { const go = () => { conn.off('drain', go); conn.off('close', go); r(); }; conn.on('drain', go); conn.on('close', go); });
-      h.sent += Math.min(C.CHUNK, buf.length - off);
+      h.sent += p.data.length;
       if (this.now() - last > 250) { last = this.now(); this.emit('change'); }
     }
     h.partsDone++;
@@ -617,6 +627,11 @@ class Link extends EventEmitter {
     if (!C.mayHandoff(this.devices, this.secrets, d.pub)) { this.emit('handoff-refused', { device: d, offer: m, reason: 'not-allowed' }); return answer(false, 'not-allowed'); }
     if (this.handoffsIn.size) return answer(false, 'in-progress');
     const h = { id: m.id, pub: d.pub, conn, offer: m, stage: 'asking', parts: { pack: [], bundle: [] }, bytes: { pack: 0, bundle: 0 }, seq: { pack: 0, bundle: 0 }, at: this.now() };
+    if (m.v === 2) {   // v3.230 the parts are written to files as they arrive, never held whole in memory
+      const base = path.join(os.tmpdir(), `agent-office-handoff-${m.id}`);
+      h.files = { pack: `${base}.pack`, bundle: `${base}.bundle` };
+      h.sinks = {};
+    }
     this.handoffsIn.set(m.id, h);
     h.timer = setTimeout(() => { if (this.handoffsIn.get(m.id) === h && h.stage === 'asking') { answer(false, 'timeout'); this.dropIn(h, 'timeout', false); } }, this.handoffAskMs);
     h.timer.unref?.();
@@ -630,7 +645,7 @@ class Link extends EventEmitter {
     // v3.101 paused, or "Accept handoffs" turned off, since the offer came: a yes no longer counts
     if (accept && !C.mayHandoff(this.devices, this.secrets, h.pub)) { this.refuseIn(h); return false; }
     clearTimeout(h.timer);
-    if (!accept) { this.write(h.conn, { t: 'ho-answer', id, ok: false, reason }); this.handoffsIn.delete(id); }
+    if (!accept) { this.write(h.conn, { t: 'ho-answer', id, ok: false, reason }); this.discardSinks(h); this.handoffsIn.delete(id); }
     else {
       h.stage = 'receiving';
       h.timer = setTimeout(() => { if (this.handoffsIn.get(id) === h && h.stage === 'receiving') this.dropIn(h, 'timeout'); }, this.handoffIdleMs);
@@ -643,6 +658,7 @@ class Link extends EventEmitter {
   dropIn(h, reason, tell = true) {
     clearTimeout(h.timer);
     if (tell) this.write(h.conn, { t: 'ho-result', id: h.id, ok: false, reason });
+    this.discardSinks(h);
     this.handoffsIn.delete(h.id);
     this.emit('handoff-failed', { offer: h.offer, reason });
     this.emit('change');
@@ -665,6 +681,7 @@ class Link extends EventEmitter {
     const want = h.offer[m.part];
     if (!want || m.seq !== h.seq[m.part] || (m.part === 'bundle' && h.bytes.pack < h.offer.pack.size)) return this.dropIn(h, 'bad-data');
     const buf = Buffer.from(m.data, 'base64');
+    if (h.sinks) return this.receiveChunkV2(d, h, m, buf, want);
     if (h.bytes[m.part] + buf.length > want.size) return this.dropIn(h, 'too-large');
     h.timer?.refresh?.();
     h.parts[m.part].push(buf);
@@ -674,13 +691,17 @@ class Link extends EventEmitter {
     const parts = { pack: Buffer.concat(h.parts.pack), bundle: h.offer.bundle ? Buffer.concat(h.parts.bundle) : null };
     const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
     if (sha(parts.pack) !== h.offer.pack.sha || (parts.bundle && sha(parts.bundle) !== h.offer.bundle.sha)) return this.dropIn(h, 'checksum');
+    this.beginApply(d, h, parts);
+  }
+  /** The data is complete and verified: the receiver applies it (the 'handoff-data' listener) and answers with done(). */
+  beginApply(d, h, parts) {
     clearTimeout(h.timer);
     h.stage = 'applying';
     h.parts = null;
     this.setResult(h.id, h.pub, 'applying');   // a restart from here on answers ho-query with 'unknown'
     this.emit('change');
     const done = (/** @type {{ ok: boolean, reason?: string, applied?: string }} */ r) => {
-      if (this.handoffsIn.get(h.id) !== h) return;
+      if (this.handoffsIn.get(h.id) !== h) { parts.cleanup?.(); return; }
       const msg = { t: 'ho-result', id: h.id, ok: r.ok === true, ...(r.reason ? { reason: r.reason } : {}), ...(r.applied ? { applied: r.applied } : {}) };
       const conn = this.conns.get(h.pub);
       const live = Boolean(conn && !conn.destroyed);
@@ -689,11 +710,37 @@ class Link extends EventEmitter {
       this.setResult(h.id, h.pub, msg.ok ? 'applied' : 'not-applied', { ...(msg.reason ? { reason: msg.reason } : {}), ...(msg.applied ? { applied: msg.applied } : {}) });
       if (live) { this.results.get(h.id).sent = true; this.saveResults(); }
       this.handoffsIn.delete(h.id);
+      parts.cleanup?.();
       this.emit('change');
     };
     // alive() turns false when the sender gave up meanwhile: the receiver must then not adopt the project
     const alive = () => this.handoffsIn.get(h.id) === h && !h.cancelled;
     this.emit('handoff-data', { device: d, offer: h.offer, parts, done, alive });
+  }
+
+  /** v3.230 A chunk of a v2 offer: appended to the part's file (size and sha-256 checked at the end). */
+  receiveChunkV2(d, h, m, buf, want) {
+    let sink = h.sinks[m.part];
+    try {
+      if (!sink) sink = h.sinks[m.part] = new HS.ChunkSink(h.files[m.part], want.size, want.sha);
+      const r = sink.write(m.seq, buf);
+      if (r !== 'ok') return this.dropIn(h, r === 'too-large' ? 'too-large' : 'bad-data');
+    } catch (e) { return this.dropIn(h, e && (e.code === 'ENOSPC' || e.code === 'EDQUOT') ? 'disk-full' : 'apply-failed'); }
+    h.bytes[m.part] = sink.bytes;
+    h.timer?.refresh?.();
+    if (!h.sinks.pack?.complete || (h.offer.bundle && !h.sinks.bundle?.complete)) {
+      if (this.now() - (h.lastTick || 0) > 250) { h.lastTick = this.now(); this.emit('change'); }
+      return;
+    }
+    const ok = h.sinks.pack.finish() && (!h.offer.bundle || h.sinks.bundle.finish());
+    if (!ok) return this.dropIn(h, 'checksum');
+    this.beginApply(d, h, { v2: true, packFile: h.files.pack, bundleFile: h.offer.bundle ? h.files.bundle : null, cleanup: () => { for (const f of Object.values(h.files)) fs.rmSync(f, { force: true }); } });
+  }
+  discardSinks(h) {
+    if (!h.sinks) return;
+    for (const s of Object.values(h.sinks)) s.discard();
+    for (const f of Object.values(h.files)) fs.rmSync(f, { force: true });
+    h.sinks = null;
   }
 
   receiveCommand(conn, d, m) {
