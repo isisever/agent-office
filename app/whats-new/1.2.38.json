@@ -1,0 +1,41 @@
+{
+  "version": "1.2.38",
+  "items": [
+    {
+      "id": "model-list-refresh",
+      "experience": "both",
+      "title": {
+        "en": "The model list keeps itself up to date",
+        "tr": "Model listesi kendini güncel tutuyor"
+      },
+      "body": {
+        "en": "The model list now refreshes itself when it is over a day old or Claude Code was updated, so new models like Opus 5.6 show up on every account.",
+        "tr": "Model listesi artık bir günden eskiyse ya da Claude Code güncellendiyse kendini yeniliyor; böylece Opus 5.6 gibi yeni modeller her hesapta görünüyor."
+      }
+    },
+    {
+      "id": "settings-model-choices",
+      "experience": "both",
+      "title": {
+        "en": "Settings offer the live model list",
+        "tr": "Ayarlar güncel model listesini sunuyor"
+      },
+      "body": {
+        "en": "The model pickers in Settings now show each account's current Claude models, such as Opus 5.6 and Sonnet 5.6, instead of a fixed list.",
+        "tr": "Ayarlar'daki model seçicileri artık sabit bir liste yerine her hesabın güncel Claude modellerini (ör. Opus 5.6 ve Sonnet 5.6) gösteriyor."
+      }
+    },
+    {
+      "id": "close-first-chat-tab",
+      "experience": "both",
+      "title": {
+        "en": "The first chat tab can be closed",
+        "tr": "İlk sohbet sekmesi kapatılabiliyor"
+      },
+      "body": {
+        "en": "The first chat tab in Studio can now be closed.",
+        "tr": "Studio'daki ilk sohbet sekmesi artık kapatılabiliyor."
+      }
+    }
+  ]
+}
