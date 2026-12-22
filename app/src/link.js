@@ -727,6 +727,7 @@ class Link extends EventEmitter {
       if (r !== 'ok') return this.dropIn(h, r === 'too-large' ? 'too-large' : 'bad-data');
     } catch (e) { return this.dropIn(h, e && (e.code === 'ENOSPC' || e.code === 'EDQUOT') ? 'disk-full' : 'apply-failed'); }
     h.bytes[m.part] = sink.bytes;
+    h.seq[m.part] = sink.seq;
     h.timer?.refresh?.();
     if (!h.sinks.pack?.complete || (h.offer.bundle && !h.sinks.bundle?.complete)) {
       if (this.now() - (h.lastTick || 0) > 250) { h.lastTick = this.now(); this.emit('change'); }

@@ -578,7 +578,7 @@ function setupLink(d) {
       done({ ok: true, applied });
     } catch (e) {
       hlog({ dir: 'in', device: device.name, project: offer.name, outcome: 'failed:apply-failed', error: C.cleanLine(e.message, 200) });
-      done({ ok: false, reason: String(e.message) === 'remote-fetch-failed' ? 'remote-fetch-failed' : e && (e.code === 'ENOSPC' || e.code === 'EDQUOT') ? 'disk-full' : 'apply-failed' });
+      done({ ok: false, reason: String(e.message) === 'remote-fetch-failed' ? 'remote-fetch-failed' : e && (e.code === 'ENOSPC' || e.code === 'EDQUOT') ? (parts.v2 ? 'disk-full' : 'apply-failed') : 'apply-failed' });
     } finally {
       if (bundleFile && !parts.v2) fs.rmSync(bundleFile, { force: true });
       push();
