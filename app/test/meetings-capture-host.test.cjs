@@ -196,3 +196,84 @@ test('meet-cap:* IPC accepts only the capture window webContents', async () => {
   handlers['meet-cap:pcm']({ sender: wins[0].webContents }, 'mic', pcm(1000));   // not recording: ignored
   ipcCapture._reset();
 });
+
+test('pause emits paused state events, a second pause and a resume without pause are no-ops', async () => {
+  const f = fakes();
+  await f.host.start({});
+  assert.deepEqual(await f.host.resume(), { ok: false });
+  const states = [];
+  f.host.onState((s) => states.push(s));
+  assert.equal((await f.host.pause()).ok, true);
+  assert.equal(states.at(-1).paused, true);
+  assert.deepEqual(await f.host.pause(), { ok: false });
+  assert.equal(f.calls.filter((c) => c === 'window.meetPause(true)').length, 1);
+  assert.equal((await f.host.resume()).ok, true);
+  assert.equal(states.at(-1).paused, false);
+  assert.equal(f.store.get(f.host.state().id).state, 'recording');
+});
+
+test('pause in mic-only mode (system denied) drops mic audio and keeps the timer', async () => {
+  const f = fakes({ system: 'denied' });
+  const r = await f.host.start({});
+  assert.equal(f.host.state().system, 'denied');
+  f.host.onPcm('mic', pcm(1000));
+  f.tick(1000);
+  await f.host.pause();
+  f.host.onPcm('mic', pcm(1000));
+  f.host.onPcm('system', pcm(1000));
+  f.tick(3000);
+  assert.equal(f.host.state().elapsedMs, 1000);
+  await f.host.resume();
+  f.host.onPcm('mic', pcm(500));
+  f.tick(500);
+  await f.host.stop();
+  const m = f.store.get(r.id);
+  assert.equal(m.durationMs, 1500);
+  assert.deepEqual(m.channels, ['mic']);
+  assert.equal(fs.readFileSync(path.join(f.store.dirOf(r.id), 'mic.wav')).readUInt32LE(40), 48000);
+});
+
+test('pause with system audio: both channels drop the paused span and stay aligned', async () => {
+  const f = fakes();
+  const r = await f.host.start({});
+  f.host.onPcm('mic', pcm(1000)); f.host.onPcm('system', pcm(1000));
+  f.tick(1000);
+  await f.host.pause();
+  f.host.onPcm('mic', pcm(1000)); f.host.onPcm('system', pcm(1000));
+  f.tick(2000);
+  await f.host.resume();
+  f.host.onPcm('mic', pcm(1000)); f.host.onPcm('system', pcm(1000));
+  f.tick(1000);
+  await f.host.stop();
+  const dir = f.store.dirOf(r.id);
+  const size = (n) => fs.readFileSync(path.join(dir, n)).readUInt32LE(40);
+  assert.equal(size('mic.wav'), 64000);
+  assert.equal(size('system.wav'), 64000);
+  assert.equal(f.store.get(r.id).durationMs, 2000);
+});
+
+test('stop while paused closes the open pause and does not count the paused span', async () => {
+  const f = fakes();
+  const r = await f.host.start({});
+  f.host.onPcm('mic', pcm(1000));
+  f.tick(1000);
+  await f.host.pause();
+  f.tick(4000);
+  await f.host.stop();
+  const m = f.store.get(r.id);
+  assert.equal(m.durationMs, 1000);
+  assert.equal(m.pauses.length, 1);
+  assert.ok(m.pauses[0][1] >= m.pauses[0][0] && m.pauses[0][1] > 0);
+  assert.equal(m.state, 'queued');
+});
+
+test('screen text loop is skipped while paused', async () => {
+  const f = fakes();
+  const r = await f.host.start({});
+  const SO = require('../src/meetings/screen-ocr.js');
+  let paused = false;
+  const rec = SO.createRecorder({ dir: f.store.dirOf(r.id), intervalSec: 1, elapsedMs: () => 0, isPaused: () => paused, capture: async () => null, ocr: async () => '' });
+  paused = true;
+  assert.equal(await rec.tick?.(), false);
+  rec.stop();
+});
