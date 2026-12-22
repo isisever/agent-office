@@ -25,6 +25,7 @@ import { teamGroups, projectTeam, whoOptions, whoLabel, whoPlan } from '../src/s
 import { hasText } from './i18n.js';
 import { pastedImageFiles, createImageKeeper, canStart, B64_MAX, EDGE_MAX } from '../src/start-images.mjs';
 import { anchorAbove } from '../src/menu-anchor.mjs';
+import { handoffMenuModel, ownerOf, handoffBanner, bannerVisible, percent } from '../src/studio-handoff.mjs';
 import { accountChoices, accountToSet, pickerUseful } from '../src/studio-account-picker.mjs';
 import { displayTitle } from '../src/session-title.mjs';
 import { relativeTime, firstName, START_MODELS, START_MODES, startPlan, startPickers, startModeDefault, renameText, defaultModelName } from '../src/studio-ux.mjs';
@@ -109,9 +110,10 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   const pins = el('div', { class: 'st-pins' });
   const lists = el('div', { class: 'st-lists' });
   const machines = el('div', { class: 'st-machines' });
+  const handoffBox = el('div', { class: 'st-handoffs', role: 'status' });
   const account = el('div', { class: 'st-account' });
   const searchBox = el('label', { class: 'st-searchbox' }, icon('search', 14), search);
-  const bar = el('aside', { id: 'studio-sidebar', hidden: true }, newBtn, searchBox, pins, lists, machines, account);
+  const bar = el('aside', { id: 'studio-sidebar', hidden: true }, newBtn, searchBox, handoffBox, pins, lists, machines, account);
   const greeting = el('p', { class: 'st-greeting' });
   // v3.120 Studio UX start screen: a centered composer with the project, its account, branch or new worktree, model
   // and permission mode; sending starts the session with those choices (tabs:add, then chat:setting, then the prompt)
@@ -460,7 +462,9 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     ctx.replaceChildren(el('button', { class: 'st-menu-item', role: 'menuitem', type: 'button',
       onclick: () => { closeCtx(); renaming = { key, value: name, focus: true }; draw(); } }, icon('edit', 14), el('span', { class: 'st-title' }, t('studio.renameSession'))),
     ...(canPin ? [el('button', { class: 'st-menu-item', role: 'menuitem', type: 'button',
-      onclick: () => { closeCtx(); toggleSessionPin({ sessionId: sid, projectId, title: name }, !pinned); } }, icon('pin', 14), el('span', { class: 'st-title' }, pinned ? t('studio.unpin') : t('studio.pin')))] : []));
+      onclick: () => { closeCtx(); toggleSessionPin({ sessionId: sid, projectId, title: name }, !pinned); } }, icon('pin', 14), el('span', { class: 'st-title' }, pinned ? t('studio.unpin') : t('studio.pin')))] : []),
+    ...(projectId && api.projects?.exportSession ? [el('button', { class: 'st-menu-item', role: 'menuitem', type: 'button',
+      onclick: () => { closeCtx(); void api.projects?.exportSession?.(projectId); } }, icon('device', 14), el('span', { class: 'st-title' }, t('main.moveSession')))] : []));
     ctx.hidden = false;
     ctx.dataset.sid = sid;
     ctx.dataset.pty = pty;
@@ -655,6 +659,10 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       ...(closedSessions(g).length || closedWorkers(g).length ? closedBlock(g) : []),
     ];
     return el('div', { class: `st-group${g.current ? ' current' : ''}${color ? ' st-in-grp' : ''}`, ...(color ? { style: `--grp: ${groupCss(color)}` } : {}) }, ...(color ? [el('span', { class: 'st-grp-rail', 'aria-hidden': 'true' })] : []), head,
+      ...(() => {
+        const o = ownerOf(g, remoteLink);
+        return o ? [el('div', { class: 'st-sub st-handoff-badge', title: t('devices.handedOffTitle') }, o.unknown ? t('main.handoffUnknown', { device: o.deviceName }) : t('studio.handedOffTo', { device: o.deviceName }))] : [];
+      })(),
       ...(g.dirMissing && !g.staffOwner && hooks.changeFolder ? [el('button', { class: 'st-folder-missing', title: g.dir || '', onclick: () => { void changeFolder(g.id); } }, t('sidebar.folderMissing'))] : []),
       budgetBar(g.id), ...kids);
   }
@@ -885,6 +893,14 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       { label: t('studio.newGroup'), onSelect: () => { editing = { fresh: true, projectId: g.id, byKey }; draw(); } },
       ...(g.group ? [{ label: t('studio.removeFromGroup', { group: g.group }), onSelect: () => applyMove(g.id, { group: '' }, true) }] : []),
     ];
+    const ho = handoffMenuModel(g, remoteLink);
+    const handoffItems = !ho ? [] : ho.kind === 'unknown'
+      ? [{ label: t('main.handoffUnknown', { device: ho.device }), submenu: [
+        { label: t('main.handoffAskAgain'), disabled: !ho.online, onSelect: () => { void api.link?.handoffAsk?.(ho.dir); } },
+        { label: t('main.handoffKeepHere'), onSelect: () => { void api.link?.handoffKeep?.(ho.dir); } },
+      ] }]
+      : api.link?.handOff ? [{ label: t('main.handoffTo'), disabled: !ho.claude, title: ho.claude ? '' : t('main.handoffClaudeOnly'),
+        submenu: ho.devices.map((d) => ({ label: d.name, disabled: !ho.claude || !d.online, onSelect: () => { void api.link.handOff(g.id, d.id); } })) }] : [];
     openMenu({
       x, y, focusFirst: byKey, onClose: () => { if (byKey) focusProjectHead(g.id); },
       items: [
@@ -894,6 +910,10 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         ...(hooks.changeFolder && !g.staffOwner ? [{ label: t('sidebar.changeFolder'), onSelect: () => { void changeFolder(g.id); } }] : []),
         ...(accountItems.length ? [{ label: t('studio.changeAccount'), submenu: accountItems }] : []),
         ...(canSleep ? [{ label: main?.isAsleep ? t('studio.wakeNow') : t('studio.sleepNow'), onSelect: () => sleepNow(g.id, main?.isAsleep ? 'wake' : 'sleep') }] : []),
+        ...(api.projects?.openFolder && g.dir && !g.dirMissing ? [{ label: t('main.showInFinder'), onSelect: () => { void api.projects?.openFolder?.(g.id); } }] : []),
+        ...(api.projects?.exportSession && g.engine === 'claude' ? [{ label: t('main.moveSession'), onSelect: () => { void api.projects?.exportSession?.(g.id); } }] : []),
+        ...handoffItems,
+        ...(api.projects?.importSession ? [{ label: t('main.openSessionFile'), onSelect: () => { void api.projects?.importSession?.(); } }] : []),
         ...(hooks.removeProject && canRemoveRow(g) ? [{ label: t('studio.removeProject'), onSelect: () => { Promise.resolve(hooks.removeProject?.(g.id)).finally(() => { void refresh(); focusProjectHead(g.id); }); } }] : []),
       ],
     });
@@ -1091,6 +1111,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
               onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); connectDevice(d); } }, t('machines.connect')) : null),
           rdNote[d.id] ? el('div', { class: 'st-sub st-warn' }, rdNote[d.id]) : null);
       })] : []));
+    drawHandoffs();
     announceNeeds();
     drawTeam();
     // the footer: the current project's Claude account (main's user is the active project's; a picked project's label)
@@ -1361,6 +1382,31 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       .catch(() => { rdNote[d.id] = t('machines.rdDeny.error', { device: d.name }); }).finally(() => { rdBusy.delete(d.id); draw(); });
   }
 
+  /** Incoming handoff offers (Accept / Decline) and running transfers, from the link view the Office's Devices panel reads. */
+  const answered = new Set();
+  function drawHandoffs() {
+    const b = handoffBanner(remoteLink);
+    handoffBox.hidden = !bannerVisible(b);
+    if (handoffBox.hidden) { handoffBox.replaceChildren(); return; }
+    const answer = (/** @type {string} */ id, /** @type {boolean} */ yes) => {
+      if (answered.has(id)) return;
+      answered.add(id);
+      draw();
+      Promise.resolve(api.link?.handoffAnswer?.(id, yes)).catch(() => toast(t('studio.handoffFailed'))).then(refresh);
+    };
+    handoffBox.replaceChildren(
+      ...b.incoming.map((/** @type {any} */ x) => el('div', { class: 'st-handoff', id: `st-ho-${x.id}` },
+        el('div', { class: 'st-sub' }, t('devices.handoff.offer', { device: x.deviceName, project: x.name })),
+        x.stage === 'asking' || !x.stage
+          ? el('div', { class: 'st-handoff-btns' },
+            el('button', { type: 'button', class: 'st-connect', disabled: Boolean(x.answered) || answered.has(x.id), onclick: () => answer(x.id, true) }, t('devices.handoff.accept')),
+            el('button', { type: 'button', class: 'st-connect', disabled: Boolean(x.answered) || answered.has(x.id), onclick: () => answer(x.id, false) }, t('devices.handoff.decline')))
+          : el('div', { class: 'st-sub' }, x.stage === 'receiving' ? t('devices.handoff.receiving', { pct: percent(x.got, x.total) }) : t('devices.handoff.applying')))),
+      ...b.outgoing.map((/** @type {any} */ x) => el('div', { class: 'st-sub st-handoff' },
+        `${t('devices.handoff.out', { project: x.name, device: x.deviceName })} — `,
+        x.stage === 'sending' ? t('devices.handoff.sending', { pct: percent(x.sent, x.total) }) : x.stage === 'failed' ? t('devices.handoff.failed', { reason: t(`main.handoffReason.${x.reason}`) }) : t(`devices.handoff.${x.stage}`))));
+  }
+  api.link?.onChange?.(() => { void refresh(); });
   async function refresh() {
     if (!on) return;
     const [v, link] = await Promise.all([api.studio.sessions().catch(() => null), api.link?.get?.().catch(() => null)]);

@@ -1,6 +1,8 @@
 {
   "_name": "Türkçe",
   "studio": {
+    "handedOffTo": "{device} cihazına devredildi",
+    "handoffFailed": "Devir yanıtı gönderilemedi",
     "showSidebarTip": "Kenar çubuğunu göster ({key})",
     "hideSidebarTip": "Kenar çubuğunu gizle ({key})",
     "changeAccount": "Hesabı değiştir",

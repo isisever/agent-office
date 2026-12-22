@@ -1,6 +1,8 @@
 {
   "_name": "English",
   "studio": {
+    "handedOffTo": "Handed off to {device}",
+    "handoffFailed": "Could not answer the handoff",
     "showSidebarTip": "Show sidebar ({key})",
     "hideSidebarTip": "Hide sidebar ({key})",
     "changeAccount": "Change account",

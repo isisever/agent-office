@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld('agentOffice', {
     setAutoApprove: (id, value) => ipcRenderer.invoke('projects:setAutoApprove', id, value), // true | false; { restarted: pty ids } (v3.71)
     setAutoDevelop: (id, value) => ipcRenderer.invoke('projects:setAutoDevelop', id, value), // true | false | null (default)
     setSkipPermissions: (id, value) => ipcRenderer.invoke('projects:setSkipPermissions', id, value), // true | false; { restarted: pty ids } (v3.72)
+    exportSession: (id) => ipcRenderer.invoke('projects:exportSession', id),   // Studio menus: "Move Session…" (the Office menu's exportSession)
+    importSession: () => ipcRenderer.invoke('projects:importSession'),   // Studio menus: "Open Session File…"
     openFolder: (id) => ipcRenderer.invoke('projects:openFolder', id),   // opens the project's folder in the file manager → boolean
     menu: (id) => ipcRenderer.invoke('projects:menu', id),   // right click: native menu (move the session to another computer, v3.4)
     onChange: listen('projects:changed'),

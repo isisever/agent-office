@@ -5329,6 +5329,9 @@ async function openProjectFolder(id) {
   return r.ok;
 }
 ipcMain.handle('projects:openFolder', (_e, id) => openProjectFolder(id));
+// Studio menus: the same two actions as the project right-click menu ("Move Session…", "Open Session File…")
+ipcMain.handle('projects:exportSession', (_e, id) => exportSession(String(id)));
+ipcMain.handle('projects:importSession', () => importSession(null));
 /** The project context menu's file-manager entry: the label follows the OS; a missing folder shows an error box. */
 function showFolderItem(p) {
   const labels = { finder: T('main.showInFinder'), explorer: T('main.showInExplorer'), folder: T('main.openFolderLinux') };
