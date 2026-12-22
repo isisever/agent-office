@@ -5329,6 +5329,9 @@ async function openProjectFolder(id) {
   return r.ok;
 }
 ipcMain.handle('projects:openFolder', (_e, id) => openProjectFolder(id));
+// Studio menus: the same two actions as the project right-click menu ("Move Session…", "Open Session File…")
+ipcMain.handle('projects:exportSession', (_e, id, sid) => exportSession(String(id), sid === undefined || sid === null ? undefined : sid));
+ipcMain.handle('projects:importSession', () => importSession(null));
 /** The project context menu's file-manager entry: the label follows the OS; a missing folder shows an error box. */
 function showFolderItem(p) {
   const labels = { finder: T('main.showInFinder'), explorer: T('main.showInExplorer'), folder: T('main.openFolderLinux') };
@@ -6876,7 +6879,12 @@ function tabBlocker(ptyId, configDir) {
 }
 
 let transferBusy = false;
-async function exportSession(projectId) {
+/** The session a Studio right-click asked to move: must be one of the project's own sessions, else null. */
+function pickedSession(p, configDir, home, sid) {
+  const id = validSid(sid);
+  return id && TIO.sessionsNewestFirst(p.dir, configDir, home).includes(id) ? id : null;
+}
+async function exportSession(projectId, pickSid) {
   const p = P.findProject(state, projectId || state.activeId);
   if (!p || !win || transferBusy) return;
   if (isObserved(p)) { // v3.22, v3.25, v3.40: none of these engines' sessions move between computers
@@ -6891,7 +6899,11 @@ async function exportSession(projectId) {
     const live = liveSession(p.id, configDir);
     const blocker = tabBlocker(p.id, configDir);
     if (blocker) return await warnBox(T('main.moveBlocked'), T(`main.moveBlocker.${blocker}`));
-    const sessionId = live ? live.sessionId : validSid(asleep.get(p.id)?.sessionId) || TIO.newestSession(p.dir, configDir, home);
+    let sessionId;
+    if (pickSid !== undefined) {   // Studio: export exactly the clicked session (it must belong to this project)
+      sessionId = pickedSession(p, configDir, home, pickSid);
+      if (!sessionId) return await dialog.showMessageBox(win, { type: 'info', message: T('main.moveNoSession') });
+    } else sessionId = live ? live.sessionId : validSid(asleep.get(p.id)?.sessionId) || TIO.newestSession(p.dir, configDir, home);
     if (!sessionId) return await dialog.showMessageBox(win, { type: 'info', message: T('main.moveNoSession') });
     const label = account.id === A.DEFAULT_ID ? T('main.defaultAccount') : account.label;
     let ex;
@@ -9102,7 +9114,7 @@ function studioHistory(p) {
 }
 ipcMain.handle('studio:sessions', (e) => {
   if (!fromWin(e)) return null;
-  const projects = state.projects.filter((p) => !p.hq).map((p) => ({ id: p.id, name: p.name, group: p.group || '', dir: p.dir, engine: P.engineOf(p), tabs: P.tabsOf(p), ...(p.staffOwner ? { staffOwner: p.staffOwner } : {}) }));
+  const projects = state.projects.filter((p) => !p.hq).map((p) => ({ id: p.id, name: p.name, group: p.group || '', dir: p.dir, engine: P.engineOf(p), handingOff: handoffLocks.has(p.id), tabs: P.tabsOf(p), ...(p.staffOwner ? { staffOwner: p.staffOwner } : {}) }));
   return {
     pinned: state.pinned || [],   // Studio pinned projects (state.pinned: project ids, pin order)
     sessionPins: state.sessionPins || [],   // Studio pinned sessions (state.sessionPins: { sessionId, projectId, title }, newest first)

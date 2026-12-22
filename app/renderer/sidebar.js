@@ -69,7 +69,7 @@ function clock(ms, now) {
 /** "$3.52" under $10, "$170" above (an estimate at list prices; contract v3.13). */
 const usdText = (v) => `$${(Number(v) || 0).toLocaleString(locale(), { maximumFractionDigits: v < 10 ? 2 : 0, minimumFractionDigits: v < 10 && v > 0 ? 2 : 0 })}`;
 /** The project row's usage line: "≈ $12 today · 16%" (16% = full-price equivalent of today's tokens). */
-function costText(b) {
+export function costText(b) {
   const pct = Math.round((Number(b?.pct) || 0) * 100);
   return b && b.total > 0 ? t('sidebar.costLine', { usd: usdText(b.usd), pct }) : t('sidebar.costNone');
 }

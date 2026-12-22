@@ -2231,3 +2231,19 @@ body.meeting-recording .st-recdot { display: inline-block; animation: mt-pulse 1
 .mt-screen-item > summary { cursor: pointer; font-variant-numeric: tabular-nums; }
 .mt-screen-text { margin: 6px 0 2px; white-space: pre-wrap; font: inherit; font-size: 12px; color: var(--muted); }
 .mt-screen-on { display: flex; align-items: center; gap: 8px; font-size: 12px; opacity: 0.85; margin-top: 6px; }
+
+/* project handoff (studio-handoff.mjs): incoming offers and transfers above the lists, "handed off" badge on a row */
+body.studio #studio-sidebar .st-handoffs { margin: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+body.studio #studio-sidebar .st-handoffs[hidden] { display: none; }
+body.studio #studio-sidebar .st-handoff { padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+body.studio #studio-sidebar .st-handoff-btns { display: flex; gap: 6px; margin-top: 4px; }
+body.studio #studio-sidebar .st-handoff-badge { padding: 2px 12px 2px 28px; color: var(--accent); }
+
+/* project row meta: engine label, today's cost chip, gear */
+body.studio #studio-sidebar .st-proj-meta { display: flex; align-items: center; gap: 6px; padding-left: 26px; }
+body.studio #studio-sidebar .st-proj-meta .st-cost { border: 0; background: none; color: var(--st-muted); font: inherit; cursor: pointer; padding: 0; }
+body.studio #studio-sidebar .st-proj-meta .st-cost[hidden] { display: none; }
+body.studio #studio-sidebar .st-proj-meta .st-proj-gear { margin-left: auto; width: 22px; height: 22px; }
+/* handed-off project: the chat input is paused, like the Office's locked tab */
+body.studio .st-locked-note { color: var(--st-attn, #d9a400); }
+body.studio.st-chat-locked #terminal .chat-input, body.studio.st-chat-locked #terminal .chat-send, body.studio.st-chat-locked #terminal .chat-attach { pointer-events: none; opacity: 0.5; }
