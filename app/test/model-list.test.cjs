@@ -51,13 +51,14 @@ test('fallback: a session that reports nothing gets the short aliases; allowedMo
   assert.deepEqual(ML.modelValues(m), ['', 'opus', 'fable', 'claude-haiku-4-5-20251001']);
 });
 
-test('mergeCache: fills per account, ignores empty and identical lists, refreshes a different one', () => {
+test('mergeCache: fills per account, ignores empty lists, restamps identical ones, refreshes a different one', () => {
   const m = ML.parseModels(INIT);
   const a = ML.mergeCache({}, '', m, 1);
   assert.equal(a.changed, true);
   assert.deepEqual(a.cache[''], { models: m, at: 1 });
   assert.equal(ML.mergeCache(a.cache, '', [], 2).changed, false, 'a failed report never wipes a good list');
-  assert.equal(ML.mergeCache(a.cache, '', ML.parseModels(INIT), 3).changed, false, 'same list');
+  const again = ML.mergeCache(a.cache, '', ML.parseModels(INIT), 3, '2.1.0');
+  assert.deepEqual([again.changed, again.cache[''].at, again.cache[''].cli], [true, 3, '2.1.0'], 'same list: fresh again');
   const b = ML.mergeCache(a.cache, '/acc/work', m.slice(0, 2), 4);
   assert.equal(b.changed, true);
   assert.deepEqual(Object.keys(b.cache).sort(), ['', '/acc/work']);
@@ -235,4 +236,24 @@ test('probeDue: one probe per account; the back-off holds when the models came b
   assert.equal(ML.probeDue({ hasModels: true, hasModes: false, retry, now: 1e9 }), true, 'never probed: go');
   assert.equal(ML.probeDue({ hasModels: true, hasModes: false, failedAt: 1e9 - 1000, retry, now: 1e9 }), false, 'modes missing: still backs off');
   assert.equal(ML.probeDue({ hasModels: false, hasModes: false, failedAt: 1e9 - retry, retry, now: 1e9 }), true, 'after the back-off');
+});
+
+test('probeDue / staleEntry: a fresh cache is not probed; an old one or one from another claude is; the back-off holds', () => {
+  const m = ML.parseModels(INIT);
+  const at = 1e9;
+  const { cache } = ML.mergeCache({}, '', m, at, '2.1.0');
+  const retry = 5 * 60 * 1000;
+  const due = (now, cliVersion = '2.1.0', failedAt = 0) => ML.probeDue({ hasModels: true, hasModes: true,
+    stale: ML.staleEntry(cache, '', { now, cliVersion }), failedAt, now, retry });
+  assert.equal(due(at + ML.CACHE_TTL - 1), false, 'fresh');
+  assert.equal(due(at + ML.CACHE_TTL), true, 'older than the TTL');
+  assert.equal(due(at + 1000, '2.2.0'), true, 'another claude version');
+  assert.equal(due(at + 1000, ''), false, 'unknown version is not a change');
+  const later = at + ML.CACHE_TTL;
+  assert.equal(due(later, '2.1.0', later - 1000), false, 'a failed probe still backs off');
+  assert.equal(due(later, '2.1.0', later - retry), true, 'and is retried after it');
+  assert.equal(ML.probeDue({ running: true, stale: true, retry, now: later }), false, 'never two at a time');
+  assert.equal(ML.staleEntry(cache, '/none', { now: later }), false, 'no list: the missing rule covers it');
+  assert.equal(ML.staleEntry({ '': { models: m } }, '', { now: later }), true, 'an entry without a time');
+  assert.deepEqual(ML.startModels(cache, '', true), { models: m, loading: false }, 'the stale list shows while it is probed');
 });

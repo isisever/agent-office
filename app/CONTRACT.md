@@ -3135,7 +3135,9 @@ chat:read gui += { modes: string[], autoApprove: boolean }   // the account's pi
    list (`allowedModel`), and gui-proc's `settingLine` takes only those values. The start screen, where no session
    runs, uses a per-account cache in userData `model-cache.json` (key: the account's config dir, '' = Default; never in
    ~/.claude; at most 100 accounts, oldest dropped): every session's report merges into it (`mergeCache`: an empty list
-   never wipes one, a different list replaces it). An account with no cache is probed in the background: a short-lived
+   never wipes one; any other list replaces it and stamps the time and the claude CLI version, when known). A cache
+   older than 24 h (`CACHE_TTL`), or from another claude CLI version, is stale (`staleEntry`): the old list keeps
+   showing while it is probed again. An account with no cache or a stale one is probed in the background: a short-lived
    claude with that account's `CLAUDE_CONFIG_DIR` and the GUI flags, in an empty temp folder, sent only `initialize`
    and killed as soon as it answers (or after 20 s; a probe that gives nothing is retried after 5 minutes; none on
    Windows, where the fallback shows until a session reports). Until the probe answers the start picker shows only the

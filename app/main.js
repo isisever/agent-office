@@ -7615,7 +7615,7 @@ function saveChatImages(images) {
 /** null for a terminal tab; else { asks, live, gui: true } (the tab may be stopped: then nothing is open). */
 // v3.120 Studio UX: the models each account can use (src/model-list.js), cached per account in userData (never in
 // ~/.claude). A GUI session's initialize answer fills and refreshes it; the start screen, where no session runs yet,
-// probes an account with no cache: a short-lived claude (that account's CLAUDE_CONFIG_DIR, an empty temp folder,
+// probes an account with no cache or a stale one (ML.staleEntry): a short-lived claude (that account's CLAUDE_CONFIG_DIR, an empty temp folder,
 // initialize only, no prompt) killed as soon as it answers.
 const modelCachePath = () => path.join(app.getPath('userData'), 'model-cache.json');
 let modelCache = null;
@@ -7628,9 +7628,22 @@ function readModelCache() {
   if (!modelCache) { try { modelCache = JSON.parse(fs.readFileSync(modelCachePath(), 'utf8')); } catch { modelCache = {}; } }
   return modelCache;
 }
+// the claude CLI version, kept with each cached list; re-read at most once a minute (one binary for all accounts)
+let cliVersion = '';
+let cliVersionAt = 0;
+const CLI_VERSION_AGE = 60 * 1000;
+/** → true when the known version changed */
+async function refreshCliVersion(configDir) {
+  if (Date.now() - cliVersionAt < CLI_VERSION_AGE) return false;
+  cliVersionAt = Date.now();
+  const v = await claudeVersion({ configDir }).catch(() => null);
+  if (!v || v === cliVersion) return false;
+  cliVersion = v;
+  return true;
+}
 function noteModels(configDir, models) {
   const key = ML.accountKey(configDir);
-  const { cache, changed } = ML.mergeCache(readModelCache(), key, models);
+  const { cache, changed } = ML.mergeCache(readModelCache(), key, models, Date.now(), cliVersion);
   if (!changed) return;
   modelCache = cache;
   try { SF.writeAtomic(modelCachePath(), JSON.stringify(cache)); } catch (e) { console.error('model cache:', e.message); }
@@ -7663,10 +7676,14 @@ const modesOf = (project) => ML.pickerModes(reportedModesOf(project));
 // v3.120 the probe: initialize (the models), then set_permission_mode with an unknown value, whose error lists the
 // modes (initialize does not). Only this throwaway session in an empty temp folder gets it, never a real session.
 function probeModels(configDir) {
+  if (appQuitting) return;
   const key = ML.accountKey(configDir);
+  // a newer claude makes a fresh list stale: look again once the version is read
+  refreshCliVersion(configDir).then((changed) => { if (changed) probeModels(configDir); }).catch((e) => console.error('claude version:', e.message));
   // one probe per account at a time; PROBE_RETRY after a probe that left the models or the modes missing
   if (!ML.probeDue({ running: modelProbes.has(key), hasModels: Boolean(ML.cachedModels(readModelCache(), key)),
-    hasModes: Boolean(ML.cachedModes(readModelCache(), key)), failedAt: modelProbeFailed.get(key) || 0, retry: PROBE_RETRY })) return;
+    hasModes: Boolean(ML.cachedModes(readModelCache(), key)), stale: ML.staleEntry(readModelCache(), key, { cliVersion }),
+    failedAt: modelProbeFailed.get(key) || 0, retry: PROBE_RETRY })) return;
   let dir;
   try { dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ao-models-')); } catch { return; }
   const cmd = '[ -n "$AGENT_OFFICE_CONFIG_DIR" ] && export CLAUDE_CONFIG_DIR="$AGENT_OFFICE_CONFIG_DIR"; exec claude "$@"';
@@ -7726,7 +7743,7 @@ ipcMain.handle('studio:models', (_e, projectId) => {
   if (!p || P.engineOf(p) !== 'claude') return { models: ML.FALLBACK, loading: false, gui: false, modeLock: '' };
   const { configDir } = A.accountOf(state, p);
   const key = ML.accountKey(configDir);
-  probeModels(configDir);   // only when a list is missing and no probe runs or failed lately (ML.probeDue)
+  probeModels(configDir);   // only when a list is missing or stale and no probe runs or failed lately (ML.probeDue)
   const gui = guiTab('', { project: p, tab: null }, { studio: true });
   const modeLock = STU.modeLock({ skip: P.skipPermissionsArgs(p).length > 0 });
   return { ...ML.startModels(readModelCache(), key, modelProbes.has(key)), gui, modeLock, modes: modesOf(p), autoApprove: !p.hq && P.autoApproveOf(p), noFullAccessDefault: Boolean(p.staffOwner) && mailIdsOf(memberById(p.staffOwner)).length > 0 };   // a personal workspace whose owner reads mail never gets the app-wide Full access default (the mail guard asks per action); other workspaces do

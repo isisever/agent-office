@@ -10,6 +10,8 @@
 
 const MAX_MODELS = 60;
 const MAX_ACCOUNTS = 100;
+/** A cached list older than this is probed again (the list stays on screen meanwhile). */
+const CACHE_TTL = 24 * 60 * 60 * 1000;
 const VALUE_RE = /^[A-Za-z0-9][\w.:@/[\]-]{0,99}$/;
 
 /** @typedef {{ value: string, label: string, description: string, resolved: string }} ModelOption */
@@ -51,24 +53,21 @@ const allowedModel = (reported, value) => typeof value === 'string' && pickerMod
 /** The values set_model may take for these options (gui-session settingLine's allow list). */
 const modelValues = (reported) => pickerModels(reported).map((m) => m.value);
 
-/** Two lists name the same models in the same order with the same labels. */
-const sameModels = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length
-  && a.every((m, i) => m.value === b[i].value && m.label === b[i].label && m.description === b[i].description && m.resolved === b[i].resolved);
-
 /** The account's cache key: its config dir, '' for the Default account (~/.claude). */
 const accountKey = (configDir) => (typeof configDir === 'string' ? configDir : '');
 
 /**
  * The cache after a session (or a probe) of `key`'s account reported `models` → { cache, changed }. Nothing
- * changes for an empty list (a failed report never wipes a good one) or the same list; the oldest account goes
- * past MAX_ACCOUNTS. Never mutates `cache`.
- * @param {any} cache { [key]: { models: ModelOption[], at: number } } @param {string} key @param {ModelOption[]} models
+ * changes for an empty list (a failed report never wipes a good one); the same list is stamped again, so it counts
+ * as fresh; the oldest account goes past MAX_ACCOUNTS. Never mutates `cache`.
+ * @param {any} cache { [key]: { models: ModelOption[], at: number, cli?: string } } @param {string} key
+ * @param {ModelOption[]} models @param {number} [now] @param {string} [cliVersion] the claude CLI's, '' when unknown
  */
-function mergeCache(cache, key, models, now = Date.now()) {
+function mergeCache(cache, key, models, now = Date.now(), cliVersion = '') {
   const base = cache && typeof cache === 'object' && !Array.isArray(cache) ? cache : {};
   if (!Array.isArray(models) || !models.length) return { cache: base, changed: false };
-  if (sameModels(base[key]?.models, models)) return { cache: base, changed: false };
-  const next = { ...base, [key]: { ...(base[key] && typeof base[key] === 'object' ? base[key] : {}), models: models.slice(0, MAX_MODELS), at: now } };
+  const { cli: _old, ...old } = base[key] && typeof base[key] === 'object' ? base[key] : {};
+  const next = { ...base, [key]: { ...old, models: models.slice(0, MAX_MODELS), at: now, ...(cliVersion ? { cli: cliVersion } : {}) } };
   const keys = Object.keys(next);
   if (keys.length > MAX_ACCOUNTS) {
     keys.sort((x, y) => (Number(next[x]?.at) || 0) - (Number(next[y]?.at) || 0));
@@ -78,12 +77,26 @@ function mergeCache(cache, key, models, now = Date.now()) {
 }
 
 /**
- * v3.120 may a model/mode probe start for an account? Not while one runs, not when both lists are cached, and not
- * within `retry` ms of a probe that left either list missing (an older claude without the modes, a timeout).
- * @param {{ running?: boolean, hasModels?: boolean, hasModes?: boolean, failedAt?: number, now?: number, retry?: number }} o
+ * Is an account's cached model list out of date: older than CACHE_TTL (or without a usable time), or reported by
+ * another claude CLI version than `cliVersion`? An unknown version on either side is not a change. false with no list.
+ * @param {any} cache @param {string} key @param {{ now?: number, cliVersion?: string }} [o]
  */
-function probeDue({ running = false, hasModels = false, hasModes = false, failedAt = 0, now = Date.now(), retry = 5 * 60 * 1000 } = {}) {
-  if (running || (hasModels && hasModes)) return false;
+function staleEntry(cache, key, { now = Date.now(), cliVersion = '' } = {}) {
+  if (!cachedModels(cache, key)) return false;
+  const e = cache[key];
+  const at = Number(e.at) || 0;
+  if (Math.abs(now - at) >= CACHE_TTL) return true;
+  return Boolean(cliVersion && e.cli && e.cli !== cliVersion);
+}
+
+/**
+ * v3.120 may a model/mode probe start for an account? Not while one runs, not when both lists are cached and
+ * not stale (staleEntry), and not
+ * within `retry` ms of a probe that left either list missing (an older claude without the modes, a timeout).
+ * @param {{ running?: boolean, hasModels?: boolean, hasModes?: boolean, stale?: boolean, failedAt?: number, now?: number, retry?: number }} o
+ */
+function probeDue({ running = false, hasModels = false, hasModes = false, stale = false, failedAt = 0, now = Date.now(), retry = 5 * 60 * 1000 } = {}) {
+  if (running || (hasModels && hasModes && !stale)) return false;
   return now - (Number(failedAt) || 0) >= retry;
 }
 
@@ -177,5 +190,5 @@ function cachedModes(cache, key) {
 /** The probe's second request: set_permission_mode with a value no claude takes, so its error lists the modes. */
 const modeProbeLine = (requestId) => `${JSON.stringify({ type: 'control_request', request_id: String(requestId), request: { subtype: 'set_permission_mode', mode: PROBE_MODE } })}\n`;
 
-module.exports = { FALLBACK, parseModels, pickerModels, allowedModel, modelValues, sameModels, accountKey, mergeCache, cachedModels, startModels, initLine, MAX_MODELS, MAX_ACCOUNTS,
-  FALLBACK_MODES, LOCKED_MODE, KNOWN_MODES, probeDue, parseModes, pickerModes, allowedMode, mergeModes, cachedModes, modeProbeLine };
+module.exports = { FALLBACK, parseModels, pickerModels, allowedModel, modelValues, accountKey, mergeCache, cachedModels, startModels, initLine, MAX_MODELS, MAX_ACCOUNTS,
+  FALLBACK_MODES, LOCKED_MODE, KNOWN_MODES, CACHE_TTL, staleEntry, probeDue, parseModes, pickerModes, allowedMode, mergeModes, cachedModes, modeProbeLine };
