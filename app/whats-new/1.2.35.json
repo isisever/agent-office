@@ -1,0 +1,17 @@
+{
+  "version": "1.2.35",
+  "items": [
+    {
+      "id": "p2p-large-handoff",
+      "experience": "both",
+      "title": {
+        "en": "Large projects can now be handed off over P2P",
+        "tr": "Büyük projeler artık P2P ile devredilebiliyor"
+      },
+      "body": {
+        "en": "Large projects can now be handed off over P2P. The code is fetched from your GitHub remote and only unpushed changes are sent. Session data is compressed and streamed in chunks. A device on an older version is told to update.",
+        "tr": "Büyük projeler artık P2P ile devredilebiliyor. Kod GitHub remote'undan çekilir, yalnız push edilmemiş değişiklikler gönderilir. Oturum verisi sıkıştırılıp parça parça akar. Eski sürümdeki cihaza \"güncelleyin\" uyarısı gösterilir."
+      }
+    }
+  ]
+}
