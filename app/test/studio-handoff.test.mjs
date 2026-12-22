@@ -58,3 +58,16 @@ test('Studio wires handoff, folder and session entries to the Office IPC', () =>
   assert.match(rd('../preload.js'), /exportSession: \(id\) => ipcRenderer\.invoke\('projects:exportSession', id\)/);
   assert.match(rd('../main.js'), /ipcMain\.handle\('projects:exportSession'/);
 });
+
+import { rowEngine, engineLabelKey, costChipVisible, chatLock } from '../src/studio-row.mjs';
+
+test('studio row helpers: engine label, cost chip visibility, chat lock', () => {
+  assert.equal(rowEngine({ engine: 'opencode' }), 'opencode');
+  assert.equal(rowEngine({}), 'claude');
+  assert.equal(engineLabelKey({ engine: 'agy' }), 'sidebar.agyHint');
+  assert.equal(engineLabelKey({}), 'sidebar.engineClaude');
+  assert.equal(costChipVisible({ id: 'p', engine: 'claude' }, new Map()), false);
+  assert.equal(costChipVisible({ id: 'p', engine: 'claude' }, new Map([['p', {}]])), true);
+  assert.equal(chatLock({ dir: '/x' }, { owners: [] }), null);
+  assert.deepEqual(chatLock({ dir: '/x' }, { owners: [{ dir: '/x', deviceName: 'Mac', unknown: true }] }), { device: 'Mac', unknown: true });
+});

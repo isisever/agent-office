@@ -2238,3 +2238,12 @@ body.studio #studio-sidebar .st-handoffs[hidden] { display: none; }
 body.studio #studio-sidebar .st-handoff { padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
 body.studio #studio-sidebar .st-handoff-btns { display: flex; gap: 6px; margin-top: 4px; }
 body.studio #studio-sidebar .st-handoff-badge { padding: 2px 12px 2px 28px; color: var(--accent); }
+
+/* project row meta: engine label, today's cost chip, gear */
+body.studio #studio-sidebar .st-proj-meta { display: flex; align-items: center; gap: 6px; padding-left: 26px; }
+body.studio #studio-sidebar .st-proj-meta .st-cost { border: 0; background: none; color: var(--st-muted); font: inherit; cursor: pointer; padding: 0; }
+body.studio #studio-sidebar .st-proj-meta .st-cost[hidden] { display: none; }
+body.studio #studio-sidebar .st-proj-meta .st-proj-gear { margin-left: auto; width: 22px; height: 22px; }
+/* handed-off project: the chat input is paused, like the Office's locked tab */
+body.studio .st-locked-note { color: var(--st-attn, #d9a400); }
+body.studio.st-chat-locked #terminal .chat-input, body.studio.st-chat-locked #terminal .chat-send, body.studio.st-chat-locked #terminal .chat-attach { pointer-events: none; opacity: 0.5; }

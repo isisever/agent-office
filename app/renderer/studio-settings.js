@@ -320,7 +320,8 @@ export function mountSettingsPage({ el, t, host, studioTheme, setStudioTheme, ho
     content.replaceChildren(el('h2', { class: 'st-set-head' }, t(`studio.set.section.${section}`)), ...extra, ...(list.length ? [card(list.map(row))] : []));
   }
 
-  function open(/** @type {string} */ to = '') {
+  function open(/** @type {string} */ to = '', /** @type {string} */ project = '') {
+    if (project) projectId = project;
     if (to && SECTIONS.some((s) => s.id === to)) section = to;
     query = '';
     search.value = '';

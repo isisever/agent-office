@@ -25,6 +25,8 @@ import { teamGroups, projectTeam, whoOptions, whoLabel, whoPlan } from '../src/s
 import { hasText } from './i18n.js';
 import { pastedImageFiles, createImageKeeper, canStart, B64_MAX, EDGE_MAX } from '../src/start-images.mjs';
 import { anchorAbove } from '../src/menu-anchor.mjs';
+import { costText } from './sidebar.js';
+import { engineLabelKey, costChipVisible, chatLock } from '../src/studio-row.mjs';
 import { handoffMenuModel, ownerOf, handoffBanner, bannerVisible, percent } from '../src/studio-handoff.mjs';
 import { accountChoices, accountToSet, pickerUseful } from '../src/studio-account-picker.mjs';
 import { displayTitle } from '../src/session-title.mjs';
@@ -267,13 +269,13 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     teamPage.close();
     hooks.openBoard(tab);
   }
-  function openSettings(/** @type {string} */ section = '') {
+  function openSettings(/** @type {string} */ section = '', /** @type {string} */ project = '') {
     if (!on) { hooks.openOfficeSettings(); return; }
     menu.hidden = true;
     closePalette();
     hidePanel();
     teamPage.close();
-    settingsPage.open(section);
+    settingsPage.open(section, project);
   }
   /** @type {any} */
   let shown = null;   // the active session's row (header)
@@ -663,6 +665,10 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         const o = ownerOf(g, remoteLink);
         return o ? [el('div', { class: 'st-sub st-handoff-badge', title: t('devices.handedOffTitle') }, o.unknown ? t('main.handoffUnknown', { device: o.deviceName }) : t('studio.handedOffTo', { device: o.deviceName }))] : [];
       })(),
+      ...(g.staffOwner ? [] : [el('div', { class: 'st-sub st-proj-meta' },
+        el('span', { class: 'st-engine', title: t('sidebar.engineTitle') }, t(engineLabelKey(g))),
+        el('button', { class: 'st-cost', type: 'button', hidden: !costChipVisible(g, budgetBriefs), title: t('sidebar.costTitle'), onclick: () => hooks.showPanel('#usage-panel') }, costText(budgetBriefs.get(g.id))),
+        el('button', { class: 'st-gear st-proj-gear', type: 'button', title: t('sidebar.projectSettingsTitle'), 'aria-label': t('sidebar.projectSettings'), onclick: () => openSettings('projects', g.id) }, icon('gear', 13)))]),
       ...(g.dirMissing && !g.staffOwner && hooks.changeFolder ? [el('button', { class: 'st-folder-missing', title: g.dir || '', onclick: () => { void changeFolder(g.id); } }, t('sidebar.folderMissing'))] : []),
       budgetBar(g.id), ...kids);
   }
@@ -1221,6 +1227,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     let proj = null;
     for (const p of view.projects) { const s = p.running.find((/** @type {any} */ x) => x.ptyId === pty); if (s) { shown = s; proj = p; break; } }
     header.hidden = !on;
+    if (!shown) document.body.classList.remove('st-chat-locked');
     if (headTitle.querySelector('input')) return;
     if (!shown || starting) {
       headTitle.textContent = starting ? t('studio.newSession') : '';
@@ -1237,6 +1244,9 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const member = tdh ? tdh.staff.find((/** @type {any} */ m) => m.id === shown.staffId) : null;
     const memberText = member ? [member.name, teamGroups({ staff: [member], presets: tdh.presets, lang: tdh.lang })[0]?.members[0]?.role].filter(Boolean).join(' · ') : '';
     headChips.replaceChildren(...[chip('team', memberText, t('studio.team.member')), chip('folder', proj?.name || '', t('studio.project')), chip('branch', shown.branch, t('studio.branch')), accountChip(proj)].filter((x) => x !== null));
+    const lock = chatLock(proj, remoteLink);
+    document.body.classList.toggle('st-chat-locked', Boolean(lock));
+    if (lock) headChips.append(el('span', { class: 'st-locked-note', role: 'status' }, lock.unknown ? t('main.handoffUnknown', { device: lock.device }) : t('studio.handedOffTo', { device: lock.device })));
     document.body.classList.toggle('st-chat-needs', Boolean(shown.waiting));
     headState.replaceChildren(...(shown.waiting ? [el('span', { class: 'st-wait' }, t('studio.waiting'))] : shown.busy ? [el('span', { class: 'st-spin' }), el('span', {}, t('studio.working'))] : []));
   }
