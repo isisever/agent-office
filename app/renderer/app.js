@@ -4,6 +4,7 @@ import { mountChat } from './chat.js';
 import { endConversationFor } from './voice-conversation.js';
 import { fallbackNote, clearsFallback } from '../src/chat-fallback.mjs';
 import { mountSidebar } from './sidebar.js';
+import { shortTitle, orderTabs, moveTab, mergeTitles, forgetTab, pruneTabMaps } from '../src/tab-titles.mjs';
 import { shownOrder } from '../src/project-groups.mjs';
 import { mountHq } from './hq-board.js';
 import { paletteRows } from './templates-ui.js';
@@ -484,6 +485,69 @@ function showActive() {
 // The tab strip shows only when the project has more than one tab; a single terminal looks as before
 // (then "+" sits in the terminal's top-right corner and appears on hover).
 const baseName = (d) => String(d || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || ''; // '/' or Windows '\\'
+// Titles and the dragged order are per window conveniences kept in localStorage (they survive restarts).
+const TAB_TITLES_KEY = 'ao.tabTitles';
+const TAB_ORDER_KEY = 'ao.tabOrder';
+const TAB_DRAG_TYPE = 'application/x-ao-tab';
+function loadMap(key) {
+  try { const v = JSON.parse(localStorage.getItem(key) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+}
+function saveMap(key, map) { try { localStorage.setItem(key, JSON.stringify(map)); } catch {} }
+let tabTitles = loadMap(TAB_TITLES_KEY);   // { [projectId]: { [n]: { sessionId, title } } }
+let tabOrder = loadMap(TAB_ORDER_KEY);       // { [projectId]: [n] }
+let tabDrag = 0;                             // the dragged tab's number; the strip is not rebuilt under a drag
+let titlesAsked = '';
+const allNs = (p) => [MAIN_TAB, ...tabsOf(p).map((x) => x.n)];
+/** The tabs the strip shows, in the person's order. */
+const shownNs = (p, active) => orderTabs(mainHidden(p) && active !== MAIN_TAB ? tabsOf(p).map((x) => x.n) : allNs(p), tabOrder[p.id]);
+async function refreshTabTitles() {
+  const p = activeProject();
+  if (!p || !tabsOf(p).length || !api.tabs?.titles) return;
+  const live = await api.tabs.titles(p.id).catch(() => null);
+  const now = projects.find((x) => x.id === p.id);
+  if (!live || !now) return;
+  const next = mergeTitles(tabTitles[p.id], allNs(now), live);
+  if (JSON.stringify(next) === JSON.stringify(tabTitles[p.id] || {})) return;
+  tabTitles[p.id] = next;
+  saveMap(TAB_TITLES_KEY, tabTitles);
+  render();
+}
+setInterval(refreshTabTitles, 2500);
+/** Replaces both maps and saves them. */
+function keepTabMaps(next) {
+  ({ titles: tabTitles, order: tabOrder } = next);
+  saveMap(TAB_TITLES_KEY, tabTitles);
+  saveMap(TAB_ORDER_KEY, tabOrder);
+}
+function makeDraggable(b, p, n) {
+  b.draggable = true;
+  const ours = (e) => Boolean(tabDrag) && e.dataTransfer.types.includes(TAB_DRAG_TYPE);
+  const afterHalf = (e) => e.clientX > b.getBoundingClientRect().left + b.offsetWidth / 2;
+  const unmark = () => b.classList.remove('drop-before', 'drop-after');
+  b.addEventListener('dragstart', (e) => {
+    tabDrag = n;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData(TAB_DRAG_TYPE, String(n));
+  });
+  b.addEventListener('dragover', (e) => {
+    if (!ours(e) || tabDrag === n) return;
+    e.preventDefault();
+    b.classList.toggle('drop-after', afterHalf(e));
+    b.classList.toggle('drop-before', !afterHalf(e));
+  });
+  b.addEventListener('dragleave', unmark);
+  b.addEventListener('drop', (e) => {
+    unmark();
+    if (!ours(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    tabOrder[p.id] = moveTab(orderTabs(allNs(p), tabOrder[p.id]), tabDrag, n, afterHalf(e));
+    saveMap(TAB_ORDER_KEY, tabOrder);
+    tabDrag = 0;
+    render();
+  });
+  b.addEventListener('dragend', () => { tabDrag = 0; render(); });
+}
 function tabButton(p, tab, active, running) {
   const n = tab?.n ?? MAIN_TAB;
   const dir = tab?.dir || p.dir;
@@ -499,7 +563,11 @@ function tabButton(p, tab, active, running) {
   label.className = 'tab-label';
   // v3.83 a desk shows its staff member's name
   const member = tab?.staffId ? staffList.find((m) => m.id === tab.staffId) : null;
-  label.textContent = member ? `● ${member.name}` : tab?.shell ? `› ${baseName(dir)}` : tab?.worktree ? `⎇ ${tab.worktree.branch}` : baseName(dir);
+  const full = member || tab?.shell ? '' : tabTitles[p.id]?.[n]?.title || '';
+  const short = shortTitle(full);
+  label.textContent = member ? `● ${member.name}` : tab?.shell ? `› ${baseName(dir)}` : tab?.worktree ? `⎇ ${short || tab.worktree.branch}` : short || baseName(dir);
+  if (short) b.title = `${full}\n${b.title}`;
+  makeDraggable(b, p, n);
   b.append(num, label);
   b.addEventListener('click', () => { userSelect(); selectTab(p.id, n); });
   if (tab || mainClosable(p)) {
@@ -521,6 +589,8 @@ function renderTabs() {
   $('tab-add').hidden = !p || many;
   $('tab-add').title = t(isMac ? 'app.newTabMac' : 'app.newTab');
   if (!many) { strip.replaceChildren(); return; }
+  if (titlesAsked !== p.id) { titlesAsked = p.id; setTimeout(refreshTabTitles, 0); }
+  if (tabDrag) return;
   const st = status.find((x) => x.id === p.id);
   const runningOf = (n) => (n === MAIN_TAB ? st?.isRunning !== false : st?.tabs?.find((x) => x.n === n)?.isRunning !== false);
   const active = tabOf(p);
@@ -530,8 +600,7 @@ function renderTabs() {
   add.title = t(isMac ? 'app.newTabMac' : 'app.newTab');
   add.addEventListener('click', () => addTab(p.id));
   strip.replaceChildren(
-    ...(mainHidden(p) && active !== MAIN_TAB ? [] : [tabButton(p, null, active, runningOf(MAIN_TAB))]),
-    ...tabsOf(p).map((tab) => tabButton(p, tab, active, runningOf(tab.n))),
+    ...shownNs(p, active).map((n) => tabButton(p, n === MAIN_TAB ? null : tabsOf(p).find((x) => x.n === n), active, runningOf(n))),
     add,
   );
 }
@@ -603,7 +672,8 @@ async function startStudioSession(projectId, plan, text, images) {
 async function closeTab(projectId, n) {
   const closingId = tabPtyId(projectId, n);
   closingTabs.add(closingId);
-  const wasShown = activeTab.get(projectId) === n;
+  const before = projects.find((x) => x.id === projectId);
+  const wasShown = Boolean(before) && tabOf(before) === n;
   try {
     const r = await api.tabs?.close(projectId, n);
     // git did not remove the worktree: claude restarted in the same tab from its last session
@@ -611,7 +681,9 @@ async function closeTab(projectId, n) {
     applyProjects(await api.projects.list());
     // v3.217 tab 1 closed beside other tabs: show the first of those
     const p = projects.find((x) => x.id === projectId);
-    if (r?.closed && n === MAIN_TAB && wasShown && mainHidden(p)) selectTab(projectId, tabsOf(p)[0].n);
+    keepTabMaps(forgetTab(tabTitles, tabOrder, projectId, n, r));
+    if (r?.closed && n === MAIN_TAB && wasShown && mainHidden(p)) selectTab(projectId, shownNs(p, -1)[0]);
+    else render();
   } catch (e) { console.error(e); }
   finally { closingTabs.delete(closingId); }
   focusActive();
@@ -620,7 +692,7 @@ async function closeTab(projectId, n) {
 function cycleTab(step) {
   const p = activeProject();
   if (!p || !tabsOf(p).length) return;
-  const ns = [...(mainHidden(p) && tabOf(p) !== MAIN_TAB ? [] : [MAIN_TAB]), ...tabsOf(p).map((x) => x.n)];
+  const ns = shownNs(p, tabOf(p));
   const i = ns.indexOf(tabOf(p));
   userSelect();
   selectTab(p.id, ns[(i + step + ns.length) % ns.length]);
@@ -694,6 +766,8 @@ function applyProjects(s) {
   activeId = s.activeId ?? null;
   status = s.status || [];
   claudeModels = s.claudeModels || {};
+  // tabs also close from the phone, a session list or a sweep, and projects get removed
+  if (Array.isArray(s.projects)) keepTabMaps(pruneTabMaps(tabTitles, tabOrder, Object.fromEntries(projects.map((p) => [p.id, allNs(p)]))));
   render();
   syncTermStops();
 }

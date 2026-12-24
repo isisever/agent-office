@@ -484,6 +484,7 @@ window.agentOffice = {
     setParallel: async (projectId, on) => { const p = /** @type {any} */ (projects.find((x) => x.id === projectId)); if (p) { if (on) p.parallel = true; else delete p.parallel; changed(); } return { ok: true }; },
   },
   tabs: {
+    titles: async () => ({ 1: { sessionId: 'a', title: 'Fix the login redirect loop on Safari' }, 2: { sessionId: 'b', title: 'Release notes' } }),
     add: async (projectId, mode) => {
       const p = /** @type {any} */ (projects.find((x) => x.id === projectId));
       if (!p) return null;

@@ -4518,3 +4518,12 @@ listed stays in the picker and stays selected. The persisted format is unchanged
 - `mainClosed` is cleared when tab 1 is started again (a phone message, a dispatched task, selecting it from a session
   list) and when the last other tab closes. The next start is a fresh session.
 - With tab 1 as the only tab there is no strip; closing it (session row) starts it fresh, as before.
+
+## Tab strip titles and order (v3.218)
+
+- `tabs:titles(projectId)` → `{ [n]: { sessionId, title } }` for the project's running tabs: the custom session name,
+  else Claude's `custom-title` / `ai-title`, else the first prompt. Shell tabs are left out.
+- The strip shows at most 4 words / 24 characters of it, the full title in the tooltip, and the folder name until there
+  is one. Desks keep the member's name.
+- Tabs can be dragged to reorder them. The number stays the tab's identity; `tabs` in state.json is not reordered.
+- Titles and order are kept per project in the window's localStorage (`ao.tabTitles`, `ao.tabOrder`).
