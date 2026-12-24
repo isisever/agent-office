@@ -190,3 +190,16 @@ test('preload forwards every argument of the speaker-tool methods', async () => 
   await m.rediarize('id', 4);
   assert.deepEqual(calls, [['meetings:setSegmentSpeaker', 'id', 2, 3, 10], ['meetings:setExcludedSpeakers', 'id', [1]], ['meetings:mergeSpeakers', 'id', 3, 2], ['meetings:rediarize', 'id', 4]]);
 });
+
+test('retranscribe with a picked language stores it on the meeting', async () => {
+  const s = setup();
+  assert.equal((await s.call('meetings:retranscribe', ID, 'tr')).ok, true);
+  assert.equal(s.store.get(ID).lang, 'tr');
+});
+
+test('retranscribe with auto returns the meeting to language detection', async () => {
+  const s = setup();
+  s.store.update(ID, { lang: 'en' });
+  assert.equal((await s.call('meetings:retranscribe', ID, 'auto')).ok, true);
+  assert.equal(s.store.get(ID).lang, 'auto');
+});

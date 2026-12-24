@@ -362,6 +362,9 @@ export function mountMeetings({ api, t, projects, openBoardCard }) {
       item(t('meetings.renameSpeakers'), () => { menuOpen = false; spkOpen = true; spkCountPick = null; render(); }),
       item(t('meetings.reanalyze'), run(() => api.reanalyze(m.id))),
       item(t('meetings.retranscribe'), run(() => api.retranscribe(m.id))),
+      item(t('meetings.retranscribeAuto'), run(() => api.retranscribe(m.id, 'auto'))),
+      item(t('meetings.retranscribeTr'), run(() => api.retranscribe(m.id, 'tr'))),
+      item(t('meetings.retranscribeEn'), run(() => api.retranscribe(m.id, 'en'))),
       item(t('meetings.exportMd'), run(() => api.exportMd(m.id))),
       m.source !== 'phone' ? item(t('meetings.reveal'), run(() => api.reveal(m.id))) : null,
       item(t('meetings.delete'), () => { menuOpen = false; if (confirm(t('meetings.deleteConfirm', { title: m.title }))) tick(async () => { await api.remove(m.id); sel = null; detail = null; await refresh(); }); }, 'danger'));
