@@ -1,0 +1,17 @@
+{
+  "version": "1.2.41",
+  "items": [
+    {
+      "id": "tab-titles",
+      "experience": "both",
+      "title": {
+        "en": "Tabs say what they are about",
+        "tr": "Sekmeler içeriğini gösteriyor"
+      },
+      "body": {
+        "en": "Chat tabs now show a short title describing their content (hover to see it in full). Drag and drop tabs to reorder them; the order is kept.",
+        "tr": "Sohbet sekmeleri artık içeriğini anlatan kısa bir başlık gösteriyor (tamamı üzerine gelince görünür). Sekmeleri sürükleyip bırakarak yerlerini değiştirebilirsiniz; sıra korunur."
+      }
+    }
+  ]
+}
