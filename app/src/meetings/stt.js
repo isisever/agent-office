@@ -350,8 +350,7 @@ function createStt({ userData, binary, emit = () => {}, uiLang = () => 'tr', dep
       if (setting === 'auto') {
         const detections = [];
         for (const part of C.autoWindowParts(Math.max(...open.map((c) => c.durationSec)))) {
-          const from = Math.floor(part.startSec * C.SAMPLE_RATE) * 2;
-          const to = Math.floor(Math.min(part.endSec, part.startSec + C.SLICE_SEC) * C.SAMPLE_RATE) * 2;
+          const { from, to } = C.partRange(part);
           const head = open.map((c) => {
             const b = Buffer.alloc(Math.max(0, Math.min(to, c.info.dataBytes) - from)); fs.readSync(c.fd, b, 0, b.length, c.info.dataOffset + from);
             return { ch: c.ch, pcm: b };
@@ -359,8 +358,10 @@ function createStt({ userData, binary, emit = () => {}, uiLang = () => 'tr', dep
           const w = C.autoWindow(head);
           if (!w) continue;
           const c = open.find((x) => x.ch === w.ch);
-          const wav = readSlice(c.fd, c.info, from + Math.floor(w.startSec * C.SAMPLE_RATE) * 2, from + Math.floor(w.endSec * C.SAMPLE_RATE) * 2);
-          const json = await infer(modelId, wav, 'auto', prompt);
+          const range = C.windowRange(from, w);
+          let json;
+          // one failed window must not fail the meeting: the others still vote
+          try { json = await infer(modelId, readSlice(c.fd, c.info, range.from, range.to), 'auto', prompt); } catch { continue; }
           // an unsure guess (greetings, noise, mixed speech) does not vote
           if (!(json.detected_language_probability < 0.5)) detections.push(json.language || json.detected_language);
         }

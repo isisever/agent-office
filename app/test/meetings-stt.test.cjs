@@ -138,3 +138,31 @@ test('convertPhone reads only the declared chunks', async () => {
   await createStt({ userData: ud, binary: '/nope', deps: { execFile } }).convertPhone(dir);
   assert.equal(n, 1);
 });
+
+test('auto language: a failed window and unsure guesses do not vote; windows are spread over the recording', async () => {
+  const ud = tmp(); const dir = path.join(ud, 'm'); fs.mkdirSync(dir);
+  const pcm = Buffer.alloc(32000 * 90);
+  for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(i % 4 ? 9000 : -9000, i);
+  fs.writeFileSync(path.join(dir, 'mic.wav'), Buffer.concat([VC.wavHeader(pcm.length), pcm]));
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ channels: ['mic'] }));
+  const mdir = path.join(ud, 'meetings-models'); fs.mkdirSync(mdir, { recursive: true });
+  fs.writeFileSync(path.join(mdir, 'ggml-large-v3.bin'), 'x'); fs.writeFileSync(path.join(mdir, 'ggml-silero-v5.1.2.bin'), 'x');
+  const models = { 'large-v3': { ...C.MODELS['large-v3'], size: 1 } };
+  const vad = { ...C.VAD_MODEL, size: 1 };
+  const proc = { exitCode: null, signalCode: null, killed: false, kill() { this.killed = true; }, on() {}, stdout: null, stderr: null };
+  // window 1 is an unsure English guess, window 2 fails, window 3 is a sure Turkish one
+  const replies = [{ language: 'english', detected_language_probability: 0.34 }, null, { language: 'turkish', detected_language_probability: 0.99 }];
+  const sizes = []; let n = 0;
+  const request = async (ep, o) => {
+    if (o.method === 'GET') return { status: 200, body: Buffer.from('<title>Whisper.cpp Server</title>') };
+    const i = n++; sizes.push(o.body.length);
+    if (i === 1) return { status: 500, body: Buffer.alloc(0) };
+    return { status: 200, body: Buffer.from(JSON.stringify({ ...(replies[i] || {}), segments: [] })) };
+  };
+  const stt = createStt({ userData: ud, binary: '/bin/echo', deps: { models, vad, spawn: () => proc, probeBinary: async () => 'ok', request, modelOk: async () => true, idleMs: 60000, startMs: 5000 } });
+  const r = await stt.transcribe(dir, { lang: 'auto', uiLang: 'en' });
+  stt.stop();
+  assert.equal(r.transcript.lang, 'tr');
+  assert.equal(n, 4);
+  assert.ok(sizes.slice(0, 3).every((s) => s > 32000 * 29 && s < 32000 * 31));
+});

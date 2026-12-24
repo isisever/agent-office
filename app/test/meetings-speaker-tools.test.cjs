@@ -196,3 +196,10 @@ test('retranscribe with a picked language stores it on the meeting', async () =>
   assert.equal((await s.call('meetings:retranscribe', ID, 'tr')).ok, true);
   assert.equal(s.store.get(ID).lang, 'tr');
 });
+
+test('retranscribe with auto returns the meeting to language detection', async () => {
+  const s = setup();
+  s.store.update(ID, { lang: 'en' });
+  assert.equal((await s.call('meetings:retranscribe', ID, 'auto')).ok, true);
+  assert.equal(s.store.get(ID).lang, 'auto');
+});

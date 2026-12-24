@@ -90,7 +90,10 @@ test('autoWindow: first 30 s with speech from either channel; language resolutio
 });
 
 test('language vote over windows spread across the recording', () => {
-  assert.equal(C.autoWindowParts(20).length, 1);
+  assert.equal(C.autoWindowParts(8).length, 1);
+  assert.equal(C.autoWindowParts(20).length, 2);
+  assert.equal(C.autoWindowParts(90).length, 3);
+  assert.equal(C.autoWindowParts(150).length, 3);
   const parts = C.autoWindowParts(3600);
   assert.equal(parts.length, 5);
   assert.deepEqual(parts[4], { startSec: 2880, endSec: 3600 });
@@ -105,4 +108,11 @@ test('meeting notes language: transcript, then detected or chosen, then the UI l
   assert.equal(C.meetingLanguage({}, { detectedLang: 'Turkish' }, 'en'), 'tr');
   assert.equal(C.meetingLanguage({}, { lang: 'auto' }, 'tr'), 'tr');
   assert.equal(C.meetingLanguage({}, { lang: 'auto' }, undefined), 'tr');
+});
+
+test('detection window byte offsets', () => {
+  assert.deepEqual(C.partRange({ startSec: 720, endSec: 1440 }), { from: 720 * 32000, to: 1320 * 32000 });
+  assert.deepEqual(C.partRange({ startSec: 30, endSec: 60 }), { from: 30 * 32000, to: 60 * 32000 });
+  assert.deepEqual(C.windowRange(720 * 32000, { startSec: 4, endSec: 34 }), { from: 724 * 32000, to: 754 * 32000 });
+  assert.equal(C.windowRange(0, { startSec: 1.00001, endSec: 2 }).from % 2, 0);
 });

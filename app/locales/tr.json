@@ -3002,6 +3002,7 @@
     "speakerOthers": "Diğerleri için ad",
     "reanalyze": "Çözümlemeyi yeniden çalıştır",
     "retranscribe": "Yeniden yazıya dök",
+    "retranscribeAuto": "Yeniden yazıya dök (dili otomatik algıla)",
     "retranscribeTr": "Türkçe olarak yeniden yazıya dök",
     "retranscribeEn": "İngilizce olarak yeniden yazıya dök",
     "exportMd": "Markdown olarak dışa aktar",
