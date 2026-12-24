@@ -537,6 +537,8 @@ body.dragging #terminal, body.dragging #office, body.dragging .chat-host, body.d
   border-radius: 2px;
 }
 .tab-label { overflow: hidden; text-overflow: ellipsis; }
+.tab.drop-before { box-shadow: -2px 0 0 var(--accent); }
+.tab.drop-after { box-shadow: 2px 0 0 var(--accent); }
 .tab.worktree .tab-label { font-family: var(--font-mono); }
 .tab-x, .tab-new, #tab-add {
   background: none;

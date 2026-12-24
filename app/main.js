@@ -6799,6 +6799,18 @@ function rememberClosed(project, tab) {
   const entry = STU.closedEntry({ project, tab, sessionId, info, names: SN.normalizeNames(state.sessionNames), staff: state.staff, now: Date.now() });
   state = { ...state, studioRecent: STU.addRecent(studioRecent(), entry, studioIds()) };
 }
+// Tab strip titles: each running tab's custom session name, else Claude's own title, else its first prompt.
+ipcMain.handle('tabs:titles', (e, projectId) => {
+  const p = fromWin(e) ? P.findProject(state, projectId) : null;
+  if (!p) return null;
+  const names = SN.normalizeNames(state.sessionNames);
+  const out = {};
+  for (const n of [P.MAIN_TAB, ...P.tabsOf(p).filter((t) => !t.shell).map((t) => t.n)]) {
+    const info = studioTabInfo(P.tabPtyId(p.id, n));
+    if (info) out[n] = { sessionId: info.sessionId || '', title: String(names[info.sessionId] || info.title || info.prompt || '').slice(0, 200) };
+  }
+  return out;
+});
 // Asks before closing. A worktree tab also asks whether to remove the worktree; if git refuses (there are changes)
 // the tab stays and its claude continues from its last session. → { closed, restarted? }
 ipcMain.handle('tabs:close', async (_e, projectId, n) => {

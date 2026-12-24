@@ -122,6 +122,7 @@ contextBridge.exposeInMainWorld('agentOffice', {
   tabs: {
     add: (projectId, mode) => ipcRenderer.invoke('tabs:add', projectId, mode),   // mode: 'same' | 'worktree' | undefined (menu)
     close: (projectId, n) => ipcRenderer.invoke('tabs:close', projectId, n),    // { closed, restarted? }
+    titles: (projectId) => ipcRenderer.invoke('tabs:titles', projectId),       // { [n]: { sessionId, title } } of the running tabs
   },
   accounts: {
     list: () => ipcRenderer.invoke('accounts:list'),
