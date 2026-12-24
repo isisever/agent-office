@@ -1,0 +1,17 @@
+{
+  "version": "1.2.40",
+  "items": [
+    {
+      "id": "meeting-language",
+      "experience": "both",
+      "title": {
+        "en": "Meetings keep their own language",
+        "tr": "Toplantılar kendi dilinde yazılıyor"
+      },
+      "body": {
+        "en": "The meeting language is now detected from several points of the recording, so Turkish meetings are no longer written in English by mistake. From the ⋯ menu you can re-transcribe a meeting in Turkish or English.",
+        "tr": "Toplantı dili artık kaydın birkaç yerinden tespit ediliyor; Türkçe toplantılar yanlışlıkla İngilizce yazılmıyor. ⋯ menüsünden toplantıyı Türkçe veya İngilizce yeniden yazıya dökebilirsiniz."
+      }
+    }
+  ]
+}
