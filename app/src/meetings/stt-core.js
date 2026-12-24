@@ -12,6 +12,7 @@ const OVERLAP_SEC = 2;
 /** One 10-minute slice takes about 4-5 minutes at RTF 0.44; the voice request timeout (2 min) is far too short. */
 const REQUEST_TIMEOUT_MS = 20 * 60 * 1000;
 const AUTO_WINDOW_SEC = 30;
+const AUTO_WINDOW_COUNT = 5;
 const MAX_PROMPT = 600;
 
 // Pinned from the Hugging Face LFS index (x-linked-size / lfs.oid of the tree API at these revisions); never computed
@@ -193,6 +194,25 @@ function autoWindow(channels, windowSec = AUTO_WINDOW_SEC) {
   return best;
 }
 
+/**
+ * Detection windows spread over the whole recording: one per equal part (at most AUTO_WINDOW_COUNT, one per minute
+ * for short files), so an English greeting or demo at the start cannot decide the language of an hour of Turkish.
+ */
+function autoWindowParts(durationSec) {
+  const n = Math.max(1, Math.min(AUTO_WINDOW_COUNT, Math.floor((Number(durationSec) || 0) / 60)));
+  const len = (Number(durationSec) || 0) / n;
+  return Array.from({ length: n }, (_, i) => ({ startSec: i * len, endSec: (i + 1) * len }));
+}
+
+/** Majority of the per-window detections; a tie or no 'tr' / 'en' vote falls back to the UI language. */
+function voteLanguage(detections, uiLang) {
+  const codes = (detections || []).map(langCode);
+  const tr = codes.filter((d) => d === 'tr').length;
+  const en = codes.filter((d) => d === 'en').length;
+  if (tr !== en) return tr > en ? 'tr' : 'en';
+  return uiLang === 'en' ? 'en' : 'tr';
+}
+
 /** Normalizes a detected language name/code to 'tr' | 'en' | other code. */
 function langCode(d) {
   const s = String(d || '').toLowerCase();
@@ -209,6 +229,15 @@ function resolveLanguage(setting, detected, uiLang) {
   return VC.retryLanguage('auto', detected || 'xx', uiLang) || (uiLang === 'tr' ? 'tr' : 'en');
 }
 
+/** The language of a meeting's notes: the transcript's, else a detected or chosen one, else the app UI language. */
+function meetingLanguage(transcript, meta, uiLang) {
+  for (const v of [transcript?.lang, meta?.detectedLang, meta?.lang]) {
+    const code = langCode(v);
+    if (code && code !== 'auto') return code;
+  }
+  return uiLang === 'en' ? 'en' : 'tr';
+}
+
 /** The transcript.json document. */
 function buildTranscript({ model, lang, segments }) {
   return { v: 1, model, lang, segments };
@@ -217,5 +246,5 @@ function buildTranscript({ model, lang, segments }) {
 module.exports = {
   SAMPLE_RATE, BYTES_PER_SEC, SLICE_SEC, OVERLAP_SEC, REQUEST_TIMEOUT_MS, AUTO_WINDOW_SEC, MODEL_REVISION, VAD_REVISION, MODELS, VAD_MODEL, DEFAULT_MODEL, FAST_MODEL, LANGS,
   modelUrl, serverArgs, sanitizePrompt, parseWav, slices, parseVerbose, dropOverlap, filterHallucinations, isBleed, mergeChannels, phoneSegments,
-  firstSpeechSec, autoWindow, langCode, resolveLanguage, buildTranscript,
+  firstSpeechSec, autoWindow, autoWindowParts, voteLanguage, meetingLanguage, langCode, resolveLanguage, buildTranscript,
 };

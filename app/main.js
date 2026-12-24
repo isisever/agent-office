@@ -8959,7 +8959,7 @@ function meetingsBusy() { try { return Boolean(meetingsMods.captureHost?.isBusy?
   if (store && MT) {
     const api = MI.register({
       app, ipcMain, send, fromWin, captureGuard, getState: () => state, commit, runClaudeInput, A, OS, hqDispatch, linkHost: { link: () => linkHost?.link() }, KA, protocol: lazyProtocol,
-      dialog, shell: eShell, store, stt: MT, BrowserWindow, session, desktopCapturer, systemPreferences, userDataDir: app.getPath('userData'), ready: app.whenReady(), syncKeepAwake: () => syncKeepAwake(),
+      dialog, shell: eShell, store, stt: MT, uiLang, BrowserWindow, session, desktopCapturer, systemPreferences, userDataDir: app.getPath('userData'), ready: app.whenReady(), syncKeepAwake: () => syncKeepAwake(),
     });
     meetingsMods.pipeline = api.pipeline;
     meetingsMods.captureHost = require('./src/meetings/ipc-capture.js').getHost();

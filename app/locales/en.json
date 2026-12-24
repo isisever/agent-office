@@ -3030,6 +3030,8 @@
     "speakerOthers": "Name for Others",
     "reanalyze": "Re-run analysis",
     "retranscribe": "Re-transcribe",
+    "retranscribeTr": "Re-transcribe in Turkish",
+    "retranscribeEn": "Re-transcribe in English",
     "exportMd": "Export Markdown",
     "reveal": "Show in Finder",
     "delete": "Delete",

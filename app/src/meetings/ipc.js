@@ -97,6 +97,7 @@ function register(deps) {
     diarize: deps.diarize === undefined ? DZ.createDiarizer({ userData }) : deps.diarize,
     runClaudeInput: deps.runClaudeInput,
     account,
+    uiLang: deps.uiLang,
     jsonSchemaArgs: (s) => deps.OS.jsonSchemaArgs(s),
     runDir: () => path.join(userData, 'meetings-run', 'claude'),
     settings,
@@ -303,10 +304,12 @@ function register(deps) {
     return { ok: true, taskId: r.id, status };
   }
 
-  const rerun = (from) => (id) => {
+  const rerun = (from) => (id, lang) => {
     const m = meta(id);
     if (!m) return { ok: false, error: 'unknown' };
     if (busyMeeting(m)) return { ok: false, error: 'busy' };
+    // a language picked in the menu sticks to the meeting and overrides detection
+    if (from === 'transcribe' && (lang === 'tr' || lang === 'en')) store.update(id, { lang });
     // a new transcript has new segments: speaker corrections made on the old one do not apply (the analysis re-run clears the stale flag)
     const ok = pipeline.enqueue(id, { from });
     if (ok && from === 'transcribe') store.update(id, { analysisStale: true, qaCutoff: Date.now() });

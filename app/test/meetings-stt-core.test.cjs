@@ -88,3 +88,21 @@ test('autoWindow: first 30 s with speech from either channel; language resolutio
   assert.equal(C.resolveLanguage('auto', 'german', 'en'), 'en');
   assert.ok(C.REQUEST_TIMEOUT_MS >= 15 * 60 * 1000);
 });
+
+test('language vote over windows spread across the recording', () => {
+  assert.equal(C.autoWindowParts(20).length, 1);
+  const parts = C.autoWindowParts(3600);
+  assert.equal(parts.length, 5);
+  assert.deepEqual(parts[4], { startSec: 2880, endSec: 3600 });
+  assert.equal(C.voteLanguage(['english', 'turkish', 'turkish', 'turkish', 'english'], 'en'), 'tr');
+  assert.equal(C.voteLanguage(['english', 'turkish'], 'tr'), 'tr');
+  assert.equal(C.voteLanguage([], 'en'), 'en');
+  assert.equal(C.voteLanguage(['german'], 'tr'), 'tr');
+});
+
+test('meeting notes language: transcript, then detected or chosen, then the UI language', () => {
+  assert.equal(C.meetingLanguage({ lang: 'tr' }, { detectedLang: 'English' }, 'en'), 'tr');
+  assert.equal(C.meetingLanguage({}, { detectedLang: 'Turkish' }, 'en'), 'tr');
+  assert.equal(C.meetingLanguage({}, { lang: 'auto' }, 'tr'), 'tr');
+  assert.equal(C.meetingLanguage({}, { lang: 'auto' }, undefined), 'tr');
+});

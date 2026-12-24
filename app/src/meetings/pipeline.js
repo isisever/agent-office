@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const AC = require('./analysis-core.js');
+const C = require('./stt-core.js');
 const SO = require('./screen-ocr.js');
 const DZ = require('./diarize.js');
 const AU = require('./audio.js');
@@ -41,13 +42,14 @@ function create(deps) {
   }
 
   async function analyze(id, meta, dir, transcript) {
-    const input = AC.analysisInput(transcript, AC.speakersOf(meta), transcript.lang || meta.detectedLang || meta.lang);
+    const lang = C.meetingLanguage(transcript, meta, deps.uiLang?.());
+    const input = AC.analysisInput(transcript, AC.speakersOf(meta), lang);
     const screen = SO.promptSection(SO.readEntries(dir));
     if (!input.ok) { patch(id, { state: 'failed', error: input.error, progress: undefined }); log(id, `analysis failed: ${input.error}`); return; }
     patch(id, { state: 'analyzing', error: undefined, progress: 0 });
     log(id, 'analyzing');
     const promptFile = path.join(dir, 'analysis-system.md');
-    writeFile0600(promptFile, AC.systemPrompt({ lang: transcript.lang || meta.detectedLang || meta.lang, speakers: AC.speakersOf(meta), transcript, hasScreen: !!screen, title: meta.title, date: meta.createdAt ? new Date(meta.createdAt).toISOString().slice(0, 10) : '' }));
+    writeFile0600(promptFile, AC.systemPrompt({ lang, speakers: AC.speakersOf(meta), transcript, hasScreen: !!screen, title: meta.title, date: meta.createdAt ? new Date(meta.createdAt).toISOString().slice(0, 10) : '' }));
     const cwd = deps.runDir();
     fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const model = String(deps.settings?.().analysisModel || 'sonnet');
@@ -59,7 +61,7 @@ function create(deps) {
     const fresh = store.get(id) || meta;
     writeFile0600(path.join(dir, 'analysis.json'), JSON.stringify({ v: 1, ...analysis }, null, 2));
     writeFile0600(path.join(dir, 'summary.md'), AC.renderSummary(analysis, fresh));
-    patch(id, { state: 'ready', error: undefined, progress: 1, analysisStale: false, detectedLang: analysis.language || fresh.detectedLang });
+    patch(id, { state: 'ready', error: undefined, progress: 1, analysisStale: false, detectedLang: lang });
     log(id, 'ready');
   }
 

@@ -345,22 +345,26 @@ function createStt({ userData, binary, emit = () => {}, uiLang = () => 'tr', dep
         emit({ phase: 'transcribing', progress: p });
       };
       await ensureServer(modelId);   // fails early (model-missing, no-binary) before any audio is read
-      // language: fixed by the setting, or detected once from the first 30 s that contain speech in either channel
+      // language: fixed by the setting, or voted by windows with speech spread over the whole recording
       let lang = setting;
       if (setting === 'auto') {
-        const head = open.map((c) => {
-          const len = Math.min(c.info.dataBytes, C.SLICE_SEC * C.BYTES_PER_SEC);
-          const b = Buffer.alloc(len); fs.readSync(c.fd, b, 0, len, c.info.dataOffset);
-          return { ch: c.ch, pcm: b };
-        });
-        const w = C.autoWindow(head);
-        if (!w) lang = opts.uiLang === 'en' || uiLang() === 'en' ? 'en' : 'tr';
-        else {
+        const detections = [];
+        for (const part of C.autoWindowParts(Math.max(...open.map((c) => c.durationSec)))) {
+          const from = Math.floor(part.startSec * C.SAMPLE_RATE) * 2;
+          const to = Math.floor(Math.min(part.endSec, part.startSec + C.SLICE_SEC) * C.SAMPLE_RATE) * 2;
+          const head = open.map((c) => {
+            const b = Buffer.alloc(Math.max(0, Math.min(to, c.info.dataBytes) - from)); fs.readSync(c.fd, b, 0, b.length, c.info.dataOffset + from);
+            return { ch: c.ch, pcm: b };
+          });
+          const w = C.autoWindow(head);
+          if (!w) continue;
           const c = open.find((x) => x.ch === w.ch);
-          const wav = readSlice(c.fd, c.info, Math.floor(w.startSec * C.SAMPLE_RATE) * 2, Math.floor(w.endSec * C.SAMPLE_RATE) * 2);
+          const wav = readSlice(c.fd, c.info, from + Math.floor(w.startSec * C.SAMPLE_RATE) * 2, from + Math.floor(w.endSec * C.SAMPLE_RATE) * 2);
           const json = await infer(modelId, wav, 'auto', prompt);
-          lang = C.resolveLanguage('auto', json.language || json.detected_language, opts.uiLang || uiLang());
+          // an unsure guess (greetings, noise, mixed speech) does not vote
+          if (!(json.detected_language_probability < 0.5)) detections.push(json.language || json.detected_language);
         }
+        lang = C.voteLanguage(detections, opts.uiLang || uiLang());
       }
       const perChannel = {};
       for (const c of open) {
