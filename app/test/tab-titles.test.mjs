@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shortTitle, orderTabs, moveTab, mergeTitles, TITLE_CHARS } from '../src/tab-titles.mjs';
+import { shortTitle, orderTabs, moveTab, mergeTitles, forgetTab, pruneTabMaps, TITLE_CHARS } from '../src/tab-titles.mjs';
 
 test('shortTitle keeps a short text as it is', () => {
   assert.equal(shortTitle('  Fix login\nbug '), 'Fix login bug');
@@ -38,4 +38,42 @@ test('mergeTitles remembers, replaces and forgets titles', () => {
   assert.deepEqual(mergeTitles(cached, [1, 2], {}), { 1: cached[1], 2: cached[2] });
   assert.deepEqual(mergeTitles(cached, [1, 2], { 1: { sessionId: 'c', title: '' }, 2: { sessionId: 'b', title: 'New' } }),
     { 2: { sessionId: 'b', title: 'New' } });
+  assert.deepEqual(mergeTitles(cached, [1, 2], { 1: { sessionId: '', title: '' }, 2: { sessionId: 'b', title: '' } }),
+    { 2: cached[2] });
+});
+
+const titles = { p: { 1: { sessionId: 'a', title: 'One' }, 3: { sessionId: 'c', title: 'Three' } }, q: { 2: { sessionId: 'q', title: 'Q' } } };
+const order = { p: [3, 1, 2], q: [2, 1] };
+
+test('a restarted or refused close keeps the title and position', () => {
+  for (const result of [{ restarted: true }, { closed: false }, undefined]) {
+    assert.deepEqual(forgetTab(titles, order, 'p', 3, result), { titles, order });
+  }
+});
+
+test('a closed tab is forgotten; tab 1 keeps its position', () => {
+  const closed = forgetTab(titles, order, 'p', 3, { closed: true });
+  assert.deepEqual(Object.keys(closed.titles.p), ['1']);
+  assert.deepEqual(closed.order.p, [1, 2]);
+  const main = forgetTab(titles, order, 'p', 1, { closed: true });
+  assert.deepEqual(Object.keys(main.titles.p), ['3']);
+  assert.deepEqual(main.order.p, order.p);
+});
+
+test('a reused tab number inherits neither title nor position', () => {
+  const gone = pruneTabMaps(titles, order, { p: [1, 2], q: [1, 2] });
+  assert.deepEqual(orderTabs([1, 2, 3], gone.order.p), [1, 2, 3]);
+  assert.deepEqual(mergeTitles(gone.titles.p, [1, 2, 3], { 3: { sessionId: '', title: '' } }), { 1: titles.p[1] });
+  // closed and reopened before any prune: the running new tab still drops the old title
+  assert.equal(mergeTitles(titles.p, [1, 3], { 3: { sessionId: '', title: '' } })[3], undefined);
+});
+
+test('pruneTabMaps drops closed tabs from the order and titles of every project', () => {
+  const next = pruneTabMaps(titles, order, { p: [1, 3], q: [1] });
+  assert.deepEqual(next.order, { p: [3, 1], q: [1] });
+  assert.deepEqual(next.titles, { p: titles.p, q: {} });
+});
+
+test('pruneTabMaps drops a removed project', () => {
+  assert.deepEqual(pruneTabMaps(titles, order, { p: [1, 2, 3] }), { titles: { p: titles.p }, order: { p: order.p } });
 });

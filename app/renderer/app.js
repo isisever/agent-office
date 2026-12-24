@@ -4,7 +4,7 @@ import { mountChat } from './chat.js';
 import { endConversationFor } from './voice-conversation.js';
 import { fallbackNote, clearsFallback } from '../src/chat-fallback.mjs';
 import { mountSidebar } from './sidebar.js';
-import { shortTitle, orderTabs, moveTab, mergeTitles } from '../src/tab-titles.mjs';
+import { shortTitle, orderTabs, moveTab, mergeTitles, forgetTab, pruneTabMaps } from '../src/tab-titles.mjs';
 import { shownOrder } from '../src/project-groups.mjs';
 import { mountHq } from './hq-board.js';
 import { paletteRows } from './templates-ui.js';
@@ -493,8 +493,8 @@ function loadMap(key) {
   try { const v = JSON.parse(localStorage.getItem(key) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
 function saveMap(key, map) { try { localStorage.setItem(key, JSON.stringify(map)); } catch {} }
-const tabTitles = loadMap(TAB_TITLES_KEY);   // { [projectId]: { [n]: { sessionId, title } } }
-const tabOrder = loadMap(TAB_ORDER_KEY);     // { [projectId]: [n] }
+let tabTitles = loadMap(TAB_TITLES_KEY);   // { [projectId]: { [n]: { sessionId, title } } }
+let tabOrder = loadMap(TAB_ORDER_KEY);       // { [projectId]: [n] }
 let tabDrag = 0;                             // the dragged tab's number; the strip is not rebuilt under a drag
 let titlesAsked = '';
 const allNs = (p) => [MAIN_TAB, ...tabsOf(p).map((x) => x.n)];
@@ -513,9 +513,9 @@ async function refreshTabTitles() {
   render();
 }
 setInterval(refreshTabTitles, 2500);
-function forgetTab(projectId, n) {
-  delete tabTitles[projectId]?.[n];
-  if (n !== MAIN_TAB && tabOrder[projectId]) tabOrder[projectId] = tabOrder[projectId].filter((x) => x !== n);
+/** Replaces both maps and saves them. */
+function keepTabMaps(next) {
+  ({ titles: tabTitles, order: tabOrder } = next);
   saveMap(TAB_TITLES_KEY, tabTitles);
   saveMap(TAB_ORDER_KEY, tabOrder);
 }
@@ -672,7 +672,8 @@ async function startStudioSession(projectId, plan, text, images) {
 async function closeTab(projectId, n) {
   const closingId = tabPtyId(projectId, n);
   closingTabs.add(closingId);
-  const wasShown = activeTab.get(projectId) === n;
+  const before = projects.find((x) => x.id === projectId);
+  const wasShown = Boolean(before) && tabOf(before) === n;
   try {
     const r = await api.tabs?.close(projectId, n);
     // git did not remove the worktree: claude restarted in the same tab from its last session
@@ -680,8 +681,9 @@ async function closeTab(projectId, n) {
     applyProjects(await api.projects.list());
     // v3.217 tab 1 closed beside other tabs: show the first of those
     const p = projects.find((x) => x.id === projectId);
-    if (r?.closed || r?.restarted) forgetTab(projectId, n);
-    if (r?.closed && n === MAIN_TAB && wasShown && mainHidden(p)) selectTab(projectId, tabsOf(p)[0].n);
+    keepTabMaps(forgetTab(tabTitles, tabOrder, projectId, n, r));
+    if (r?.closed && n === MAIN_TAB && wasShown && mainHidden(p)) selectTab(projectId, shownNs(p, -1)[0]);
+    else render();
   } catch (e) { console.error(e); }
   finally { closingTabs.delete(closingId); }
   focusActive();
@@ -764,6 +766,8 @@ function applyProjects(s) {
   activeId = s.activeId ?? null;
   status = s.status || [];
   claudeModels = s.claudeModels || {};
+  // tabs also close from the phone, a session list or a sweep, and projects get removed
+  if (Array.isArray(s.projects)) keepTabMaps(pruneTabMaps(tabTitles, tabOrder, Object.fromEntries(projects.map((p) => [p.id, allNs(p)]))));
   render();
   syncTermStops();
 }

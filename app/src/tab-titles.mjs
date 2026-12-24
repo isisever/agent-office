@@ -40,8 +40,8 @@ export function moveTab(order, from, to, after) {
 
 /**
  * One project's remembered titles { [n]: { sessionId, title } } updated with what the running tabs report now.
- * A tab that reports nothing (stopped, asleep, app just started) keeps its title; a tab in another conversation without
- * a title yet loses the old one; tabs that no longer exist are dropped.
+ * A tab that reports nothing (stopped, asleep, app just started) keeps its title; a running tab without a title keeps it
+ * only when it reports the same conversation (a reused tab number must not inherit it); gone tabs are dropped.
  */
 export function mergeTitles(cached, ns, live) {
   const out = {};
@@ -49,7 +49,33 @@ export function mergeTitles(cached, ns, live) {
     const now = live?.[n];
     const was = cached?.[n];
     if (now?.title) out[n] = { sessionId: now.sessionId || '', title: now.title };
-    else if (was && (!now?.sessionId || now.sessionId === was.sessionId)) out[n] = was;
+    else if (was && (!now || now.sessionId === was.sessionId)) out[n] = was;
   }
   return out;
+}
+
+/**
+ * The remembered titles and orders (both keyed by project id) after tabs:close answered `result` for tab n. Only a
+ * closed tab is forgotten: a restarted one (its worktree could not be removed) keeps its title and position. Tab 1
+ * keeps its position, since it comes back under the same number.
+ */
+export function forgetTab(titles, order, projectId, n, result) {
+  if (!result?.closed) return { titles, order };
+  const own = { ...titles[projectId] };
+  delete own[n];
+  return {
+    titles: { ...titles, [projectId]: own },
+    order: n === 1 || !order[projectId] ? order : { ...order, [projectId]: order[projectId].filter((x) => x !== n) },
+  };
+}
+
+/** Both maps cut down to the projects and tab numbers that exist: tabNs = { [projectId]: [n] }. */
+export function pruneTabMaps(titles, order, tabNs) {
+  const keptTitles = {};
+  const keptOrder = {};
+  for (const [id, ns] of Object.entries(tabNs)) {
+    if (titles[id]) keptTitles[id] = Object.fromEntries(Object.entries(titles[id]).filter(([n]) => ns.includes(Number(n))));
+    if (order[id]) keptOrder[id] = order[id].filter((n) => ns.includes(n));
+  }
+  return { titles: keptTitles, order: keptOrder };
 }
