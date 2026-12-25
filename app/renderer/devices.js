@@ -19,8 +19,27 @@ function h(tag, attrs = {}, ...children) {
 }
 /** @param {Event} e */
 const val = (e) => /** @type {HTMLInputElement} */ (e.target).value;
-/** Incoming handoff ids whose "Include MCP servers" box was unchecked. */
-const hoNoMcp = new Set();
+/** Incoming handoff id → the MCP server names unchecked on its card. */
+const hoNoMcp = new Map();
+
+/** The sender's confirm dialog with one checkbox per MCP server; answers with the checked names, or null. */
+function askMcpPick(api, ask) {
+  const boxes = ask.servers.map((/** @type {any} */ s) => h('input', { type: 'checkbox', class: 'sb-check', checked: s.checked, value: s.name }));
+  const dlg = /** @type {HTMLDialogElement} */ (/** @type {unknown} */ (h('dialog', { class: 'sb-mcp-pick' },
+    h('div', {}, ask.message),
+    h('div', { class: 'sb-note' }, ask.detail),
+    h('div', { class: 'sb-note' }, ask.title),
+    ...boxes.map((b) => h('label', { class: 'sb-note' }, b, ` ${b.value}`)),
+    h('div', { class: 'sb-row' },
+      h('button', { class: 'sb-ho-btn', onclick: () => dlg.close('go') }, ask.go),
+      h('button', { class: 'sb-ho-btn', onclick: () => dlg.close('') }, ask.cancel)))));
+  dlg.addEventListener('close', () => {
+    api.link.mcpPicked(ask.id, dlg.returnValue === 'go' ? boxes.filter((b) => b.checked).map((b) => b.value) : null);
+    dlg.remove();
+  });
+  document.body.append(dlg);
+  dlg.showModal();
+}
 /** Incoming handoff ids already answered from this window (a second click must not open a second folder picker). */
 const hoClicked = new Set();
 
@@ -64,6 +83,7 @@ function popup(/** @type {string} */ title, /** @type {HTMLElement[]} */ body) {
  * @param {{ onMachines?: () => void }} [o] onMachines: the Machines button (v3.32)
  */
 export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
+  api.link.onMcpPick?.((/** @type {any} */ ask) => askMcpPick(api, ask));
   const watchers = new Set(); // v3.32 the Machines panel redraws on every view
   /** @type {any} */
   let view = { name: '', devices: [], remotes: [], outgoing: [], pairing: null, error: null };
@@ -154,15 +174,18 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
       if (hoClicked.has(id)) return;
       hoClicked.add(id);
       for (const b of document.querySelectorAll(`#sb-ho-${id} button`)) /** @type {HTMLButtonElement} */ (b).disabled = true;
-      apply(api.link.handoffAnswer(id, yes, !hoNoMcp.has(id)));
+      const names = view.handoffs.in.find((/** @type {any} */ x) => x.id === id)?.mcp?.names || [];
+      apply(api.link.handoffAnswer(id, yes, names.filter((/** @type {string} */ n) => !hoNoMcp.get(id)?.has(n))));
     };
     const incoming = ho.in.map((/** @type {any} */ x) => h('div', { class: 'sb-handoff', id: `sb-ho-${x.id}` },
       h('div', { class: 'sb-note' }, t('devices.handoff.offer', { device: x.deviceName, project: x.name })),
       x.stage === 'asking' ? h('div', { class: 'sb-note sb-ho-target', title: x.target || x.dir }, x.target ? t('devices.handoff.target', { dir: x.target }) : t('devices.handoff.targetAsk')) : null,
       x.stage === 'asking' && x.mcp?.names.length
-        ? h('label', { class: 'sb-note' },
-          h('input', { type: 'checkbox', class: 'sb-check', checked: !hoNoMcp.has(x.id), onchange: (e) => { if (e.target.checked) hoNoMcp.delete(x.id); else hoNoMcp.add(x.id); } }),
-          ` ${t('devices.handoff.includeMcp')}: ${x.mcp.names.join(', ')}`)
+        ? h('div', {}, h('div', { class: 'sb-note' }, t('devices.handoff.includeMcp')), ...x.mcp.names.map((/** @type {string} */ name) => h('label', { class: 'sb-note' },
+          h('input', {
+            type: 'checkbox', class: 'sb-check', checked: !hoNoMcp.get(x.id)?.has(name),
+            onchange: (e) => { const off = hoNoMcp.get(x.id) || new Set(); if (e.target.checked) off.delete(name); else off.add(name); hoNoMcp.set(x.id, off); },
+          }), ` ${name}`)))
         : null,
       x.stage === 'asking' && x.mcp?.skipped.length ? h('div', { class: 'sb-note' }, t('devices.handoff.mcpSkipped', { names: x.mcp.skipped.join(', ') })) : null,
       x.stage === 'asking'

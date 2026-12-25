@@ -1759,8 +1759,8 @@
     "handoffQueued": "{project}, oturum bitince {device} cihazına devredilecek. Cihazlar panelinden iptal edebilirsiniz.",
     "handoffStillQueued": "Oturum bitince devredilmeyi bekleyenler: {projects}. Cihazlar panelinden iptal edebilirsiniz.",
     "handoffQueueDropped": "{device} için sıradaki devir düşürüldü: proje artık burada değil.",
-    "handoffMcpList": "MCP sunucuları: {names}",
     "handoffMcpFailed": "{project} geldi ama MCP sunucuları yazılamadı.",
+    "handoffMcpNeedsUpdate": "MCP sunucularını alabilmesi için diğer cihazın güncellenmesi gerekiyor.",
     "handoffMcpOldPeer": "MCP sunucuları gönderilmedi: diğer cihazın bunları alabilmesi için güncellenmesi gerekiyor."
   },
   "auth": {

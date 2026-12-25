@@ -4453,25 +4453,18 @@ function handoffDeps() {
     mcp(projectId) {
       const p = P.findProject(state, projectId);
       if (!p) return null;
-      const account = A.accountOf(state, p);
-      const office = MS.sessionServers(P.engineOf(p), appServers(), p.id, (sid) => tokens().load(sid));
-      const found = HMCP.collect({ account, home, cwd: p.dir, office });
-      // Only the project's own servers travel without asking. Agent Office's servers must not land as plain headers on
-      // the other machine, and user-scope or shared ones were not chosen for this project: both are listed by name.
-      const { file, keys } = MF.target({ where: 'local', account, home, cwd: p.dir });
-      const local = keys.reduce((o, k) => o?.[k], readJson(file)) || {};
-      const servers = {};
-      const skipped = [...found.skipped];
-      for (const [name, c] of Object.entries(found.servers)) {
-        if (Object.hasOwn(local, name) && !Object.hasOwn(office || {}, name)) servers[name] = c;
-        else skipped.push(name);
-      }
-      return { servers, skipped };
+      // Agent Office's own servers reach only Claude Code sessions (MS.sessionServers); for others no token is read.
+      const own = P.engineOf(p) === 'claude' ? appServers() : [];
+      return HMCP.collect({ account: A.accountOf(state, p), home: app.getPath('home'), cwd: p.dir, appServers: own, projectId: p.id, tokenOf: (sid) => tokens().load(sid) });
     },
     writeMcp(dir, accountId, servers) {
       const account = (accountId && state.accounts.find((a) => a.id === accountId)) || accountFor(dir) || A.accountOf(state, {});
-      const { file, keys } = MF.target({ where: 'local', account, home, cwd: dir });
+      const { file, keys } = MF.target({ where: 'local', account, home: app.getPath('home'), cwd: dir });
       HMCP.merge({ file, keys, servers, ledgerFile: path.join(app.getPath('userData'), 'link', 'handoff-mcp.json') });
+    },
+    addOffice(dir, list) {
+      const p = state.projects.find((x) => MS.dirKey(x.dir) === MS.dirKey(dir));
+      if (p) HMCP.registerOffice({ list, projectId: p.id, add: addAppServer });
     },
     queued: () => (handoffQueue?.list() || []).map((q) => ({ ...q, project: P.findProject(state, q.projectId)?.name || '?' })),
     unqueue: (projectId) => handoffQueue?.cancel(projectId),
@@ -4538,18 +4531,34 @@ function startHandoffQueue() {
   linkHost?.refresh();
 }
 /** Runs a confirmed handoff; a busy project is queued until its session ends. */
-async function runHandoff({ projectId, deviceId, deviceName, includeMcp }) {
+async function runHandoff({ projectId, deviceId, deviceName, mcpPick }) {
   const p = P.findProject(state, projectId);
   if (!p || !linkHost) return;
-  const r = await linkHost.handOff(deviceId, projectId, { includeMcp });
+  const r = await linkHost.handOff(deviceId, projectId, { mcpPick });
   if (r.ok) return;
   if (r.reason === 'busy' && !handoffLocks.has(projectId)) {
-    handoffQueue?.add({ projectId, deviceId, deviceName, includeMcp });
+    handoffQueue?.add({ projectId, deviceId, deviceName, mcpPick });
     dialog.showMessageBox(win, { type: 'info', message: T('main.handoffQueued', { project: p.name, device: deviceName }) });
     return;
   }
   if (r.unknown) { dialog.showMessageBox(win, { type: 'info', message: T('main.handoffUnknownNow', { project: p.name, device: deviceName }) }); return; }   // neutral: the receiver may have applied it
   if (r.reason !== 'cancelled-by-user' && r.reason !== 'already-running') dialog.showMessageBox(win, { type: 'warning', message: T('main.handoffFailed', { project: p.name, device: deviceName }), detail: T(`main.handoffReason.${r.reason}`) });
+}
+/** The confirm dialog with one checkbox per MCP server (renderer/devices.js). → the checked names, or null if cancelled. */
+let mcpPicker = null;
+ipcMain.handle('link:mcpPicked', (_e, id, names) => mcpPicker?.(String(id), Array.isArray(names) ? names.map(String) : null));
+function askMcpPick(ask) {
+  const id = crypto.randomUUID();
+  const sender = win.webContents;
+  return new Promise((resolve) => {
+    const done = (names) => { mcpPicker = null; sender.removeListener('destroyed', gone); sender.removeListener('did-start-loading', gone); resolve(names); };
+    const gone = () => done(null);
+    mcpPicker?.('', null);
+    mcpPicker = (got, names) => { if (got === id || got === '') done(got ? names : null); };
+    sender.once('destroyed', gone);
+    sender.once('did-start-loading', gone);
+    sender.send('link:mcpPick', { id, ...ask });
+  });
 }
 const handoffPending = new Set();   // project ids while a confirm dialog is open: one project, one dialog, whatever the device
 ipcMain.handle('sync:jobs', () => syncJobs.list());
@@ -4565,14 +4574,22 @@ async function handOffProject(projectId, device) {
     return;
   }
   handoffPending.add(projectId);
-  const mcp = handoffDeps().mcp(projectId);
-  const found = { names: Object.keys(mcp?.servers || {}).join(', '), skipped: (mcp?.skipped || []).join(', ') };
-  /** @type {any} */ let ok;
-  try { ok = await dialog.showMessageBox(win, { type: 'question', buttons: [T('main.handoffGo'), T('main.cancel')], defaultId: 0, cancelId: 1, message: T('main.handoffConfirm', { project: p.name, device: device.name }), detail: [T('main.handoffDetail'), found.names && T('main.handoffMcpList', { names: found.names }), found.skipped && T('devices.handoff.mcpSkipped', { names: found.skipped })].filter(Boolean).join('\n\n'), ...(found.names ? { checkboxLabel: T('devices.handoff.includeMcp'), checkboxChecked: true } : {}) }); }
-  finally { handoffPending.delete(projectId); }
-  if (ok.response !== 0) return;
+  const mcp = handoffDeps().mcp(projectId) || { items: [], skipped: [] };
+  const mode = HMCP.confirmMode(mcp.items, Boolean(linkHost?.peerHas(device.id, 'ho-mcp')));
+  const message = T('main.handoffConfirm', { project: p.name, device: device.name });
+  const detail = [T('main.handoffDetail'), mode === 'old' && T('main.handoffMcpNeedsUpdate'), mode !== 'old' && mcp.skipped.length && T('devices.handoff.mcpSkipped', { names: mcp.skipped.join(', ') })].filter(Boolean).join('\n\n');
+  /** @type {string[] | null | undefined} */ let mcpPick;
+  try {
+    if (mode === 'pick') {
+      mcpPick = await askMcpPick({ message, detail, title: T('devices.handoff.includeMcp'), go: T('main.handoffGo'), cancel: T('main.cancel'), servers: mcp.items.map((i) => ({ name: i.name, checked: i.checked })) });
+    } else {
+      const ok = await dialog.showMessageBox(win, { type: 'question', buttons: [T('main.handoffGo'), T('main.cancel')], defaultId: 0, cancelId: 1, message, detail });
+      mcpPick = ok.response === 0 ? [] : null;
+    }
+  } finally { handoffPending.delete(projectId); }
+  if (!mcpPick) return;
   handoffQueue?.cancel(projectId);   // a new order replaces a queued one
-  await runHandoff({ projectId, deviceId: device.id, deviceName: device.name, includeMcp: ok.checkboxChecked !== false });
+  await runHandoff({ projectId, deviceId: device.id, deviceName: device.name, mcpPick });
 }
 // close the link before exiting so paired devices see this one go offline at once, not after the heartbeat (≤ 1 s),
 // and wait a moment for the killed ptys' onExit callbacks (exit TSFNs can still deliver while the environment dies)
@@ -5304,17 +5321,18 @@ function mcpForm(f) {
     ? { name: String(f?.name || ''), type, command: String(f?.command || '').trim(), args: f?.args, env: f?.env, scope: f?.scope } // v3.59 stdio/CLI server (no token)
     : { name: String(f?.name || ''), url: String(f?.url || '').trim(), type, scope: f?.scope };
 }
-ipcMain.handle('mcp:add', (_e, f) => {
-  const form = mcpForm(f);
+/** Adds one app MCP server: validated, its token sealed, then saved. Used by the MCP panel and by a received handoff. */
+function addAppServer(form, token) {
   if (!stateWritable) return { ok: false, error: 'state' }; // it could not be saved: the next start would sweep its token
   const bad = MS.validate(form, state.projects.map((p) => p.id));
   if (bad) return { ok: false, error: bad };
   const r = MS.addServer(appServers(), form, `m-${crypto.randomUUID()}`);
   if (!r.servers) return { ok: false, error: r.error };
-  if (!tokens().save(r.server.id, form.type === 'stdio' ? '' : MS.cleanToken(f?.token))) return { ok: false, error: 'token' }; // nothing added (stdio carries no token)
+  if (!tokens().save(r.server.id, form.type === 'stdio' ? '' : MS.cleanToken(token))) return { ok: false, error: 'token' }; // nothing added (stdio carries no token)
   commit({ ...state, mcpServers: r.servers });
   return { ok: true, restarted: restartFor(r.server.scope) };
-});
+}
+ipcMain.handle('mcp:add', (_e, f) => addAppServer(mcpForm(f), f?.token));
 // v3.69 edit an app-added server: mcp:get fills the form (MS.editable: never the token, only hasToken; never an
 // address carrying a key), mcp:update saves it under the same id. Token: a new one replaces the stored one, clearToken
 // removes it, blank keeps it; a server that became stdio loses it. Saved before state, so a failed save changes nothing.

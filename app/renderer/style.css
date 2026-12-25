@@ -2161,3 +2161,8 @@ body.studio.studio-board .hq-orders { display: none; }
 .sb-ho-btn { border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: inherit; padding: 3px 10px; cursor: pointer; }
 .sb-ho-btn:hover:not(:disabled) { background: rgba(127, 127, 127, .18); }
 .sb-ho-btn:disabled { opacity: .4; cursor: default; }
+
+/* handoff confirm dialog: one checkbox per MCP server */
+.sb-mcp-pick { max-width: 420px; padding: 16px; border-radius: 8px; border: 1px solid var(--border, #444); background: var(--panel, #1e1e1e); color: inherit; white-space: pre-line; }
+.sb-mcp-pick label { display: block; white-space: normal; }
+.sb-mcp-pick .sb-row { white-space: normal; }

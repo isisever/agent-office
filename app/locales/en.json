@@ -1778,8 +1778,8 @@
     "handoffQueued": "{project} will be handed off to {device} when the session ends. You can cancel it in the Devices panel.",
     "handoffStillQueued": "Still waiting to hand off when the session ends: {projects}. You can cancel it in the Devices panel.",
     "handoffQueueDropped": "A queued handoff to {device} was dropped: the project is no longer here.",
-    "handoffMcpList": "MCP servers: {names}",
     "handoffMcpFailed": "{project} arrived, but its MCP servers could not be written.",
+    "handoffMcpNeedsUpdate": "The other device needs an update to receive MCP servers.",
     "handoffMcpOldPeer": "MCP servers were not sent: the other device needs an update to receive them."
   },
   "auth": {

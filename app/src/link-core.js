@@ -489,7 +489,7 @@ function validateMessage(m) {
       return { t: 'sess-items', id: m.id, seq: m.seq, items: m.items.map(cleanSessItem).filter(Boolean), ...(m.reset === true ? { reset: true } : {}) };
     }
     case 'ho-mcp':   // the portable MCP servers (secrets): only after the receiver answered mcp:true
-      return isId(m.id) ? { t: 'ho-mcp', id: m.id, servers: HM.split(m.servers).servers } : null;
+      return isId(m.id) ? { t: 'ho-mcp', id: m.id, servers: HM.split(m.servers).servers, office: HM.cleanOffice(m.office) } : null;
     case 'ho-offer': {
       const g = m.git;
       const sum = (x) => x && isInt(x.size) && isHex(x.sha, 32) ? { size: x.size, sha: x.sha } : null;
@@ -510,7 +510,7 @@ function validateMessage(m) {
     case 'ho-ack':   // the receiver registered the offer (cap 'ho-ack')
       return isId(m.id) ? { t: 'ho-ack', id: m.id } : null;
     case 'ho-answer':
-      return isId(m.id) && typeof m.ok === 'boolean' && (m.reason == null || HANDOFF_REASONS.includes(m.reason)) ? { t: 'ho-answer', id: m.id, ok: m.ok, ...(m.reason ? { reason: m.reason } : {}), ...(m.mcp === true ? { mcp: true } : {}) } : null;
+      return isId(m.id) && typeof m.ok === 'boolean' && (m.reason == null || HANDOFF_REASONS.includes(m.reason)) ? { t: 'ho-answer', id: m.id, ok: m.ok, ...(m.reason ? { reason: m.reason } : {}), ...(m.mcp === true ? { mcp: true, ...(Array.isArray(m.pick) ? { pick: mcpNames(m.pick) } : {}) } : {}) } : null;
     case 'ho-chunk':
       return isId(m.id) && (m.part === 'pack' || m.part === 'bundle') && isInt(m.seq, 1e6) && isStr(m.data, Math.ceil(CHUNK / 3) * 4) && /^[A-Za-z0-9+/]*={0,2}$/.test(m.data)
         ? { t: 'ho-chunk', id: m.id, part: m.part, seq: m.seq, data: m.data } : null;
