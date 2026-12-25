@@ -225,7 +225,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   ctxRing.hidden = true;
   // v3.120 the project's Auto-approve is on while this session runs another mode: the manager still answers
   const modeNote = h('span', { class: 'chat-pick-note' });
-  const pendingFull = createPendingFull(() => setting('mode', 'bypassPermissions'));
+  const pendingFull = createPendingFull(() => setting('mode', 'bypassPermissions', true));
   const pendingNote = h('span', { class: 'chat-pick-note', role: 'status', hidden: true }, h('span', {}, t('chat.pick.fullAccessPending')), ' ',
     h('button', { type: 'button', class: 'chat-pick-cancel', onclick: () => { pendingFull.cancel(); drawPicks(true); } }, t('chat.pick.fullAccessCancel')));
   modeNote.hidden = true;
@@ -907,7 +907,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     const was = Boolean(gui);
     const wasBusy = Boolean(gui?.live.busy);
     gui = g ? { ...g, asks: (g.asks || []).filter((a) => !answered.has(a.id)) } : null;
-    if (wasBusy && !gui?.live.busy) { turnEndedAt = Date.now(); sweepPending(); pendingFull.turnEnded(); }
+    if (wasBusy && !gui?.live.busy) { turnEndedAt = Date.now(); sweepPending(); }
+    if (was && !gui) pendingFull.cancel();   // the session ended: nothing left to apply the pick to
+    else if (gui && !gui.live.busy) pendingFull.retry().catch((e) => console.error(e));
     drawPicks();
     if (gui && !was) { menu = null; menuShown = ''; texts(); }
     if (!gui) { if (was) { dropStream(); askShown = ''; card.hidden = true; syncJump(); card.replaceChildren(); stop.hidden = true; endBox.hidden = true; contBox.hidden = true; texts(); } return; }
@@ -1265,11 +1267,13 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     if (st.managerNote) { modeNote.textContent = t('chat.pick.managerNote'); modeNote.title = t('chat.pick.managerNoteTitle'); }
     else if (off) { modeNote.textContent = t('chat.pick.managerOffNote'); modeNote.title = t('chat.pick.managerOffNoteTitle'); }
   }
-  async function setting(/** @type {'model' | 'mode'} */ key, /** @type {string} */ value) {
-    if (key === 'mode') pendingFull.cancel();
+  async function setting(/** @type {'model' | 'mode'} */ key, /** @type {string} */ value, retry = false) {
+    if (key === 'mode' && !retry) pendingFull.cancel();
     let r = 'error';
     try { r = api.chat.setting ? await api.chat.setting(ptyId, key, value) : 'not-running'; } catch (e) { console.error(e); }
     if (r === 'ok') { picks = { ...picks, [key]: value }; if (gui) gui.settings = { model: '', mode: '', ...(gui.settings || {}), [key]: value }; note(''); if (key === 'mode') maybeFullAccessBanner(value); }
+    // a retry of the pending pick stays silent while still refused, or once it was cancelled meanwhile
+    else if (retry && (r === 'busy' || !pendingFull.pending)) return r;
     else {
       // claude's own error text when it refused; the pickers go back to what runs (drawPicks reads the unchanged state)
       const busyFull = r === 'busy' && key === 'mode' && value === 'bypassPermissions';
@@ -1277,7 +1281,9 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       if (busyFull) pendingFull.set();
       note(busyFull ? '' : `${t(`chat.pick.failed.${['busy', 'not-running'].includes(r) ? r : 'other'}`)}${detail}`);
     }
+    if (retry) pendingNote.hidden = true;
     drawPicks(true);
+    return r;
   }
 
   function replyTo(text) {

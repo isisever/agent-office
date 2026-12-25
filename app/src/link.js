@@ -485,7 +485,14 @@ class Link extends EventEmitter {
       this.receiveOffer(conn, d, m);
     } else if (m.t === 'ho-mcp') {
       const hin = this.handoffsIn.get(m.id);
-      if (hin && hin.pub === d.pub && hin.wantMcp && hin.stage === 'receiving') hin.mcp = { servers: m.servers, office: m.office };
+      if (hin && hin.pub === d.pub && hin.wantMcp && hin.stage === 'receiving') {
+        // only names that were offered and that this side left checked
+        const allow = new Set((hin.offer.mcp?.names || []).filter((n) => !hin.mcpAllow || hin.mcpAllow.includes(n)));
+        hin.mcp = {
+          servers: Object.fromEntries(Object.entries(m.servers || {}).filter(([n]) => allow.has(n))),
+          office: (Array.isArray(m.office) ? m.office : []).filter((s) => allow.has(s?.name)),
+        };
+      }
     } else if (m.t === 'ho-ack') {
       const h = this.handoffsOut.get(m.id);
       if (h && h.pub === d.pub) clearTimeout(h.ackTimer);
@@ -708,6 +715,7 @@ class Link extends EventEmitter {
       h.timer.unref?.();
       // mcp: the names to accept, or undefined for all offered
       const pick = Array.isArray(mcp) ? mcp : undefined;
+      h.mcpAllow = pick;
       h.wantMcp = Boolean(h.offer.mcp?.names.length) && pick?.length !== 0;
       this.write(h.conn, { t: 'ho-answer', id, ok: true, ...(h.wantMcp ? { mcp: true, ...(pick ? { pick } : {}) } : {}) });
     }

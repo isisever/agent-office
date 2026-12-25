@@ -6,24 +6,41 @@ import fs from 'node:fs';
 const source = fs.readFileSync(new URL('../renderer/pending-full.js', import.meta.url), 'utf8');
 const { createPendingFull } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 
-test('a pending Full access pick is applied once when the turn ends', async () => {
-  let applied = 0;
-  const p = createPendingFull(() => { applied += 1; });
-  assert.strictEqual(await p.turnEnded(), false);
+test('a pending pick is retried until the session takes it, then applied exactly once', async () => {
+  const answers = ['busy', 'busy', 'ok'];
+  let calls = 0;
+  const p = createPendingFull(() => { calls += 1; return answers.shift(); });
+  assert.strictEqual(await p.retry(), false);
   p.set();
+  assert.strictEqual(await p.retry(), false);
   assert.ok(p.pending);
-  await p.turnEnded();
-  await p.turnEnded();
-  assert.strictEqual(applied, 1);
-  p.set();
-  p.cancel();
-  await p.turnEnded();
-  assert.strictEqual(applied, 1);
+  await p.retry();
+  assert.strictEqual(await p.retry(), true);
+  await p.retry();
+  assert.strictEqual(calls, 3);
+  assert.ok(!p.pending);
 });
 
-test('the chat keeps the pick while busy, clears it on another mode, and applies it at turn end', () => {
+test('one request is in flight at a time, and a cancel during it is kept', async () => {
+  let calls = 0;
+  let answer;
+  const p = createPendingFull(() => { calls += 1; return new Promise((r) => { answer = r; }); });
+  p.set();
+  const first = p.retry();
+  assert.strictEqual(await p.retry(), false);
+  assert.strictEqual(calls, 1);
+  p.cancel();
+  answer('busy');
+  await first;
+  assert.ok(!p.pending);
+  await p.retry();
+  assert.strictEqual(calls, 1);
+});
+
+test('the chat retries on idle updates, and drops the pick on another mode or when the session ends', () => {
   const src = fs.readFileSync(new URL('../renderer/chat.js', import.meta.url), 'utf8');
-  assert.ok(src.includes("if (key === 'mode') pendingFull.cancel();"));
+  assert.ok(src.includes("if (key === 'mode' && !retry) pendingFull.cancel();"));
   assert.ok(src.includes('if (busyFull) pendingFull.set();'));
-  assert.ok(src.includes('pendingFull.turnEnded()'));
+  assert.ok(src.includes('else if (gui && !gui.live.busy) pendingFull.retry()'));
+  assert.ok(src.includes('if (was && !gui) pendingFull.cancel();'));
 });

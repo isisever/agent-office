@@ -67,8 +67,8 @@ const aliased = (read, dir, platform) => (file) => {
 
 /**
  * The servers a project can take along, one item each: Agent Office's own (with their token) and the account's local,
- * user and shared ones. `checked` is the default choice: the project's local servers and the office servers assigned to
- * it. The repo's .mcp.json is left out: it travels with git and shadows the others.
+ * user and shared ones. `checked` is the default choice: the project's local servers and the office servers that apply to
+ * it (assigned to it or to all projects); user and shared ones are unchecked. The repo's .mcp.json is left out: it travels with git and shadows the others.
  * @param {{ account: any, home: string, cwd: string, appServers?: any[], projectId?: string, tokenOf?: (id: string) => string, read?: (f: string) => any, platform?: NodeJS.Platform }} o
  * @returns {{ items: any[], skipped: string[] }}
  */
@@ -89,7 +89,7 @@ function collect({ account, home, cwd, appServers = [], projectId = '', tokenOf 
     if (office[s.name]) continue;
     const token = s.type === 'stdio' ? '' : tokenOf(s.id) || '';
     office[s.name] = MS.serverConfig(s, token);
-    add(s.name, office[s.name], { source: 'office', checked: s.scope !== 'all', token });
+    add(s.name, office[s.name], { source: 'office', checked: true, token });
   }
   const plan = SC.mcpPlan({ account, home, cwd, office, read: rd });
   for (const n of Object.keys(plan.own.project)) seen.add(n);

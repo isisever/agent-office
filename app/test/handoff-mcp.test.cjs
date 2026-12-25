@@ -29,10 +29,10 @@ const collected = () => {
   return M.collect({ account: null, home, cwd, appServers, projectId: 'p1', tokenOf: (id) => `fake-${id}`, read: (f) => files[f] || null });
 };
 
-test('default choice: project-local and assigned office servers; user-scope and all-project ones are unchecked', () => {
+test('default choice: project-local and applying office servers; user-scope ones are unchecked', () => {
   const { items } = collected();
   assert.deepStrictEqual(names(items), ['erp', 'every', 'office', 'user']);
-  assert.deepStrictEqual(names(M.pick(items)), ['erp', 'office']);
+  assert.deepStrictEqual(names(M.pick(items)), ['erp', 'every', 'office']);
   assert.deepStrictEqual(names(M.pick(items, ['user'])), ['user']);
 });
 
@@ -49,9 +49,9 @@ test('an office server round-trips into the receiving store and no config file',
   const msg = C.validateMessage({ t: 'ho-mcp', id: 'a'.repeat(16), ...JSON.parse(JSON.stringify(sent)) });
   const store = new Map(), forms = [];
   const r = M.registerOffice({ list: msg.office, projectId: 'q1', add: (form, token) => { forms.push(form); store.set(form.name, token); return { ok: true }; } });
-  assert.deepStrictEqual(r, { added: ['office'], kept: [] });
+  assert.deepStrictEqual(r, { added: ['office', 'every'], kept: [] });
   assert.strictEqual(store.get('office'), 'fake-m-1');
-  assert.deepStrictEqual(forms, [{ name: 'office', type: 'http', url: 'https://o.example.com/mcp', scope: 'q1' }]);
+  assert.deepStrictEqual(forms, [{ name: 'office', type: 'http', url: 'https://o.example.com/mcp', scope: 'q1' }, { name: 'every', type: 'http', url: 'https://a.example.com/mcp', scope: 'q1' }]);
   const dir = tmp(), file = path.join(dir, 'c.json');
   M.merge({ file, keys: ['projects', '/q', 'mcpServers'], servers: msg.servers, ledgerFile: path.join(dir, 'l.json') });
   assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /fake-m-1/);
@@ -128,4 +128,17 @@ test('servers that do not fit in one link message are left out by name', () => {
   assert.ok(r.tooLarge.length > 0);
   assert.strictEqual(r.items.length + r.tooLarge.length, 12);
   assert.ok(Buffer.byteLength(JSON.stringify({ t: 'ho-mcp', id: 'x'.repeat(64), ...M.payload(r.items) })) < 64 * 1024);
+});
+
+test('the receiver drops servers that were not offered or not left checked', () => {
+  const { Link } = require('../src/link.js');
+  const C = require('../src/link-core.js');
+  const hin = { pub: 'peer', stage: 'receiving', wantMcp: true, mcpAllow: ['a', 'off', 'extra'], offer: { mcp: { names: ['a', 'b', 'off'] } } };
+  const link = Object.assign(Object.create(Link.prototype), { devices: [], secrets: {}, handoffsIn: new Map([['h1', hin]]) });
+  const { trusted, validateMessage } = C;
+  Object.assign(C, { trusted: () => ({ pub: 'peer' }), validateMessage: (m) => m });
+  try {
+    link.handle(null, { pub: 'peer' }, { t: 'ho-mcp', id: 'h1', servers: { a: {}, b: {}, extra: {} }, office: [{ name: 'off' }, { name: 'b' }, { name: 'extra' }, null] });
+  } finally { Object.assign(C, { trusted, validateMessage }); }
+  assert.deepStrictEqual(hin.mcp, { servers: { a: {} }, office: [{ name: 'off' }] });
 });
