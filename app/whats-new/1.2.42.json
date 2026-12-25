@@ -1,0 +1,17 @@
+{
+  "version": "1.2.42",
+  "items": [
+    {
+      "id": "handoff-mcp",
+      "experience": "both",
+      "title": {
+        "en": "Hand off MCP servers with a project",
+        "tr": "Devirde MCP sunucuları da aktarılıyor"
+      },
+      "body": {
+        "en": "Handing off a project can now carry its MCP servers too; the Agent Office servers used in this project are selected by default, and keys are stored in the other device's encrypted vault. Full access picked while a turn is running turns on by itself when the turn ends.",
+        "tr": "Proje devrederken MCP sunucuları da aktarılabiliyor; bu projede kullanılan Agent Office sunucuları varsayılan seçili gelir, anahtarlar karşı cihazın şifreli kasasına kaydedilir. Tam yetki tur sürerken seçilirse tur bitince kendiliğinden açılır."
+      }
+    }
+  ]
+}
