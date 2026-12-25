@@ -4453,8 +4453,20 @@ function handoffDeps() {
     mcp(projectId) {
       const p = P.findProject(state, projectId);
       if (!p) return null;
+      const account = A.accountOf(state, p);
       const office = MS.sessionServers(P.engineOf(p), appServers(), p.id, (sid) => tokens().load(sid));
-      return HMCP.collect({ account: A.accountOf(state, p), home, cwd: p.dir, office });
+      const found = HMCP.collect({ account, home, cwd: p.dir, office });
+      // Only the project's own servers travel without asking. Agent Office's servers must not land as plain headers on
+      // the other machine, and user-scope or shared ones were not chosen for this project: both are listed by name.
+      const { file, keys } = MF.target({ where: 'local', account, home, cwd: p.dir });
+      const local = keys.reduce((o, k) => o?.[k], readJson(file)) || {};
+      const servers = {};
+      const skipped = [...found.skipped];
+      for (const [name, c] of Object.entries(found.servers)) {
+        if (Object.hasOwn(local, name) && !Object.hasOwn(office || {}, name)) servers[name] = c;
+        else skipped.push(name);
+      }
+      return { servers, skipped };
     },
     writeMcp(dir, accountId, servers) {
       const account = (accountId && state.accounts.find((a) => a.id === accountId)) || accountFor(dir) || A.accountOf(state, {});

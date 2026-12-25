@@ -11,9 +11,9 @@ const { makeCode, pairSecrets, pairProof, proofOk, pairTopic } = W.createWire(cr
 const PROTOCOL = 2;
 // what a peer may say it understands (hello.caps); unknown names are dropped
 const HM = require('./handoff-mcp.js');
-const CAPS = ['res', 'catalog', 'manage', 'accounts', 'report', 'task-status', 'report2', 'revive', 'sess', 'ctl', 'rd', 'ho2', 'ho-ack'];   // v3.230 'ho2' (streamed, compressed, remote-delta handoff); v3.121 'ctl': a phone controller
+const CAPS = ['res', 'catalog', 'manage', 'accounts', 'report', 'task-status', 'report2', 'revive', 'sess', 'ctl', 'rd', 'ho2', 'ho-ack', 'ho-mcp'];   // v3.230 'ho2' (streamed, compressed, remote-delta handoff); v3.121 'ctl': a phone controller
 // what this build sends and understands (v3.32: res and catalog)
-const OUR_CAPS = ['res', 'catalog', 'report', 'manage', 'accounts', 'task-status', 'report2', 'revive', 'sess', 'rd', 'ho2', 'ho-ack'];   // v3.230 'ho2'; v3.212 'rd' (remote desktop control plane); v3.48 'task-status' (task-status/task-query/task-cancel, cmd.ttl), 'report2' (larger reports, prs/artifacts/transcriptRef); v3.35 adds 'report', v3.33 'manage' (proj-op), v3.34 'accounts' (login relay)
+const OUR_CAPS = ['res', 'catalog', 'report', 'manage', 'accounts', 'task-status', 'report2', 'revive', 'sess', 'rd', 'ho2', 'ho-ack', 'ho-mcp'];   // v3.230 'ho2'; v3.212 'rd' (remote desktop control plane); v3.48 'task-status' (task-status/task-query/task-cancel, cmd.ttl), 'report2' (larger reports, prs/artifacts/transcriptRef); v3.35 adds 'report', v3.33 'manage' (proj-op), v3.34 'accounts' (login relay)
 // v3.33 what a device allowed to manage may do to a project's boss tab here (proj-op), and why it may be refused
 const PROJ_OPS = ['start', 'wake', 'sleep', 'stop'];
 const PROJ_OP_REASONS = ['not-allowed', 'unknown-project', 'engine', 'busy', 'locked', 'rate-limited', 'removed', 'offline', 'no-manage', 'timeout', 'failed'];

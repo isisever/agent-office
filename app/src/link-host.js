@@ -6,6 +6,7 @@ const fs = require('fs');
 const { renameRetry } = require('./sealed.js');
 const path = require('path');
 const os = require('os');
+const HM = require('./handoff-mcp.js');
 const C = require('./link-core.js');
 const S = require('./sealed.js');
 const CHAT = require('./chat.js');
@@ -461,8 +462,10 @@ function setupLink(d) {
     /** @type {any} */ let r;
     let ticker = null;
     const found = d.handoff.mcp?.(projectId) || { servers: {}, skipped: [] };
-    const servers = includeMcp ? found.servers : {};
-    const mcp = { names: Object.keys(servers), skipped: found.skipped };
+    const peerMcp = l.peerHas(pub, 'ho-mcp');
+    const { servers, tooLarge } = HM.fit(includeMcp && peerMcp ? found.servers : {});
+    const mcp = { names: Object.keys(servers), skipped: [...found.skipped, ...tooLarge.map((n) => `${n} (too large)`)] };
+    if (includeMcp && !peerMcp && Object.keys(found.servers).length) d.notify(d.T('main.handoffMcpOldPeer'), '');
     let snap = null;
     let pushed = false;
     const tmpFiles = [];
@@ -594,7 +597,10 @@ function setupLink(d) {
       const received = link.handoffsIn.get(offer.id)?.mcp;
       if (received && Object.keys(received).length) {
         try { d.handoff.writeMcp?.(folder, target.accountId, received); }
-        catch { d.notify(d.T('main.handoffMcpFailed', { project: offer.name }), ''); }
+        catch (e) {
+          console.error('handoff mcp write failed:', e?.code || e?.name || 'unknown');   // never the message: it can quote the config
+          d.notify(d.T('main.handoffMcpFailed', { project: offer.name }), '');
+        }
       }
       d.handoff.adopt({ dir: folder, settings: pack.settings, sessionIds: pack.sessionIds, accountId: target.accountId });
       setOwner(folder, 'self', '', offer.name);

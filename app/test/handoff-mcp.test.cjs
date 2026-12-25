@@ -40,8 +40,9 @@ test('merge never clobbers a local entry, but updates one an earlier handoff wro
 
 test('the offer carries names only; secrets travel in ho-mcp alone', () => {
   const id = 'abcdefgh12345678';
-  const offer = C.validateMessage({ t: 'ho-offer', id, dir: '/p', name: 'p', engine: 'claude', git: { mode: 'bundle', wip: 'agent-office/handoff-1', base: 'a'.repeat(40), root: '/p', branch: 'main', remote: '' }, pack: { size: 1, sha: 'a'.repeat(64) }, bundle: null, mcp: { names: ['erp'], skipped: ['local'], servers: { erp: http } } });
-  if (offer) {
+  const offer = C.validateMessage({ t: 'ho-offer', id, dir: '/p', name: 'p', engine: 'claude', git: { mode: 'bundle', wip: 'agent-office/handoff-12345678', base: 'a'.repeat(40), root: 'a'.repeat(40), branch: 'main', remote: '' }, pack: { size: 1, sha: 'a'.repeat(64) }, bundle: { size: 1, sha: 'a'.repeat(64) }, mcp: { names: ['erp'], skipped: ['local'], servers: { erp: http } } });
+  assert.ok(offer);
+  {
     assert.deepStrictEqual(offer.mcp, { names: ['erp'], skipped: ['local'] });
     assert.ok(!JSON.stringify(offer).includes('fake-token'));
   }
@@ -68,4 +69,13 @@ test('a queued handoff fires when the session ends, survives a restart and can b
   assert.strictEqual(q.cancel('b'), true);
   q.tick(); q.tick();
   assert.deepStrictEqual(ran, ['a']);
+});
+
+test('servers that do not fit in one link message are left out by name', () => {
+  const big = { ...http, headers: { Authorization: 'x'.repeat(8000) } };
+  const all = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`s${i}`, big]));
+  const r = M.fit(all);
+  assert.ok(r.tooLarge.length > 0);
+  assert.strictEqual(Object.keys(r.servers).length + r.tooLarge.length, 12);
+  assert.ok(Buffer.byteLength(JSON.stringify({ t: 'ho-mcp', id: 'x'.repeat(64), servers: r.servers })) < 64 * 1024);
 });

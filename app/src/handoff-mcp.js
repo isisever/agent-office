@@ -96,4 +96,16 @@ function merge({ file, keys, servers, ledgerFile }) {
   return { added, kept };
 }
 
-module.exports = { portable, split, collect, merge };
+/** The servers that fit in one 'ho-mcp' message (link-wire.js closes the link on a longer line); the rest by name. */
+function fit(servers, max = 60000) {
+  const out = {};
+  const tooLarge = [];
+  for (const [name, c] of Object.entries(servers)) {
+    const next = { ...out, [name]: c };
+    if (Buffer.byteLength(JSON.stringify({ t: 'ho-mcp', id: 'x'.repeat(64), servers: next })) > max) tooLarge.push(name);
+    else out[name] = c;
+  }
+  return { servers: out, tooLarge };
+}
+
+module.exports = { portable, split, collect, merge, fit };
