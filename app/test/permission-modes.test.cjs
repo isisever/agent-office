@@ -28,7 +28,7 @@ test('chat:setting: the Full access branch runs before the general path, which n
   assert.ok(enters > 0 && allowed > enters && general > allowed, 'entersBypass, then settingAllowed, then the general setting');
   const branch = handler.slice(enters, allowed);
   assert.match(branch, /project\.hq \|\| P\.engineOf\(project\) !== 'claude'\) return 'locked'/, 'hq and non-Claude projects are locked');
-  assert.match(branch, /t\.live\(\)\.busy \|\| t\.asks\(\)\.length \|\| !idleSession\(String\(id\)\)\) return 'busy'/, 'mid-turn or open asks are busy');
+  assert.match(branch, /t\.live\(\)\.busy \|\| t\.asks\(\)\.length \|\| voiceTurns\.pending\(String\(id\)\) \|\| !idleSession\(String\(id\)\)\) return 'busy'/, 'mid-turn or open asks are busy');
   assert.match(branch, /delete kept\.mode/, 'a kept mode pick is dropped');
   assert.match(branch, /setSkipPermissionsOf\(project\.id, true\)/, 'Skip permissions is turned on');
   assert.ok(branch.indexOf("return 'busy'") < branch.indexOf('setSkipPermissionsOf'), 'busy is answered before anything changes');

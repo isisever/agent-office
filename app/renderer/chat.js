@@ -1273,10 +1273,10 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     try { r = api.chat.setting ? await api.chat.setting(ptyId, key, value) : 'not-running'; } catch (e) { console.error(e); }
     if (r === 'ok') { picks = { ...picks, [key]: value }; if (gui) gui.settings = { model: '', mode: '', ...(gui.settings || {}), [key]: value }; note(''); if (key === 'mode') maybeFullAccessBanner(value); }
     // a retry of the pending pick stays silent while still refused, or once it was cancelled meanwhile
-    else if (retry && (r === 'busy' || !pendingFull.pending)) return r;
+    else if (retry && (r === 'busy' || r === 'not-running' || !pendingFull.pending)) return r;
     else {
       // claude's own error text when it refused; the pickers go back to what runs (drawPicks reads the unchanged state)
-      const busyFull = r === 'busy' && key === 'mode' && value === 'bypassPermissions';
+      const busyFull = (r === 'busy' || (r === 'not-running' && Boolean(gui))) && key === 'mode' && value === 'bypassPermissions';
       const detail = typeof r === 'string' && r.startsWith('error:') ? ` (${r.slice(6)})` : '';
       if (busyFull) pendingFull.set();
       note(busyFull ? '' : `${t(`chat.pick.failed.${['busy', 'not-running'].includes(r) ? r : 'other'}`)}${detail}`);
@@ -1581,6 +1581,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       if (shown) return;
       shown = true;
       el.hidden = false;
+      pendingFull.setHidden(false);
       poll();
       timer = window.setInterval(poll, POLL_MS);
       if (source) return;   // read-only: there is no terminal screen to look for a menu on
@@ -1591,6 +1592,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       endConversationFor(ptyId);   // a chat the person leaves ends its voice conversation
       shown = false;
       el.hidden = true;
+      pendingFull.setHidden(true);
       window.clearInterval(timer);
       window.clearInterval(menuTimer);
     },
@@ -1608,6 +1610,6 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     paste: () => pasteFromMenu(),
     /** v3.112 a line under the input (why the Terminal button did not switch). */
     note: (text) => note(String(text || '')),
-    destroy() { endConversationFor(ptyId); mailCard.destroy(); offBash?.(); offVpnReq?.(); offVpnDone?.(); window.clearInterval(vpnTick); for (const id of bashRuns.keys()) api.chat.bashStop(id); shown = false; window.clearInterval(timer); window.clearInterval(menuTimer); document.removeEventListener('click', closeMore); el.remove(); },
+    destroy() { endConversationFor(ptyId); pendingFull.dispose(); mailCard.destroy(); offBash?.(); offVpnReq?.(); offVpnDone?.(); window.clearInterval(vpnTick); for (const id of bashRuns.keys()) api.chat.bashStop(id); shown = false; window.clearInterval(timer); window.clearInterval(menuTimer); document.removeEventListener('click', closeMore); el.remove(); },
   };
 }

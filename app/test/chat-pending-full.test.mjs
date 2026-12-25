@@ -44,3 +44,43 @@ test('the chat retries on idle updates, and drops the pick on another mode or wh
   assert.ok(src.includes('else if (gui && !gui.live.busy) pendingFull.retry()'));
   assert.ok(src.includes('if (was && !gui) pendingFull.cancel();'));
 });
+
+test('not-running keeps the pick; a hidden chat retries on a timer that stops once applied', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const answers = ['not-running', 'busy', 'ok'];
+  let calls = 0;
+  const p = createPendingFull(() => { calls += 1; return answers.shift(); }, 3000);
+  const tick = async () => { t.mock.timers.tick(3000); await new Promise((r) => setImmediate(r)); };
+  p.set();
+  await tick();
+  assert.strictEqual(calls, 0, 'a visible chat runs no timer');
+  p.setHidden(true);
+  await tick();
+  assert.ok(p.pending);
+  await tick();
+  await tick();
+  await tick();
+  assert.strictEqual(calls, 3);
+  assert.ok(!p.pending);
+});
+
+test('showing or destroying the chat stops the timer, and a late answer cannot revive a destroyed pick', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let calls = 0;
+  const p = createPendingFull(() => { calls += 1; return 'busy'; }, 3000);
+  p.setHidden(true);
+  p.set();
+  p.setHidden(false);
+  t.mock.timers.tick(9000);
+  p.setHidden(true);
+  p.dispose();
+  p.set();
+  t.mock.timers.tick(9000);
+  assert.strictEqual(calls, 0);
+  assert.ok(!p.pending);
+});
+
+test('main counts unanswered messages as busy before it restarts a chat for a mode pick', () => {
+  const src = fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  assert.strictEqual(src.split('voiceTurns.pending(String(id)) || !idleSession').length, 3);
+});

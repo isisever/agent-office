@@ -7885,7 +7885,8 @@ ipcMain.handle('chat:setting', async (e, id, key, value) => {
     const found = P.resolvePty(state, String(id));
     const project = found?.project || null;
     if (!project || project.hq) return 'locked';
-    if (t.live().busy || t.asks().length || !idleSession(String(id))) return 'busy';
+    // voiceTurns counts every sent message without its result: live() goes idle between a turn and a message queued mid-turn
+    if (t.live().busy || t.asks().length || voiceTurns.pending(String(id)) || !idleSession(String(id))) return 'busy';
     if (!ML.allowedMode(modesOf(project), String(value ?? ''))) return 'bad';
     guiPicks.set(String(id), { ...(guiPicks.get(String(id)) || {}), mode: String(value ?? '') });
     setSkipPermissionsOf(project.id, false);
@@ -7897,7 +7898,8 @@ ipcMain.handle('chat:setting', async (e, id, key, value) => {
     const found = P.resolvePty(state, String(id));
     const project = found?.project || null;
     if (!project || project.hq || P.engineOf(project) !== 'claude') return 'locked';
-    if (t.live().busy || t.asks().length || !idleSession(String(id))) return 'busy';
+    // voiceTurns counts every sent message without its result: live() goes idle between a turn and a message queued mid-turn
+    if (t.live().busy || t.asks().length || voiceTurns.pending(String(id)) || !idleSession(String(id))) return 'busy';
     const kept = { ...(guiPicks.get(String(id)) || {}) };
     delete kept.mode;   // the restart carries --dangerously-skip-permissions; a kept mode pick must not be re-applied
     guiPicks.set(String(id), kept);
