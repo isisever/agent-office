@@ -388,7 +388,8 @@ contextBridge.exposeInMainWorld('agentOffice', {
     sessKeep: (sessId) => ipcRenderer.invoke('link:sessKeep', sessId),
     sessClose: (sessId) => ipcRenderer.invoke('link:sessClose', sessId),
     onSess: listen('link:sess'),   // { id, pub, project, seq, items, reset } | { id, pub, project, reason, end: true }
-    handoffAnswer: (id, accept) => ipcRenderer.invoke('link:handoffAnswer', id, accept),
+    handoffAnswer: (id, accept, includeMcp) => ipcRenderer.invoke('link:handoffAnswer', id, accept, includeMcp),
+    handoffUnqueue: (projectId) => ipcRenderer.invoke('link:handoffUnqueue', projectId),
     handoffAsk: (dir) => ipcRenderer.invoke('link:handoffAsk', dir),     // outcome unknown: ask the receiver again
     handoffKeep: (dir) => ipcRenderer.invoke('link:handoffKeep', dir),   // outcome unknown: keep it here (confirm dialog)
     send: (id, project, text) => ipcRenderer.invoke('link:send', id, project, text),

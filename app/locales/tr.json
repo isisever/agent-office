@@ -1754,7 +1754,12 @@
         "reasonCapture": "Karşı bilgisayar ekranı yakalayamadı. Orada Agent Office’in ekran kaydı izni olduğunu kontrol et.",
         "title": "Uzak masaüstü"
       }
-    }
+    },
+    "handoffQueued": "{project}, oturum bitince {device} cihazına devredilecek. Cihazlar panelinden iptal edebilirsiniz.",
+    "handoffStillQueued": "Oturum bitince devredilmeyi bekleyenler: {projects}. Cihazlar panelinden iptal edebilirsiniz.",
+    "handoffQueueDropped": "{device} için sıradaki devir düşürüldü: proje artık burada değil.",
+    "handoffMcpList": "MCP sunucuları: {names}",
+    "handoffMcpFailed": "{project} geldi ama MCP sunucuları yazılamadı."
   },
   "auth": {
     "unreadable": "giriş durumu okunamadı",
@@ -1928,7 +1933,11 @@
       "targetAsk": "Klasörü sen seçeceksin",
       "askAgain": "Yeniden sor",
       "keepHere": "Burada tut",
-      "askOffline": "Diğer cihaz çevrimdışı"
+      "askOffline": "Diğer cihaz çevrimdışı",
+      "includeMcp": "MCP sunucularını dahil et",
+      "mcpSkipped": "Aktarılmayan MCP sunucuları: {names}",
+      "queued": "{project} → {device}: oturum bitince devredilecek",
+      "queuedCancel": "İptal"
     },
     "handedOffUnknown": "Devir sonucu bilinmiyor: {project} → {device}",
     "pause": "Bu cihazı duraklat",

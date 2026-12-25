@@ -19,6 +19,8 @@ function h(tag, attrs = {}, ...children) {
 }
 /** @param {Event} e */
 const val = (e) => /** @type {HTMLInputElement} */ (e.target).value;
+/** Incoming handoff ids whose "Include MCP servers" box was unchecked. */
+const hoNoMcp = new Set();
 /** Incoming handoff ids already answered from this window (a second click must not open a second folder picker). */
 const hoClicked = new Set();
 
@@ -152,11 +154,17 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
       if (hoClicked.has(id)) return;
       hoClicked.add(id);
       for (const b of document.querySelectorAll(`#sb-ho-${id} button`)) /** @type {HTMLButtonElement} */ (b).disabled = true;
-      apply(api.link.handoffAnswer(id, yes));
+      apply(api.link.handoffAnswer(id, yes, !hoNoMcp.has(id)));
     };
     const incoming = ho.in.map((/** @type {any} */ x) => h('div', { class: 'sb-handoff', id: `sb-ho-${x.id}` },
       h('div', { class: 'sb-note' }, t('devices.handoff.offer', { device: x.deviceName, project: x.name })),
       x.stage === 'asking' ? h('div', { class: 'sb-note sb-ho-target', title: x.target || x.dir }, x.target ? t('devices.handoff.target', { dir: x.target }) : t('devices.handoff.targetAsk')) : null,
+      x.stage === 'asking' && x.mcp?.names.length
+        ? h('label', { class: 'sb-note' },
+          h('input', { type: 'checkbox', class: 'sb-check', checked: !hoNoMcp.has(x.id), onchange: (e) => { if (e.target.checked) hoNoMcp.delete(x.id); else hoNoMcp.add(x.id); } }),
+          ` ${t('devices.handoff.includeMcp')}: ${x.mcp.names.join(', ')}`)
+        : null,
+      x.stage === 'asking' && x.mcp?.skipped.length ? h('div', { class: 'sb-note' }, t('devices.handoff.mcpSkipped', { names: x.mcp.skipped.join(', ') })) : null,
       x.stage === 'asking'
         ? h('div', { class: 'sb-row' },
           // one answer per offer: both buttons go grey on the first click (no second folder picker)
@@ -166,6 +174,9 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
     const outgoing = ho.out.map((/** @type {any} */ x) => h('div', { class: `sb-note ho-${x.stage}` },
       `${t('devices.handoff.out', { project: x.name, device: x.deviceName })} — `,
       x.stage === 'sending' ? t('devices.handoff.sending', { pct: pct(x.sent, x.total) }) : x.stage === 'failed' ? t('devices.handoff.failed', { reason: t(`main.handoffReason.${x.reason}`) }) : t(`devices.handoff.${x.stage}`)));
+    const queued = (view.queuedHandoffs || []).map((/** @type {any} */ q) => h('div', { class: 'sb-handoff' },
+      h('div', { class: 'sb-note' }, t('devices.handoff.queued', { project: q.project, device: q.deviceName })),
+      h('div', { class: 'sb-row' }, h('button', { class: 'sb-ho-btn', onclick: () => api.link.handoffUnqueue(q.projectId) }, t('devices.handoff.queuedCancel')))));
     const owners = (view.owners || []).map((/** @type {any} */ o) => o.unknown
       ? h('div', { class: 'sb-handoff' },
         h('div', { class: 'sb-note warn', title: o.dir }, t('devices.handedOffUnknown', { project: o.project, device: o.deviceName })),
@@ -213,7 +224,7 @@ export function mountDevices(sidebarEl, api, { onMachines = () => {} } = {}) {
         h('input', { class: 'sb-dev-name', value: view.name, maxlength: 40, onchange: (/** @type {Event} */ e) => apply(api.link.setName(val(e))) })),
       view.devices.length ? h('ul', { class: 'sb-list' }, list) : h('div', { class: 'sb-note' }, t('devices.none')),
       view.devices.length ? h('button', { class: 'sb-add sb-machines', id: 'sb-machines', onclick: () => onMachines() }, t('devices.machines')) : null,
-      ...incoming, ...outgoing,
+      ...incoming, ...outgoing, queued,
       owners.length ? h('div', { class: 'sb-sub' }, t('devices.handedOffTitle')) : null, ...owners,
       h('div', { class: 'sb-dev-pair' }, pairing, p?.code && !phonePairing ? null : join, rdPair),
       joinState.error ? h('div', { class: 'sb-note warn' }, t('devices.pairFailed', { error: joinState.error })) : null,

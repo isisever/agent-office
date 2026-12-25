@@ -1773,7 +1773,12 @@
         "reasonCapture": "The remote machine could not capture its screen. Check that Agent Office has screen recording permission there.",
         "title": "Remote desktop"
       }
-    }
+    },
+    "handoffQueued": "{project} will be handed off to {device} when the session ends. You can cancel it in the Devices panel.",
+    "handoffStillQueued": "Still waiting to hand off when the session ends: {projects}. You can cancel it in the Devices panel.",
+    "handoffQueueDropped": "A queued handoff to {device} was dropped: the project is no longer here.",
+    "handoffMcpList": "MCP servers: {names}",
+    "handoffMcpFailed": "{project} arrived, but its MCP servers could not be written."
   },
   "auth": {
     "unreadable": "could not read the login status",
@@ -1956,7 +1961,11 @@
       "targetAsk": "You will choose a folder",
       "askAgain": "Ask again",
       "keepHere": "Keep it here",
-      "askOffline": "The other device is offline"
+      "askOffline": "The other device is offline",
+      "includeMcp": "Include MCP servers",
+      "mcpSkipped": "MCP servers not transferred: {names}",
+      "queued": "{project} → {device}: will hand off when the session ends",
+      "queuedCancel": "Cancel"
     },
     "handedOffUnknown": "Handoff outcome unknown: {project} → {device}",
     "pause": "Pause this device",
