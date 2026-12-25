@@ -1331,7 +1331,6 @@
       "modeInfoLabel": "About {mode}",
       "recommended": "recommended",
       "advanced": "Advanced",
-      "fullAccessBusy": "Wait until the turn is done before turning on Full access.",
       "fullAccessOn": "Full access is on: the manager and its agents act without asking.",
       "modeMismatch": "Full access is not active in this session (it runs in {mode} mode): restart the chat.",
       "modeMismatchShort": "not active",
@@ -1353,7 +1352,9 @@
       "managerNote": "Manager answers",
       "managerNoteTitle": "This project's Auto-approve is on: the manager still answers its prompts",
       "managerOffNote": "Auto mode, manager off",
-      "managerOffNoteTitle": "This session still runs in auto mode, but the project's Auto-approve was turned off in the Office: the manager no longer answers what auto mode asks. Pick another mode to change it."
+      "managerOffNoteTitle": "This session still runs in auto mode, but the project's Auto-approve was turned off in the Office: the manager no longer answers what auto mode asks. Pick another mode to change it.",
+      "fullAccessPending": "Full access: turns on when the turn is done",
+      "fullAccessCancel": "Cancel"
     },
     "revealMac": "Show in Finder",
     "revealOutside": "This file is not inside the project folder (or is gone): it cannot be shown here.",
@@ -1773,7 +1774,13 @@
         "reasonCapture": "The remote machine could not capture its screen. Check that Agent Office has screen recording permission there.",
         "title": "Remote desktop"
       }
-    }
+    },
+    "handoffQueued": "{project} will be handed off to {device} when the session ends. You can cancel it in the Devices panel.",
+    "handoffStillQueued": "Still waiting to hand off when the session ends: {projects}. You can cancel it in the Devices panel.",
+    "handoffQueueDropped": "A queued handoff to {device} was dropped: the project is no longer here.",
+    "handoffMcpFailed": "{project} arrived, but its MCP servers could not be written.",
+    "handoffMcpNeedsUpdate": "The other device needs an update to receive MCP servers.",
+    "handoffMcpOldPeer": "MCP servers were not sent: the other device needs an update to receive them."
   },
   "auth": {
     "unreadable": "could not read the login status",
@@ -1956,7 +1963,11 @@
       "targetAsk": "You will choose a folder",
       "askAgain": "Ask again",
       "keepHere": "Keep it here",
-      "askOffline": "The other device is offline"
+      "askOffline": "The other device is offline",
+      "includeMcp": "Include MCP servers",
+      "mcpSkipped": "MCP servers not transferred: {names}",
+      "queued": "{project} → {device}: will hand off when the session ends",
+      "queuedCancel": "Cancel"
     },
     "handedOffUnknown": "Handoff outcome unknown: {project} → {device}",
     "pause": "Pause this device",

@@ -5,6 +5,7 @@
 // one off the hidden terminal's screen (src/tui-menu.mjs) and shows it as buttons that type the option's number.
 // v3.108 GUI chat: a tab that runs claude on its SDK protocol (chat:read returns `gui`) has no terminal to read: its
 // permission requests, questions and plans come as data and are answered with chat:answer; Stop is chat:interrupt.
+import { createPendingFull } from './pending-full.js';
 import { t, hasText } from './i18n.js';
 import { fillAvatar } from './avatar-view.js';
 import { micButton } from './voice.js';
@@ -224,10 +225,13 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
   ctxRing.hidden = true;
   // v3.120 the project's Auto-approve is on while this session runs another mode: the manager still answers
   const modeNote = h('span', { class: 'chat-pick-note' });
+  const pendingFull = createPendingFull(() => setting('mode', 'bypassPermissions', true));
+  const pendingNote = h('span', { class: 'chat-pick-note', role: 'status', hidden: true }, h('span', {}, t('chat.pick.fullAccessPending')), ' ',
+    h('button', { type: 'button', class: 'chat-pick-cancel', onclick: () => { pendingFull.cancel(); drawPicks(true); } }, t('chat.pick.fullAccessCancel')));
   modeNote.hidden = true;
   const runNote = h('span', { class: 'chat-pick-note chat-running-model', role: 'status' });   // the model the session reports now
   runNote.hidden = true;
-  const pickers = h('span', { class: 'chat-picks chat-studio-only' }, ctxRing, runNote, modelSel, modeSel, modeNote);
+  const pickers = h('span', { class: 'chat-picks chat-studio-only' }, ctxRing, runNote, modelSel, modeSel, modeNote, pendingNote);
   const modeUi = modePicker(modeSel);
   const moreTerm = h('button', { class: 'chat-more-item', type: 'button', role: 'menuitem', onclick: () => { moreMenu.hidden = true; onTerminal(); } }, icon('terminal'), h('span', {}));
   const moreMenu = h('div', { class: 'chat-more-menu', role: 'menu' }, moreTerm);
@@ -904,6 +908,8 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     const wasBusy = Boolean(gui?.live.busy);
     gui = g ? { ...g, asks: (g.asks || []).filter((a) => !answered.has(a.id)) } : null;
     if (wasBusy && !gui?.live.busy) { turnEndedAt = Date.now(); sweepPending(); }
+    if (was && !gui) pendingFull.cancel();   // the session ended: nothing left to apply the pick to
+    else if (gui && !gui.live.busy) pendingFull.retry().catch((e) => console.error(e));
     drawPicks();
     if (gui && !was) { menu = null; menuShown = ''; texts(); }
     if (!gui) { if (was) { dropStream(); askShown = ''; card.hidden = true; syncJump(); card.replaceChildren(); stop.hidden = true; endBox.hidden = true; contBox.hidden = true; texts(); } return; }
@@ -1253,6 +1259,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       : st.lock ? t(`chat.pick.why.${st.lock}`) : st.why === 'busy' ? t('chat.pick.modeLive') : '';
     setProp(modeSel, 'title', `${t('chat.pick.modeTitle')}${modeWhy ? ` · ${modeWhy}` : st.why && !st.lock ? why : ''}`);
     modeUi.refresh();
+    pendingNote.hidden = !pendingFull.pending;
     // v3.120 Auto-approve turned off in the Office while this chat runs in auto: say so, never change the mode
     const off = managerOffNote(gui, gui?.settings || picks);
     modeNote.hidden = !st.managerNote && !off;
@@ -1260,17 +1267,23 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     if (st.managerNote) { modeNote.textContent = t('chat.pick.managerNote'); modeNote.title = t('chat.pick.managerNoteTitle'); }
     else if (off) { modeNote.textContent = t('chat.pick.managerOffNote'); modeNote.title = t('chat.pick.managerOffNoteTitle'); }
   }
-  async function setting(/** @type {'model' | 'mode'} */ key, /** @type {string} */ value) {
+  async function setting(/** @type {'model' | 'mode'} */ key, /** @type {string} */ value, retry = false) {
+    if (key === 'mode' && !retry) pendingFull.cancel();
     let r = 'error';
     try { r = api.chat.setting ? await api.chat.setting(ptyId, key, value) : 'not-running'; } catch (e) { console.error(e); }
     if (r === 'ok') { picks = { ...picks, [key]: value }; if (gui) gui.settings = { model: '', mode: '', ...(gui.settings || {}), [key]: value }; note(''); if (key === 'mode') maybeFullAccessBanner(value); }
+    // a retry of the pending pick stays silent while still refused, or once it was cancelled meanwhile
+    else if (retry && (r === 'busy' || r === 'not-running' || !pendingFull.pending)) return r;
     else {
       // claude's own error text when it refused; the pickers go back to what runs (drawPicks reads the unchanged state)
-      const busyFull = r === 'busy' && key === 'mode' && value === 'bypassPermissions';
+      const busyFull = (r === 'busy' || (r === 'not-running' && Boolean(gui))) && key === 'mode' && value === 'bypassPermissions';
       const detail = typeof r === 'string' && r.startsWith('error:') ? ` (${r.slice(6)})` : '';
-      note(busyFull ? t('chat.pick.fullAccessBusy') : `${t(`chat.pick.failed.${['busy', 'not-running'].includes(r) ? r : 'other'}`)}${detail}`);
+      if (busyFull) pendingFull.set();
+      note(busyFull ? '' : `${t(`chat.pick.failed.${['busy', 'not-running'].includes(r) ? r : 'other'}`)}${detail}`);
     }
+    if (retry) pendingNote.hidden = true;
     drawPicks(true);
+    return r;
   }
 
   function replyTo(text) {
@@ -1568,6 +1581,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       if (shown) return;
       shown = true;
       el.hidden = false;
+      pendingFull.setHidden(false);
       poll();
       timer = window.setInterval(poll, POLL_MS);
       if (source) return;   // read-only: there is no terminal screen to look for a menu on
@@ -1578,6 +1592,7 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
       endConversationFor(ptyId);   // a chat the person leaves ends its voice conversation
       shown = false;
       el.hidden = true;
+      pendingFull.setHidden(true);
       window.clearInterval(timer);
       window.clearInterval(menuTimer);
     },
@@ -1595,6 +1610,6 @@ export function mountChat(el, { ptyId, onTerminal, onCommand = () => onTerminal(
     paste: () => pasteFromMenu(),
     /** v3.112 a line under the input (why the Terminal button did not switch). */
     note: (text) => note(String(text || '')),
-    destroy() { endConversationFor(ptyId); mailCard.destroy(); offBash?.(); offVpnReq?.(); offVpnDone?.(); window.clearInterval(vpnTick); for (const id of bashRuns.keys()) api.chat.bashStop(id); shown = false; window.clearInterval(timer); window.clearInterval(menuTimer); document.removeEventListener('click', closeMore); el.remove(); },
+    destroy() { endConversationFor(ptyId); pendingFull.dispose(); mailCard.destroy(); offBash?.(); offVpnReq?.(); offVpnDone?.(); window.clearInterval(vpnTick); for (const id of bashRuns.keys()) api.chat.bashStop(id); shown = false; window.clearInterval(timer); window.clearInterval(menuTimer); document.removeEventListener('click', closeMore); el.remove(); },
   };
 }

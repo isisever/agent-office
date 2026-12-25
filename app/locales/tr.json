@@ -1321,7 +1321,6 @@
       "modeInfoLabel": "{mode} hakkında",
       "recommended": "önerilen",
       "advanced": "Gelişmiş",
-      "fullAccessBusy": "Tam yetkiyi açmadan önce turun bitmesini bekle.",
       "fullAccessOn": "Tam yetki açık: müdür ve ajanları sormadan işlem yapar.",
       "modeMismatch": "Tam yetki bu oturumda etkin degil (oturum {mode} modunda calisiyor): sohbeti yeniden baslat.",
       "modeMismatchShort": "etkin degil",
@@ -1343,7 +1342,9 @@
       "managerNote": "Yönetici yanıtlıyor",
       "managerNoteTitle": "Bu projede Otomatik onay açık: izin sorularını yine yönetici yanıtlıyor",
       "managerOffNote": "Otomatik mod, yönetici kapalı",
-      "managerOffNoteTitle": "Bu oturum hâlâ otomatik modda, ama projenin Otomatik onayı Office'te kapatıldı: otomatik modun sorduklarını artık yönetici yanıtlamıyor. Değiştirmek için başka bir mod seç."
+      "managerOffNoteTitle": "Bu oturum hâlâ otomatik modda, ama projenin Otomatik onayı Office'te kapatıldı: otomatik modun sorduklarını artık yönetici yanıtlamıyor. Değiştirmek için başka bir mod seç.",
+      "fullAccessPending": "Tam yetki: tur bitince açılacak",
+      "fullAccessCancel": "Vazgeç"
     },
     "revealMac": "Finder'da Göster",
     "revealOutside": "Bu dosya proje klasörünün içinde değil (ya da silinmiş): burada gösterilemez.",
@@ -1754,7 +1755,13 @@
         "reasonCapture": "Karşı bilgisayar ekranı yakalayamadı. Orada Agent Office’in ekran kaydı izni olduğunu kontrol et.",
         "title": "Uzak masaüstü"
       }
-    }
+    },
+    "handoffQueued": "{project}, oturum bitince {device} cihazına devredilecek. Cihazlar panelinden iptal edebilirsiniz.",
+    "handoffStillQueued": "Oturum bitince devredilmeyi bekleyenler: {projects}. Cihazlar panelinden iptal edebilirsiniz.",
+    "handoffQueueDropped": "{device} için sıradaki devir düşürüldü: proje artık burada değil.",
+    "handoffMcpFailed": "{project} geldi ama MCP sunucuları yazılamadı.",
+    "handoffMcpNeedsUpdate": "MCP sunucularını alabilmesi için diğer cihazın güncellenmesi gerekiyor.",
+    "handoffMcpOldPeer": "MCP sunucuları gönderilmedi: diğer cihazın bunları alabilmesi için güncellenmesi gerekiyor."
   },
   "auth": {
     "unreadable": "giriş durumu okunamadı",
@@ -1928,7 +1935,11 @@
       "targetAsk": "Klasörü sen seçeceksin",
       "askAgain": "Yeniden sor",
       "keepHere": "Burada tut",
-      "askOffline": "Diğer cihaz çevrimdışı"
+      "askOffline": "Diğer cihaz çevrimdışı",
+      "includeMcp": "MCP sunucularını dahil et",
+      "mcpSkipped": "Aktarılmayan MCP sunucuları: {names}",
+      "queued": "{project} → {device}: oturum bitince devredilecek",
+      "queuedCancel": "İptal"
     },
     "handedOffUnknown": "Devir sonucu bilinmiyor: {project} → {device}",
     "pause": "Bu cihazı duraklat",

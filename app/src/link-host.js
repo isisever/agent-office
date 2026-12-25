@@ -6,6 +6,7 @@ const fs = require('fs');
 const { renameRetry } = require('./sealed.js');
 const path = require('path');
 const os = require('os');
+const HM = require('./handoff-mcp.js');
 const C = require('./link-core.js');
 const S = require('./sealed.js');
 const CHAT = require('./chat.js');
@@ -345,7 +346,7 @@ function setupLink(d) {
   }
   const C_Link = require('./link.js').Link;
 
-  const withTargets = (v) => ({ ...v, handoffs: { ...v.handoffs, in: v.handoffs.in.map((x) => ({ ...x, target: targetFor(x.id), answered: answered.has(x.id) })) } });
+  const withTargets = (v) => ({ ...v, queuedHandoffs: d.handoff?.queued?.() || [], handoffs: { ...v.handoffs, in: v.handoffs.in.map((x) => ({ ...x, target: targetFor(x.id), answered: answered.has(x.id) })) } });
   function targetFor(id) {
     if (!defaults.has(id)) { const h = link?.handoffsIn.get(id); defaults.set(id, h ? H.defaultTarget(h.offer) || '' : ''); }
     return defaults.get(id);
@@ -439,7 +440,7 @@ function setupLink(d) {
   /** Hands a local project to a paired device. Resolves with the outcome; on success the project leaves this office. */
   /** @type {Map<string, symbol>} projectId -> the handoff job that holds its lock */
   const lockOwners = new Map();
-  async function handOff(pub, projectId) {
+  async function handOff(pub, projectId, /** @type {{ mcpPick?: string[] }} */ { mcpPick } = {}) {
     const l = start();
     const dev = l?.devices.find((x) => x.pub === pub);
     if (!l || !dev || !d.handoff) return { ok: false, reason: 'not-allowed' };
@@ -460,6 +461,14 @@ function setupLink(d) {
     d.handoff.lock(projectId, true);
     /** @type {any} */ let r;
     let ticker = null;
+    const found = d.handoff.mcp?.(projectId) || { items: [], skipped: [] };
+    const peerMcp = l.peerHas(pub, 'ho-mcp');
+    const chosen = HM.pick(found.items, mcpPick);
+    const { items, tooLarge } = HM.fit(peerMcp ? chosen : []);
+    const servers = HM.payload(items);
+    const left = found.items.filter((i) => !chosen.includes(i)).map((i) => i.name);
+    const mcp = { names: items.map((i) => i.name), skipped: [...found.skipped, ...left, ...tooLarge.map((n) => `${n} (too large)`)] };
+    if (!peerMcp && chosen.length) d.notify(d.T('main.handoffMcpOldPeer'), '');
     let snap = null;
     let pushed = false;
     const tmpFiles = [];
@@ -494,7 +503,7 @@ function setupLink(d) {
             await H.packSessionFile(meta, packFile);
             const pack = await HS.fileSource(packFile);
             hlog({ dir: 'out', device: dev.name, project: info.name, outcome: `offered:${code.mode}`, wip: snap.wip, bytes: pack.size + code.bundle.size, v: 2 });
-            r = await l.offerHandoff(pub, { name: info.name, dir: info.dir, git: { mode: code.mode, wip: snap.wip, base: snap.base, root: snap.root, branch: snap.branch, remote: snap.remote } }, { v2: true, pack, bundle: code.bundle }, { beforeSend, onStart, ...(attempt === 1 && prevId ? { retryOf: prevId } : {}) });
+            r = await l.offerHandoff(pub, { name: info.name, dir: info.dir, mcp, git: { mode: code.mode, wip: snap.wip, base: snap.base, root: snap.root, branch: snap.branch, remote: snap.remote } }, { mcp: servers, v2: true, pack, bundle: code.bundle }, { beforeSend, onStart, ...(attempt === 1 && prevId ? { retryOf: prevId } : {}) });
             prevId = lastId;
             if (ticker) { clearInterval(ticker); ticker = null; }
             if (r.ok || r.reason !== 'remote-fetch-failed' || code.mode !== 'delta') break;
@@ -507,7 +516,7 @@ function setupLink(d) {
             pushed = code.mode === 'remote';
             const pack = H.packSession(meta);
             hlog({ dir: 'out', device: dev.name, project: info.name, outcome: `offered:${code.mode}`, wip: snap.wip, bytes: pack.length + (code.bundle?.length || 0) });
-            r = await l.offerHandoff(pub, { name: info.name, dir: info.dir, git: { mode: code.mode, wip: snap.wip, base: snap.base, root: snap.root, branch: snap.branch, remote: snap.remote } }, { pack, bundle: code.bundle }, { beforeSend, onStart });
+            r = await l.offerHandoff(pub, { name: info.name, dir: info.dir, mcp, git: { mode: code.mode, wip: snap.wip, base: snap.base, root: snap.root, branch: snap.branch, remote: snap.remote } }, { mcp: servers, pack, bundle: code.bundle }, { beforeSend, onStart });
           }
         }
       }
@@ -543,12 +552,12 @@ function setupLink(d) {
       answered.add(offer.id);
       targets.set(offer.id, prev.folder);
       accepted.set(offer.id, prev);
-      if (!link.answerHandoff(offer.id, true)) { targets.delete(offer.id); accepted.delete(offer.id); answered.delete(offer.id); }
+      if (!link.answerHandoff(offer.id, true, undefined, { mcp: prev.mcpPick })) { targets.delete(offer.id); accepted.delete(offer.id); answered.delete(offer.id); }
     }
     push();
   }
   /** The person's answer: on accept the folder is the sender's path when free or the same repo, else picked. */
-  async function answerHandoff(l, id, accept) {
+  async function answerHandoff(l, id, accept, mcpPick) {
     const h = l.handoffsIn.get(id);
     if (!h || h.stage !== 'asking' || answered.has(id)) return;
     answered.add(id);
@@ -561,9 +570,9 @@ function setupLink(d) {
     // nothing is kept for it, so no folder waits for an offer that is gone
     if (l !== link || l.handoffsIn.get(id) !== h || h.stage !== 'asking') { targets.delete(id); defaults.delete(id); answered.delete(id); push(); return; }
     targets.set(id, folder);
-    accepted.set(id, { pub: h.pub, name: h.offer.name, dir: h.offer.dir, folder });
+    accepted.set(id, { pub: h.pub, name: h.offer.name, dir: h.offer.dir, folder, mcpPick });
     if (accepted.size > 20) accepted.delete(accepted.keys().next().value);
-    if (!l.answerHandoff(id, true)) { targets.delete(id); accepted.delete(id); }   // refused after all (paused meanwhile): the folder is not kept
+    if (!l.answerHandoff(id, true, undefined, { mcp: mcpPick })) { targets.delete(id); accepted.delete(id); }   // refused after all (paused meanwhile): the folder is not kept
   }
   async function applyHandoff({ device, offer, parts, done, alive = () => true }) {
     const folder = targets.get(offer.id);
@@ -587,7 +596,24 @@ function setupLink(d) {
       }
       const wopts = { from: offer.dir, to: folder, root: target.root, memoryDir: target.memoryDir, factsFile: target.factsFile };
       if (parts.v2) await H.writeSessionFile(parts.packFile, wopts); else H.writeSession(pack, wopts);
+      // MCP servers go into the target account's config before the sessions start; a failure never fails the handoff
+      const received = link.handoffsIn.get(offer.id)?.mcp;
+      if (received && Object.keys(received.servers).length) {
+        try { d.handoff.writeMcp?.(folder, target.accountId, received.servers); }
+        catch (e) {
+          console.error('handoff mcp write failed:', e?.code || e?.name || 'unknown');   // never the message: it can quote the config
+          d.notify(d.T('main.handoffMcpFailed', { project: offer.name }), '');
+        }
+      }
       d.handoff.adopt({ dir: folder, settings: pack.settings, sessionIds: pack.sessionIds, accountId: target.accountId });
+      // office servers need the project to exist: registered after adopt, which restarts its sessions if needed
+      if (received?.office.length) {
+        try { d.handoff.addOffice?.(folder, received.office); }
+        catch (e) {
+          console.error('handoff mcp register failed:', e?.code || e?.name || 'unknown');
+          d.notify(d.T('main.handoffMcpFailed', { project: offer.name }), '');
+        }
+      }
       setOwner(folder, 'self', '', offer.name);
       hlog({ dir: 'in', device: device.name, project: offer.name, outcome: `done:${applied}`, folder });
       if (applied === 'branch-only') d.notify(d.T('main.handoffBranchOnly', { project: offer.name, branch: offer.git.wip }), '');
@@ -1040,7 +1066,8 @@ function setupLink(d) {
   d.ipcMain.handle('link:sessOpen', (_e, id, project, sid) => { const l = start(); return l ? l.openSess(String(id), String(project), sid ? String(sid) : undefined) : { ok: false, reason: 'offline' }; });
   d.ipcMain.handle('link:sessKeep', (_e, id) => { link?.keepSess(String(id)); });
   d.ipcMain.handle('link:sessClose', (_e, id) => { link?.closeSess(String(id)); });
-  ipc('link:handoffAnswer', (l, id, accept) => answerHandoff(l, String(id), accept === true));
+  ipc('link:handoffAnswer', (l, id, accept, names) => answerHandoff(l, String(id), accept === true, Array.isArray(names) ? names.map(String) : undefined));
+  ipc('link:handoffUnqueue', (_l, projectId) => d.handoff?.unqueue?.(String(projectId)));
   ipc('link:handoffAsk', (_l, folder) => askAgain(String(folder)));
   ipc('link:handoffKeep', (_l, folder) => keepHere(String(folder)));
   ipc('link:send', (l, id, project, text) => l.sendCommand(String(id), String(project), String(text ?? '')));
@@ -1098,7 +1125,7 @@ function setupLink(d) {
     link: () => link,
     /** Paired offices a project can be handed to (online ones first); v3.121 never a phone. */
     devices() { const l = start(); return l ? C.offices(l.devices).map((x) => ({ id: x.pub, name: x.name, online: l.conns.has(x.pub) })) : []; },
-    handOff, unknownFor, askAgain, keepHere,
+    handOff, refresh: () => push(), peerHas: (pub, cap) => Boolean(link?.peerHas(pub, cap)), unknownFor, askAgain, keepHere,
     destroy() { clearInterval(pumpTimer); clearInterval(reportTimer); clearTimeout(reportKick); try { reportWatch?.close(); } catch { /* gone */ } reportWatch = null; clearInterval(sessTimer); relay?.destroy(); return link?.destroy(); },
   };
 }

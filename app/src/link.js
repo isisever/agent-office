@@ -483,6 +483,16 @@ class Link extends EventEmitter {
       this.handleLogin(conn, d, m);
     } else if (m.t === 'ho-offer') {
       this.receiveOffer(conn, d, m);
+    } else if (m.t === 'ho-mcp') {
+      const hin = this.handoffsIn.get(m.id);
+      if (hin && hin.pub === d.pub && hin.wantMcp && hin.stage === 'receiving') {
+        // only names that were offered and that this side left checked
+        const allow = new Set((hin.offer.mcp?.names || []).filter((n) => !hin.mcpAllow || hin.mcpAllow.includes(n)));
+        hin.mcp = {
+          servers: Object.fromEntries(Object.entries(m.servers || {}).filter(([n]) => allow.has(n))),
+          office: (Array.isArray(m.office) ? m.office : []).filter((s) => allow.has(s?.name)),
+        };
+      }
     } else if (m.t === 'ho-ack') {
       const h = this.handoffsOut.get(m.id);
       if (h && h.pub === d.pub) clearTimeout(h.ackTimer);
@@ -491,6 +501,7 @@ class Link extends EventEmitter {
     } else if (m.t === 'ho-answer' || m.t === 'ho-result') {
       const h = this.handoffsOut.get(m.id);
       const hin = m.t === 'ho-result' ? this.handoffsIn.get(m.id) : null;
+      if (h && h.pub === d.pub && !h.done && m.t === 'ho-answer') { h.wantMcp = m.mcp === true; h.mcpPick = m.pick; }
       if (h && h.pub === d.pub && !h.done) (m.t === 'ho-answer' ? h.onAnswer : h.onResult)?.(m);
       else if (hin && hin.pub === d.pub) {
         // the sender gave up (timeout, changed): drop the offer; one being applied must not be adopted any more
@@ -602,6 +613,10 @@ class Link extends EventEmitter {
         try {
           const why = beforeSend ? await beforeSend() : null;
           if (why) return h.finish({ ok: false, reason: why });
+          if (h.wantMcp && parts.mcp) {
+            const want = (n) => !h.mcpPick || h.mcpPick.includes(n);   // only what the receiver left checked
+            this.write(conn, { t: 'ho-mcp', id, servers: Object.fromEntries(Object.entries(parts.mcp.servers).filter(([n]) => want(n))), office: parts.mcp.office.filter((s) => want(s.name)) });
+          }
           await this.stream(conn, h, 'pack', parts.pack);
           if (parts.bundle) await this.stream(conn, h, 'bundle', parts.bundle);
           if (!h.done) { h.stage = 'applying'; this.emit('change'); }
@@ -609,7 +624,7 @@ class Link extends EventEmitter {
       };
       h.onResult = (m) => h.finish({ ok: m.ok, ...(m.reason ? { reason: m.reason } : {}), ...(m.applied ? { applied: m.applied } : {}) }, true);
       h.conn = conn;
-      h.offerMsg = { t: 'ho-offer', id, ...(v2 ? { v: 2 } : {}), name: offer.name, dir: offer.dir, engine: 'claude', git: offer.git, pack: sum(parts.pack), bundle: sum(parts.bundle), ...(retryOf ? { retryOf } : {}) };
+      h.offerMsg = { t: 'ho-offer', id, ...(v2 ? { v: 2 } : {}), name: offer.name, dir: offer.dir, engine: 'claude', git: offer.git, ...(/** @type {any} */ (offer).mcp ? { mcp: /** @type {any} */ (offer).mcp } : {}), pack: sum(parts.pack), bundle: sum(parts.bundle), ...(retryOf ? { retryOf } : {}) };
       this.sendOffer(h, conn);
       this.emit('change');
     });
@@ -687,7 +702,7 @@ class Link extends EventEmitter {
     this.emit('change');
   }
   /** The person's answer to an offer. Returns false when there is no such open offer. */
-  answerHandoff(id, accept, reason = 'declined') {
+  answerHandoff(id, accept, reason = 'declined', /** @type {{ mcp?: string[] }} */ { mcp } = {}) {
     const h = this.handoffsIn.get(id);
     if (!h || h.stage !== 'asking') return false;
     // v3.101 paused, or "Accept handoffs" turned off, since the offer came: a yes no longer counts
@@ -698,7 +713,11 @@ class Link extends EventEmitter {
       h.stage = 'receiving';
       h.timer = setTimeout(() => { if (this.handoffsIn.get(id) === h && h.stage === 'receiving') this.dropIn(h, 'timeout'); }, this.handoffIdleMs);
       h.timer.unref?.();
-      this.write(h.conn, { t: 'ho-answer', id, ok: true });
+      // mcp: the names to accept, or undefined for all offered
+      const pick = Array.isArray(mcp) ? mcp : undefined;
+      h.mcpAllow = pick;
+      h.wantMcp = Boolean(h.offer.mcp?.names.length) && pick?.length !== 0;
+      this.write(h.conn, { t: 'ho-answer', id, ok: true, ...(h.wantMcp ? { mcp: true, ...(pick ? { pick } : {}) } : {}) });
     }
     this.emit('change');
     return true;
@@ -1943,7 +1962,7 @@ class Link extends EventEmitter {
       outgoing: this.outgoing.map((o) => ({ ...o, deviceName: this.devices.find((d) => d.pub === o.pub)?.name || '?' })),
       handoffs: {
         out: [...this.handoffsOut.values()].slice(-5).map((h) => ({ id: h.id, device: h.pub, deviceName: this.devices.find((d) => d.pub === h.pub)?.name || '?', name: h.name, stage: h.stage, sent: h.sent, total: h.total, ...(h.reason ? { reason: h.reason } : {}), ...(h.applied ? { applied: h.applied } : {}), at: h.at })),
-        in: [...this.handoffsIn.values()].map((h) => ({ id: h.id, device: h.pub, deviceName: this.devices.find((d) => d.pub === h.pub)?.name || '?', name: h.offer.name, dir: h.offer.dir, stage: h.stage, got: h.bytes.pack + h.bytes.bundle, total: h.offer.pack.size + (h.offer.bundle?.size || 0), at: h.at })),
+        in: [...this.handoffsIn.values()].map((h) => ({ id: h.id, device: h.pub, deviceName: this.devices.find((d) => d.pub === h.pub)?.name || '?', name: h.offer.name, dir: h.offer.dir, mcp: h.offer.mcp || null, stage: h.stage, got: h.bytes.pack + h.bytes.bundle, total: h.offer.pack.size + (h.offer.bundle?.size || 0), at: h.at })),
       },
     };
   }
