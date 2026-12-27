@@ -2166,3 +2166,6 @@ body.studio.studio-board .hq-orders { display: none; }
 .sb-mcp-pick { max-width: 420px; padding: 16px; border-radius: 8px; border: 1px solid var(--border, #444); background: var(--panel, #1e1e1e); color: inherit; white-space: pre-line; }
 .sb-mcp-pick label { display: block; white-space: normal; }
 .sb-mcp-pick .sb-row { white-space: normal; }
+
+/* commits on no remote yet: a quiet note on a project row, nothing to click */
+.sb-unpushed { color: var(--muted); cursor: default; white-space: nowrap; font-size: 11px; }

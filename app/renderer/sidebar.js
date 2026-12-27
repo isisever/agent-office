@@ -91,6 +91,7 @@ export function mountSidebar(el, on) {
   let activeId = null;
   let status = new Map();
   let dirGone = new Set(); // projects whose folder no longer exists
+  let unpushed = new Map(); // project id → local commits on no remote
   let asleep = new Set(); // projects whose main claude sleeps (src/sleep.js)
   let attn = new Map(); // projectId → 'permission' | 'done' (main's notification state)
   let stats = new Map();
@@ -1372,6 +1373,7 @@ export function mountSidebar(el, on) {
           claude ? onBackupTag(p) : null,
           loginBadge(p),
           engineTag(p),
+          unpushed.has(p.id) ? h('span', { class: 'sb-unpushed', title: t('sidebar.unpushedTitle', { n: unpushed.get(p.id) > 999 ? '999+' : String(unpushed.get(p.id)) }) }, t('sidebar.unpushed', { n: unpushed.get(p.id) > 999 ? '999+' : String(unpushed.get(p.id)) })) : null,
           h('span', { class: 'sb-stats', title: statsText(s) }, statsText(s)),
         ),
         mcpGuardRow(p),
@@ -1889,8 +1891,9 @@ export function mountSidebar(el, on) {
       status = new Map((s.status || []).map((x) => [x.id, x.isRunning]));
       asleep = new Set((s.status || []).filter((x) => x.isAsleep).map((x) => x.id));
       dirGone = new Set((s.status || []).filter((x) => x.dirMissing).map((x) => x.id));
+      unpushed = new Map((s.status || []).filter((x) => x.unpushed > 0).map((x) => [x.id, x.unpushed]));
       attn = new Map((s.status || []).filter((x) => x.attention).map((x) => [x.id, x.attention]));
-      const pk = JSON.stringify([projects, activeId, [...status], [...asleep], [...dirGone], [...attn], accounts.map((a) => [a.id, a.label, a.auth?.state]), claudeModels]);
+      const pk = JSON.stringify([projects, activeId, [...status], [...asleep], [...dirGone], [...unpushed], [...attn], accounts.map((a) => [a.id, a.label, a.auth?.state]), claudeModels]);
       if (pk !== projKey) { projKey = pk; renderProjects(); renderTeam(); }
       const ak = JSON.stringify([accounts, agyShown(), cmdShown(), ocShown()]);
       if (ak !== acctKey && !editing) { acctKey = ak; renderAccounts(); }

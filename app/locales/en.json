@@ -696,6 +696,8 @@
     "agyRunning": "Antigravity running",
     "agyStopped": "Antigravity stopped",
     "agyAsleep": "Not started yet: Antigravity starts, continuing its last conversation, when you open this project",
+    "unpushed": "{n} not pushed",
+    "unpushedTitle": "Local commits not on the remote yet: {n}.",
     "bossBusy": "Boss busy",
     "attnPermission": "Claude is waiting for your approval in this project",
     "attnDone": "Claude finished here and is waiting for you",
