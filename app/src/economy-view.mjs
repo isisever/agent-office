@@ -6,7 +6,7 @@ export const economyOn = (/** @type {any} */ p, /** @type {boolean} */ globalOn)
   p?.economy === 'on' || (p?.economy !== 'off' && globalOn === true);
 
 /**
- * The values economy gives this project (only those the person left at the default), for "150K (economy)" style
+ * The values economy gives this project (only those the person left at the default), for "300K (economy)" style
  * labels. sleepMinutes: the global idle sleep (0 = off).
  * @returns {{ contextCap: number | null, agentModel: string | null, savings: string | null, shareMcp: boolean, sleepMinutes: number | null }}
  */
@@ -14,7 +14,7 @@ export function economyEffects(/** @type {any} */ p, { globalOn = false, sleepMi
   const none = { contextCap: null, agentModel: null, savings: null, shareMcp: false, sleepMinutes: null };
   if (!economyOn(p, globalOn)) return none;
   return {
-    contextCap: p?.contextCap ? null : 150000,
+    contextCap: p?.contextCap ? null : 300000,
     agentModel: p?.agentModel ? null : 'sonnet',
     savings: p?.savings ? null : 'strict',
     shareMcp: p?.shareMcp !== true,   // true: the shared set is off because of economy

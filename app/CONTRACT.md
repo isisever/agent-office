@@ -3448,7 +3448,7 @@ turns, ~341M context tokens; ~531 extra "ran no test" requests). The plugin (`pl
 Most tokens were Opus re-reading very long boss contexts (Auto let Claude Code compact only near the 1M window) and
 Opus subagents (a forced per-project pin). The defaults now favour short contexts and Sonnet agents; saved choices stay.
 
-- **Context cap.** `Project.contextCap` takes `100000 | 150000 | 200000 | 400000 | 1000000` (Full); anything else
+- **Context cap.** `Project.contextCap` takes `100000 | 150000 | 200000 | 300000 | 400000 | 1000000` (Full; 300000 is what economy mode sets, not a menu choice); anything else
   loads as Auto and Auto is never written. `projects.js effectiveContextCap(p)` = the explicit cap, else 0.
   Autocompact-thrash fix: Auto means NO cap. `sessionEnv` sets `AGENT_OFFICE_CONTEXT_CAP` and
   `CLAUDE_CODE_AUTO_COMPACT_WINDOW` only for an explicit cap and deletes both otherwise (the old Auto = 200000 made
@@ -3664,7 +3664,7 @@ idle sleep. Economy mode bundles the cheaper choices behind one switch; budgets 
   `{ restarted }`; idle Claude Code tabs restart). `ECO.economyOn(global, project)`.
 - While on, every setting the project left at its default takes the economy value (`ECO.applyEconomy`); an explicit
   project value always wins:
-  - context cap 150000 (`Project.contextCap` absent);
+  - context cap 300000 (`Project.contextCap` absent);
   - Savings `strict` (`Project.savings` absent, i.e. Normal; choose Off to opt out);
   - sub-agent default Sonnet (`CLAUDE_CODE_SUBAGENT_MODEL`). An environment default cannot be split by agent kind, so
     the haiku/sonnet split stays with the manager brief (v3.127 `MODEL_AUTO`: haiku for read, search and report
@@ -3676,8 +3676,8 @@ idle sleep. Economy mode bundles the cheaper choices behind one switch; budgets 
     resumes with a cold cache and rewrites its whole context, and the 1 h cache has expired after 60 min anyway, so a
     longer sleep is never more expensive; Off never restarts at all.
 - Project settings (Office popup and Studio Settings → Projects) get an "Economy mode" select (as Settings / On / Off)
-  with a note of what it sets now ("Context 150K (economy) · Sonnet agents (economy) · …"); the context cap, Savings
-  and agent model selects label their default option "150K (economy)", "Strict (economy)", "Sonnet (economy)".
+  with a note of what it sets now ("Context 300K (economy) · Sonnet agents (economy) · …"); the context cap, Savings
+  and agent model selects label their default option "300K (economy)", "Strict (economy)", "Sonnet (economy)".
 
 **Token budget.**
 - `Project.budget: { daily?: number, weekly?: number, unit: 'tokens' | 'usd', ignoreDay?: 'YYYY-MM-DD' }`

@@ -564,10 +564,10 @@ const agentModelOf = (project) => {
 const effectiveAgentModel = (project) => agentModelOf(project) ?? AGENT_MODEL_DEFAULT;
 
 // --- per-project context cap (contract v3.15, v3.127)
-// Project.contextCap: 100000 | 150000 | 200000 | 400000 | 1000000 (Full) tokens makes Claude Code auto-compact at that
+// Project.contextCap: 100000 | 150000 | 200000 | 300000 | 400000 | 1000000 (Full) tokens makes Claude Code auto-compact at that
 // size (CLAUDE_CODE_AUTO_COMPACT_WINDOW, accounts.js sessionEnv). Absent = Auto, never written: Auto means no cap
 // (Claude Code's own window, like a plain terminal); the 1M option pins the whole window explicitly.
-const CONTEXT_CAPS = [100000, 150000, 200000, 400000, 1000000];
+const CONTEXT_CAPS = [100000, 150000, 200000, 300000, 400000, 1000000]; // 300000: economy mode (economy.js)
 const contextCapValue = (v) => (CONTEXT_CAPS.includes(v) ? v : null);
 const withContextCap = (v) => (contextCapValue(v) ? { contextCap: v } : {});
 

@@ -22,7 +22,7 @@ test('economy: the project override wins over the global switch', () => {
 test('economy: fills only the settings left at the default', () => {
   const p = { id: 'a', savings: 'off' };
   assert.equal(ECO.applyEconomy(p, false), p);
-  assert.deepEqual(ECO.applyEconomy(p, true), { id: 'a', savings: 'off', contextCap: 150000 });
+  assert.deepEqual(ECO.applyEconomy(p, true), { id: 'a', savings: 'off', contextCap: 300000 });
   assert.deepEqual(ECO.applyEconomy({ id: 'b', contextCap: 400000 }, true), { id: 'b', contextCap: 400000, savings: 'strict' });
 });
 
@@ -36,7 +36,7 @@ test('economy: idle sleep is raised to at least 60 min, off stays off', () => {
 test('economy: the effective view names where each value comes from', () => {
   const v = ECO.effectiveView({ economy: 'on', agentModel: 'opus' }, { globalOn: false, defaults });
   assert.equal(v.on, true);
-  assert.deepEqual(v.contextCap, { value: 150000, source: 'economy' });
+  assert.deepEqual(v.contextCap, { value: 300000, source: 'economy' });
   assert.deepEqual(v.agentModel, { value: 'opus', source: 'project' });
   assert.deepEqual(v.savings, { value: 'strict', source: 'economy' });
   assert.deepEqual(v.shareMcp, { value: false, source: 'economy' });

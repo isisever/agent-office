@@ -26,7 +26,7 @@ test('the background rule text is short and names the two rules', () => {
   assert.ok(t.length < 600, `${t.length} chars`);
 });
 
-test('the manager brief and its Studio bullet are untouched', () => {
+test('the manager brief Studio bullet allows only short commands in the foreground', () => {
   const reg = src('plugin/hooks/register.tsx');
-  assert.match(reg, /In Studio \(a chat the person drives from the app or a phone\) your messages from the person only reach you between tool calls, so you never run Bash yourself/);
+  assert.match(reg, /In Studio \(a chat the person drives from the app or a phone\) your messages from the person only reach you between tool calls, so run yourself only short read-only or quick commands/);
 });
