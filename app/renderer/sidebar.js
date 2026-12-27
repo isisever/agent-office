@@ -1373,7 +1373,7 @@ export function mountSidebar(el, on) {
           claude ? onBackupTag(p) : null,
           loginBadge(p),
           engineTag(p),
-          unpushed.has(p.id) ? h('span', { class: 'sb-warn sb-unpushed', title: t('sidebar.unpushedTitle', { n: String(unpushed.get(p.id)) }) }, t('sidebar.unpushed', { n: String(unpushed.get(p.id)) })) : null,
+          unpushed.has(p.id) ? h('span', { class: 'sb-unpushed', title: t('sidebar.unpushedTitle', { n: unpushed.get(p.id) > 999 ? '999+' : String(unpushed.get(p.id)) }) }, t('sidebar.unpushed', { n: unpushed.get(p.id) > 999 ? '999+' : String(unpushed.get(p.id)) })) : null,
           h('span', { class: 'sb-stats', title: statsText(s) }, statsText(s)),
         ),
         mcpGuardRow(p),

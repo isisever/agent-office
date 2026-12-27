@@ -5228,7 +5228,7 @@ function startPolling() {
   turnPoll = setInterval(checkTurns, 1500);
   let tick = 0;
   poll = setInterval(() => {
-    unpushed.refresh(state.projects.map((p) => p.dir)).then((changed) => { if (changed) broadcast(); }).catch(() => {});
+    if (BrowserWindow.getAllWindows().some((w) => w.isVisible())) unpushed.refresh(state.projects.map((p) => p.dir)).then((changed) => { if (changed) broadcast(); }).catch(() => {});
     const s = office();
     if (!s || !win || win.isDestroyed()) return;
     // while the window is unfocused, read every two seconds instead of twice a second (battery); notifications still come
