@@ -12,6 +12,30 @@
         "en": "Projects show a badge with the number of commits not pushed to GitHub; on an approved production deploy the agent also pushes the branch to GitHub (never by force).",
         "tr": "Projelerde GitHub'a gönderilmemiş commit sayısı rozetle görünür; onaylı canlıya alma işinde ajan dalı da GitHub'a gönderir (zorlamadan)."
       }
+    },
+    {
+      "id": "phone-recent-sessions",
+      "experience": "both",
+      "title": {
+        "en": "Open chats on your phone",
+        "tr": "Açık sohbetler telefonda"
+      },
+      "body": {
+        "en": "The phone app's recent sessions list now shows open chats with their own names.",
+        "tr": "Telefonda son oturumlar listesi açık sohbetleri kendi adlarıyla gösterir."
+      }
+    },
+    {
+      "id": "smaller-app",
+      "experience": "both",
+      "title": {
+        "en": "Smaller app",
+        "tr": "Daha küçük uygulama"
+      },
+      "body": {
+        "en": "The app is smaller: only English and Turkish system languages ship with it.",
+        "tr": "Uygulama artık daha küçük: yalnız İngilizce ve Türkçe sistem dilleri pakete giriyor."
+      }
     }
   ]
 }
