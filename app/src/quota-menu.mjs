@@ -56,6 +56,40 @@ export function chipReading(accounts, activeAccountId, now) {
     fiveHour: windows.find((w) => w.key === 'fiveHour') || null,
     week: windows.find((w) => w.key === 'week') || null,
     max: known.length ? Math.max(...known) : null,
+    limit: windows.find((w) => w.key === 'limit') || null,
+    nextResetAt: windows.reduce((min, w) => (w.pct != null && w.resetsAt != null && (min == null || w.resetsAt < min) ? w.resetsAt : min), /** @type {number | null} */ (null)),
+  };
+}
+
+/**
+ * One-shot timer that runs `run` when the shown reading expires, so an idle window redraws it.
+ * Each `schedule` call replaces the previous timer; null only clears it.
+ * @param {() => void} run
+ * @param {{ set?: (fn: () => void, ms: number) => any, clear?: (id: any) => void }} [timers]
+ */
+export function resetTimer(run, { set = (fn, ms) => globalThis.setTimeout(fn, ms), clear = (id) => globalThis.clearTimeout(id) } = {}) {
+  /** @type {any} */
+  let id = null;
+  return {
+    /** @param {number | null | undefined} at @param {number} now */
+    schedule(at, now) {
+      if (id != null) clear(id);
+      id = at == null ? null : set(run, Math.min(Math.max(0, at - now), 2 ** 31 - 1));
+    },
+  };
+}
+
+/**
+ * A function to call with the current value on every redraw: `run` fires only when the value differs from the last one.
+ * @param {(value: any) => void} run
+ */
+export function onValueChange(run) {
+  /** @type {any} */
+  let last;
+  return (/** @type {any} */ value) => {
+    if (value === last) return;
+    last = value;
+    run(value);
   };
 }
 

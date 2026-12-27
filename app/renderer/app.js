@@ -770,6 +770,7 @@ function applyProjects(s) {
   if (Array.isArray(s.projects)) keepTabMaps(pruneTabMaps(tabTitles, tabOrder, Object.fromEntries(projects.map((p) => [p.id, allNs(p)]))));
   render();
   syncTermStops();
+  quotaMenu?.sync();
 }
 
 /** Shows each terminal pane's Stop button while its claude is mid-turn (status isBusy from main's checkTurns). */
@@ -861,6 +862,7 @@ function selectProject(id) {
   if (id !== activeId) {
     activeId = id; // show immediately; onChange confirms
     render();
+    quotaMenu?.sync();
     api.projects.setActive(id).catch((e) => console.error(e));
   } else focusActive();
 }
@@ -1758,6 +1760,7 @@ studio = mountStudio({ api, t, modLabel, hooks: {
   changeFolder: (projectId) => changeFolder(projectId),   // Studio project menu and missing-folder warning
   removeProject: async (projectId) => { const p = projects.find((x) => x.id === projectId); if (p) await removeProject(p); },   // confirm, then projects:remove (the list entry only; the folder is not touched)
   selectHq: () => { userSelect(); leaveBoard(); selectProject(HQ_ROW.id); },
+  currentChanged: () => quotaMenu?.sync(),
   teamChats: teamChatsS,   // Phase 3c Studio's Team pin under HQ
   openBoard: (tab) => { userSelect(); selectProject(HQ_ROW.id); document.body.classList.add('studio-board'); hqUi?.showBoard(tab === 'reports' || tab === 'routines' || tab === 'meetings' ? tab : 'board'); },   // v3.131 the board (renderer/board-view.js): Board, Reports; Routines
   openOfficeSettings: () => sidebar?.openSettings(),

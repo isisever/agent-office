@@ -25,6 +25,7 @@ import { teamGroups, projectTeam, whoOptions, whoLabel, whoPlan } from '../src/s
 import { hasText } from './i18n.js';
 import { pastedImageFiles, createImageKeeper, canStart, B64_MAX, EDGE_MAX } from '../src/start-images.mjs';
 import { anchorAbove } from '../src/menu-anchor.mjs';
+import { onValueChange } from '../src/quota-menu.mjs';
 import { costText, costTip } from './sidebar.js';
 import { engineLabelKey, costChipVisible, chatLock } from '../src/studio-row.mjs';
 import { handoffMenuModel, ownerOf, handoffBanner, bannerVisible, percent } from '../src/studio-handoff.mjs';
@@ -281,6 +282,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   let shown = null;   // the active session's row (header)
 
   const currentId = () => currentProjectId(view.projects, picked);
+  const noteCurrent = onValueChange(() => hooks.currentChanged?.());
   const current = () => view.projects.find((/** @type {any} */ p) => p.id === currentId()) || null;
   /** The current project's running sessions, in the order ⌘1…9 picks them (filtered by the search like the list). */
   const shownSessions = () => studioGroups(view.projects, { query, currentId: currentId() }).find((g) => g.current)?.running || [];
@@ -1085,6 +1087,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
   }
   let teamOpen = false;   // Phase 3c the Team pin's chat list
   function draw() {
+    noteCurrent(currentId());
     if (!on || dragId || dragRemoteKey) return;
     trackFade();
     newLabel.textContent = t('studio.newSession');

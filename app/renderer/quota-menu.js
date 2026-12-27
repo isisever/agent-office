@@ -5,7 +5,7 @@
 // the list changes, and the list is refreshed once when the menu opens).
 
 import { icon } from './studio-icons.js';
-import { chipReading, levelOf, blocksOf, resetDuration, chipVisible } from '../src/quota-menu.mjs';
+import { chipReading, resetTimer, levelOf, blocksOf, resetDuration, chipVisible } from '../src/quota-menu.mjs';
 
 const NAME_KEY = { fiveHour: 'sidebar.fiveHourName', week: 'sidebar.weekName', limit: 'sidebar.limitName' };
 
@@ -26,12 +26,15 @@ export function mountQuotaMenu({ button, t, accounts, activeAccountId, refresh, 
   button.setAttribute('aria-haspopup', 'dialog');
   button.setAttribute('aria-expanded', 'false');
 
+  const expiry = resetTimer(() => { sync(); if (!menu.hidden) render(); });
+
   function sync() {
     const list = accounts();
     button.hidden = !chipVisible(list);
     if (button.hidden) close();
     const now = Date.now();
     const c = chipReading(list, activeAccountId(), now);
+    expiry.schedule(c?.nextResetAt, now);
     button.dataset.level = levelOf(c?.max);
     const known = c?.max != null;
     const value = (w) => (w?.pct == null ? '\u2013' : t('sidebar.pct', { pct: w.pct }));
@@ -46,6 +49,7 @@ export function mountQuotaMenu({ button, t, accounts, activeAccountId, refresh, 
       `${t('app.quotaTitle')} \u00b7 ${c.account.label}`,
       line(t('sidebar.fiveHourName'), c.fiveHour),
       line(t('sidebar.weekName'), c.week),
+      c.limit && c.fiveHour?.pct == null && c.week?.pct == null ? line(t('sidebar.limitName'), c.limit) : '',
       known ? t('sidebar.measuredAt', { time: new Date(c.account.usage.updatedAt).toLocaleString(document.documentElement.lang || undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) }) : '',
       t('app.quotaSource'),
     ].filter(Boolean).join('\n');

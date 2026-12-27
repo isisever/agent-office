@@ -1,7 +1,7 @@
 // The quota menu's pure helpers: node --test app/test/quota-menu.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chipReading, chipVisible, levelOf, resetDuration, untilReset, windowsOf, blocksOf } from '../src/quota-menu.mjs';
+import { chipReading, resetTimer, onValueChange, chipVisible, levelOf, resetDuration, untilReset, windowsOf, blocksOf } from '../src/quota-menu.mjs';
 
 const NOW = 1_800_000_000_000;
 const H = 3600e3;
@@ -69,7 +69,7 @@ test('chipVisible: only while an account is logged in, with or without a reading
   assert.equal(chipVisible([acct('a', 10, 10)]), true);
 });
 
-test('a re-check keeps an account counted by maxUsagePct, blocksOf and chipVisible', () => {
+test('a re-check keeps an account counted by chipReading, blocksOf and chipVisible', () => {
   const a = acct('a', 50, 10, { auth: { state: 'checking' } });
   assert.equal(chipReading([a], null, NOW).max, 50);
   assert.equal(blocksOf([a], null, NOW).length, 1);
@@ -77,4 +77,27 @@ test('a re-check keeps an account counted by maxUsagePct, blocksOf and chipVisib
   const out = { ...a, auth: { state: 'out' } };
   assert.equal(chipReading([out], null, NOW), null);
   assert.equal(blocksOf([out], null, NOW).length, 0);
+});
+
+test('chipReading: a limit stop with no windows, and the next reset to redraw at', () => {
+  const c = chipReading([{ id: 'a', usage: { limited: { resetsAt: NOW + 500 }, updatedAt: NOW } }], 'a', NOW);
+  assert.deepEqual([c.fiveHour, c.week, c.limit.pct, c.nextResetAt], [null, null, 100, NOW + 500]);
+  const past = chipReading([{ id: 'a', usage: { sevenDay: { pct: 9, resetsAt: NOW - 1 }, updatedAt: NOW } }], 'a', NOW);
+  assert.equal(past.nextResetAt, null);
+});
+
+test('resetTimer: one timer at a time, fired at the reset', () => {
+  const set = [], cleared = [];
+  const timer = resetTimer(() => {}, { set: (fn, ms) => set.push(ms), clear: (id) => cleared.push(id) });
+  timer.schedule(NOW + 1000, NOW);
+  timer.schedule(NOW + 5000, NOW);
+  timer.schedule(null, NOW);
+  assert.deepEqual([set, cleared], [[1000, 5000], [1, 2]]);
+});
+
+test('onValueChange: fires only when the current project changes', () => {
+  const seen = [];
+  const note = onValueChange((v) => seen.push(v));
+  for (const id of ['a', 'a', 'b', 'b', 'a']) note(id);
+  assert.deepEqual(seen, ['a', 'b', 'a']);
 });
