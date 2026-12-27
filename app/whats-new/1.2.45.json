@@ -1,0 +1,41 @@
+{
+  "version": "1.2.45",
+  "items": [
+    {
+      "id": "account-usage",
+      "experience": "both",
+      "title": {
+        "en": "Usage of the active account",
+        "tr": "Aktif hesabın kullanımı"
+      },
+      "body": {
+        "en": "The top-bar usage now shows the 5-hour and weekly percentages of the active project's account; an expired window shows – instead of 0%.",
+        "tr": "Üst çubuktaki kullanım artık aktif projenin hesabı için 5 saatlik ve haftalık oranı gösterir; süresi dolan pencere %0 yerine – olur."
+      }
+    },
+    {
+      "id": "project-row-percent",
+      "experience": "both",
+      "title": {
+        "en": "Cleaner project rows",
+        "tr": "Daha sade proje satırları"
+      },
+      "body": {
+        "en": "The misleading percentage on project rows is gone; cost details are in the tooltip.",
+        "tr": "Proje satırındaki yanıltıcı yüzde kaldırıldı (maliyet ayrıntısı ipucunda)."
+      }
+    },
+    {
+      "id": "studio-savings",
+      "experience": "both",
+      "title": {
+        "en": "Savings in Studio",
+        "tr": "Studio'da Tasarruf"
+      },
+      "body": {
+        "en": "Studio project settings now have a Savings select.",
+        "tr": "Studio proje ayarlarında Tasarruf seçimi."
+      }
+    }
+  ]
+}
