@@ -1,0 +1,17 @@
+{
+  "version": "1.2.44",
+  "items": [
+    {
+      "id": "unpushed-commits",
+      "experience": "both",
+      "title": {
+        "en": "Unpushed commits are visible",
+        "tr": "Gönderilmemiş commit'ler görünür"
+      },
+      "body": {
+        "en": "Projects show a badge with the number of commits not pushed to GitHub; on an approved production deploy the agent also pushes the branch to GitHub (never by force).",
+        "tr": "Projelerde GitHub'a gönderilmemiş commit sayısı rozetle görünür; onaylı canlıya alma işinde ajan dalı da GitHub'a gönderir (zorlamadan)."
+      }
+    }
+  ]
+}
