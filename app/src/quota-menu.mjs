@@ -6,7 +6,7 @@ export const WARN_PCT = 80;
 export const CRIT_PCT = 95;
 
 /**
- * One predicate for "a logged-in account" (maxUsagePct, blocksOf, chipVisible). 'checking' is a re-check in progress,
+ * One predicate for "a logged-in account" (chipReading, blocksOf, chipVisible). 'checking' is a re-check in progress,
  * so it keeps the last known state (logged in) instead of hiding the chip or closing the menu.
  */
 export const isLoggedIn = (a) => {
@@ -18,33 +18,45 @@ export const isLoggedIn = (a) => {
 const finite = (w) => w && Number.isFinite(w.pct);
 
 /**
- * The windows of one account that count right now: a window whose reset time has passed reads 0 %.
+ * The windows of one account that count right now: a window whose reset time has passed has no reading (pct null):
+ * usage since the reset is unknown (other clients share the quota), so it is never shown as 0 %.
  * @param {any} usage
  * @param {number} now
- * @returns {{ key: 'fiveHour' | 'week' | 'limit', pct: number, resetsAt: number | null, reset: boolean }[]}
+ * @returns {{ key: 'fiveHour' | 'week' | 'limit', pct: number | null, resetsAt: number | null, reset: boolean }[]}
  */
 export function windowsOf(usage, now) {
   if (!usage) return [];
-  /** @type {{ key: 'fiveHour' | 'week' | 'limit', pct: number, resetsAt: number | null, reset: boolean }[]} */
+  /** @type {{ key: 'fiveHour' | 'week' | 'limit', pct: number | null, resetsAt: number | null, reset: boolean }[]} */
   const out = [];
   for (const [key, w] of /** @type {const} */ ([['fiveHour', usage.fiveHour], ['week', usage.sevenDay]])) {
     if (!finite(w)) continue;
     const reset = w.resetsAt != null && w.resetsAt <= now;
-    out.push({ key, pct: reset ? 0 : Math.min(100, Math.max(0, Math.round(w.pct))), resetsAt: w.resetsAt ?? null, reset });
+    out.push({ key, pct: reset ? null : Math.min(100, Math.max(0, Math.round(w.pct))), resetsAt: w.resetsAt ?? null, reset });
   }
   const l = usage.limited;
-  if (l && l.resetsAt > now && !out.some((x) => x.pct >= 100)) out.push({ key: 'limit', pct: 100, resetsAt: l.resetsAt, reset: false });
+  if (l && l.resetsAt > now && !out.some((x) => (x.pct ?? 0) >= 100)) out.push({ key: 'limit', pct: 100, resetsAt: l.resetsAt, reset: false });
   return out;
 }
 
-/** Highest usage % over every logged-in account's windows, or null when there is no reading. */
-export function maxUsagePct(accounts, now) {
-  let max = null;
-  for (const a of accounts || []) {
-    if (!isLoggedIn(a)) continue;
-    for (const w of windowsOf(a?.usage, now)) if (max == null || w.pct > max) max = w.pct;
-  }
-  return max;
+/**
+ * What the title-bar chip shows: one account (the active project's, else the default one, else the first logged-in one)
+ * with its 5-hour and weekly windows. A missing window is null; `max` is its highest known %, or null.
+ * @param {any[]} accounts
+ * @param {string | null} activeAccountId
+ * @param {number} now
+ */
+export function chipReading(accounts, activeAccountId, now) {
+  const list = (accounts || []).filter(isLoggedIn);
+  const account = list.find((a) => a.id === activeAccountId) || list.find((a) => a.id === 'default') || list[0];
+  if (!account) return null;
+  const windows = windowsOf(account.usage, now);
+  const known = windows.flatMap((w) => (w.pct == null ? [] : [w.pct]));
+  return {
+    account,
+    fiveHour: windows.find((w) => w.key === 'fiveHour') || null,
+    week: windows.find((w) => w.key === 'week') || null,
+    max: known.length ? Math.max(...known) : null,
+  };
 }
 
 /** @returns {'normal' | 'warn' | 'crit'} */

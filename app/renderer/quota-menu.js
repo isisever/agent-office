@@ -1,10 +1,11 @@
-// The title bar's account-quota menu (next to Keep awake): a compact chip with the highest usage % over the accounts,
+// The title bar's account-quota menu (next to Keep awake): a compact chip with the 5-hour and weekly usage of the active
+// project's account,
 // and a dropdown with one block per account (5-hour and weekly bars with their reset time). It reads the account
 // list the sidebar's accounts panel already renders (no new IPC, no polling of its own: the app calls sync() whenever
 // the list changes, and the list is refreshed once when the menu opens).
 
 import { icon } from './studio-icons.js';
-import { maxUsagePct, levelOf, blocksOf, resetDuration, chipVisible } from '../src/quota-menu.mjs';
+import { chipReading, levelOf, blocksOf, resetDuration, chipVisible } from '../src/quota-menu.mjs';
 
 const NAME_KEY = { fiveHour: 'sidebar.fiveHourName', week: 'sidebar.weekName', limit: 'sidebar.limitName' };
 
@@ -29,11 +30,25 @@ export function mountQuotaMenu({ button, t, accounts, activeAccountId, refresh, 
     const list = accounts();
     button.hidden = !chipVisible(list);
     if (button.hidden) close();
-    const max = maxUsagePct(list, Date.now());
-    button.dataset.level = levelOf(max);
-    pctLabel.textContent = max == null ? '' : t('sidebar.pct', { pct: max });
-    pctLabel.hidden = max == null;
-    button.title = max == null ? t('app.quotaTitle') : t('app.quotaTitleMax', { pct: max });
+    const now = Date.now();
+    const c = chipReading(list, activeAccountId(), now);
+    button.dataset.level = levelOf(c?.max);
+    const known = c?.max != null;
+    const value = (w) => (w?.pct == null ? '\u2013' : t('sidebar.pct', { pct: w.pct }));
+    pctLabel.textContent = c ? t('app.quotaChip', { five: value(c.fiveHour), week: value(c.week) }) : '';
+    pctLabel.hidden = !c;
+    const line = (name, w) => {
+      if (w?.pct == null) return `${name}: ${t(w?.reset ? 'app.quotaStale' : 'app.quotaUnknown')}`;
+      const left = resetDuration(w.resetsAt, now);
+      return `${name}: ${value(w)}${left ? ' \u00b7 ' + t('app.quotaResetsIn', { when: left }) : ''}`;
+    };
+    button.title = !c ? t('app.quotaTitle') : [
+      `${t('app.quotaTitle')} \u00b7 ${c.account.label}`,
+      line(t('sidebar.fiveHourName'), c.fiveHour),
+      line(t('sidebar.weekName'), c.week),
+      known ? t('sidebar.measuredAt', { time: new Date(c.account.usage.updatedAt).toLocaleString(document.documentElement.lang || undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) }) : '',
+      t('app.quotaSource'),
+    ].filter(Boolean).join('\n');
     button.setAttribute('aria-label', button.title);
   }
 
@@ -49,18 +64,18 @@ export function mountQuotaMenu({ button, t, accounts, activeAccountId, refresh, 
     track.setAttribute('role', 'progressbar');
     track.setAttribute('aria-valuemin', '0');
     track.setAttribute('aria-valuemax', '100');
-    track.setAttribute('aria-valuenow', String(w.pct));
+    if (w.pct != null) track.setAttribute('aria-valuenow', String(w.pct));
     track.setAttribute('aria-label', name.textContent);
     const fill = document.createElement('span');
-    fill.style.width = `${w.pct}%`;
+    fill.style.width = `${w.pct ?? 0}%`;
     track.append(fill);
     const pct = document.createElement('span');
     pct.className = 'qm-val';
-    pct.textContent = t('sidebar.pct', { pct: w.pct });
+    pct.textContent = w.pct == null ? '\u2013' : t('sidebar.pct', { pct: w.pct });
     const when = document.createElement('span');
     when.className = 'qm-when';
     const left = resetDuration(w.resetsAt, now);
-    when.textContent = w.reset ? t('sidebar.reset') : left ? t('app.quotaResetsIn', { when: left }) : '';
+    when.textContent = w.reset ? t('app.quotaStale') : left ? t('app.quotaResetsIn', { when: left }) : '';
     row.append(name, track, pct, when);
     return row;
   }

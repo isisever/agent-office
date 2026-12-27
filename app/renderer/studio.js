@@ -25,7 +25,7 @@ import { teamGroups, projectTeam, whoOptions, whoLabel, whoPlan } from '../src/s
 import { hasText } from './i18n.js';
 import { pastedImageFiles, createImageKeeper, canStart, B64_MAX, EDGE_MAX } from '../src/start-images.mjs';
 import { anchorAbove } from '../src/menu-anchor.mjs';
-import { costText } from './sidebar.js';
+import { costText, costTip } from './sidebar.js';
 import { engineLabelKey, costChipVisible, chatLock } from '../src/studio-row.mjs';
 import { handoffMenuModel, ownerOf, handoffBanner, bannerVisible, percent } from '../src/studio-handoff.mjs';
 import { accountChoices, accountToSet, pickerUseful } from '../src/studio-account-picker.mjs';
@@ -668,7 +668,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
       })(),
       ...(g.staffOwner ? [] : [el('div', { class: 'st-sub st-proj-meta' },
         el('span', { class: 'st-engine', title: t('sidebar.engineTitle') }, t(engineLabelKey(g))),
-        el('button', { class: 'st-cost', type: 'button', hidden: !costChipVisible(g, budgetBriefs), title: t('sidebar.costTitle'), onclick: () => hooks.showPanel('#usage-panel') }, costText(budgetBriefs.get(g.id))),
+        el('button', { class: 'st-cost', type: 'button', hidden: !costChipVisible(g, budgetBriefs), title: costTip(budgetBriefs.get(g.id)), onclick: () => hooks.showPanel('#usage-panel') }, costText(budgetBriefs.get(g.id))),
         el('button', { class: 'st-gear st-proj-gear', type: 'button', title: t('sidebar.projectSettingsTitle'), 'aria-label': t('sidebar.projectSettings'), onclick: () => openSettings('projects', g.id) }, icon('gear', 13)))]),
       ...(g.dirMissing && !g.staffOwner && hooks.changeFolder ? [el('button', { class: 'st-folder-missing', title: g.dir || '', onclick: () => { void changeFolder(g.id); } }, t('sidebar.folderMissing'))] : []),
       budgetBar(g.id), ...kids);

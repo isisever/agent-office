@@ -68,10 +68,15 @@ function clock(ms, now) {
 
 /** "$3.52" under $10, "$170" above (an estimate at list prices; contract v3.13). */
 const usdText = (v) => `$${(Number(v) || 0).toLocaleString(locale(), { maximumFractionDigits: v < 10 ? 2 : 0, minimumFractionDigits: v < 10 && v > 0 ? 2 : 0 })}`;
-/** The project row's usage line: "≈ $12 today · 16%" (16% = full-price equivalent of today's tokens). */
+/** The project row's usage line: "≈ $12 today". */
 export function costText(b) {
-  const pct = Math.round((Number(b?.pct) || 0) * 100);
-  return b && b.total > 0 ? t('sidebar.costLine', { usd: usdText(b.usd), pct }) : t('sidebar.costNone');
+  return b && b.total > 0 ? t('sidebar.costLine', { usd: usdText(b.usd) }) : t('sidebar.costNone');
+}
+
+/** The usage line's tooltip: what the amount is, and the cache discount (cost against the full input price). */
+export function costTip(b) {
+  const tip = t('sidebar.costTitle');
+  return b && b.total > 0 ? `${tip}\n${t('sidebar.costRatio', { pct: Math.round((b.pct || 0) * 100) })}` : tip;
 }
 
 export function mountSidebar(el, on) {
@@ -1378,7 +1383,7 @@ export function mountSidebar(el, on) {
         ),
         mcpGuardRow(p),
         h('button', {
-          class: 'sb-cost', hidden: !cap(engineOfRow(p), 'cost').ok || !briefs.has(p.id), title: t('sidebar.costTitle'),
+          class: 'sb-cost', hidden: !cap(engineOfRow(p), 'cost').ok || !briefs.has(p.id), title: costTip(briefs.get(p.id)),
           onclick: (e) => { e.stopPropagation(); on.openUsage?.(p); },
         }, costText(briefs.get(p.id))),
         fillBudgetBar(h('div', { class: 'sb-budget', 'data-budget': p.id }, h('i', {})), p.id),   // v3.133
@@ -1456,16 +1461,16 @@ export function mountSidebar(el, on) {
       const isReset = w ? w.resetsAt != null && w.resetsAt <= now : false;
       const resetsAt = w ? w.resetsAt : u.limited.resetsAt;
       const atLimit = !isReset && (w ? w.pct >= 100 : true);
-      const pct = isReset ? 0 : w ? Math.round(w.pct) : 100;
+      const pct = isReset ? null : w ? Math.round(w.pct) : 100;
       const when = resetsAt == null ? '' : isReset ? t('sidebar.reset') : resetText(resetsAt, now);
-      const level = atLimit ? ' full' : pct >= 90 ? ' hi' : pct >= 70 ? ' mid' : '';
-      const tip = t('sidebar.used', { name, pct })
+      const level = atLimit ? ' full' : pct == null ? '' : pct >= 90 ? ' hi' : pct >= 70 ? ' mid' : '';
+      const tip = (pct == null ? name : t('sidebar.used', { name, pct }))
         + (resetsAt == null ? '' : '\n' + (isReset ? t('sidebar.wasReset') : t('sidebar.resetsAt', { when: new Date(resetsAt).toLocaleString(locale(), { weekday: 'long', hour: '2-digit', minute: '2-digit' }) })))
         + '\n' + t('sidebar.lastInfo', { ago });
       return h('div', { class: 'sb-usage' + level, title: tip },
         h('span', { class: 'sb-usage-label' }, label),
-        h('span', { class: 'sb-usage-bar' }, h('span', { style: `width:${pct}%` })),
-        atLimit ? null : h('span', { class: 'sb-usage-pct' }, t('sidebar.pct', { pct })),
+        h('span', { class: 'sb-usage-bar' }, h('span', { style: `width:${pct ?? 0}%` })),
+        atLimit ? null : h('span', { class: 'sb-usage-pct' }, pct == null ? '\u2013' : t('sidebar.pct', { pct })),
         h('span', { class: 'sb-usage-when' }, atLimit ? (when ? t('sidebar.limitResets', { when }) : t('sidebar.limitFull')) : when));
     };
     const old = now - u.updatedAt > OLD_READING_MS;
@@ -1934,6 +1939,7 @@ export function mountSidebar(el, on) {
         const p = projects.find((x) => x.id === li.dataset.id);
         btn.hidden = !b || !p || !cap(engineOfRow(p), 'cost').ok; // Antigravity: no token counts (contract v3.36)
         btn.textContent = costText(b);
+        btn.title = costTip(b);
         const bar = li.querySelector('.sb-budget');
         if (bar) fillBudgetBar(bar, li.dataset.id);
       }

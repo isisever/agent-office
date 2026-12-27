@@ -1,7 +1,7 @@
 // The quota menu's pure helpers: node --test app/test/quota-menu.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { maxUsagePct, chipVisible, levelOf, resetDuration, untilReset, windowsOf, blocksOf } from '../src/quota-menu.mjs';
+import { chipReading, chipVisible, levelOf, resetDuration, untilReset, windowsOf, blocksOf } from '../src/quota-menu.mjs';
 
 const NOW = 1_800_000_000_000;
 const H = 3600e3;
@@ -11,17 +11,19 @@ const acct = (id, five, week, extra = {}) => ({
   ...extra,
 });
 
-test('maxUsagePct: highest window over accounts, null without data', () => {
-  assert.equal(maxUsagePct([], NOW), null);
-  assert.equal(maxUsagePct([{ id: 'a', auth: { state: 'in' } }], NOW), null);
-  assert.equal(maxUsagePct([acct('a', 20, 62), acct('b', 41.6, 10)], NOW), 62);
-  assert.equal(maxUsagePct([acct('a', 41.6, 10)], NOW), 42);
+test('chipReading: active account, then default, with both windows', () => {
+  const list = [acct('default', 20, 62), acct('b', 41.6, 10)];
+  const c = chipReading(list, 'b', NOW);
+  assert.deepEqual([c.account.id, c.fiveHour.pct, c.week.pct, c.max], ['b', 42, 10, 42]);
+  assert.equal(chipReading(list, null, NOW).account.id, 'default');
+  assert.equal(chipReading([], null, NOW), null);
 });
 
-test('maxUsagePct: a window past its reset reads 0, logged-out accounts are skipped', () => {
-  const past = { id: 'a', auth: { state: 'in' }, usage: { fiveHour: { pct: 90, resetsAt: NOW - 1 }, updatedAt: NOW } };
-  assert.equal(maxUsagePct([past], NOW), 0);
-  assert.equal(maxUsagePct([{ ...acct('b', 99, 99), auth: { state: 'out' } }], NOW), null);
+test('chipReading: a missing or expired window is unknown, never 0 %', () => {
+  const none = chipReading([{ id: 'a', auth: { state: 'in' } }], 'a', NOW);
+  assert.deepEqual([none.fiveHour, none.week, none.max], [null, null, null]);
+  const past = chipReading([{ id: 'a', usage: { sevenDay: { pct: 38, resetsAt: NOW - 1 }, updatedAt: NOW - 9 } }], 'a', NOW);
+  assert.deepEqual([past.week.pct, past.week.reset, past.max], [null, true, null]);
 });
 
 test('levelOf: thresholds at 80 and 95', () => {
@@ -69,10 +71,10 @@ test('chipVisible: only while an account is logged in, with or without a reading
 
 test('a re-check keeps an account counted by maxUsagePct, blocksOf and chipVisible', () => {
   const a = acct('a', 50, 10, { auth: { state: 'checking' } });
-  assert.equal(maxUsagePct([a], NOW), 50);
+  assert.equal(chipReading([a], null, NOW).max, 50);
   assert.equal(blocksOf([a], null, NOW).length, 1);
   assert.equal(chipVisible([a]), true);
   const out = { ...a, auth: { state: 'out' } };
-  assert.equal(maxUsagePct([out], NOW), null);
+  assert.equal(chipReading([out], null, NOW), null);
   assert.equal(blocksOf([out], null, NOW).length, 0);
 });
