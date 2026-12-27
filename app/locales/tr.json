@@ -695,6 +695,8 @@
     "agyRunning": "Antigravity çalışıyor",
     "agyStopped": "Antigravity kapalı",
     "agyAsleep": "Henüz başlatılmadı: bu projeyi açınca Antigravity son konuşmasından devam ederek başlar",
+    "unpushed": "{n} gönderilmedi",
+    "unpushedTitle": "{n} yerel commit henüz uzak depoda değil (son fetch veya push durumuna göre). Uzak depoda da olması için dalı push edin.",
     "bossBusy": "Patron meşgul",
     "attnPermission": "Claude bu projede onayını bekliyor",
     "attnDone": "Claude burada işini bitirdi, seni bekliyor",

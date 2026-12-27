@@ -642,6 +642,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
         : el('span', { class: 'st-caret-gap', 'aria-hidden': 'true' }),
       el('span', { class: 'st-proj-text', onclick: () => { picked = g.id; const target = projectClickTarget(g); if (target) { open(g.id, target); return; } hooks.selectProject(g.id); refresh(); } },
         renamingProject === g.id ? projectNameBox(g) : el('span', { class: 'st-project' }, g.name),
+        g.unpushed ? el('span', { class: 'st-badge st-unpushed', title: t('sidebar.unpushedTitle', { n: String(g.unpushed) }) }, t('sidebar.unpushed', { n: String(g.unpushed) })) : null,
         sub ? el('span', { class: 'st-acct', title: g.account ? `${t('studio.account')}: ${g.account}` : t('studio.sessionCount', { n: String(v.count) }) }, sub) : null),
       hs === 'done' ? el('span', { class: 'st-check', role: 'img', 'aria-label': t('studio.doneUnseen'), title: t('studio.doneUnseen') }, icon('check', 12)) : null,
       hs === 'working' ? el('span', { class: 'st-spin', role: 'img', 'aria-label': t('studio.working') }) : null,
@@ -1243,7 +1244,7 @@ export function mountStudio({ api, t, modLabel, hooks }) {
     const tdh = shown.staffId ? teamInfo() : null;
     const member = tdh ? tdh.staff.find((/** @type {any} */ m) => m.id === shown.staffId) : null;
     const memberText = member ? [member.name, teamGroups({ staff: [member], presets: tdh.presets, lang: tdh.lang })[0]?.members[0]?.role].filter(Boolean).join(' · ') : '';
-    headChips.replaceChildren(...[chip('team', memberText, t('studio.team.member')), chip('folder', proj?.name || '', t('studio.project')), chip('branch', shown.branch, t('studio.branch')), accountChip(proj)].filter((x) => x !== null));
+    headChips.replaceChildren(...[chip('team', memberText, t('studio.team.member')), chip('folder', proj?.name || '', t('studio.project')), chip('branch', shown.branch, t('studio.branch')), proj?.unpushed ? el('span', { class: 'st-badge st-unpushed', title: t('sidebar.unpushedTitle', { n: String(proj.unpushed) }) }, t('sidebar.unpushed', { n: String(proj.unpushed) })) : null, accountChip(proj)].filter((x) => x !== null));
     const lock = /** @type {{ device: string, unknown: boolean, handingOff?: boolean } | null} */ (chatLock(proj, remoteLink)) || (proj?.handingOff ? { device: '', unknown: false, handingOff: true } : null);
     document.body.classList.toggle('st-chat-locked', Boolean(lock));
     for (const n of document.querySelectorAll('#terminal .chat-input, #terminal .chat-send, #terminal .chat-attach')) /** @type {HTMLButtonElement} */ (n).disabled = Boolean(lock);

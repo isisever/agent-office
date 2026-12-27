@@ -229,6 +229,8 @@ function studioRecentOf(raw, base) {
   const list = STU.normalizeRecent(raw.studioRecent, base.projects.map((p) => p.id));
   return list.length ? { studioRecent: list } : {};
 }
+// Unpushed commits per project folder (src/unpushed.js): local, cached, refreshed with the project poll.
+const unpushed = require('./src/unpushed').createUnpushed();
 /** The MCP guard state per running chat tab (mcp-guard.js), pushed to the window as 'mcp:guard'. */
 const mcpGuards = new Map();
 /** Drops a tab's guard state and tells the window (a new, restarted or ended session starts clean). */
@@ -247,7 +249,7 @@ const snapshot = () => ({
   claudeModels: Object.fromEntries(state.accounts.map((a) => [a.id, claudeIdsOf(a)])),
   activeId: state.activeId,
   status: state.projects.map((p) => ({
-    id: p.id, dirMissing: !isDir(p.dir), isRunning: terms.has(p.id), isAsleep: asleep.has(p.id), hasSession: asleepHasSession(p.id), attention: attention.get(p.id) || null, isBusy: terms.has(p.id) && termBusy.has(p.id),
+    id: p.id, dirMissing: !isDir(p.dir), unpushed: unpushed.get(p.dir), isRunning: terms.has(p.id), isAsleep: asleep.has(p.id), hasSession: asleepHasSession(p.id), attention: attention.get(p.id) || null, isBusy: terms.has(p.id) && termBusy.has(p.id),
     isGui: guiMode(p.id),   // v3.120 the renderer shows the chat of a GUI tab (running, or stopped and starting as one)
     tabs: P.tabsOf(p).map((t) => ({ n: t.n, isRunning: terms.has(P.tabPtyId(p.id, t.n)), isAsleep: asleep.has(P.tabPtyId(p.id, t.n)), hasSession: asleepHasSession(P.tabPtyId(p.id, t.n)), isBusy: terms.has(P.tabPtyId(p.id, t.n)) && termBusy.has(P.tabPtyId(p.id, t.n)), isGui: guiMode(P.tabPtyId(p.id, t.n)) })),
   })),
@@ -5226,6 +5228,7 @@ function startPolling() {
   turnPoll = setInterval(checkTurns, 1500);
   let tick = 0;
   poll = setInterval(() => {
+    unpushed.refresh(state.projects.map((p) => p.dir)).then((changed) => { if (changed) broadcast(); }).catch(() => {});
     const s = office();
     if (!s || !win || win.isDestroyed()) return;
     // while the window is unfocused, read every two seconds instead of twice a second (battery); notifications still come

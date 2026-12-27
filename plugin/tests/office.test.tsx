@@ -1405,6 +1405,12 @@ test('the pinned manager brief stays within its length cap', async ($, on) => {
   expect(text.length).toBeLessThanOrEqual(3038)
 })
 
+test('the manager brief covers pushing the deployed branch with an approved deploy', async ($, on) => {
+  setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_MANAGER: '1' })
+  const text = (await $.prompt.compose(mainLoop)).sections[1]?.text ?? ''
+  expect(text).toContain('An approved deploy includes pushing its branch upstream (never force)')
+})
+
 test('the manager brief limits the task list to what the person asked for and reports side-findings in one line', async ($, on) => {
   setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_MANAGER: '1' })
   const text = (await $.prompt.compose(mainLoop)).sections[1]?.text ?? ''
