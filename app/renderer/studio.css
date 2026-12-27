@@ -673,6 +673,7 @@ body.studio #studio-settings .st-pgroup { border-top: 1px solid var(--st-border)
 body.studio #studio-settings .st-set-project-body .st-set-project > .st-pgroup:first-child { border-top: 0; }
 body.studio #studio-settings .st-pgroup .sb-acct-wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; min-height: 40px; padding: 5px 16px; margin: 0; font-size: 13px; }
 body.studio #studio-settings .st-pgroup > :not(.st-pgroup-title) + * { border-top: 1px solid var(--st-border); }
+body.studio #studio-settings .st-pgroup > * + .st-pnote { border-top: 0; padding: 0 16px 8px; font-size: 11.5px; color: var(--st-muted); }
 body.studio #studio-settings .st-pgroup .sb-acct-label { opacity: 1; font-weight: 500; flex: 1 1 auto; }
 body.studio #studio-settings .st-pgroup .sb-eco { display: flex; flex-direction: column; }
 body.studio #studio-settings .st-pgroup .sb-eco-note { order: 2; margin: -4px 0 0; padding: 0 16px 8px; font-size: 12px; opacity: 1; color: var(--st-muted); }
@@ -1459,6 +1460,7 @@ body.studio #studio-settings .st-pgroup { border-top: 1px solid var(--st-border)
 body.studio #studio-settings .st-set-project-body .st-set-project > .st-pgroup:first-child { border-top: 0; }
 body.studio #studio-settings .st-pgroup .sb-acct-wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; min-height: 40px; padding: 5px 16px; margin: 0; font-size: 13px; }
 body.studio #studio-settings .st-pgroup > :not(.st-pgroup-title) + * { border-top: 1px solid var(--st-border); }
+body.studio #studio-settings .st-pgroup > * + .st-pnote { border-top: 0; padding: 0 16px 8px; font-size: 11.5px; color: var(--st-muted); }
 body.studio #studio-settings .st-pgroup .sb-acct-label { opacity: 1; font-weight: 500; flex: 1 1 auto; }
 body.studio #studio-settings .st-pgroup .sb-eco { display: flex; flex-direction: column; }
 body.studio #studio-settings .st-pgroup .sb-eco-note { order: 2; margin: -4px 0 0; padding: 0 16px 8px; font-size: 12px; opacity: 1; color: var(--st-muted); }

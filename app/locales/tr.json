@@ -675,6 +675,7 @@
     "savingsOff": "Kapalı",
     "savingsNormal": "Normal",
     "savingsStrict": "Sıkı",
+    "savingsNextStart": "Tasarruf ayarı bir sonraki oturumda geçerli olur.",
     "engine": "Motor",
     "engineTitle": "Bu proje Claude Code çalıştırıyor. Motoru Hesap menüsü seçer: bir Claude hesabı, Antigravity, Command Code ya da OpenCode.",
     "engineClaude": "Claude Code",

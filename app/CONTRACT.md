@@ -4527,3 +4527,7 @@ listed stays in the picker and stays selected. The persisted format is unchanged
   is one. Desks keep the member's name.
 - Tabs can be dragged to reorder them. The number stays the tab's identity; `tabs` in state.json is not reordered.
 - Titles and order are kept per project in the window's localStorage (`ao.tabTitles`, `ao.tabOrder`).
+
+## Honest closed-group label, Savings in the inline project form (v3.219)
+- The phone's collapsed group holds closed sessions and finished workers, and `closedCount` counts both, so its header is `Closed sessions and finished workers (N)` (`Kapanan oturumlar ve biten çalışanlar (N)`). No wire change.
+- Studio's inline project form shows the Savings select (same IPC, `projects.setSavings`) with the note that it applies at next session start.

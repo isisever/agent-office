@@ -676,6 +676,7 @@
     "savingsOff": "Off",
     "savingsNormal": "Normal",
     "savingsStrict": "Strict",
+    "savingsNextStart": "Savings applies at next session start.",
     "engine": "Engine",
     "engineTitle": "This project runs Claude Code. The Account dropdown picks the engine: a Claude account, Antigravity, Command Code or OpenCode.",
     "engineClaude": "Claude Code",

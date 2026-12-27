@@ -58,3 +58,13 @@ test('the Settings folder row shows the new path right after a successful change
   const fn = src.slice(src.indexOf('function folderControl'), src.indexOf('function folderControl') + 1200);
   assert.match(fn, /else if \(r\?\.ok\) \{[^}]*path\.textContent = r\.dir/);
 });
+test('Settings → Projects shows Savings with its next-session note', () => {
+  const src = rd('../renderer/sidebar.js');
+  const inline = src.slice(src.indexOf('projectInline(/** @type {string} */ id)'));
+  assert.match(inline.slice(0, 2500), /savingsSelect\(p\), h\('div', \{ class: 'st-pnote' \}, t\('sidebar\.savingsNextStart'\)\)/);
+  for (const lang of ['en', 'tr']) assert.ok(JSON.parse(rd(`../locales/${lang}.json`)).sidebar.savingsNextStart);
+});
+test('the phone group label names both things its number counts', () => {
+  assert.match(rd('../../ios/AgentOfficeRemote/Sessions.swift'), /Text\("Closed sessions and finished workers \(\\\(detail\.closedTotal\)\)"\)/);
+  assert.match(rd('../../ios/AgentOfficeRemote/tr.lproj/Localizable.strings'), /"Closed sessions and finished workers \(%lld\)" = "Kapanan oturumlar ve biten çalışanlar \(%lld\)";/);
+});

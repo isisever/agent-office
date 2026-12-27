@@ -234,12 +234,12 @@ struct ProjectView: View {
     if showInactive { ForEach(inactive) { row($0) } }
   }
 
-  /// One collapsed header "Closed sessions (N)"; collapsed by default, state remembered per project.
+  /// One collapsed header "Closed sessions and finished workers (N)", N counting both; collapsed by default, state remembered per project.
   @ViewBuilder private var closedGroup: some View {
     Button { withAnimation(.easeInOut(duration: 0.2)) { showClosed.toggle() } } label: {
       HStack(spacing: Space.m) {
         Image(systemName: "checkmark.circle").font(.subheadline).foregroundColor(Theme.muted)
-        Text("Closed sessions (\(detail.closedTotal))").font(.subheadline.weight(.medium)).foregroundColor(Theme.text)
+        Text("Closed sessions and finished workers (\(detail.closedTotal))").font(.subheadline.weight(.medium)).foregroundColor(Theme.text)
         Spacer(minLength: 0)
         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted)
           .rotationEffect(.degrees(showClosed ? 90 : 0))
