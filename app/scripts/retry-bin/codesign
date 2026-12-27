@@ -1,0 +1,15 @@
+#!/bin/sh
+# codesign wrapper, first on PATH during dist:release. Apple's timestamp service fails now and then for a single
+# file, and one such failure aborts the whole build: retry that one call. Every other error passes through at once.
+err=$(mktemp) || exit 1
+trap 'rm -f "$err"' EXIT
+attempt=1
+while :; do
+  /usr/bin/codesign "$@" 2>"$err"
+  status=$?
+  cat "$err" >&2
+  [ "$status" -ne 0 ] && [ "$attempt" -lt 5 ] && grep -q 'A timestamp was expected but was not found' "$err" || exit "$status"
+  echo "codesign: timestamp missing, retry $attempt of 4" >&2
+  sleep $((attempt * 5))
+  attempt=$((attempt + 1))
+done
