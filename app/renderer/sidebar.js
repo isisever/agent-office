@@ -605,7 +605,7 @@ export function mountSidebar(el, on) {
     }, opt('inherit', t(economyGlobal ? 'sidebar.economyInheritOn' : 'sidebar.economyInheritOff')), opt('on', t('sidebar.economyOn')), opt('off', t('sidebar.economyOff')));
     const fx = economyEffects(p, { globalOn: economyGlobal, sleepMinutes });
     const parts = [
-      fx.contextCap ? t('sidebar.economyCap', { cap: '150K' }) : '',
+      fx.contextCap ? t('sidebar.economyCap', { cap: '300K' }) : '',
       fx.agentModel ? t('sidebar.economyAgents') : '',
       fx.savings ? t('sidebar.economySavings') : '',
       fx.shareMcp ? t('sidebar.economyMcp') : '',
@@ -758,7 +758,7 @@ export function mountSidebar(el, on) {
       onclick: (e) => e.stopPropagation(),
       onchange: (e) => queue('contextCap', () => on.setContextCap?.(p.id, e.target.value === 'auto' ? null : Number(e.target.value))),
     },
-    opt('auto', economyEffects(p, { globalOn: economyGlobal }).contextCap ? t('sidebar.economyValue', { value: '150K' }) : t('sidebar.contextCapAuto')),   // v3.133
+    opt('auto', economyEffects(p, { globalOn: economyGlobal }).contextCap ? t('sidebar.economyValue', { value: '300K' }) : t('sidebar.contextCapAuto')),   // v3.133
     ...CONTEXT_CAP_CHOICES.map(([v, label]) => opt(String(v), label)),
     opt(String(CONTEXT_CAP_FULL), t('sidebar.contextCapFull')));
     return control(p, 'contextCap', t('sidebar.contextCap'), sel);

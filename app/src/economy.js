@@ -4,7 +4,7 @@
 // the economy value; an explicit per-project value always wins. Pure, no Electron.
 
 const ECONOMY = Object.freeze({
-  contextCap: 150000,    // the auto-compact window (Project.contextCap)
+  contextCap: 300000,    // the auto-compact window (Project.contextCap)
   agentModel: 'sonnet',  // the sub-agent default; the manager brief still asks for haiku on read/search/report agents
   savings: 'strict',     // the Savings level (accounts.js SAVINGS)
   shareMcp: false,       // the office's shared MCP servers

@@ -7853,7 +7853,7 @@ function guiInfo(id) {
   const t = terms.get(id);
   if (t?.gui) {
     const project = P.resolvePty(state, id)?.project || null;
-    return { interrupted: offers.has(id), asks: t.asks(), live: t.live(), settings: t.settings?.() || { model: '', mode: '' }, models: ML.pickerModels(t.models?.()), modeLock: guiModeLock.get(id) || '', info: t.info?.() || { model: '', usage: null }, contextCap: project ? P.effectiveContextCap(project) : 0,
+    return { interrupted: offers.has(id), asks: t.asks(), live: t.live(), settings: t.settings?.() || { model: '', mode: '' }, models: ML.pickerModels(t.models?.()), modeLock: guiModeLock.get(id) || '', info: t.info?.() || { model: '', usage: null }, contextCap: project ? P.effectiveContextCap(ecoProject(project)) : 0,
       modes: modesOf(project), autoApprove: Boolean(project) && !project.hq && P.autoApproveOf(project) };   // v3.120 auto mode
   }
   const r = P.resolvePty(state, id);

@@ -1300,6 +1300,7 @@ test('the manager brief says one scoped task per agent and which model each kind
   expect(text).toContain('One scoped task per agent')
   expect(text).toContain('SendMessage that agent (it has the context)')
   expect(text).toContain('A new task: a fresh agent')
+  expect(text).toContain('handful-of-call tasks yourself')
   expect(text).toContain('model: "haiku" for search, read and report agents')
   expect(text).toContain('"sonnet" for coding')
   expect(text).toContain('"opus" only for review or design')
@@ -1319,8 +1320,9 @@ test('a Studio chat gets the no-long-foreground-command bullet, other sessions d
 test('with AGENT_OFFICE_STUDIO=1 the manager brief gains exactly that bullet and stays constant', async ($, on) => {
   setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_MANAGER: '1', AGENT_OFFICE_STUDIO: '1' })
   const studio = (await $.prompt.compose(mainLoop)).sections[1]?.text ?? ''
-  expect(studio).toContain("- In Studio (a chat the person drives from the app or a phone) your messages from the person only reach you between tool calls, so you never run Bash yourself")
-  expect(studio).toContain('dispatch an agent in the background for every command (run_in_background) and stay free to read new messages.')
+  expect(studio).toContain("- In Studio (a chat the person drives from the app or a phone) your messages from the person only reach you between tool calls, so run yourself only short read-only or quick commands")
+  expect(studio).toContain('never a network, git push/archive or upload command')
+  expect(studio).toContain('Dispatch those, builds, test suites and long or many-step work to background agents (run_in_background) and stay free to read new messages.')
   expect(studio.replace(/\n- In Studio[^\n]*/, '')).toContain('- Report honestly what you verified and what you did not.\n\nThe person')
   expect((await $.prompt.compose(mainLoop)).sections[1]?.text).toBe(studio)
 })

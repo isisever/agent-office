@@ -349,7 +349,7 @@ test('proje başına bağlam sınırı: normalizeState, setProjectContextCap, co
     projects: [
       { id: 'a', dir: '/a', contextCap: 200000 },
       { id: 'b', dir: '/b', contextCap: 400000 },
-      { id: 'c', dir: '/c', contextCap: 300000 },
+      { id: 'c', dir: '/c', contextCap: 500000 },
       { id: 'd', dir: '/d', contextCap: '200000' },
       { id: 'e', dir: '/e' },
     ],
@@ -361,6 +361,7 @@ test('proje başına bağlam sınırı: normalizeState, setProjectContextCap, co
   assert.equal(P.setProjectContextCap(s, 'zz', 400000), s);
   assert.equal(P.setProjectContextCap(s, 'e', null), s);
   assert.equal(P.setProjectContextCap(s, 'e', 123), s); // invalid = Auto
+  assert.equal(P.setProjectContextCap(s, 'a', 300000), s); // economy-only, not a manual choice
   s = P.setProjectContextCap(s, 'e', 400000);
   assert.equal(P.contextCapOf(P.findProject(s, 'e')), 400000);
   s = P.setProjectContextCap(s, 'b', null); // back to Auto: the field goes
@@ -386,9 +387,9 @@ test('sessionEnv: an explicit context cap sets CLAUDE_CODE_AUTO_COMPACT_WINDOW, 
 });
 
 test('effectiveContextCap: an explicit cap is kept, unset or unknown is 0 (Auto: no cap)', () => {
-  assert.deepEqual(P.CONTEXT_CAPS, [100000, 150000, 200000, 400000, 1000000]);
+  assert.deepEqual(P.CONTEXT_CAPS, [100000, 150000, 200000, 300000, 400000, 1000000]);
   for (const cap of P.CONTEXT_CAPS) assert.equal(P.effectiveContextCap({ id: 'a', dir: '/a', contextCap: cap }), cap);
-  for (const cap of [undefined, null, 'auto', 300000, '200000', 0]) assert.equal(P.effectiveContextCap({ id: 'a', dir: '/a', contextCap: cap }), 0, String(cap));
+  for (const cap of [undefined, null, 'auto', 500000, '200000', 0]) assert.equal(P.effectiveContextCap({ id: 'a', dir: '/a', contextCap: cap }), 0, String(cap));
   assert.equal(P.effectiveContextCap(null), 0);
   const s = P.normalizeState({ projects: [{ id: 'a', dir: '/a', contextCap: 150000 }, { id: 'b', dir: '/b', contextCap: 1000000 }, { id: 'c', dir: '/c' }] }, { id });
   assert.deepEqual(s.projects.map((p) => p.contextCap), [150000, 1000000, undefined]); // Auto is never written
