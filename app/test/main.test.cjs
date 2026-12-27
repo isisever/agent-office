@@ -361,6 +361,7 @@ test('proje başına bağlam sınırı: normalizeState, setProjectContextCap, co
   assert.equal(P.setProjectContextCap(s, 'zz', 400000), s);
   assert.equal(P.setProjectContextCap(s, 'e', null), s);
   assert.equal(P.setProjectContextCap(s, 'e', 123), s); // invalid = Auto
+  assert.equal(P.setProjectContextCap(s, 'a', 300000), s); // economy-only, not a manual choice
   s = P.setProjectContextCap(s, 'e', 400000);
   assert.equal(P.contextCapOf(P.findProject(s, 'e')), 400000);
   s = P.setProjectContextCap(s, 'b', null); // back to Auto: the field goes

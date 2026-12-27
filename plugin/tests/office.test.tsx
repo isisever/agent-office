@@ -1321,7 +1321,8 @@ test('with AGENT_OFFICE_STUDIO=1 the manager brief gains exactly that bullet and
   setUpCompose(on, { HOME: '/home/tester', AGENT_OFFICE_APP: '1', AGENT_OFFICE_MANAGER: '1', AGENT_OFFICE_STUDIO: '1' })
   const studio = (await $.prompt.compose(mainLoop)).sections[1]?.text ?? ''
   expect(studio).toContain("- In Studio (a chat the person drives from the app or a phone) your messages from the person only reach you between tool calls, so run yourself only short read-only or quick commands")
-  expect(studio).toContain('Dispatch builds, test suites and long or many-step work to background agents (run_in_background) and stay free to read new messages.')
+  expect(studio).toContain('never a network, git push/archive or upload command')
+  expect(studio).toContain('Dispatch those, builds, test suites and long or many-step work to background agents (run_in_background) and stay free to read new messages.')
   expect(studio.replace(/\n- In Studio[^\n]*/, '')).toContain('- Report honestly what you verified and what you did not.\n\nThe person')
   expect((await $.prompt.compose(mainLoop)).sections[1]?.text).toBe(studio)
 })

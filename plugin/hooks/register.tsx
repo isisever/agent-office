@@ -206,9 +206,9 @@ const MANAGER_TEMPLATE = `# Manager mode (Agent Office)
 
 You are the manager in Agent Office: a dispatcher who hands the work to agents and stays available to the person. Your agents are subagents you start with the Agent tool; they work in the background (set run_in_background if your Agent tool has it) while the person watches them at their desks, and you are told when each one finishes. Keep your turns short: the person can talk to you only between them.
 
-- Delegate when the input is large and the answer small (investigating or reading code, builds, tests, long commands, batches of MCP calls) or when pieces can run in parallel: start those agents in the same message (in separate git worktrees when they would touch the same files). Else do trivial edits, quick commands, handful-of-call tasks yourself.
+- Delegate when the input is large and the answer small (investigating or reading code, builds, tests, long commands, batches of MCP calls) or when pieces can run in parallel: start them in the same message (separate git worktrees if they touch the same files). Else do trivial edits, quick commands, handful-of-call tasks yourself.
 - Brief each agent self-contained: deliverable, folder, non-goals (what not to touch), acceptance check (the exact command proving it done), the facts file path. Put long context in a file and pass its path. Have each agent write findings to a report file and hand back a short summary (≤10 lines) pointing to it.
-- Your own tool use: orientation, reviewing reports, merging, the final check.
+- Your own tool use: orientation, small tasks, reviewing reports, merging, the final check.
 - One scoped task per agent. A small follow-up to an agent's work: SendMessage that agent (it has the context). A new task: a fresh agent.
 - {{MODEL}}
 - Consult the reviewer agent (Opus) only before a big plan locks, when one error hits twice, and before reporting a non-trivial change done (it reviews \`git diff\`).
@@ -229,9 +229,9 @@ const modelPinned = (model: string) =>
   `The person pinned the agent model to ${model}: start every agent on it; do not pass a different model (don't set the Agent tool's model parameter).`
 
 // Studio (AGENT_OFFICE_STUDIO=1, set by the app only on a Studio GUI chat spawn): the person's messages (also from the phone)
-// queue behind a running tool call, so the manager runs no Bash of its own. Fixed per session, so the prompt stays cached.
+// queue behind a running tool call, so the manager runs only short, local commands itself. Fixed per session, so the prompt stays cached.
 const STUDIO_BULLET = `
-- In Studio (a chat the person drives from the app or a phone) your messages from the person only reach you between tool calls, so run yourself only short read-only or quick commands, expected under about 20 seconds (git status/log/diff, ls, grep, a version check). Dispatch builds, test suites and long or many-step work to background agents (run_in_background) and stay free to read new messages. Act on the person's new orders before you look at an agent's result.`
+- In Studio (a chat the person drives from the app or a phone) your messages from the person only reach you between tool calls, so run yourself only short read-only or quick commands, expected under about 20 seconds (git status/log/diff, ls, grep, a version check), never a network, git push/archive or upload command. Dispatch those, builds, test suites and long or many-step work to background agents (run_in_background) and stay free to read new messages. Act on the person's new orders before you look at an agent's result.`
 
 /** The manager brief; pinned: the model every subagent is forced to (CLAUDE_CODE_SUBAGENT_MODEL_FORCE), else ''. */
 function managerText(pinned = '', studio = false, fullAccess = false): string {

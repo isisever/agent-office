@@ -574,6 +574,7 @@ const withContextCap = (v) => (contextCapValue(v) ? { contextCap: v } : {});
 /** value: 200000 | 400000 | null (Auto). Same state when nothing changes. */
 function setProjectContextCap(state, id, value) {
   const p = findProject(state, id);
+  if (value === ECO.ECONOMY.contextCap) return state; // economy-only value, not a manual choice
   const v = contextCapValue(value);
   if (!p || (p.contextCap ?? null) === v) return state;
   return { ...state, projects: state.projects.map((x) => {

@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const ECO = require('../src/economy.js');
 const B = require('../src/budget.js');
+const P = require('../src/projects.js');
 
 const defaults = { contextCap: 200000, agentModel: 'sonnet', savings: 'normal', shareMcp: true, sleepMinutes: 30 };
 
@@ -24,6 +25,12 @@ test('economy: fills only the settings left at the default', () => {
   assert.equal(ECO.applyEconomy(p, false), p);
   assert.deepEqual(ECO.applyEconomy(p, true), { id: 'a', savings: 'off', contextCap: 300000 });
   assert.deepEqual(ECO.applyEconomy({ id: 'b', contextCap: 400000 }, true), { id: 'b', contextCap: 400000, savings: 'strict' });
+});
+
+test('economy: its context cap is the effective one (the Studio meter reads it)', () => {
+  assert.equal(P.effectiveContextCap(ECO.applyEconomy({ id: 'a' }, true)), 300000);
+  const main = require('node:fs').readFileSync(require.resolve('../main.js'), 'utf8');
+  assert.match(main, /P\.effectiveContextCap\(ecoProject\(project\)\)/);
 });
 
 test('economy: idle sleep is raised to at least 60 min, off stays off', () => {
