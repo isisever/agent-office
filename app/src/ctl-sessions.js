@@ -23,6 +23,21 @@ function memberFields(o) {
   return { staff, ...(role ? { role } : {}) };
 }
 
+/**
+ * The session an open tab is on: the first non-empty candidate, live ones first. A tab whose process has not named its
+ * session (no pid file under the project's current account, e.g. after an account switch) is still a running tab, so it
+ * falls back to what the app saved for it instead of dropping off the phone.
+ * @param {...(string | null | undefined)} candidates already validated session ids
+ */
+function tabSessionId(...candidates) {
+  return candidates.find((c) => typeof c === 'string' && c !== '') || '';
+}
+
+/** A chat's title on the phone: the person's name for it, else its transcript's title or first prompt, else the fallback. */
+function chatTitle(sid, names = {}, info = null, fallback = '') {
+  return String(names[sid] || info?.title || info?.prompt || fallback || '').slice(0, 80);
+}
+
 /** The phone's list: only the sessions open on the desktop (one row per open tab, main first), never history. */
 function openSessionRows(open = [], now = Date.now()) {
   const seen = new Set();
@@ -204,4 +219,4 @@ function tabIdle({ gui = false, asks = 0, busy = false, pidIdle = false } = {}) 
   return gui ? !(asks > 0 || busy) : Boolean(pidIdle);
 }
 
-module.exports = { WORKER_LIST_MAX, projectRows, sleepingRows, todayRows, closedCount, mergeClosed, collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };
+module.exports = { WORKER_LIST_MAX, tabSessionId, chatTitle, projectRows, sleepingRows, todayRows, closedCount, mergeClosed, collectOpen, openSessionRows, sessionRows, freshPlan, tabIdle };

@@ -8379,7 +8379,8 @@ function ctlOpenSessions(projectId) {
     if (!tr) return null;
     const { configDir } = A.accountOf(state, tr.project);
     // every tab names its own session: its live one, else the one its pid file holds (a terminal tab has no sessionId())
-    return { sid: validSid(t.sessionId?.() || '') || chatSession(pid, tr, configDir), t, tr, configDir };
+    const sid = CTLS.tabSessionId(validSid(t.sessionId?.() || ''), chatSession(pid, tr, configDir), validSid(lastSid.get(pid)), validSid(tr.tab ? tr.tab.sessionId : tr.project.sessionId));
+    return { sid, t, tr, configDir };
   }, projectId);
 }
 /** A member's name and role as row fields (`staff`, `role`) for a desk's staff id; {} for none or an unknown member. */
@@ -8397,13 +8398,14 @@ function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = fa
   const open = ctlOpenSessions(id);
   const { configDir } = A.accountOf(state, r.project);
   const all = CHAT.sessionList(TIO.historyDirsOf(r.dir, configDir, app.getPath('home')), {}) || [];
+  const names = SN.normalizeNames(state.sessionNames);
   const rows = open.map((o) => {
     const row = all.find((x) => x.id === o.sid);
     // running = a turn in progress (the same test checkTurns uses), not "the tab is open": an idle tab is listed as recent
     let busy = false;
     if (o.t.gui) busy = Boolean(R.guiTurn(o.t).busy);
     else { const claude = readJson(Z.claudePidFile(o.configDir, app.getPath('home'), o.t.pid)); const sid = validSid(claude?.sessionId); busy = Boolean(R.isTurnBusy({ claude, office: sid ? office()?.readSession(sid) : undefined })); }
-    return { sid: o.sid, title: row?.title || row?.prompt, busy, main: o.main, ...memberRowFields(o.tr?.tab?.staffId) };
+    return { sid: o.sid, title: CTLS.chatTitle(o.sid, names, row, o.tr?.tab ? STU.tabTitle(o.tr.project, o.tr.tab, state.staff) : ''), busy, main: o.main, ...memberRowFields(o.tr?.tab?.staffId) };
   });
   // v3.206 sleeping tabs (put to sleep by the idle sleeper, session id saved) are listed too, flagged `sleeping`
   const info = new Map(all.map((x) => [x.id, x]));
@@ -8417,9 +8419,8 @@ function ctlProjSessions(id, { sleeping: withSleeping = false, workersToday = fa
   // rows without a transcript (canOpen:false) go only to a phone that advertises 'workers-closed'; older phones keep the old behaviour
   const shown = CTLS.projectRows(rows, sleepers, info, withSleeping, today, running).filter((x) => workersClosed || x.canOpen !== false);
   // cap 'closed-rows': the sessions the person closed (Studio's Closed list) as `closed: true` rows; closedCount then counts them with the ended workers
-  const names = SN.normalizeNames(state.sessionNames);
   // the same source as Studio's Closed list (studioRecent, newest first, no transcript scan); a closed session that has a today row keeps it, flagged closed
-  const merged = closedRows ? CTLS.mergeClosed(shown, studioRecent().filter((x) => x.projectId === r.project.id && x.closed === true).sort((a, b) => b.at - a.at).slice(0, 10).map((x) => ({ ...x, title: names[x.sessionId] || x.title || '' })), (x) => ({ canOpen: info.has(x.sessionId), ...memberRowFields(x.staffId) })) : { rows: shown, added: 0 };
+  const merged = closedRows ? CTLS.mergeClosed(shown, studioRecent().filter((x) => x.projectId === r.project.id && x.closed === true).sort((a, b) => b.at - a.at).slice(0, 10).map((x) => ({ ...x, title: CTLS.chatTitle(x.sessionId, names, info.get(x.sessionId), x.title) })), (x) => ({ canOpen: info.has(x.sessionId), ...memberRowFields(x.staffId) })) : { rows: shown, added: 0 };
   const base = workersToday && workersClosed ? CTLS.closedCount(today || []) : null;
   return { sessions: merged.rows, pending: ctlAskList().filter((x) => x.project === id).map((x) => x.ask), ...(base != null || closedRows ? { closedCount: (base || 0) + merged.added } : {}) };
 }
