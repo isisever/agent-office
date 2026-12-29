@@ -1,0 +1,41 @@
+{
+  "version": "1.2.46",
+  "items": [
+    {
+      "id": "remote-task-files",
+      "experience": "both",
+      "title": {
+        "en": "Files travel with remote tasks",
+        "tr": "Uzak görevlerle dosyalar da gider"
+      },
+      "body": {
+        "en": "Project files and chat attachments named in a task sent to a remote machine now travel over the encrypted link (secret files are never sent); what cannot be sent is reported.",
+        "tr": "Uzak makineye gönderilen görevde adı geçen proje dosyaları ve sohbet ekleri artık karşıya şifreli bağlantıyla gider (gizli dosyalar asla gönderilmez); gidemeyenler bildirilir."
+      }
+    },
+    {
+      "id": "handoff-ignored-files",
+      "experience": "both",
+      "title": {
+        "en": "Handoff lists files left behind",
+        "tr": "Devirde geride kalan dosyalar"
+      },
+      "body": {
+        "en": "The handoff window lists the files that are outside git.",
+        "tr": "Devret penceresi git dışında kalan dosyaları listeler."
+      }
+    },
+    {
+      "id": "phone-machines",
+      "experience": "both",
+      "title": {
+        "en": "Linked machines on the phone",
+        "tr": "Telefonda bağlı makineler"
+      },
+      "body": {
+        "en": "The phone shows linked machines and their projects and can send them tasks (needs a new iOS version).",
+        "tr": "Telefon bağlı makineleri ve projelerini gösterir, onlara görev gönderebilir (yeni iOS sürümü gerekir)."
+      }
+    }
+  ]
+}
