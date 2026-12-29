@@ -2646,7 +2646,9 @@ function officeDispatch(tab, args, { ttl = 0, revive = false, hold = false } = {
     if (!l.conns.has(dv.id) && !hold) return { status: 'rejected', reason: 'offline' };   // nothing is queued here
     const p = byName(l.remotes.get(dv.id)?.snap?.projects || (hold ? peerCache()[dv.id]?.projects : null) || [], args.project);
     if (!p) return { status: 'rejected', reason: l.conns.has(dv.id) ? 'unknown-project' : 'offline' };
-    r = linkHost.dispatchRemote(dv.id, p.id, task, { hold, ttl, projectName: p.name, revive: revive && tab === HQ.HQ_ID });   // v3.99 revive: HQ's tasks only
+    const root = P.isHqId(tab) ? hqDir() : P.findProject(state, P.projectIdOfPty(tab))?.dir || '';
+    const filesFrom = { root, allow: [chatImagesDir(), path.join(app.getPath('userData'), 'phone-attachments')] };
+    r = linkHost.dispatchRemote(dv.id, p.id, task, { filesFrom, hold, ttl, projectName: p.name, revive: revive && tab === HQ.HQ_ID });   // v3.99 revive: HQ's tasks only
     rec = { machine: officeName(dv.name), project: officeName(p.name), pub: dv.id };
   }
   if (r.status !== 'rejected') { loadDispatches().set(r.id, { id: r.id, tab, ...rec, at: Date.now(), status: r.status, ...(r.reason ? { reason: r.reason } : {}) }); saveDispatches(); }

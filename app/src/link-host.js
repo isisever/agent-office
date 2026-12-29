@@ -972,10 +972,10 @@ function setupLink(d) {
   }
   /** A task for a project of a paired device (cmd with report, cap 'report'). Offline: refused, nothing queued. */
   /** v3.48 o.hold: an offline device's task waits in the outbox (sent on its next hello); o.ttl: its queue wait there (cap task-status). */
-  function dispatchRemote(pub, projectId, text, { hold = false, ttl = 0, projectName = '', revive = false } = {}) {
+  function dispatchRemote(pub, projectId, text, { hold = false, ttl = 0, projectName = '', revive = false, filesFrom = null } = {}) {
     const l = link;
     if (!l || !C.offices(l.devices).some((x) => x.pub === pub)) return { id: '', status: 'rejected', reason: 'unknown-machine' };   // v3.121 never a phone
-    const rec = l.sendCommand(pub, projectId, text, { report: true, hold, ttl, projectName, revive });   // v3.99 revive: HQ tasks only (main)
+    const rec = l.sendCommand(pub, projectId, text, { report: true, hold, ttl, projectName, revive, filesFrom });   // v3.99 revive: HQ tasks only (main)
     return { id: rec.id, status: rec.status, ...(rec.reason ? { reason: rec.reason } : {}), ...(rec.files ? { files: rec.files } : {}), ...(rec.notSent?.length ? { notSent: rec.notSent } : {}) };
   }
   /** The reports the plugin wrote (<data dir>/reports/<id>.json): sent to the dispatcher, or handed to main. */

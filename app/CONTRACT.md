@@ -4534,7 +4534,7 @@ listed stays in the picker and stays selected. The persisted format is unchanged
 
 ## Task files over the link (cap `task-files`)
 
-- A task (`cmd` with `report`) is preceded by `cmd-file` frames `{ id, n, name, ref, data, last, sha }` for every local file its text names by an absolute or `~/` path (20 files, 10 MB each, 25 MB together; credential files never).
+- A task (`cmd` with `report`) is preceded by `cmd-file` frames `{ id, n, name, ref, data, last, sha }` for every file its text names by an absolute or `~/` path (20 files, 10 MB each, 25 MB together). Only files whose realpath is inside the dispatching project's folder (no `.env*`, `*.pem`, `*.key`, `id_*`, `.npmrc`, `.pgpass`, no dot-folder but `.agent-office/`) or in the app's attachment folders are read; a phone-originated task ships none.
 - The receiver saves them in `<project>/.agent-office/inbox/<task id>/` (ignored by git) and rewrites `ref` in the text. An incomplete file is named in the text.
 - What stays behind is appended to the task text and returned as `notSent`; a peer without the cap gets the note only.
 - A handoff lists the git-ignored files (they do not travel) in its confirmation; `handoff.log` counts them.

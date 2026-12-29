@@ -1055,7 +1055,7 @@ class Link extends EventEmitter {
 
   /** Sends a prompt to a remote project's boss tab. Returns the command's local record. */
   /** v3.48 o.hold: a task (report) for a device that is offline is kept in the outbox and sent on its next hello; o.ttl: its queue wait there. */
-  sendCommand(pub, project, text, { report = false, ttl = 0, hold = false, projectName = '', revive = false } = {}) {
+  sendCommand(pub, project, text, { report = false, ttl = 0, hold = false, projectName = '', revive = false, filesFrom = null } = {}) {
     const conn = this.conns.get(pub);
     const s = C.sanitizeCommand(text);
     const snap = this.remotes.get(pub)?.snap;
@@ -1068,6 +1068,7 @@ class Link extends EventEmitter {
     else if (report && !this.peerHas(pub, 'report')) Object.assign(rec, { status: 'rejected', reason: 'no-report' });
     if (report) {
       rec.report = true;
+      if (filesFrom) rec.filesFrom = filesFrom;   // where this task's files may come from; none: no file is read
       if (revive === true) rec.revive = true;   // v3.99 kept on the record: an outbox resend asks again
       if (rec.status !== 'rejected') Object.assign(rec, { text: s.text, expiresAt: rec.at + this.outboxTtlMs, ...(ttl > 0 ? { ttl: Math.min(ttl, C.TASK_TTL_MAX) } : {}) });
       this.tasks.set(rec.id, rec);
@@ -1081,8 +1082,8 @@ class Link extends EventEmitter {
 
   writeCmd(conn, rec, raw) {
     let text = raw;
-    if (rec.report) {   // the files the task names go first, so they are there when it arrives
-      const { files, notSent } = TF.collect(raw);
+    if (rec.report && rec.filesFrom) {   // the files the task names go first, so they are there when it arrives
+      const { files, notSent } = TF.collect(raw, rec.filesFrom);
       const able = this.peerHas(rec.pub, 'task-files');
       if (!able) notSent.push(...files.splice(0).map((x) => ({ ref: x.ref, reason: 'the other machine needs an app update' })));
       files.forEach((file, n) => { for (const frame of TF.frames(rec.id, n, file, C.CHUNK)) this.write(conn, frame); });
@@ -1104,7 +1105,7 @@ class Link extends EventEmitter {
       if (!r || !C.isHex(r.pub, 32) || !/^[A-Za-z0-9_.:-]{1,64}$/.test(String(r.id)) || !/^[A-Za-z0-9_.:-]{1,64}$/.test(String(r.project)) || !TASK_REC.includes(r.status)) continue;
       const rec = { id: r.id, pub: r.pub, project: r.project, projectName: C.cleanLine(r.projectName, 60) || r.project, firstLine: C.cleanLine(r.firstLine, 80), status: r.status, at: Number(r.at) || 0, report: true,
         expiresAt: Number(r.expiresAt) || 0, ...(r.reason ? { reason: C.cleanLine(r.reason, 40) } : {}), ...(Number(r.ttl) > 0 ? { ttl: Math.min(Number(r.ttl), C.TASK_TTL_MAX) } : {}),
-        ...(r.held ? { held: true } : {}), ...(r.revive === true ? { revive: true } : {}), ...(typeof r.text === 'string' && C.sanitizeCommand(r.text).ok ? { text: C.sanitizeCommand(r.text).text } : {}) };
+        ...(r.held ? { held: true } : {}), ...(r.revive === true ? { revive: true } : {}), ...(typeof r.filesFrom?.root === 'string' && Array.isArray(r.filesFrom.allow) ? { filesFrom: { root: r.filesFrom.root, allow: r.filesFrom.allow.filter((x) => typeof x === 'string') } } : {}), ...(typeof r.text === 'string' && C.sanitizeCommand(r.text).ok ? { text: C.sanitizeCommand(r.text).text } : {}) };
       // a restart: what was sent or queued is asked about again on the next hello
       // (it reached the wire: an older runner may have typed it, so resync decides: task-query, or lost for an old peer)
       if (rec.status === 'sent' || rec.status === 'queued') rec.status = 'unknown';
