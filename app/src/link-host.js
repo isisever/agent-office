@@ -8,6 +8,7 @@ const path = require('path');
 const os = require('os');
 const HM = require('./handoff-mcp.js');
 const C = require('./link-core.js');
+const TF = require('./task-files.js');
 const S = require('./sealed.js');
 const CHAT = require('./chat.js');
 const H = require('./handoff.js');
@@ -528,7 +529,8 @@ function setupLink(d) {
     d.syncJobs?.finish(jobKey, { ok: Boolean(r.ok), unknown: Boolean(r.unknown), error: r.ok ? '' : String(r.reason || 'failed') });
     const ownsLock = lockOwners.get(projectId) === lockToken;   // only the job that took the lock may release it
     if (ownsLock && !r.unknown) lockOwners.delete(projectId);
-    hlog({ dir: 'out', device: dev.name, project: info.name, outcome: r.ok ? `done:${r.applied || ''}` : r.unknown ? `unknown:${r.reason}` : `failed:${r.reason}` });
+    const ignored = H.ignoredFiles(info.dir);
+    hlog({ dir: 'out', device: dev.name, project: info.name, ...(ignored.length ? { notSent: ignored.length } : {}), outcome: r.ok ? `done:${r.applied || ''}` : r.unknown ? `unknown:${r.reason}` : `failed:${r.reason}` });
     if (r.ok) {
       setOwner(info.dir, pub, dev.name, info.name);
       if (pushed && snap) H.deleteRemoteWip(snap);
@@ -634,7 +636,7 @@ function setupLink(d) {
   /** v3.97 that device may run unattended here (v3.101: paired and not paused), read at the moment of the check. */
   const ownDevice = (device) => Boolean(link) && C.mayRunUnattended(link.devices, link.secrets, device.pub);
   // Claude Code projects only: their busy state is known (pid file) and their prompt takes a bracketed paste.
-  function onCommand({ device, id, project, text, reply, report = false, ttl = 0, revive = false }) {
+  function onCommand({ device, id, project, text, reply, report = false, ttl = 0, revive = false, files = [] }) {
     // v3.83 a staff member's desk (a tab id `<project>:<n>`) is a target for this machine's own tasks only (HQ): paired
     // devices see projects, never desks (d.desk resolves it, or null)
     const p = d.projects().find((x) => x.id === project) || (device.pub === SELF ? d.desk?.(project) || null : null);
@@ -649,6 +651,11 @@ function setupLink(d) {
     if (unattended && !ownDevice(device)) return done('rejected', 'not-allowed');
     const q = queue.get(project) || [];
     if (q.length >= QUEUE_MAX) return done('rejected', 'queue-full');
+    if (files.length) {
+      const got = TF.deliver(text, files, d.handoff?.describe(project)?.dir || '', id);
+      text = got.text;
+      if (got.failed.length) log(device.name, p.name, got.failed.join(', '), 'task:files-failed');
+    }
     // v3.99 another device's task keeps `revive` only as a task (report) from a device that may manage projects here (v3.101: paired, not paused)
     q.push({ id, device, text, at: Date.now(), reply, report, ttl, revive: Boolean(revive) && (device.pub === SELF || (report && mayRevive(device))) });
     queue.set(project, q);
@@ -969,7 +976,7 @@ function setupLink(d) {
     const l = link;
     if (!l || !C.offices(l.devices).some((x) => x.pub === pub)) return { id: '', status: 'rejected', reason: 'unknown-machine' };   // v3.121 never a phone
     const rec = l.sendCommand(pub, projectId, text, { report: true, hold, ttl, projectName, revive });   // v3.99 revive: HQ tasks only (main)
-    return { id: rec.id, status: rec.status, ...(rec.reason ? { reason: rec.reason } : {}) };
+    return { id: rec.id, status: rec.status, ...(rec.reason ? { reason: rec.reason } : {}), ...(rec.files ? { files: rec.files } : {}), ...(rec.notSent?.length ? { notSent: rec.notSent } : {}) };
   }
   /** The reports the plugin wrote (<data dir>/reports/<id>.json): sent to the dispatcher, or handed to main. */
   function scanReports() {

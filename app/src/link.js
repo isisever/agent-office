@@ -9,6 +9,7 @@ const os = require('os');
 const HS = require('./handoff-stream.js');
 const { EventEmitter } = require('events');
 const C = require('./link-core.js');
+const TF = require('./task-files.js');
 const W = require('./link-wire.js');
 const TW = require('./team-wire.js');
 
@@ -106,6 +107,7 @@ class Link extends EventEmitter {
     // (userData/link/tasks-out.json, 0600). The redacted task text stays only until the runner says it was typed, so a
     // held task can be sent on the device's next hello and one a restarted runner lost can be sent again.
     this.tasksFile = o.tasksFile || null;
+    this.incomingFiles = new TF.Incoming();   // files of a task, until its cmd arrives
     this.outboxTtlMs = o.outboxTtlMs || OUTBOX_TTL_MS;
     this.tasks = this.loadTasks();
     this.sendLimiter = new C.RateLimiter({ now: this.now });   // outbox sends stay under the receiver's limit
@@ -423,6 +425,8 @@ class Link extends EventEmitter {
       this.remotes.set(d.pub, { snap: m.snap, at: this.now() });
       this.emit('remote', d, m.snap, prev);
       this.emit('change');
+    } else if (m.t === 'cmd-file') {
+      if (C.mayCommand(this.devices, this.secrets, d.pub)) this.incomingFiles.add(d.pub, m);
     } else if (m.t === 'cmd') {
       this.receiveCommand(conn, d, m);
     } else if (m.t === 'sess-open') {
@@ -812,6 +816,7 @@ class Link extends EventEmitter {
   }
 
   receiveCommand(conn, d, m) {
+    const files = this.incomingFiles.take(d.pub, m.id) || [];
     const task = m.report === true && this.peerHas(d.pub, 'report');
     // v3.48 the answer goes on the device's current connection; a task's status is kept (seen) for task-query
     const send = (status, reason) => {
@@ -836,7 +841,7 @@ class Link extends EventEmitter {
     if (!s.ok) return send('rejected', s.reason);
     // main decides (project, engine, busy tab) and answers through reply()
     // v3.99 revive: a task asks that a stopped project be started for it; main honours it for a paired device that is not paused (v3.101)
-    this.emit('command', { device: d, id: m.id, project: m.project, text: s.text, reply, report: task, ...(m.ttl && this.peerHas(d.pub, 'task-status') ? { ttl: m.ttl } : {}), ...(m.revive === true && task ? { revive: true } : {}) });
+    this.emit('command', { device: d, id: m.id, project: m.project, text: s.text, reply, report: task, ...(files.length ? { files } : {}), ...(m.ttl && this.peerHas(d.pub, 'task-status') ? { ttl: m.ttl } : {}), ...(m.revive === true && task ? { revive: true } : {}) });
   }
 
   // --- v3.33 project actions (start / wake / sleep / stop a project's boss tab on another device)
@@ -1074,7 +1079,17 @@ class Link extends EventEmitter {
     return rec;
   }
 
-  writeCmd(conn, rec, text) {
+  writeCmd(conn, rec, raw) {
+    let text = raw;
+    if (rec.report) {   // the files the task names go first, so they are there when it arrives
+      const { files, notSent } = TF.collect(raw);
+      const able = this.peerHas(rec.pub, 'task-files');
+      if (!able) notSent.push(...files.splice(0).map((x) => ({ ref: x.ref, reason: 'the other machine needs an app update' })));
+      files.forEach((file, n) => { for (const frame of TF.frames(rec.id, n, file, C.CHUNK)) this.write(conn, frame); });
+      rec.files = files.length;
+      rec.notSent = notSent;
+      text = TF.withNote(raw, notSent, C.MAX_COMMAND);
+    }
     this.write(conn, { t: 'cmd', id: rec.id, project: rec.project, text, ...(rec.report ? { report: true } : {}), ...(rec.ttl && this.peerHas(rec.pub, 'task-status') ? { ttl: rec.ttl } : {}),
       ...(rec.revive === true && rec.report && this.peerHas(rec.pub, 'revive') ? { revive: true } : {}) });   // v3.99 never to a peer that did not name the cap
   }

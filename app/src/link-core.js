@@ -11,9 +11,9 @@ const { makeCode, pairSecrets, pairProof, proofOk, pairTopic } = W.createWire(cr
 const PROTOCOL = 2;
 // what a peer may say it understands (hello.caps); unknown names are dropped
 const HM = require('./handoff-mcp.js');
-const CAPS = ['res', 'catalog', 'manage', 'accounts', 'report', 'task-status', 'report2', 'revive', 'sess', 'ctl', 'rd', 'ho2', 'ho-ack', 'ho-mcp'];   // v3.230 'ho2' (streamed, compressed, remote-delta handoff); v3.121 'ctl': a phone controller
+const CAPS = ['res', 'catalog', 'manage', 'accounts', 'report', 'task-status', 'report2', 'revive', 'sess', 'ctl', 'rd', 'ho2', 'ho-ack', 'ho-mcp', 'task-files'];   // v3.230 'ho2' (streamed, compressed, remote-delta handoff); v3.121 'ctl': a phone controller
 // what this build sends and understands (v3.32: res and catalog)
-const OUR_CAPS = ['res', 'catalog', 'report', 'manage', 'accounts', 'task-status', 'report2', 'revive', 'sess', 'rd', 'ho2', 'ho-ack', 'ho-mcp'];   // v3.230 'ho2'; v3.212 'rd' (remote desktop control plane); v3.48 'task-status' (task-status/task-query/task-cancel, cmd.ttl), 'report2' (larger reports, prs/artifacts/transcriptRef); v3.35 adds 'report', v3.33 'manage' (proj-op), v3.34 'accounts' (login relay)
+const OUR_CAPS = ['res', 'catalog', 'report', 'manage', 'accounts', 'task-status', 'report2', 'revive', 'sess', 'rd', 'ho2', 'ho-ack', 'ho-mcp', 'task-files'];   // v3.230 'ho2'; v3.212 'rd' (remote desktop control plane); v3.48 'task-status' (task-status/task-query/task-cancel, cmd.ttl), 'report2' (larger reports, prs/artifacts/transcriptRef); v3.35 adds 'report', v3.33 'manage' (proj-op), v3.34 'accounts' (login relay)
 // v3.33 what a device allowed to manage may do to a project's boss tab here (proj-op), and why it may be refused
 const PROJ_OPS = ['start', 'wake', 'sleep', 'stop'];
 const PROJ_OP_REASONS = ['not-allowed', 'unknown-project', 'engine', 'busy', 'locked', 'rate-limited', 'removed', 'offline', 'no-manage', 'timeout', 'failed'];
@@ -422,6 +422,9 @@ function validateMessage(m) {
       const snap = cleanSnapshot(m.snap);
       return isInt(m.seq) && snap ? { t: 'state', seq: m.seq, snap } : null;
     }
+    case 'cmd-file':   // only to a peer with cap 'task-files': a file of the task that follows
+      return isId(m.id) && Number.isInteger(m.n) && m.n >= 0 && m.n < 20 && typeof m.name === 'string' && m.name.length <= 200 && typeof m.ref === 'string' && m.ref && m.ref.length <= 1024
+        && typeof m.data === 'string' && m.data.length <= CHUNK * 2 ? { t: 'cmd-file', id: m.id, n: m.n, name: m.name, ref: m.ref, data: m.data, ...(m.last === true && typeof m.sha === 'string' ? { last: true, sha: m.sha } : {}) } : null;
     case 'cmd':
       return isId(m.id) && isId(m.project) && typeof m.text === 'string' && m.text.length <= MAX_COMMAND * 4 ? { t: 'cmd', id: m.id, project: m.project, text: m.text, ...(m.report === true ? { report: true } : {}), ...(isInt(m.ttl, TASK_TTL_MAX) && m.ttl > 0 ? { ttl: m.ttl } : {}), ...(m.revive === true ? { revive: true } : {}) } : null;   // v3.99 revive: only sent to a peer with cap 'revive'
     case 'cmd-report': {   // v3.35, only to a peer with cap 'report' (v3.48: always cleaned with the report2 limits)

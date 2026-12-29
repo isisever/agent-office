@@ -84,6 +84,11 @@ function worktreeTree(info) {
   }
 }
 
+/** What a handoff leaves behind: the git-ignored files of the folder (a whole ignored folder is one entry, `dir/`). */
+function ignoredFiles(dir) {
+  try { return git(dir, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z']).split('\0').filter(Boolean); } catch { return []; }
+}
+
 /** 'changed' when the folder's HEAD or files differ from the snapshot (work done during the transfer), else null. */
 function changedSince(snap, dir) {
   const info = gitInfo(dir);
@@ -545,7 +550,7 @@ function refusal(o) {
   return null;
 }
 
-module.exports = {
+module.exports = { ignoredFiles,
   BRANCH_PREFIX, git, gitInfo, safeRemote, sha256, slugOf, snapshotWip, changedSince, isRepoRoot, pushWip, deleteRemoteWip, prepareCode, createBundle, remoteHasBase, createBundleFile, prepareCodeV2, packSessionFile, inspectPackFile, writeSessionFile, sameRepo, defaultTarget,
   receiveCode, restoreWip, safeRel, inside, rewritePaths, cleanSettings, adoptSettings, PERMISSION_KEYS, packSession, parsePack, writeSession, refusal,
 };

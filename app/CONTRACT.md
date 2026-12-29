@@ -4531,3 +4531,10 @@ listed stays in the picker and stays selected. The persisted format is unchanged
 ## Honest closed-group label, Savings in the inline project form (v3.219)
 - The phone's collapsed group holds closed sessions and finished workers, and `closedCount` counts both, so its header is `Closed sessions and finished workers (N)` (`Kapanan oturumlar ve biten çalışanlar (N)`). No wire change.
 - Studio's inline project form shows the Savings select (same IPC, `projects.setSavings`) with the note that it applies at next session start.
+
+## Task files over the link (cap `task-files`)
+
+- A task (`cmd` with `report`) is preceded by `cmd-file` frames `{ id, n, name, ref, data, last, sha }` for every local file its text names by an absolute or `~/` path (20 files, 10 MB each, 25 MB together; credential files never).
+- The receiver saves them in `<project>/.agent-office/inbox/<task id>/` (ignored by git) and rewrites `ref` in the text. An incomplete file is named in the text.
+- What stays behind is appended to the task text and returned as `notSent`; a peer without the cap gets the note only.
+- A handoff lists the git-ignored files (they do not travel) in its confirmation; `handoff.log` counts them.

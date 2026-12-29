@@ -1613,6 +1613,7 @@
     "handoffClaudeOnly": "Yalnız Claude Code projeleri",
     "handoffGo": "Devret",
     "handoffConfirm": "{project} projesi {device} cihazına devredilsin mi?",
+    "handoffNotSent": "Aktarılmayacak (git yok sayıyor: {count}): {names}. Proje bunlara ihtiyaç duyuyorsa elle kopyalayın.",
     "handoffDetail": "Kaydedilmemiş değişiklikler yeni bir agent-office/handoff-… dalına gider (dalın ve dosyaların olduğu gibi kalır), uzak depoya gönderilir ya da doğrudan aktarılır. Oturumlar, hafıza ve ayarlar da gider. Proje bundan sonra diğer cihazda çalışır; burada kapanır ve uzak proje olarak görünür.",
     "handoffFailed": "{project}, {device} cihazına devredilemedi",
     "handoffReason": {

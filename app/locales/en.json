@@ -1632,6 +1632,7 @@
     "handoffClaudeOnly": "Claude Code projects only",
     "handoffGo": "Hand off",
     "handoffConfirm": "Hand off {project} to {device}?",
+    "handoffNotSent": "Not transferred (ignored by git: {count}): {names}. Copy them yourself if the project needs them.",
     "handoffDetail": "Uncommitted changes go on a new branch agent-office/handoff-… (your branch and files stay as they are), pushed to the remote or sent directly. The sessions, memory and settings go with it. The project then runs on the other device; here it closes and shows as a remote project.",
     "handoffFailed": "{project} was not handed off to {device}",
     "handoffReason": {

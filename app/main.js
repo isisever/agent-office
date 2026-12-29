@@ -2650,7 +2650,7 @@ function officeDispatch(tab, args, { ttl = 0, revive = false, hold = false } = {
     rec = { machine: officeName(dv.name), project: officeName(p.name), pub: dv.id };
   }
   if (r.status !== 'rejected') { loadDispatches().set(r.id, { id: r.id, tab, ...rec, at: Date.now(), status: r.status, ...(r.reason ? { reason: r.reason } : {}) }); saveDispatches(); }
-  return { id: r.id, status: r.status, ...(r.reason ? { reason: r.reason } : {}) };
+  return { id: r.id, status: r.status, ...(r.reason ? { reason: r.reason } : {}), ...(r.files ? { files: r.files } : {}), ...(r.notSent ? { notSent: r.notSent } : {}) };
 }
 function officeReports(args) {
   const board = loadHqBoard();
@@ -4593,7 +4593,8 @@ async function handOffProject(projectId, device) {
   const mcp = handoffDeps().mcp(projectId) || { items: [], skipped: [] };
   const mode = HMCP.confirmMode(mcp.items, Boolean(linkHost?.peerHas(device.id, 'ho-mcp')));
   const message = T('main.handoffConfirm', { project: p.name, device: device.name });
-  const detail = [T('main.handoffDetail'), mode === 'old' && T('main.handoffMcpNeedsUpdate'), mode !== 'old' && mcp.skipped.length && T('devices.handoff.mcpSkipped', { names: mcp.skipped.join(', ') })].filter(Boolean).join('\n\n');
+  const left = require('./src/handoff.js').ignoredFiles(p.dir);
+  const detail = [T('main.handoffDetail'), left.length && T('main.handoffNotSent', { count: left.length, names: left.slice(0, 12).join(', ') + (left.length > 12 ? ', …' : '') }), mode === 'old' && T('main.handoffMcpNeedsUpdate'), mode !== 'old' && mcp.skipped.length && T('devices.handoff.mcpSkipped', { names: mcp.skipped.join(', ') })].filter(Boolean).join('\n\n');
   /** @type {string[] | null | undefined} */ let mcpPick;
   try {
     if (mode === 'pick') {
