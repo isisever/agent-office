@@ -237,6 +237,8 @@ function setupLink(d) {
       if (d.ctlAsks) d.ctlAsks((list) => link.setCtlAsks(list));   // the app calls this with its open asks whenever they change
       if (d.ctlProj) link.on('ctl-proj', ({ project, sleeping, workersToday, workersClosed, closedRows, reply }) => { Promise.resolve().then(() => d.ctlProj(project, { sleeping: sleeping === true, workersToday: workersToday === true, workersClosed: workersClosed === true, closedRows: closedRows === true })).then((r) => reply(r?.sessions, r?.pending, r?.closedCount), () => reply([])); });
       if (d.teamChanged) d.teamChanged(() => link.setTeamChanged());   // the app calls this whenever the staff list (or team mode) changes
+      if (d.ctlMachines) link.on('ctl-machines', ({ reply }) => { Promise.resolve().then(() => d.ctlMachines()).then(reply, () => reply([])); });   // cap 'machines'
+      if (d.ctlMachineSend) link.on('ctl-machine-send', ({ machine, project, text, reply }) => { Promise.resolve().then(() => d.ctlMachineSend({ machine, project, text })).then(reply, () => reply({ status: 'rejected' })); });
       if (d.ctlTeam) link.on('ctl-team', ({ reply }) => { Promise.resolve().then(() => d.ctlTeam()).then(reply, () => reply([])); });   // cap 'team'
       if (d.ctlAvatar) link.on('ctl-avatar', ({ hash, reply }) => { Promise.resolve().then(() => d.ctlAvatar(hash)).then(reply, () => reply(null)); });   // cap 'team'
       if (d.ctlMembers) link.on('ctl-members', ({ project, reply }) => { Promise.resolve().then(() => d.ctlMembers?.(project)).then(reply, () => reply([])); });   // v3.210

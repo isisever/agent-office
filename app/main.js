@@ -115,6 +115,7 @@ const winFirewall = WFW.createWinFirewall({ exec: WFW.realExec, execPath: proces
 const LC = require('./src/link-core.js');
 const LW = require('./src/link-wire.js');
 const CTLO = require('./src/ctl-ops.js');
+const PHM = require('./src/phone-machines.js');
 const { createCtlQueue, serializeQueue, loadQueue } = require('./src/ctl-queue.js');
 const OM = require('./src/office-mcp.js');
 const MSR = require('./src/mcp-self-reload.js');
@@ -4369,6 +4370,19 @@ function startLink() {
     teamChanged: (sink) => { teamChangedSink = sink; teamChangedKey = teamChangedKeyNow(); },
     teamOn,   // cap 'team' is advertised only while team mode is on
     teamMember: (staffId) => { const mb = teamOn() ? memberById(staffId) : null; return mb ? { id: TC.teamLineId(mb.id), name: mb.name, engine: 'claude' } : null; },
+    ctlMachines: () => {   // cap 'machines': the other offices, as office_machines lists them (same device order)
+      const ids = (linkHost?.link()?.view().devices || []).map((x) => x.id);
+      return officeMachines().machines.slice(1).map((x, i) => ({ ...x, id: ids[i] }));
+    },
+    ctlMachineSend: (o) => PHM.sendToMachine({
+      link: () => linkHost?.link(), redact: HQ.redact,
+      dispatchRemote: (pub, id, task, opts) => linkHost.dispatchRemote(pub, id, task, opts),
+      record: (r, pub, p) => {   // in HQ's dispatch list, so the report comes back like any HQ task
+        const name = linkHost.link().devices.find((x) => x.pub === pub)?.name || '';
+        loadDispatches().set(r.id, { id: r.id, tab: HQ.HQ_ID, machine: officeName(name), project: officeName(p.name), pub, at: Date.now(), status: r.status, ...(r.reason ? { reason: r.reason } : {}) });
+        saveDispatches();
+      },
+    }, o),
     ctlTeam: () => require('./src/team-wire.js').cleanMembers(teamChatRows()),
     ctlAvatar: (hash) => require('./src/team-wire.js').avatarPayload(avatarDir(), hash),
     ctlMembers: async (projectId) => {   // v3.210 cap 'members': the project's team members for the phone's picker (same list as the desktop's Who?)

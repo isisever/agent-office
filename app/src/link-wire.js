@@ -111,7 +111,7 @@ function validatePair(m) {
 
 const CTL_STATUS = ['working', 'idle', 'approval'];
 /** v3.121 the caps a phone controller and the desktop exchange in their hello: 'sess' = it reads the HQ session (sess-end). */
-const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach', 'sleep', 'sess-older', 'workers-today', 'workers-closed', 'sess-close-op', 'closed-rows', 'sess-agent', 'pins', 'stop-ops', 'members', 'new-session', 'voice'];   // 'push': the desktop accepts push-token / push-off / app-state; v3.207 'sess-older': the desktop pages a session's older messages (sess-older → sess-older-items)
+const CTL_CAPS = ['ctl', 'sess', 'ctl2', 'ctl3', 'push', 'attach', 'sleep', 'sess-older', 'workers-today', 'workers-closed', 'sess-close-op', 'closed-rows', 'sess-agent', 'pins', 'stop-ops', 'members', 'new-session', 'voice', 'machines'];   // 'push': the desktop accepts push-token / push-off / app-state; v3.207 'sess-older': the desktop pages a session's older messages (sess-older → sess-older-items)
 const CTL_HQ_STATUS = ['queued', 'delivered', 'rejected'];
 const CTL_REASONS = ['not-allowed', 'rate-limited', 'empty', 'too-large', 'not-text', 'no-hq', 'busy', 'offline', 'failed'];
 const CTL_PROJECTS = 50;
@@ -125,6 +125,7 @@ const CTL_BOARD = 20;
 const CTL_MEMBERS = 100;
 /** v3.210 one team member row for the phone's picker: id, name (<= 80) and role (<= 60, '' when none). */
 const TW = require('./team-wire.js');
+const PM = require('./phone-machines.js');
 const AVATAR_MAX_BYTES = require('./avatar-core.js').PHOTO_MAX_BYTES;
 function cleanCtlMember(r) {
   if (!r || typeof r !== 'object' || !isId(r.id) || typeof r.name !== 'string') return null;
@@ -137,7 +138,7 @@ const CTL_ASK_OPTIONS = 8;
 const CTL_ASK_KINDS = ['permission', 'question', 'plan'];
 const CTL_ACK = ['queued', 'done', 'rejected'];
 const CTL_ACK_OPS = ['send', 'answer', 'stop', 'stop-task', 'stop-all', 'new-session', 'close', 'retry', 'away', 'attach', 'vpn-code', 'vpn-cancel'];
-const CTL_ACK_REASONS = ['unknown-project', 'engine', 'not-running', 'busy', 'locked', 'stale', 'too-large', 'bad-attachment', 'empty', 'rate-limited', 'failed', 'not-allowed', 'not-retryable', 'has-after', 'request-gone', 'open-cap', 'read-only', 'no-brief', 'no-unlock', 'no-pin', 'no-accessibility'];
+const CTL_ACK_REASONS = ['unknown-project', 'engine', 'not-running', 'busy', 'locked', 'stale', 'too-large', 'bad-attachment', 'empty', 'rate-limited', 'failed', 'not-allowed', 'not-retryable', 'has-after', 'request-gone', 'open-cap', 'read-only', 'no-brief', 'no-unlock', 'no-pin', 'no-accessibility', 'unknown-machine', 'offline'];
 const CTL_PROJ_ERRORS = ['unknown-project', 'engine', 'rate-limited'];
 const ENGINES = ['claude', 'agy', 'commandcode', 'opencode'];
 
@@ -413,6 +414,12 @@ function validateCtl(m) {
       if (!Array.isArray(m.members) || m.members.length > CTL_MEMBERS) return null;
       return { t: 'ctl-members', id: m.id, project: m.project, members: m.members.map(cleanCtlMember).filter(Boolean) };
     }
+    case 'ctl-machines':   // cap 'machines': phone → desktop {id}; desktop → phone {id, machines}
+      if (!isId(m.id)) return null;
+      return m.machines == null ? { t: 'ctl-machines', id: m.id } : { t: 'ctl-machines', id: m.id, machines: PM.cleanMachines(m.machines) };
+    case 'ctl-machine-send':   // cap 'machines': phone → desktop, one task for a project of a linked machine
+      return isId(m.id) && PM.isMachineId(m.machine) && isId(m.project) && typeof m.text === 'string' && m.text.length <= PM.MAX_TASK
+        ? { t: 'ctl-machine-send', id: m.id, machine: m.machine, project: m.project, text: m.text } : null;
     case 'ctl-team': {     // cap 'team': phone → desktop {id}; desktop → phone {id, members: [{id, name, role, avatar, lastPreview, at, running}]}
       if (!isId(m.id)) return null;
       if (m.members == null) return { t: 'ctl-team', id: m.id };

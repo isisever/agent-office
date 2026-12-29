@@ -1397,6 +1397,19 @@ class Link extends EventEmitter {
       if (!this.queryLimiter.take(d.pub)) return ack('rejected', 'rate-limited');
       if (!this.listenerCount('ctl-op')) return ack('rejected', 'failed');
       this.emit('ctl-op', { device: d, op: 'new-session', id: m.id, project: m.project, reply: (r) => (r === 'ok' ? ack('done') : ack('rejected', W.CTL_ACK_REASONS.includes(r) ? r : 'failed')) });
+    } else if (m.t === 'ctl-machines' && !m.machines) {   // cap 'machines' (needs 'ctl2')
+      const reply = (machines) => { const line = W.validateCtl({ t: 'ctl-machines', id: m.id, machines: machines || [] }); if (line && !conn.destroyed) this.write(conn, line); };
+      if (!this.ctl2(d.pub)) return onInvalid();
+      if (!this.queryLimiter.take(d.pub) || !this.listenerCount('ctl-machines')) return;   // no answer: the phone keeps its list
+      this.emit('ctl-machines', { device: d, reply });
+    } else if (m.t === 'ctl-machine-send') {
+      if (!this.ctl2(d.pub)) return onInvalid();
+      const ack = (status, reason) => { if (!conn.destroyed) this.write(conn, { t: 'ctl-ack', id: m.id, op: 'machine-send', status, ...(reason ? { reason } : {}) }); };
+      if (!this.limiter.take(d.pub)) return ack('rejected', 'rate-limited');
+      const s = C.sanitizeCommand(m.text);
+      if (!s.ok) return ack('rejected', W.CTL_ACK_REASONS.includes(s.reason) ? s.reason : 'failed');
+      if (!this.listenerCount('ctl-machine-send')) return ack('rejected', 'failed');
+      this.emit('ctl-machine-send', { device: d, machine: m.machine, project: m.project, text: s.text, reply: (r) => (r?.status && r.status !== 'rejected' ? ack(r.status === 'queued' ? 'queued' : 'done') : ack('rejected', W.CTL_ACK_REASONS.includes(r?.reason) ? r.reason : 'failed')) });
     } else if (m.t === 'ctl-team' && !m.members) {   // cap 'team'
       if (!this.team(d.pub)) return onInvalid();
       const reply = (members) => { const line = W.validateCtl({ t: 'ctl-team', id: m.id, members: members || [] }); if (line && !conn.destroyed) this.write(conn, line); };

@@ -219,6 +219,7 @@ struct OfficeView: View {
                 }
               }
             }
+            MachinesSection(link: link)
           } else if link.isOnline || link.state == "connecting" || link.state == "starting" {
             if link.connectingLong && !link.isOnline {
               Text("Still trying… check the Mac is awake and online; VPNs can block the connection.")
@@ -236,6 +237,7 @@ struct OfficeView: View {
       .task {   // v3.180: the Mac pushes only on change; ask for the list again every 10 s while this tab is visible
         while !Task.isCancelled {
           link.refreshOffice()
+          link.requestMachines()
           try? await Task.sleep(nanoseconds: 10_000_000_000)
         }
       }

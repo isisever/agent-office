@@ -203,3 +203,7 @@
 "End voice conversation" = "Sesli sohbeti bitir";
 
 "No answer from the Mac, listening again" = "Mac cevap vermedi, yine dinliyorum";
+"Task" = "Görev";
+"Sent" = "Gönderildi";
+"Queued on the other machine" = "Diğer makinede sırada";
+"Not sent: %@" = "Gönderilemedi: %@";

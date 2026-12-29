@@ -310,6 +310,9 @@ final class WorkletModel: ObservableObject {
   @Published private(set) var stopSupported = false    // the desktop advertised cap 'stop-ops'
   @Published private(set) var agentSupported = false   // the desktop advertised cap 'sess-agent' (a worker's own transcript)
   @Published private(set) var teamSupported = false   // the desktop advertised cap 'team' (team mode on): the Team tab is shown
+  @Published var machinesSupported = false
+  @Published var machines: [LinkedMachine] = []
+  @Published var machineSendResult: [String: String] = [:]   // request id -> \"done\" | \"queued\" | rejection reason
   @Published private(set) var team: [TeamMember] = []   // ctl-team answer
   @Published private(set) var avatars: [String: Data] = [:]   // photo sha -> JPEG bytes (ctl-avatar), cached for the app run
   private var avatarAsked = Set<String>()
@@ -729,6 +732,18 @@ final class WorkletModel: ObservableObject {
   }
 
   /// Asks for the team list (cap 'team'); the answer fills `team`.
+  func requestMachines() {
+    guard machinesSupported else { return }
+    send(["t": "send", "msg": ["t": "ctl-machines", "id": newId("m")]])
+  }
+
+  /// Sends one task to a project of a linked machine; returns the id `machineSendResult` answers under.
+  func sendToMachine(_ machine: String, project: String, text: String) -> String {
+    let id = newId("ms")
+    send(["t": "send", "msg": ["t": "ctl-machine-send", "id": id, "machine": machine, "project": project, "text": text]])
+    return id
+  }
+
   func requestTeam() {
     guard isOnline, teamSupported else { return }
     send(["t": "send", "msg": ["t": "ctl-team", "id": newId("t")]])
@@ -1089,8 +1104,12 @@ final class WorkletModel: ObservableObject {
       agentSupported = (msg["caps"] as? [String] ?? []).contains("sess-agent")
       membersSupported = (msg["caps"] as? [String] ?? []).contains("members")
       voiceSupported = (msg["caps"] as? [String] ?? []).contains("voice")
+      machinesSupported = (msg["caps"] as? [String] ?? []).contains("machines")
+      if machinesSupported { requestMachines() } else { machines = [] }
       teamSupported = TeamIds.isAvailable(caps: msg["caps"] as? [String] ?? [])
       if teamSupported { requestTeam() } else { team = [] }
+    case "ctl-machines":
+      if msg["machines"] != nil { machines = LinkedMachine.decode(msg["machines"]) }
     case "ctl-team":
       if msg["members"] != nil { team = TeamMember.decode(msg["members"]) }
     case "ctl-avatar":
@@ -1159,6 +1178,7 @@ final class WorkletModel: ObservableObject {
       if let project = msg["project"] as? String, let say = msg["say"] as? String { voiceSeq += 1; voiceReply = VoiceReply(seq: voiceSeq, project: project, say: say, turn: msg["turn"] as? String) }
     case "ctl-ack":
       guard let id = msg["id"] as? String else { break }
+      if msg["op"] as? String == "machine-send", let status = msg["status"] as? String { machineSendResult[id] = status == "rejected" ? (msg["reason"] as? String ?? "failed") : status; break }
       if msg["op"] as? String == "attach" { uploadCenters.values.first { $0.owns(id) }?.ack(id, status: msg["status"] as? String ?? "rejected", reason: msg["reason"] as? String); break }
       let status = msg["status"] as? String ?? "rejected"
       // A text the Mac queued gets a second ack when it is delivered (done) or dropped later (rejected).
