@@ -122,3 +122,15 @@ test('a peer without the cap gets the note only; a phone task reads no file', ()
   assert.strictEqual(opts.filesFrom, undefined);
   assert.deepStrictEqual(written({ ...rec, filesFrom: undefined }, `read ${f}`, ['task-files']).map((m) => m.t), ['cmd']);
 });
+
+test('dot files and key store extensions are refused, inside and outside the attachment folders', () => {
+  const home = tmp();
+  const root = path.join(home, 'proj');
+  const attach = path.join(home, 'chat-images');
+  const names = ['.secret', '.htpasswd', 'a.p12', 'b.PFX', 'c.tfstate', 'd.tfstate.backup', 'e.keystore', 'f.JKS'];
+  const refs = [...names.map((r) => put(root, r, 'x')), put(attach, '.hidden', 'x'), put(attach, 'g.p12', 'x')];
+  const ok = put(root, '.agent-office/.draft', 'n');
+  const { files, notSent } = TF.collect([ok, ...refs].join(' '), { root, allow: [attach] }, home);
+  assert.deepStrictEqual(files.map((f) => f.ref), [ok]);
+  assert.strictEqual(notSent.length, refs.length);
+});

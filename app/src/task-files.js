@@ -14,12 +14,15 @@ const MAX_TOTAL = 25 * 1024 * 1024;
 const SECRET_DIRS = new Set(['.ssh', '.aws', '.gnupg', '.kube', '.docker', 'Keychains']);
 const SECRET_NAMES = new Set(['.credentials.json', 'credentials.json', '.claude.json', 'auth.json', 'keys.bin', 'own.bin', 'devices.json', '.netrc']);
 const SECRET_IN_PROJECT = /^(\.env.*|.*\.pem|.*\.key|id_.*|\.npmrc|\.pgpass)$/i;
+const SECRET_EXT = /\.(p12|pfx|tfstate|tfstate\.backup|keystore|jks)$/i;
 const realOf = (p) => { try { return fs.realpathSync(p); } catch { return ''; } };
 const under = (file, root) => Boolean(root) && file.startsWith(root + path.sep);
 
 /** Why this real path may not leave the machine, or '' when it may. */
 function refusal(real, root, allow) {
   if (SECRET_NAMES.has(path.basename(real)) || real.split(path.sep).some((s) => SECRET_DIRS.has(s))) return 'credential file';
+  if (SECRET_EXT.test(path.basename(real))) return 'credential file';
+  if (path.basename(real).startsWith('.') && !real.split(path.sep).slice(0, -1).includes('.agent-office')) return 'credential or hidden file';
   if (allow.some((dir) => under(real, dir))) return '';
   if (!under(real, root)) return 'outside project';
   const parts = path.relative(root, real).split(path.sep);
